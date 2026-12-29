@@ -189,8 +189,16 @@ function migrateNow(): boolean {
     for (const [name, value] of Object.entries(record)) {
       const keys = byName.get(name);
       if (keys) {
-        for (const key of keys) next[key] = value;
-        changed = true;
+        for (const key of keys) {
+          if (
+            key === name ||
+            (!Object.prototype.hasOwnProperty.call(record, key) &&
+              !Object.prototype.hasOwnProperty.call(next, key))
+          ) {
+            next[key] = value;
+          }
+        }
+        changed ||= keys.some((key) => key !== name);
         continue;
       }
       // A name nothing claims stays put, and keeps the pass unfinished.

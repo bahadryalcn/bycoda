@@ -22,7 +22,8 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
 
 const emptyBykitSnapshot = { status: null, checking: false, updating: false };
 
-vi.mock("../model/hostBykitStatus", () => ({
+vi.mock("../model/hostBykitStatus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../model/hostBykitStatus")>()),
   loadHostBykitStatus: () => mockBykit.loadHostBykitStatus(),
   checkHostBykitUpdate: () => mockBykit.checkHostBykitUpdate(),
   installHostBykitUpdate: () => mockBykit.installHostBykitUpdate(),
@@ -970,6 +971,10 @@ it.each([
       await act(async () => root.render(createElement(BykitSettingsPage)));
       const statusRow = container.querySelector('[data-setting-id="bykit-status"]')!;
       expect(statusRow.textContent).toContain(title);
+      expect(statusRow.textContent).toContain(
+        "The downloaded file failed verification. Try again.",
+      );
+      expect(statusRow.textContent).not.toContain("checksum mismatch");
       const retry = [...statusRow.querySelectorAll("button")].find(
         (button) => button.textContent?.trim() === "Try again",
       )!;
@@ -982,3 +987,95 @@ it.each([
     }
   },
 );
+
+it("does not infer rate limiting from a generic HTTP 403 on older Hosts", async () => {
+  mockBykit.isTauri.mockReturnValue(true);
+  mockBykit.loadHostBykitStatus.mockResolvedValueOnce({
+    available: true,
+    enabled: true,
+    source: "managed",
+    version: "0.4.6",
+    platform: "windows",
+    missingTools: [],
+    latestVersion: "0.4.9",
+    updateAvailable: true,
+    autoUpdate: false,
+    checking: false,
+    updating: false,
+    updateError: "bykit latest release check failed: HTTP 403",
+    updateErrorOperation: "check",
+    checkedAt: 1_700_000_000_000,
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(BykitSettingsPage)));
+    const statusRow = container.querySelector('[data-setting-id="bykit-status"]')!;
+    expect(statusRow.textContent).toContain("Could not download the release from GitHub.");
+    expect(statusRow.textContent).not.toContain("rate-limited");
+    expect(statusRow.textContent).not.toContain("HTTP 403");
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});
+
+it("uses the Host status cause after a rejected bykit install RPC (rate-limited HTTP 403) and falls back on older Hosts", async () => {
+  mockBykit.isTauri.mockReturnValue(true);
+  mockBykit.installHostBykitUpdate
+    .mockReset()
+    .mockRejectedValueOnce(new Error("bykit latest release check failed: HTTP 403"))
+    .mockRejectedValueOnce(new Error("bykit v0.4.9 checksum mismatch for bykit.zip"));
+  const baseStatus: HostBykitStatus = {
+    available: true,
+    enabled: true,
+    source: "managed",
+    version: "0.4.6",
+    platform: "windows",
+    missingTools: [],
+    latestVersion: "0.4.9",
+    updateAvailable: true,
+    autoUpdate: false,
+    checking: false,
+    updating: false,
+    checkedAt: 1_700_000_000_000,
+  };
+  mockBykit.loadHostBykitStatus
+    .mockResolvedValueOnce(baseStatus)
+    .mockResolvedValueOnce({
+      ...baseStatus,
+      updateError: "bykit latest release check failed: HTTP 403",
+      updateErrorOperation: "install",
+      updateErrorCause: "rate_limit",
+    })
+    .mockResolvedValueOnce(null);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(BykitSettingsPage)));
+    const statusRow = () => container.querySelector('[data-setting-id="bykit-status"]')!;
+    const updateBtn = [...statusRow().querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Update",
+    )!;
+    await act(async () => updateBtn.click());
+    expect(statusRow().textContent).toContain(
+      "GitHub rate-limited the request. Wait a few minutes and try again.",
+    );
+    expect(statusRow().textContent).not.toContain("HTTP 403");
+
+    // Retry on an older Host without structured status still infers checksum guidance from the error text.
+    const retryBtn = [...statusRow().querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Try again",
+    )!;
+    await act(async () => retryBtn.click());
+    expect(statusRow().textContent).toContain(
+      "The downloaded file failed verification. Try again.",
+    );
+    expect(statusRow().textContent).not.toContain("checksum mismatch");
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});

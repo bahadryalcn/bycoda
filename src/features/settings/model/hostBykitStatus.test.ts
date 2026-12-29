@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { remoteRequest } from "../../connections/public/connections";
 import {
+  HostBykitInstallError,
   checkHostBykitUpdate,
   getHostBykitSnapshot,
   installHostBykitUpdate,
@@ -299,5 +300,52 @@ describe("bykit update status fields and RPC actions", () => {
     lateLoad.resolve({ bykitStatus: { ...base, version: "0.6.0" } });
     await pLateLoad;
     expect(getHostBykitSnapshot().status?.version).toBe("0.7.0");
+  });
+
+  it("refreshes Host status after a rejected install RPC to carry structured rate_limit cause, and tolerates older Hosts", async () => {
+    vi.mocked(invoke).mockResolvedValue({ id: "local-host" });
+    const base = {
+      available: true,
+      enabled: true,
+      source: "managed" as const,
+      version: "0.4.6",
+      platform: "windows" as const,
+      missingTools: [],
+    };
+
+    // Real RPC rejection followed by host.settings.get returning structured rate_limit cause.
+    vi.mocked(remoteRequest)
+      .mockRejectedValueOnce(new Error("bykit latest release check failed: HTTP 403"))
+      .mockResolvedValueOnce({
+        bykitStatus: {
+          ...base,
+          updateError: "bykit latest release check failed: HTTP 403",
+          updateErrorOperation: "install",
+          updateErrorCause: "rate_limit",
+        },
+      });
+    let thrown: unknown;
+    try {
+      await installHostBykitUpdate();
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(HostBykitInstallError);
+    expect((thrown as HostBykitInstallError).causeCode).toBe("rate_limit");
+    expect(getHostBykitSnapshot().status?.updateErrorCause).toBe("rate_limit");
+
+    // Older Host omits bykitStatus on host.settings.get: rejection still surfaces original error with null causeCode.
+    vi.mocked(remoteRequest)
+      .mockRejectedValueOnce(new Error("bykit v0.4.9 checksum mismatch for bykit.zip"))
+      .mockResolvedValueOnce({});
+    let olderThrown: unknown;
+    try {
+      await installHostBykitUpdate();
+    } catch (error) {
+      olderThrown = error;
+    }
+    expect(olderThrown).toBeInstanceOf(HostBykitInstallError);
+    expect((olderThrown as HostBykitInstallError).message).toContain("checksum mismatch");
+    expect((olderThrown as HostBykitInstallError).causeCode).toBeNull();
   });
 });

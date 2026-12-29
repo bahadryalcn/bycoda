@@ -8,6 +8,7 @@ import { createLogger } from "../diagnostics/logger";
 import { writeFileAtomic } from "../storage/atomic-write";
 import { resetBykitCache } from "./bykit-hint";
 import { probeBykitVersion } from "./bykit-hook";
+import type { BykitUpdateErrorCause } from "./bykit-profile";
 import {
   bundledBykitPath,
   bundledBykitVersion,
@@ -60,10 +61,38 @@ export interface BykitUpdateStateSnapshot {
   updateError: string | null;
   /** Which operation `updateError` came from; null when there is no error. */
   updateErrorOperation: BykitUpdateOperation | null;
+  /** Structured cause of `updateError`; null when there is no error. */
+  updateErrorCause: BykitUpdateErrorCause | null;
   checkedAt: number | null;
 }
 
 export type BykitUpdateOperation = "check" | "install";
+export type { BykitUpdateErrorCause };
+
+class BykitUpdateError extends Error {
+  readonly causeCode: BykitUpdateErrorCause;
+
+  constructor(causeCode: BykitUpdateErrorCause, message: string) {
+    super(message);
+    this.causeCode = causeCode;
+  }
+}
+
+function classifyResponseCause(response: Response): BykitUpdateErrorCause {
+  if (response.status === 429) return "rate_limit";
+  if (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0") {
+    return "rate_limit";
+  }
+  return "download";
+}
+
+function classifyUpdateErrorCause(
+  error: unknown,
+  phase: "network" | "install",
+): BykitUpdateErrorCause {
+  if (error instanceof BykitUpdateError) return error.causeCode;
+  return phase === "install" ? "install" : "network";
+}
 
 export interface BykitUpdateResult {
   updated: boolean;
@@ -195,6 +224,7 @@ export class BykitUpdater {
   private checkedAt: number | null = null;
   private updateError: string | null = null;
   private updateErrorOperation: BykitUpdateOperation = "check";
+  private updateErrorCause: BykitUpdateErrorCause | null = null;
   private closed = false;
   private readonly abort = new AbortController();
 
@@ -240,11 +270,17 @@ export class BykitUpdater {
       },
     );
     if (!latestResponse.ok)
-      throw new Error(`bykit latest release check failed: HTTP ${latestResponse.status}`);
+      throw new BykitUpdateError(
+        classifyResponseCause(latestResponse),
+        `bykit latest release check failed: HTTP ${latestResponse.status}`,
+      );
     const payload = (await latestResponse.json()) as { tag_name?: unknown };
     const latest = String(payload.tag_name ?? "").replace(/^v/, "");
     if (!VERSION_PATTERN.test(latest))
-      throw new Error(`Unexpected bykit release tag: ${String(payload.tag_name ?? "")}`);
+      throw new BykitUpdateError(
+        "download",
+        `Unexpected bykit release tag: ${String(payload.tag_name ?? "")}`,
+      );
     return latest;
   }
 
@@ -261,6 +297,7 @@ export class BykitUpdater {
       updating: this.inFlightInstall !== undefined,
       updateError: this.updateError,
       updateErrorOperation: this.updateError === null ? null : this.updateErrorOperation,
+      updateErrorCause: this.updateError === null ? null : this.updateErrorCause,
       checkedAt: this.checkedAt,
     };
   }
@@ -347,6 +384,7 @@ export class BykitUpdater {
     if (!this.targetEntry()) {
       this.checkedAt = now;
       this.updateError = null;
+      this.updateErrorCause = null;
       return {
         status: "unknown",
         currentVersion: current,
@@ -361,6 +399,7 @@ export class BykitUpdater {
       this.latestVersion = latest;
       this.checkedAt = finishedAt;
       this.updateError = null;
+      this.updateErrorCause = null;
       const status: BykitCheckStatus =
         current && compareBykitVersions(latest, current) <= 0 ? "current" : "behind";
       return {
@@ -373,6 +412,7 @@ export class BykitUpdater {
       const message = error instanceof Error ? error.message : String(error);
       this.updateError = message;
       this.updateErrorOperation = "check";
+      this.updateErrorCause = classifyUpdateErrorCause(error, "network");
       return {
         status: "unknown",
         currentVersion: current,
@@ -407,6 +447,8 @@ export class BykitUpdater {
 
   private async runInstall(): Promise<BykitUpdateResult> {
     this.updateError = null;
+    this.updateErrorCause = null;
+    let phase: "network" | "install" = "network";
     try {
       await this.seedFromBundled().catch((error) => {
         this.log.warn("Failed to seed managed bykit from bundled copy.", {
@@ -433,9 +475,13 @@ export class BykitUpdater {
         signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(API_TIMEOUT_MS)]),
       });
       if (!sumsResponse.ok)
-        throw new Error(`bykit SHA256SUMS download failed: HTTP ${sumsResponse.status}`);
+        throw new BykitUpdateError(
+          classifyResponseCause(sumsResponse),
+          `bykit SHA256SUMS download failed: HTTP ${sumsResponse.status}`,
+        );
       const expectedSha = parseChecksumForAsset(await sumsResponse.text(), assetName);
-      if (!expectedSha) throw new Error(`bykit v${latest} SHA256SUMS has no ${assetName}`);
+      if (!expectedSha)
+        throw new BykitUpdateError("checksum", `bykit v${latest} SHA256SUMS has no ${assetName}`);
 
       const archiveUrl = `${this.repository}/releases/download/v${latest}/${assetName}`;
       const archiveResponse = await this.fetcher(archiveUrl, {
@@ -443,11 +489,18 @@ export class BykitUpdater {
         signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]),
       });
       if (!archiveResponse.ok)
-        throw new Error(`bykit archive download failed: HTTP ${archiveResponse.status}`);
+        throw new BykitUpdateError(
+          classifyResponseCause(archiveResponse),
+          `bykit archive download failed: HTTP ${archiveResponse.status}`,
+        );
       const bytes = new Uint8Array(await archiveResponse.arrayBuffer());
       if (sha256Hex(bytes) !== expectedSha)
-        throw new Error(`bykit v${latest} checksum mismatch for ${assetName}`);
+        throw new BykitUpdateError(
+          "checksum",
+          `bykit v${latest} checksum mismatch for ${assetName}`,
+        );
 
+      phase = "install";
       const binDir = managedBykitDirectory(this.dataDir);
       await mkdir(binDir, { recursive: true });
       const scratch = await mkdtemp(join(binDir, ".bykit-update-"));
@@ -481,6 +534,7 @@ export class BykitUpdater {
         this.latestVersion = latest;
         this.checkedAt = Date.now();
         this.updateError = null;
+        this.updateErrorCause = null;
         this.onUpdated?.({ version: latest, path: destination });
         this.log.info("Updated managed bykit binary.", {
           previous: current ?? "none",
@@ -494,6 +548,7 @@ export class BykitUpdater {
     } catch (error) {
       this.updateError = error instanceof Error ? error.message : String(error);
       this.updateErrorOperation = "install";
+      this.updateErrorCause = classifyUpdateErrorCause(error, phase);
       throw error;
     }
   }

@@ -500,14 +500,107 @@ describe("BykitUpdater", () => {
     expect(unknown.error).toContain("HTTP 429");
     expect(updater.status().updateError).toContain("HTTP 429");
     expect(updater.status().updateErrorOperation).toBe("check");
+    expect(updater.status().updateErrorCause).toBe("rate_limit");
 
     // The same failure from an install is reported as an install failure.
     await expect(updater.installUpdate()).rejects.toThrow("HTTP 429");
     expect(updater.status().updateErrorOperation).toBe("install");
+    expect(updater.status().updateErrorCause).toBe("rate_limit");
 
     failNext = false;
     await updater.checkAvailable();
-    expect(updater.status()).toMatchObject({ updateError: null, updateErrorOperation: null });
+    expect(updater.status()).toMatchObject({
+      updateError: null,
+      updateErrorOperation: null,
+      updateErrorCause: null,
+    });
+  });
+
+  it("distinguishes generic HTTP 403 from explicit GitHub rate limiting and checksum failures", async () => {
+    const dataDir = tempDir("bykit-cause-");
+    const hostFolder = makeHostBundle("0.3.5", "bundled-0.3.5");
+    const { assetName, bytes } = makeArchive("release-0.4.0");
+    let mode: "403-plain" | "403-ratelimit" | "checksum" = "403-plain";
+    const updater = new BykitUpdater({
+      dataDir,
+      hostFolder,
+      fetcher: async (input) => {
+        const url = String(input);
+        if (url.endsWith("/releases/latest")) {
+          if (mode === "403-plain") return new Response("forbidden", { status: 403 });
+          if (mode === "403-ratelimit") {
+            return new Response("rate limit exceeded", {
+              status: 403,
+              headers: { "x-ratelimit-remaining": "0" },
+            });
+          }
+          return Response.json({ tag_name: "v0.4.0" });
+        }
+        if (url.endsWith("/SHA256SUMS")) {
+          return new Response(`${"0".repeat(64)}  ${assetName}\n`);
+        }
+        if (url.endsWith(`/${assetName}`)) return new Response(new Uint8Array(bytes));
+        return new Response("not found", { status: 404 });
+      },
+      enabled: false,
+    });
+
+    await updater.checkAvailable();
+    expect(updater.status().updateErrorCause).toBe("download");
+
+    mode = "403-ratelimit";
+    await updater.checkAvailable();
+    expect(updater.status().updateErrorCause).toBe("rate_limit");
+
+    mode = "checksum";
+    await expect(updater.installUpdate()).rejects.toThrow("checksum mismatch");
+    expect(updater.status().updateErrorCause).toBe("checksum");
+    expect(updater.status().updateErrorOperation).toBe("install");
+  });
+
+  it("exposes rate_limit via host.settings.get after bykit.update.install RPC rejects on a rate-limited 403", async () => {
+    const dataDir = tempDir("bykit-rpc-403-");
+    const store = new HostStore(join(dataDir, "host.db"));
+    const hostFolder = makeHostBundle("0.3.5", "bundled-0.3.5");
+    const updater = new BykitUpdater({
+      dataDir,
+      hostFolder,
+      fetcher: async () =>
+        new Response("API rate limit exceeded", {
+          status: 403,
+          headers: { "x-ratelimit-remaining": "0" },
+        }),
+      enabled: false,
+    });
+    try {
+      const dependencies = {
+        engine: { store },
+        bykitUpdater: updater,
+        mcpHub: { resetPublications: vi.fn() },
+        tasks: { limits: { settings: async () => ({}) }, tick: async () => undefined },
+      } as unknown as Parameters<typeof handleDevicesRpc>[0];
+      const installReq = {
+        input: { method: "bykit.update.install" },
+        params: {},
+      } as unknown as Parameters<typeof handleDevicesRpc>[1];
+      await expect(handleDevicesRpc(dependencies, installReq)).rejects.toThrow("HTTP 403");
+
+      const statusReq = {
+        input: { method: "host.settings.get" },
+        params: { includeUsage: false },
+      } as unknown as Parameters<typeof handleDevicesRpc>[1];
+      await handleDevicesRpc(dependencies, statusReq);
+      expect(statusReq.result).toMatchObject({
+        bykitStatus: {
+          updateError: "bykit latest release check failed: HTTP 403",
+          updateErrorOperation: "install",
+          updateErrorCause: "rate_limit",
+        },
+      });
+    } finally {
+      updater.close();
+      await store.close();
+    }
   });
 
   it("deduplicates concurrent installUpdate calls and honors readAutoUpdate on scheduled checks", async () => {

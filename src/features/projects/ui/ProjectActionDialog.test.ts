@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setLanguagePreference } from "../../../shared/i18n";
 import { ProjectActionDialog } from "./ProjectActionDialog";
 
 const fs = vi.hoisted(() => ({
@@ -11,6 +12,9 @@ const fs = vi.hoisted(() => ({
   statFiles: vi.fn(async (paths: string[]) => paths.map((path) => ({ path, mtimeMs: null }))),
 }));
 vi.mock("../../../platform/tauri/fs", () => fs);
+afterEach(async () => {
+  await setLanguagePreference("en");
+});
 beforeEach(() => {
   localStorage.clear();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -196,6 +200,106 @@ it("explains missing fields and saves a preset with a recorded shortcut and brow
   } finally {
     await act(async () => root.unmount());
     host.remove();
+  }
+});
+
+it("shows the localized duplicate project shortcut reason immediately and allows correcting it", async () => {
+  await setLanguagePreference("tr");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const onSave = vi.fn();
+  try {
+    await act(async () =>
+      root.render(
+        createElement(ProjectActionDialog, {
+          action: { id: "new", name: "Build", icon: "wrench", command: "pnpm build", url: "" },
+          actions: [
+            {
+              id: "existing",
+              name: "Existing Dev",
+              icon: "play",
+              command: "pnpm dev",
+              url: "",
+              shortcut: "Control+Option+KeyY",
+            },
+          ],
+          cwd: "C:/project",
+          editing: false,
+          error: null,
+          onSave,
+          onClose: vi.fn(),
+          onDelete: vi.fn(),
+        }),
+      ),
+    );
+    const saveButton = () =>
+      [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.getAttribute("type") === "submit",
+      )!;
+    const shortcutButton = document.querySelector<HTMLButtonElement>("button[aria-pressed]")!;
+    await act(async () => shortcutButton.click());
+    await press(shortcutButton, { key: "y", code: "KeyY", ctrlKey: true, altKey: true });
+
+    const alert = document.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain("Existing Dev");
+    expect(alert?.textContent).not.toContain("Already used by");
+    expect(saveButton().getAttribute("aria-disabled")).toBe("true");
+
+    await act(async () => shortcutButton.click());
+    await press(shortcutButton, { key: "u", code: "KeyU", ctrlKey: true, altKey: true });
+
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    expect(saveButton().getAttribute("aria-disabled")).not.toBe("true");
+    await act(async () => saveButton().click());
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        name: "Build",
+        command: "pnpm build",
+        shortcut: "Control+Option+KeyU",
+      }),
+    );
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("refuses bare letters and bare F5 with a consistent hint before accepting Ctrl+F5", async () => {
+  const onSave = vi.fn();
+  const unmount = await mountDialog({ onSave });
+  try {
+    await act(async () => recorder().click());
+    await press(recorder(), { key: "a", code: "KeyA" });
+    expect(recorder().getAttribute("aria-pressed")).toBe("true");
+    const hintAfterLetter =
+      [...document.querySelectorAll('[data-tone="hint"]')].at(-1)?.textContent ?? "";
+    expect(hintAfterLetter).toBe("Include Ctrl, Alt or Command with another key.");
+    expect(hintAfterLetter).not.toContain("function key");
+
+    await press(recorder(), { key: "F5", code: "F5" });
+    expect(recorder().getAttribute("aria-pressed")).toBe("true");
+    const hintAfterF5 =
+      [...document.querySelectorAll('[data-tone="hint"]')].at(-1)?.textContent ?? "";
+    expect(hintAfterF5).toBe("Include Ctrl, Alt or Command with another key.");
+    expect(onSave).not.toHaveBeenCalled();
+
+    await press(recorder(), { key: "F5", code: "F5", ctrlKey: true });
+    expect(recorder().getAttribute("aria-pressed")).toBe("false");
+    expect([...document.querySelectorAll("kbd")].map((cap) => cap.textContent)).toEqual([
+      "Ctrl",
+      "F5",
+    ]);
+    await act(async () =>
+      [...document.querySelectorAll<HTMLButtonElement>("button")]
+        .find((item) => item.textContent === "Save action")!
+        .click(),
+    );
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ shortcut: "Control+F5" }),
+    );
+  } finally {
+    await unmount();
   }
 });
 

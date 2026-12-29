@@ -52,7 +52,9 @@ import {
   DEVICE_HUB_VERSION,
 } from "../../../shared/model/host-contracts/native-devices";
 import {
+  HostBykitInstallError,
   checkHostBykitUpdate,
+  describeBykitUpdateError,
   getHostBykitSnapshot,
   installHostBykitUpdate,
   loadHostBykitStatus,
@@ -61,6 +63,7 @@ import {
   type HostBykitPlatform,
   type HostBykitSource,
   type HostBykitStatus,
+  type HostBykitUpdateErrorCause,
 } from "../model/hostBykitStatus";
 
 const ActiveToolSettingsTab = createContext<ToolSettingsTab | null>(null);
@@ -722,7 +725,12 @@ function bykitReadinessView(
 type BykitUpdateNotice =
   | { kind: "current" }
   | { kind: "updated"; version: string }
-  | { kind: "error"; action: "check" | "install"; message: string };
+  | {
+      kind: "error";
+      action: "check" | "install";
+      message: string;
+      cause?: HostBykitUpdateErrorCause | null;
+    };
 
 export function BykitSettingsPage() {
   useLocale();
@@ -820,7 +828,12 @@ export function BykitSettingsPage() {
           }
           setReadiness({ state: "ready", status: next });
           if (next.updateError) {
-            setNotice({ kind: "error", action: "check", message: next.updateError });
+            setNotice({
+              kind: "error",
+              action: "check",
+              message: next.updateError,
+              cause: next.updateErrorCause,
+            });
           } else if (!next.updateAvailable) {
             setNotice({ kind: "current" });
           }
@@ -849,7 +862,12 @@ export function BykitSettingsPage() {
           }
           setReadiness({ state: "ready", status: next });
           if (next.updateError) {
-            setNotice({ kind: "error", action: "install", message: next.updateError });
+            setNotice({
+              kind: "error",
+              action: "install",
+              message: next.updateError,
+              cause: next.updateErrorCause,
+            });
           } else if (next.version) {
             setNotice({ kind: "updated", version: next.version });
           } else {
@@ -857,7 +875,30 @@ export function BykitSettingsPage() {
           }
         },
         (error: unknown) => {
-          setNotice({ kind: "error", action: "install", message: errorText(error) });
+          if (error instanceof HostBykitInstallError) {
+            if (error.status) setReadiness({ state: "ready", status: error.status });
+            setNotice({
+              kind: "error",
+              action: "install",
+              message: errorText(error),
+              cause: error.causeCode,
+            });
+            return;
+          }
+          return Promise.resolve(loadHostBykitStatus())
+            .catch(() => null)
+            .then((next) => {
+              if (next) setReadiness({ state: "ready", status: next });
+              setNotice({
+                kind: "error",
+                action: "install",
+                message: errorText(error),
+                cause:
+                  next?.updateErrorOperation === "install" && next.updateError
+                    ? next.updateErrorCause
+                    : undefined,
+              });
+            });
         },
       )
       .finally(() => setUpdating(false));
@@ -899,6 +940,21 @@ export function BykitSettingsPage() {
   const hostError = status?.updateError ?? null;
   // Older Hosts do not say what failed: the title stays neutral and Retry only reads.
   const hostErrorOperation = status?.updateErrorOperation;
+  const noticeFailure =
+    notice?.kind === "error"
+      ? describeBykitUpdateError(t, {
+          cause: notice.cause,
+          detail: notice.message,
+          operation: notice.action,
+        })
+      : null;
+  const hostFailure = hostError
+    ? describeBykitUpdateError(t, {
+        cause: status?.updateErrorCause,
+        detail: hostError,
+        operation: hostErrorOperation,
+      })
+    : null;
   const statusFeedback =
     effectiveReadiness.state === "error" ? (
       <SettingsFeedback
@@ -908,27 +964,21 @@ export function BykitSettingsPage() {
       >
         {t("Could not read Host bykit status.")}
       </SettingsFeedback>
-    ) : notice?.kind === "error" ? (
+    ) : notice?.kind === "error" && noticeFailure ? (
       <SettingsFeedback
         state="error"
         details={notice.message}
         retry={{ onRetry: notice.action === "install" ? onInstallUpdate : onCheckUpdates }}
       >
-        {notice.action === "install"
-          ? t("Could not update bykit.")
-          : t("Could not check for bykit updates.")}
+        {noticeFailure.headline}
       </SettingsFeedback>
-    ) : hostError ? (
+    ) : hostError && hostFailure ? (
       <SettingsFeedback
         state="error"
         details={hostError}
         retry={{ onRetry: hostErrorOperation === "install" ? onInstallUpdate : onCheckUpdates }}
       >
-        {hostErrorOperation === "install"
-          ? t("Could not update bykit.")
-          : hostErrorOperation === "check"
-            ? t("Could not check for bykit updates.")
-            : t("{p0} update failed", { p0: "bykit" })}
+        {hostFailure.headline}
       </SettingsFeedback>
     ) : notice?.kind === "updated" ? (
       <SettingsFeedback state="success">

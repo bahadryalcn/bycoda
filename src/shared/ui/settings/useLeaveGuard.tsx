@@ -20,6 +20,7 @@ export function useLeaveGuard() {
     if (!sources.length) return leave();
     const count = pendingChangeCount(sources);
     const saving = sources.some((source) => source.pending);
+    const blocked = saving ? [] : sources.filter((source) => !source.canSave);
     void confirm({
       title: t("Save changes before leaving?"),
       message: saving
@@ -27,16 +28,26 @@ export function useLeaveGuard() {
         : count === 1
           ? t("1 unsaved change")
           : t("{p0} unsaved changes", { p0: count }),
-      consequences: sources.map((source) =>
-        source.changes.length === 1
-          ? t("{p0}: 1 change", { p0: source.title })
-          : t("{p0}: {p1} changes", { p0: source.title, p1: source.changes.length }),
-      ),
+      consequences: [
+        ...sources.map((source) =>
+          source.changes.length === 1
+            ? t("{p0}: 1 change", { p0: source.title })
+            : t("{p0}: {p1} changes", { p0: source.title, p1: source.changes.length }),
+        ),
+        ...blocked.map((source) => ({
+          key: `blocked-${source.id}`,
+          tone: "warning" as const,
+          content: t(
+            "{p0} cannot be saved yet. Choose Keep editing to review it, or discard your changes.",
+            { p0: source.title },
+          ),
+        })),
+      ],
       tone: "neutral",
       confirmLabel: t("Save and leave"),
       pendingLabel: t("Saving…"),
       cancelLabel: t("Keep editing"),
-      confirmDisabled: saving || sources.some((source) => !source.canSave),
+      confirmDisabled: saving || blocked.length > 0,
       alternative: saving
         ? undefined
         : {
