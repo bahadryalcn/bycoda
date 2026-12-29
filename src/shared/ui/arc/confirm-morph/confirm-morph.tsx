@@ -75,8 +75,6 @@ export interface ConfirmMorphProps {
   holdDuration?: number;
   /** Seconds counted down before the action runs in `countdown` mode. */
   countdown?: number;
-  /** Text before the seconds in `countdown` mode, such as "Deleting in". Defaults to the pending label followed by "in". */
-  countdownLabel?: string;
   /** Runs on confirm. Return a promise to show the pending face; a rejection shows the error face with Retry. */
   onConfirm?: () => void | Promise<unknown>;
   /** Offering it adds Undo to the result. Return a promise to show a pending face while it runs. */
@@ -91,8 +89,6 @@ export interface ConfirmMorphProps {
   confirmTimeout?: number;
   /** Milliseconds a result stays before returning to rest. Resting the pointer on the control pauses it. 0 turns it off. */
   resultTimeout?: number;
-  /** A press outside the control cancels an open question. Defaults to true. */
-  cancelOnOutsidePress?: boolean;
   disabled?: boolean;
   /** Accessible reason shown on focus and hover when the resting button is disabled. */
   disabledReason?: string;
@@ -311,7 +307,6 @@ export function ConfirmMorph({
   confirmMode = "press",
   holdDuration = 1000,
   countdown = 3,
-  countdownLabel,
   onConfirm,
   onUndo,
   onCancel,
@@ -320,7 +315,6 @@ export function ConfirmMorph({
   onStateChange,
   confirmTimeout = 6000,
   resultTimeout = 5000,
-  cancelOnOutsidePress = true,
   disabled = false,
   disabledReason,
   tooltip,
@@ -567,7 +561,7 @@ export function ConfirmMorph({
     if (confirmMode === "countdown") {
       keepFocus();
       setCounting(true);
-      setAnnouncement(`${countdownLabel ?? `${pendingLabel} in`} ${countdown} seconds`);
+      setAnnouncement(`${pendingLabel} in ${countdown} seconds`);
       return;
     }
     void perform("confirm");
@@ -575,13 +569,13 @@ export function ConfirmMorph({
 
   // An outside press answers the question with no.
   useEffect(() => {
-    if (state !== "confirming" || !cancelOnOutsidePress) return;
+    if (state !== "confirming") return;
     const down = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) cancel();
     };
     document.addEventListener("pointerdown", down);
     return () => document.removeEventListener("pointerdown", down);
-  }, [cancel, cancelOnOutsidePress, state]);
+  }, [cancel, state]);
 
   // Focus moves with the morph: Cancel while asking, the root while counting or working, Undo or Retry on a result, the trigger at rest.
   useLayoutEffect(() => {
@@ -634,7 +628,7 @@ export function ConfirmMorph({
   };
 
   const shownPrompt = prompt ?? <>{label}?</>;
-  const shownCountdown = countdownLabel ?? `${pendingLabel} in`;
+  const shownCountdown = `${pendingLabel} in`;
   const confirmButton =
     confirmMode === "hold" ? (
       <Button
