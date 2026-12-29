@@ -152,16 +152,25 @@ async function readDarwinProcessIdentity(pid: number): Promise<DarwinProcessIden
   }
 }
 
+export type ShellOwnershipCapturePorts = Partial<
+  Pick<
+    ShellOwnershipReconcilePorts,
+    "platform" | "readLinuxProcessStat" | "readDarwinProcessIdentity"
+  >
+>;
+
 async function capturePosixProcessIdentity(
   pid: number,
+  ports?: ShellOwnershipCapturePorts,
 ): Promise<{ processStartTicks?: string; processStartedAt?: string; processGroupId?: number }> {
   if (!isValidPid(pid)) return {};
-  if (process.platform === "linux") {
-    const stat = readLinuxProcessStat(pid);
+  const platform = ports?.platform ?? process.platform;
+  if (platform === "linux") {
+    const stat = (ports?.readLinuxProcessStat ?? readLinuxProcessStat)(pid);
     return stat ? { processStartTicks: stat.startTicks, processGroupId: stat.pgrp } : {};
   }
-  if (process.platform === "darwin") {
-    const info = await readDarwinProcessIdentity(pid);
+  if (platform === "darwin") {
+    const info = await (ports?.readDarwinProcessIdentity ?? readDarwinProcessIdentity)(pid);
     return info ? { processStartedAt: info.startedAt, processGroupId: info.pgrp } : {};
   }
   return {};
@@ -202,17 +211,26 @@ const defaultReconcilePorts = (): ShellOwnershipReconcilePorts => ({
   terminationDeadlineMs: RECONCILE_TERMINATION_DEADLINE_MS,
 });
 
-function parseOwner(raw: string): Owner {
-  const value = JSON.parse(raw) as Owner;
+function parseOwner(raw: string, expectedId?: string): Owner {
+  const value = JSON.parse(raw) as Record<string, unknown>;
   if (
-    !value?.id ||
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    typeof value.id !== "string" ||
+    !value.id ||
+    (expectedId !== undefined && value.id !== expectedId) ||
+    typeof value.instance !== "string" ||
     !value.instance ||
+    typeof value.cwd !== "string" ||
     !value.cwd ||
+    typeof value.ownerId !== "string" ||
     !value.ownerId ||
-    !["task", "session"].includes(value.kind)
+    (value.kind !== "task" && value.kind !== "session") ||
+    (value.command !== undefined && typeof value.command !== "string")
   )
     throw new Error("Shell physical ownership cannot be verified.");
-  return value;
+  return value as unknown as Owner;
 }
 
 function parseOwnerScope(raw: string, expectedId: string): OwnerScope | undefined {
@@ -234,6 +252,15 @@ function parseOwnerScope(raw: string, expectedId: string): OwnerScope | undefine
   }
 }
 
+function ownerMatchesScope(owner: Owner, scope: OwnerScope): boolean {
+  return (
+    owner.id === scope.id &&
+    owner.kind === scope.kind &&
+    owner.ownerId === scope.ownerId &&
+    canonical(owner.cwd) === canonical(scope.cwd)
+  );
+}
+
 type OwnershipEntry =
   | { state: "valid"; key: string; owner: Owner }
   | { state: "corrupt-scoped"; key: string; scope: OwnerScope }
@@ -244,22 +271,35 @@ async function readOwnershipEntries(store: HostStore): Promise<OwnershipEntry[]>
     store.db.prepare("SELECT key, value FROM metadata WHERE key GLOB ?").all(`${PREFIX}*`),
     store.db.prepare("SELECT key, value FROM metadata WHERE key GLOB ?").all(`${SCOPE_PREFIX}*`),
   ]);
+  const rawScopes = new Map<string, string>();
   const scopes = new Map<string, OwnerScope>();
   for (const row of scopeRows) {
     const key = String(row.key);
     const id = key.slice(SCOPE_PREFIX.length);
-    const scope = parseOwnerScope(String(row.value), id);
+    const raw = String(row.value);
+    rawScopes.set(id, raw);
+    const scope = parseOwnerScope(raw, id);
     if (scope) scopes.set(id, scope);
   }
   const entries: OwnershipEntry[] = [];
   for (const row of ownerRows) {
     const key = String(row.key);
     const raw = String(row.value);
+    const id = key.slice(PREFIX.length);
+    const hasScopeRow = rawScopes.has(id);
+    const scope = scopes.get(id);
+    if (hasScopeRow && !scope) {
+      entries.push({ state: "corrupt-unscoped", key });
+      continue;
+    }
     try {
-      entries.push({ state: "valid", key, owner: parseOwner(raw) });
+      const owner = parseOwner(raw, id);
+      if (scope && !ownerMatchesScope(owner, scope)) {
+        entries.push({ state: "corrupt-scoped", key, scope });
+      } else {
+        entries.push({ state: "valid", key, owner });
+      }
     } catch {
-      const id = key.slice(PREFIX.length);
-      const scope = scopes.get(id);
       if (scope) entries.push({ state: "corrupt-scoped", key, scope });
       else entries.push({ state: "corrupt-unscoped", key });
     }
@@ -498,14 +538,17 @@ export async function reconcileShellOwnership(
     const key = String(row.key);
     const raw = String(row.value);
     const id = key.slice(PREFIX.length);
+    const scopeRow = await store.db
+      .prepare("SELECT value FROM metadata WHERE key=?")
+      .get(SCOPE_PREFIX + id);
+    const scope = scopeRow ? parseOwnerScope(String(scopeRow.value), id) : undefined;
     let owner: Owner;
     try {
-      owner = parseOwner(raw);
+      if (scopeRow && !scope) throw new Error("Shell physical ownership scope is corrupt.");
+      owner = parseOwner(raw, id);
+      if (scope && !ownerMatchesScope(owner, scope))
+        throw new Error("Shell physical ownership scope mismatch.");
     } catch {
-      const scopeRow = await store.db
-        .prepare("SELECT value FROM metadata WHERE key=?")
-        .get(SCOPE_PREFIX + id);
-      const scope = scopeRow ? parseOwnerScope(String(scopeRow.value), id) : undefined;
       console.warn(corruptDiagnostic(key, scope));
       activeOwnerIds.add(id);
       result.blocked += 1;
@@ -609,6 +652,7 @@ export async function reserveShellOwnership(
   ownerId: string,
   command: string,
   workspaceActivityId?: string,
+  capturePorts?: ShellOwnershipCapturePorts,
 ) {
   const bootId = readLinuxBootId();
   let owner: Owner = {
@@ -640,34 +684,60 @@ export async function reserveShellOwnership(
   });
   return {
     id: owner.id,
-    async observe(physicalIdentity: ShellPhysicalIdentity): Promise<void> {
+    async observe(
+      physicalIdentity: ShellPhysicalIdentity,
+      isOriginalChildAlive?: () => boolean,
+    ): Promise<void> {
       if (
         owner.physicalIdentity &&
         (owner.physicalIdentity.pid !== physicalIdentity.pid ||
           owner.physicalIdentity.spawnObservedAt !== physicalIdentity.spawnObservedAt)
       )
         throw new Error("The original shell process identity changed.");
-      const posix =
-        owner.processStartTicks || owner.processStartedAt
-          ? {}
-          : await capturePosixProcessIdentity(physicalIdentity.pid);
-      const nextOwner: Owner = {
+      // Persist the observed PID before any external identity query so a crash mid-query never
+      // leaves a PID-less row that startup reconciliation would delete.
+      const baseOwner: Owner = { ...owner, physicalIdentity };
+      const baseRaw = JSON.stringify(baseOwner);
+      const baseResult = await store.db
+        .prepare("UPDATE metadata SET value=? WHERE key=? AND value=?")
+        .run(baseRaw, PREFIX + owner.id, raw);
+      if (baseResult.changes !== 1) {
+        held.add(owner.id);
+        throw new Error("The original shell ownership record changed.");
+      }
+      owner = baseOwner;
+      raw = baseRaw;
+
+      // Only record POSIX birth/group identity when the caller proves the original child has not
+      // exited before and after the query; otherwise a reused PID's birth could be stored.
+      if (
+        owner.processStartTicks ||
+        owner.processStartedAt ||
+        !isOriginalChildAlive ||
+        !isOriginalChildAlive()
+      )
+        return;
+      const posix = await capturePosixProcessIdentity(physicalIdentity.pid, capturePorts);
+      if (
+        (!posix.processStartTicks && !posix.processStartedAt) ||
+        !isOriginalChildAlive() ||
+        held.has(owner.id)
+      )
+        return;
+      const enrichedOwner: Owner = {
         ...owner,
-        physicalIdentity,
         ...(posix.processStartTicks ? { processStartTicks: posix.processStartTicks } : {}),
         ...(posix.processStartedAt ? { processStartedAt: posix.processStartedAt } : {}),
         ...(posix.processGroupId !== undefined ? { processGroupId: posix.processGroupId } : {}),
       };
-      const next = JSON.stringify(nextOwner);
-      const result = await store.db
+      const enrichedRaw = JSON.stringify(enrichedOwner);
+      const enrichedResult = await store.db
         .prepare("UPDATE metadata SET value=? WHERE key=? AND value=?")
-        .run(next, PREFIX + owner.id, raw);
-      if (result.changes !== 1) {
-        held.add(owner.id);
-        throw new Error("The original shell ownership record changed.");
+        .run(enrichedRaw, PREFIX + owner.id, raw);
+      if (enrichedResult.changes === 1) {
+        owner = enrichedOwner;
+        raw = enrichedRaw;
       }
-      owner = nextOwner;
-      raw = next;
     },
     async unknown(message: string, physicalIdentity?: ShellPhysicalIdentity): Promise<void> {
       held.add(owner.id);
@@ -676,16 +746,11 @@ export async function reserveShellOwnership(
           ? { ...owner.physicalIdentity, helperPid: physicalIdentity.helperPid }
           : owner.physicalIdentity
         : physicalIdentity;
-      const posix =
-        owner.processStartTicks || owner.processStartedAt || !mergedIdentity
-          ? {}
-          : await capturePosixProcessIdentity(mergedIdentity.pid);
+      // Never run a late first birth query from unknown(): the original child may already have
+      // exited and had its PID reused. Retain any birth already proven by observe().
       const nextOwner: Owner = {
         ...owner,
         ...(mergedIdentity ? { physicalIdentity: mergedIdentity } : {}),
-        ...(posix.processStartTicks ? { processStartTicks: posix.processStartTicks } : {}),
-        ...(posix.processStartedAt ? { processStartedAt: posix.processStartedAt } : {}),
-        ...(posix.processGroupId !== undefined ? { processGroupId: posix.processGroupId } : {}),
         failure: message,
       };
       const next = JSON.stringify(nextOwner);

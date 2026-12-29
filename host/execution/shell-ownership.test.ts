@@ -566,6 +566,177 @@ it("isolates a corrupt scoped ownership payload to its original scope while fail
   );
 });
 
+it("persists the PID before an external macOS identity query so restart fences instead of deleting", async () => {
+  const { store, cwd } = await fixture();
+  const queryStarted = deferred<void>();
+  const queryGate = deferred<{ startedAt: string; pgrp: number } | undefined>();
+  const reservation = await reserveShellOwnership(
+    store,
+    cwd,
+    "session",
+    "session-pending-query",
+    "sleep 60",
+    undefined,
+    {
+      platform: "darwin",
+      readDarwinProcessIdentity: async () => {
+        queryStarted.resolve();
+        return queryGate.promise;
+      },
+    },
+  );
+  const observing = reservation.observe(
+    { pid: 4321, hostPid: process.pid, spawnObservedAt: Date.now() },
+    () => true,
+  );
+  await queryStarted.promise;
+
+  // Simulate Host crash & restart while the Darwin identity query is still pending.
+  const persisted = await store.db
+    .prepare("SELECT value FROM metadata WHERE key=?")
+    .get(`shell-physical-owner.v1:${reservation.id}`);
+  expect(JSON.parse(String(persisted!.value)).physicalIdentity?.pid).toBe(4321);
+
+  // Reconcile as a fresh Host instance (different instance id) while PID 4321 is still alive.
+  const parsed = JSON.parse(String(persisted!.value)) as Record<string, unknown>;
+  await store.db
+    .prepare("UPDATE metadata SET value=? WHERE key=?")
+    .run(
+      JSON.stringify({ ...parsed, instance: "previous-host-instance" }),
+      `shell-physical-owner.v1:${reservation.id}`,
+    );
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const signals: Array<[number, NodeJS.Signals | 0]> = [];
+  try {
+    const summary = await reconcileShellOwnership(store, {
+      platform: "darwin",
+      currentPid: 9999,
+      bootId: () => undefined,
+      now: () => Date.now(),
+      uptimeSeconds: () => 3600,
+      readDarwinProcessIdentity: async () => ({ startedAt: "1700000000:1", pgrp: 4321 }),
+      signal: (target, sig) => {
+        signals.push([target, sig]);
+      },
+    });
+    expect(summary).toEqual({ retired: 0, blocked: 1, kept: 0 });
+  } finally {
+    warn.mockRestore();
+  }
+  // Never deleted and never sent a destructive signal.
+  expect(signals.filter(([, sig]) => sig !== 0)).toEqual([]);
+  expect(await hasShellPhysicalOwner(store, "session", "session-pending-query")).toBe(true);
+  queryGate.resolve(undefined);
+  await observing.catch(() => undefined);
+});
+
+it("refuses to record birth when the child exits before/during the query or via late unknown()", async () => {
+  const { store, cwd } = await fixture();
+  let alive = true;
+  const queryStarted = deferred<void>();
+  const queryGate = deferred<{ startedAt: string; pgrp: number } | undefined>();
+  const reservation = await reserveShellOwnership(
+    store,
+    join(cwd, "r1"),
+    "session",
+    "session-exited-during-query",
+    "cmd",
+    undefined,
+    {
+      platform: "darwin",
+      readDarwinProcessIdentity: async () => {
+        queryStarted.resolve();
+        return queryGate.promise;
+      },
+    },
+  );
+  const observing = reservation.observe(
+    { pid: 4444, hostPid: process.pid, spawnObservedAt: Date.now() },
+    () => alive,
+  );
+  await queryStarted.promise;
+  // Original child exits (PID can now be reused) before the external query finishes.
+  alive = false;
+  queryGate.resolve({ startedAt: "1700009999:555", pgrp: 4444 });
+  await observing;
+  const row1 = await store.db
+    .prepare("SELECT value FROM metadata WHERE key=?")
+    .get(`shell-physical-owner.v1:${reservation.id}`);
+  expect(JSON.parse(String(row1!.value)).processStartedAt).toBeUndefined();
+  expect(JSON.parse(String(row1!.value)).physicalIdentity?.pid).toBe(4444);
+
+  // Late unknown() must never run a first birth query on a potentially reused PID.
+  const querySpy = vi.fn(async () => ({ startedAt: "1700009999:777", pgrp: 4445 }));
+  const reservation2 = await reserveShellOwnership(
+    store,
+    join(cwd, "r2"),
+    "task",
+    "task-late-unknown",
+    "cmd",
+    undefined,
+    { platform: "darwin", readDarwinProcessIdentity: querySpy },
+  );
+  await reservation2.unknown("timed out", {
+    pid: 4445,
+    hostPid: process.pid,
+    spawnObservedAt: Date.now(),
+  });
+  expect(querySpy).not.toHaveBeenCalled();
+  const row2 = await store.db
+    .prepare("SELECT value FROM metadata WHERE key=?")
+    .get(`shell-physical-owner.v1:${reservation2.id}`);
+  expect(JSON.parse(String(row2!.value)).processStartedAt).toBeUndefined();
+});
+
+it("rejects wrong field types (numeric cwd) and ownerId/scope mismatches as corrupt while preserving scope fencing", async () => {
+  const { store, cwd } = await fixture();
+  const cwdA = join(cwd, "cwd-a");
+  const cwdB = join(cwd, "cwd-b");
+  const otherCwd = join(cwd, "other-cwd");
+
+  // Case 1: numeric cwd in scoped payload -> rejected as corrupt, fenced only for cwdA / task-num.
+  const resNum = await reserveShellOwnership(store, cwdA, "task", "task-num", "cmd");
+  await store.db.prepare("UPDATE metadata SET value=? WHERE key=?").run(
+    JSON.stringify({
+      id: resNum.id,
+      instance: "previous-host-instance",
+      cwd: 42,
+      kind: "task",
+      ownerId: "task-num",
+      command: "cmd",
+    }),
+    `shell-physical-owner.v1:${resNum.id}`,
+  );
+
+  // Case 2: changed ownerId differing from companion scope record -> rejected as corrupt, original owner stays fenced.
+  const resMismatch = await reserveShellOwnership(store, cwdB, "task", "task-original", "cmd");
+  await store.db.prepare("UPDATE metadata SET value=? WHERE key=?").run(
+    JSON.stringify({
+      id: resMismatch.id,
+      instance: "previous-host-instance",
+      cwd: cwdB,
+      kind: "task",
+      ownerId: "task-tampered",
+      command: "cmd",
+    }),
+    `shell-physical-owner.v1:${resMismatch.id}`,
+  );
+
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    expect(await reconcileShellOwnership(store)).toEqual({ retired: 0, blocked: 2, kept: 0 });
+  } finally {
+    warn.mockRestore();
+  }
+  await expect(assertShellOwnershipAvailable(store, cwdA)).rejects.toThrow(resNum.id);
+  await expect(assertShellOwnershipAvailable(store, cwdB)).rejects.toThrow(resMismatch.id);
+  expect(await hasShellPhysicalOwner(store, "task", "task-num")).toBe(true);
+  expect(await hasShellPhysicalOwner(store, "task", "task-original")).toBe(true);
+  // Unrelated cwd and owner remain unaffected.
+  await expect(assertShellOwnershipAvailable(store, otherCwd)).resolves.toBeUndefined();
+  expect(await hasShellPhysicalOwner(store, "task", "task-unrelated")).toBe(false);
+});
+
 it.runIf(process.platform !== "win32")(
   "terminates a genuinely still-alive detached process tree from an earlier instance and retires the row once dead",
   async () => {
@@ -591,7 +762,10 @@ it.runIf(process.platform !== "win32")(
       "session-live",
       "node -e ...",
     );
-    await reserved.observe({ pid, hostPid: process.pid + 1, spawnObservedAt: Date.now() });
+    await reserved.observe(
+      { pid, hostPid: process.pid + 1, spawnObservedAt: Date.now() },
+      () => child.exitCode === null && child.signalCode === null,
+    );
     const row = await store.db
       .prepare("SELECT value FROM metadata WHERE key=?")
       .get(`shell-physical-owner.v1:${reserved.id}`);

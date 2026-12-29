@@ -25,7 +25,10 @@ export function runHostShell(
   profile: ShellProfile | undefined = resolveShellProfile(),
   signal?: AbortSignal,
   onTerminationFailure?: (message: string) => void,
-  onPhysicalIdentity?: (identity: ShellPhysicalIdentity) => Promise<void>,
+  onPhysicalIdentity?: (
+    identity: ShellPhysicalIdentity,
+    isOriginalChildAlive?: () => boolean,
+  ) => Promise<void>,
 ): Promise<ShellResult> {
   // A session without a project (cwd exactly `~`) runs in the chosen session folder.
   // Any other cwd spawns synchronously, as before.
@@ -76,10 +79,14 @@ export function runHostShell(
         ? { pid: child.pid, hostPid: process.pid, spawnObservedAt: Date.now() }
         : undefined;
       let identityPublication = Promise.resolve();
+      const isOriginalChildAlive = () =>
+        !childExited && child.exitCode === null && child.signalCode === null;
       const publishIdentity = () => {
         if (physicalIdentity && onPhysicalIdentity) {
           const original = Object.freeze({ ...physicalIdentity });
-          identityPublication = identityPublication.then(() => onPhysicalIdentity(original));
+          identityPublication = identityPublication.then(() =>
+            onPhysicalIdentity(original, isOriginalChildAlive),
+          );
           void identityPublication.catch(() => {});
         }
       };
