@@ -380,6 +380,20 @@ function TasksContent({
   const [sourceFilter, setSourceFilter] = useRetainedState(`${viewStateKey}:source`, "all");
   const [crewFilter, setCrewFilter] = useRetainedState(`${viewStateKey}:crew`, "all");
   const [epicFilter, setEpicFilter] = useRetainedState(`${viewStateKey}:epic`, ALL_EPICS);
+  const resetBoardFilters = useStableCallback(
+    (overrides?: { source?: string; crew?: string; epic?: string }) => {
+      setProjectFilter("all");
+      setSearchQuery("");
+      setStatusFilter("all");
+      setCountFilter(null);
+      setMachineFilter("all");
+      setSprintFilter("");
+      setSourceFilter(overrides?.source ?? "all");
+      setCrewFilter(overrides?.crew ?? "all");
+      setEpicFilter(overrides?.epic ?? ALL_EPICS);
+      setSection("backlog");
+    },
+  );
   const boardRequest = usePendingWorkBoardRequest();
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Applies a Crews, assistant or chat link (a source, crew or epic filter, or a task) once per request; the filters live in retained stores, so they are set after commit.
   useEffect(() => {
@@ -389,37 +403,18 @@ function TasksContent({
       onOpenAutomation(boardRequest.automation);
       return;
     }
-    setSourceFilter(boardRequest.source ?? "all");
-    setCrewFilter(boardRequest.crewId ?? "all");
-    setProjectFilter("all");
-    setSearchQuery("");
-    setStatusFilter("all");
-    setCountFilter(null);
-    setMachineFilter("all");
-    setSprintFilter("");
-    setEpicFilter(
-      boardRequest.epic
+    resetBoardFilters({
+      source: boardRequest.source,
+      crew: boardRequest.crewId,
+      epic: boardRequest.epic
         ? epicKey(boardRequest.epic.machineId, boardRequest.epic.epicId)
-        : ALL_EPICS,
-    );
+        : undefined,
+    });
     setSelectedKey(
       boardRequest.task ? `${boardRequest.task.machineId}:${boardRequest.task.taskId}` : null,
     );
-    setSection("backlog");
     consumeWorkBoardRequest(boardRequest);
-  }, [
-    boardRequest,
-    onOpenAutomation,
-    setSourceFilter,
-    setCrewFilter,
-    setSearchQuery,
-    setStatusFilter,
-    setCountFilter,
-    setMachineFilter,
-    setSprintFilter,
-    setEpicFilter,
-    setSection,
-  ]);
+  }, [boardRequest, onOpenAutomation, resetBoardFilters]);
   const discoveredProjects = board.projects;
   const [draft, setDraft] = useState<TaskDraft | null>(null);
   // New epic and "Plan this" open the composer on Plan first; a task edit ignores it.
@@ -575,44 +570,18 @@ function TasksContent({
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Apply external epic navigation to retained board filters.
   useEffect(() => {
     if (!epicReveal) return;
-    setProjectFilter("all");
-    setEpicFilter(epicKey(epicReveal.machineId, epicReveal.epicId));
-    setSection("backlog");
-  }, [epicReveal]);
+    resetBoardFilters({ epic: epicKey(epicReveal.machineId, epicReveal.epicId) });
+  }, [epicReveal, resetBoardFilters]);
   const [handledTaskReveal, setHandledTaskReveal] = useState<number>();
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Resolves an external automation-history navigation request when its exact Host task arrives, once per request token.
   useEffect(() => {
     if (!taskReveal || handledTaskReveal === taskReveal.token) return;
-    setProjectFilter("all");
-    setEpicFilter(ALL_EPICS);
-    setSearchQuery("");
-    setStatusFilter("all");
-    setCountFilter(null);
-    setMachineFilter("all");
-    setSprintFilter("");
-    setSourceFilter("all");
-    setCrewFilter("all");
-    setSection("backlog");
+    resetBoardFilters();
     const task = findRevealedTask(taskReveal, machines, storedTasks);
     if (!task || isProjectLockedIn(lock, task.cwd)) return;
     setHandledTaskReveal(taskReveal.token);
     setSelectedKey(`${task.machineId}:${task.id}`);
-  }, [
-    taskReveal,
-    machines,
-    storedTasks,
-    lock,
-    handledTaskReveal,
-    setSearchQuery,
-    setSection,
-    setSprintFilter,
-    setSourceFilter,
-    setCrewFilter,
-    setEpicFilter,
-    setStatusFilter,
-    setCountFilter,
-    setMachineFilter,
-  ]);
+  }, [taskReveal, machines, storedTasks, lock, handledTaskReveal, resetBoardFilters]);
   const stewards = useTaskStewards({
     ops,
     scope: { cwd, recents, lock, selectedProject },
