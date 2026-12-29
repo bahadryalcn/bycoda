@@ -168,6 +168,9 @@ import {
 } from "../model/gitTextGeneration";
 import { PrGenerationError } from "../model/prGenerationError";
 import { getDomainLanguagePreference, setDomainLanguagePreference } from "../../../shared/i18n";
+import { recordRemoteCapabilities } from "../../connections/model/connections";
+import { GIT_ACTIONS, GIT_STASH_CLEAR_SNAPSHOT } from "../../connections/public/remoteCapabilities";
+import { remotePath } from "../../connections/public/remoteProjects";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { GitChangedFile, GitDiffIndex, GitPr } from "../../../platform/tauri/fs";
@@ -3505,6 +3508,47 @@ describe("GitChangesPanel Drop All Stashes", () => {
     expect(ask).not.toHaveBeenCalled();
     expect(gitStashClear).not.toHaveBeenCalled();
     expect(container.textContent).toContain("Couldn’t load Git options");
+  });
+
+  it("blocks Drop All Stashes on a Host with only git.actions and no git.stash.clearSnapshot", async () => {
+    const first = "d".repeat(40);
+    const remoteCwd = remotePath("env-old-stash-clear", "/repo");
+    recordRemoteCapabilities("env-old-stash-clear", [GIT_ACTIONS]);
+    vi.mocked(gitDiffIndex).mockResolvedValue(index());
+    vi.mocked(gitStashList).mockResolvedValue([
+      { index: 0, sha: first, message: "First", timestamp: 1 },
+    ]);
+    vi.mocked(gitStashClear).mockClear();
+    vi.mocked(ask).mockClear();
+
+    await renderPanel(remoteCwd);
+    await openBranchMenu();
+    const stashGroup = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Stash",
+    )!;
+    await act(async () => stashGroup.click());
+    await act(async () => {});
+    const dropAll = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.includes("Drop All Stashes…"),
+    )!;
+    expect(dropAll).toBeDefined();
+    expect(dropAll.disabled).toBe(true);
+    expect(dropAll.textContent).toContain("Update bycoda in Settings → Devices & sharing");
+
+    await act(async () => dropAll.click());
+    expect(ask).not.toHaveBeenCalled();
+    expect(gitStashClear).not.toHaveBeenCalled();
+
+    // Upgrading the Host with git.stash.clearSnapshot re-enables snapshot-checked clearing.
+    recordRemoteCapabilities("env-old-stash-clear", [GIT_ACTIONS, GIT_STASH_CLEAR_SNAPSHOT]);
+    await act(async () => {});
+    const dropAllEnabled = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ].find((button) => button.textContent?.includes("Drop All Stashes…"))!;
+    expect(dropAllEnabled.disabled).toBe(false);
+    vi.mocked(ask).mockResolvedValueOnce(true);
+    await act(async () => dropAllEnabled.click());
+    expect(gitStashClear).toHaveBeenCalledExactlyOnceWith(remoteCwd, [first]);
   });
 
   it("translates header menu, picker, and row context menu labels after switching to Turkish", async () => {

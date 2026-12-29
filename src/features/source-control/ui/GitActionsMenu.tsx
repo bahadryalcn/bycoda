@@ -45,6 +45,7 @@ import {
 } from "../../../platform/tauri/fs";
 import {
   GIT_ACTIONS,
+  GIT_STASH_CLEAR_SNAPSHOT,
   HOST_UPDATE_NOTICE,
   useRemoteSupports,
 } from "../../connections/public/remoteCapabilities";
@@ -179,6 +180,7 @@ export function GitActionsMenu({
   // Everything beyond Pull needs this computer or a host with `git.actions`.
   const [generating] = useGitPanelState(cwd, "generating");
   const supported = useRemoteSupports(cwd, GIT_ACTIONS);
+  const clearSnapshotSupported = useRemoteSupports(cwd, GIT_STASH_CLEAR_SNAPSHOT);
   const actions = supported === true;
   const { branches } = useProjectBranchesState(cwd, actions);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -305,6 +307,8 @@ export function GitActionsMenu({
         repositoryScope: onlyRepository === undefined ? undefined : { only: onlyRepository },
         operation,
         stashCount,
+        canClearStashes: clearSnapshotSupported === true,
+        clearStashesUnsupported: clearSnapshotSupported === false,
         tagCount,
         remoteCount,
         lookupFailed,
@@ -317,6 +321,7 @@ export function GitActionsMenu({
     branch,
     branches,
     busy,
+    clearSnapshotSupported,
     generating,
     index,
     lookupFailed,
@@ -754,6 +759,7 @@ export function GitActionsMenu({
             })(),
         );
       case "stash-drop-all": {
+        if (clearSnapshotSupported !== true) return;
         let entries: GitStashEntry[];
         try {
           entries = await withGitOperation(cwd, t("Loading Git options…"), () => gitStashList(cwd));

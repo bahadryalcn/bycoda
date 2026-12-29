@@ -66,6 +66,10 @@ export type GitMenuState = {
   /** Local branches other than the current one. */
   otherLocalBranchCount: number;
   stashCount: number;
+  /** Whether the host supports snapshot-verified stash clearing (`git.stash.clearSnapshot`). */
+  canClearStashes?: boolean;
+  /** True when the remote host definitely predates `git.stash.clearSnapshot`. */
+  clearStashesUnsupported?: boolean;
   tagCount: number;
   remoteCount: number;
   autoFetch: boolean;
@@ -286,10 +290,22 @@ export function gitActionsMenuItems(
         entry("stash-pop", t("Pop Stash…"), hasStash, { icon: menuIcon(Undo2) }),
         SEP,
         entry("stash-drop", t("Drop Stash…"), hasStash, { icon: menuIcon(Trash2) }),
-        entry("stash-drop-all", t("Drop All Stashes…"), hasStash, {
-          danger: true,
-          icon: menuIcon(Trash2),
-        }),
+        entry(
+          "stash-drop-all",
+          t("Drop All Stashes…"),
+          hasStash && state.canClearStashes !== false,
+          {
+            danger: true,
+            ...(state.clearStashesUnsupported
+              ? {
+                  description: t(
+                    "Update bycoda Host in Settings → Devices & sharing to use this on projects on another machine.",
+                  ),
+                }
+              : {}),
+            icon: menuIcon(Trash2),
+          },
+        ),
         SEP,
         entry("stash-view", t("View Stash…"), hasStash, { icon: menuIcon(Eye) }),
       ],
