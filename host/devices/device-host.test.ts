@@ -527,6 +527,12 @@ describe("device boundaries", () => {
       env: {},
       platform: "darwin",
     });
+    // A Mac runner may have a real Android SDK, whose commands would get the simulator answer below.
+    vi.spyOn(
+      host as unknown as { canDiscoverAndroidSdk: boolean },
+      "canDiscoverAndroidSdk",
+      "get",
+    ).mockReturnValue(false);
     Object.assign(host, { origin: "http://127.0.0.1:12345" });
     const status = vi.spyOn(host, "status").mockResolvedValue({
       running: true,

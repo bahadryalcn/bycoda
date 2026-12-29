@@ -25,12 +25,13 @@ const android: DeviceSummary = {
 
 function discoveryHost(env: NodeJS.ProcessEnv = {}) {
   const host = new DeviceHost("/unused-synthetic-device-cache", { platform: "darwin", env });
-  // A Mac runner may have an auto-detected Android SDK. Keep that optional
-  // source synthetic too, so fake timers never launch a real adb process.
+  // A Mac runner may have an auto-detected Android SDK. Turn that optional
+  // source off, so fake timers never launch a real adb process.
   vi.spyOn(
-    host as unknown as { listConnectedAndroid: () => Promise<DeviceSummary[]> },
-    "listConnectedAndroid",
-  ).mockResolvedValue([]);
+    host as unknown as { canDiscoverAndroidSdk: boolean },
+    "canDiscoverAndroidSdk",
+    "get",
+  ).mockReturnValue(false);
   return host;
 }
 

@@ -29,13 +29,14 @@ describe("Android SDK lookup", () => {
     expect(androidSdkRoot("darwin", env, files(adb(studio), adb(brew), emulator(brew)))).toBe(brew);
     expect(androidSdkRoot("darwin", env, files(adb(studio), adb(brew)))).toBe(studio);
 
-    const custom = join("D:/tools", "sdk");
+    // No drive letter: PATH separates folders with a colon where this may run.
+    const custom = join("/tools", "sdk");
     expect(
       androidSdkRoot(
         "win32",
         {
           LOCALAPPDATA: "C:/me",
-          Path: ["C:/x", `"${join(custom, "platform-tools")}"`].join(delimiter),
+          Path: ["/x", `"${join(custom, "platform-tools")}"`].join(delimiter),
         },
         files(adb(custom, ".exe")),
       ),
