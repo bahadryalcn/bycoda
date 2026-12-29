@@ -231,6 +231,36 @@ it("shows thrown remove and undo errors even while another delivery is waiting o
     );
     await act(async () => steerButtons[0]!.click());
     expect(container.querySelector('[role="alert"]')).toBeNull();
+
+    // Restored queue with an old waiting notice ("Host busy") on row A: clicking Send next and
+    // getting a different refusal (e.g. open edit) must show the new error, while a matching
+    // error stays deduplicated.
+    let sendNextError = "Finish editing the queued message first.";
+    await act(async () =>
+      root.render(
+        createElement(MessageQueue, {
+          sessionId,
+          status: "restored",
+          messages: [rowA, rowB],
+          canAttach: true,
+          onResume: () => {
+            throw new Error(sendNextError);
+          },
+        }),
+      ),
+    );
+    const sendNext = () =>
+      [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (node) => node.textContent === "Send next",
+      )!;
+    await act(async () => sendNext().click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "Finish editing the queued message first.",
+    );
+
+    sendNextError = "Host busy";
+    await act(async () => sendNext().click());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   } finally {
     await act(async () => clearDeliveryProgress(sessionId, waitingProgress));
   }

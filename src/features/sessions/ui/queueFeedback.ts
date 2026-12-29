@@ -30,14 +30,16 @@ export function activeQueueFeedback(
 
 /**
  * Suppresses an inline queue action error only when a visible delivery notice already reports the
- * same send failure for the same queued row. Unrelated deliveries (other rows, temporary accepted
- * status, or non-send actions like remove/undo/resume/takeover) never hide active action errors.
+ * same send failure text for the same send action and queued row. Different errors on the same row
+ * (e.g. an old waiting notice while `Send next` is refused for another reason), unrelated
+ * deliveries, or non-send actions never hide active action errors.
  */
 export function isDuplicateDeliveryFeedback(
   feedback: QueueFeedback | undefined,
   delivery: Pick<DeliveryProgress, "messageId" | "stage" | "detail" | "queueOnly"> | undefined,
   messages: readonly Pick<QueuedMessage, "id">[],
   deliveryNoticeVisible = true,
+  visibleDeliveryText?: string,
 ): boolean {
   if (!feedback?.error || !delivery) return false;
   if (delivery.stage !== "rejected" && delivery.stage !== "unknown" && delivery.stage !== "waiting")
@@ -47,5 +49,12 @@ export function isDuplicateDeliveryFeedback(
     feedback.actionId === delivery.messageId ||
     (feedback.actionId === "send-next" && messages[0]?.id === delivery.messageId);
   if (!sameRow) return false;
-  return messages.some((row) => row.id === delivery.messageId);
+  if (!messages.some((row) => row.id === delivery.messageId)) return false;
+  const feedbackText = feedback.text.trim();
+  if (!feedbackText) return false;
+  const visibleText = visibleDeliveryText?.trim();
+  const detailText = delivery.detail?.trim();
+  return (
+    (!!visibleText && visibleText === feedbackText) || (!!detailText && detailText === feedbackText)
+  );
 }

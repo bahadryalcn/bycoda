@@ -1,4 +1,5 @@
 import { catalogText } from "../model/catalogText";
+import { deliveryFailureSentence } from "../model/deliveryFailureText";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { flushSync } from "react-dom";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
@@ -181,6 +182,11 @@ export function MessageQueue({
     deliveryNoticeId,
     deliveryReviewRequest,
   );
+  const visibleDeliveryError = delivery?.detail
+    ? delivery.queueOnly || delivery.noticeOnly
+      ? catalogText(t, delivery.detail)
+      : deliveryFailureSentence(delivery.detail, t)
+    : undefined;
   const pendingDelivery = deliveryIsPending(delivery?.stage);
   const heldByOtherWindow = useSharedQueueLeaseHeld(sessionId ?? "");
   const holdReason = useQueueHoldReason(sessionId ?? "");
@@ -1035,6 +1041,7 @@ export function MessageQueue({
           delivery,
           messages,
           !deliveryNoticeDismissed,
+          visibleDeliveryError,
         ) ? (
           <InlineError inset="row">{activeFeedback.text}</InlineError>
         ) : null}

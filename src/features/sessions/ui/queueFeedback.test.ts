@@ -47,6 +47,29 @@ it("deduplicates only a visible delivery error for the matching send action and 
       rows,
     ),
   ).toBe(true);
+  // A different error on the same row (e.g. restored row with an old waiting notice, then Send
+  // next refused because of an open edit) must never be hidden.
+  expect(
+    isDuplicateDeliveryFeedback(
+      { error: true, actionId: "send-next", text: "Finish editing the queued message first." },
+      waitingA,
+      rows,
+    ),
+  ).toBe(false);
+  expect(
+    isDuplicateDeliveryFeedback(
+      { error: true, actionId: "row-a", text: "Finish editing the queued message first." },
+      waitingA,
+      rows,
+    ),
+  ).toBe(false);
+  expect(
+    isDuplicateDeliveryFeedback(
+      { error: true, actionId: "send-next", text: "Host busy" },
+      { messageId: "row-a", stage: "waiting" as const },
+      rows,
+    ),
+  ).toBe(false);
   expect(
     isDuplicateDeliveryFeedback(
       { error: true, actionId: "row-a", text: "Host busy" },
