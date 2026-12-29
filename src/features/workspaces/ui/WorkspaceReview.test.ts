@@ -16,15 +16,31 @@ vi.mock("../model/workspaceClient", () => ({
 vi.mock("../../source-control/ui/CommitDiff", () => ({
   CommitDiff: ({ sha }: { sha: string }) => createElement("div", { "data-sha": sha }),
 }));
-vi.mock("../../../shared/ui/Modal", () => ({
-  Modal: ({ title, children, footer }: { title: string; children: ReactNode; footer: ReactNode }) =>
-    createElement("div", { role: "dialog", "aria-label": title }, children, footer),
-  ModalActions: ({ children }: { children: ReactNode }) => createElement("div", null, children),
-}));
-vi.mock("../../../shared/i18n", () => {
+const modalMode = vi.hoisted(() => ({ real: false }));
+vi.mock("../../../shared/ui/Modal", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../shared/ui/Modal")>();
+  return {
+    ...actual,
+    Modal: (props: React.ComponentProps<typeof actual.Modal>) =>
+      modalMode.real
+        ? createElement(actual.Modal, props)
+        : createElement(
+            "div",
+            { role: "dialog", "aria-label": props.title },
+            props.children,
+            props.footer,
+          ),
+    ModalActions: ({ children }: { children: ReactNode }) =>
+      modalMode.real
+        ? createElement(actual.ModalActions, null, children)
+        : createElement("div", null, children),
+  };
+});
+vi.mock("../../../shared/i18n", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../shared/i18n")>();
   const t = (text: string, params?: Record<string, string>) =>
     text.replace(/\{(\w+)\}/g, (_, key: string) => params?.[key] ?? key);
-  return { t, useT: () => t };
+  return { ...actual, t, useT: () => t };
 });
 const workspace: ManagedWorkspace = {
   id: "owned",
@@ -122,6 +138,69 @@ it("merges only the reviewed SHA plan and prevents duplicate owner approval", as
   });
   await act(async () => finish());
   expect(container.textContent).toContain("Merged into main.");
+});
+
+it("disables modal close controls and explains disabled footer Close while pending, then re-enables on failure", async () => {
+  let failMerge!: (reason: Error) => void;
+  vi.mocked(workspaceRequest).mockImplementation(async (method) => {
+    if (method === "workspaces.get") return workspace as never;
+    if (method === "workspaces.delivery.review") return plan as never;
+    if (method === "workspaces.delivery.merge")
+      return new Promise((_, reject) => {
+        failMerge = reject;
+      });
+    throw new Error(method);
+  });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const onClose = vi.fn();
+  modalMode.real = true;
+  try {
+    await act(async () => {
+      root.render(
+        createElement(WorkspaceReview, { workspace, context: { cwd: "/repo" }, onClose }),
+      );
+    });
+    const headerClose = () =>
+      document.querySelector<HTMLButtonElement>('header button[aria-label="Close"]')!;
+    const footerClose = () =>
+      [...document.querySelectorAll<HTMLButtonElement>("footer button")].find(
+        (node) => node.textContent?.trim() === "Close",
+      )!;
+    const mergeButton = () =>
+      [...document.querySelectorAll<HTMLButtonElement>("footer button")].find(
+        (node) => node.textContent?.trim() === "Merge into main",
+      )!;
+    const backdrop = () => document.querySelector<HTMLElement>("[data-modal-layer]")!;
+
+    expect(headerClose().disabled).toBe(false);
+    await act(async () => mergeButton().click());
+
+    expect(headerClose().disabled).toBe(true);
+    expect(footerClose().getAttribute("aria-disabled")).toBe("true");
+    await act(async () => {
+      headerClose().click();
+      backdrop().dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => failMerge(new Error("Merge conflict")));
+    expect(headerClose().disabled).toBe(false);
+    expect(footerClose().getAttribute("aria-disabled")).toBeNull();
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(onClose).toHaveBeenCalledOnce();
+  } finally {
+    modalMode.real = false;
+  }
 });
 
 it("blocks overlapping target paths and expired approval plans", async () => {
