@@ -2307,6 +2307,7 @@
   "That combination is not a valid shortcut": "वह संयोजन मान्य शॉर्टकट नहीं है",
   "{p0} needs a number key from 1 to 8": "{p0} के लिए 1 से 8 तक की संख्या कुंजी चाहिए",
   "Already used by {p0}": "{p0} द्वारा पहले से उपयोग में",
+  "Already used by “{p0}” in this project.": "इस प्रोजेक्ट में “{p0}” द्वारा पहले से उपयोग में है।",
   "Conversation": "बातचीत",
   "Models": "मॉडल",
   "Privacy": "गोपनीयता",

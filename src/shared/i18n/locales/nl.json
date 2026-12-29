@@ -31,6 +31,7 @@
   "That combination is not a valid shortcut": "Die combinatie is geen geldige sneltoets",
   "{p0} needs a number key from 1 to 8": "{p0} heeft een cijfertoets van 1 tot en met 8 nodig",
   "Already used by {p0}": "Al in gebruik door {p0}",
+  "Already used by “{p0}” in this project.": "Al in gebruik door “{p0}” in dit project.",
   "This shortcut needs Command or Control as a global hotkey": "Deze sneltoets heeft Command of Control nodig als globale sneltoets",
   "{p0} day": "{p0} dag",
   "{p0} day with {p1}": "{p0} dag met {p1}",

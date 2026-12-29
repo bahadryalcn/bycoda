@@ -1486,6 +1486,7 @@
   "That combination is not a valid shortcut": "Tổ hợp đó không phải phím tắt hợp lệ",
   "{p0} needs a number key from 1 to 8": "{p0} cần một phím số từ 1 đến 8",
   "Already used by {p0}": "Đã được {p0} dùng",
+  "Already used by “{p0}” in this project.": "Đã được “{p0}” dùng trong dự án này.",
   "This shortcut needs Command or Control as a global hotkey": "Phím tắt này cần Command hoặc Control để làm phím nóng toàn cục",
   "{p0} day": "{p0} ngày",
   "{p0} day with {p1}": "{p0} ngày có {p1}",

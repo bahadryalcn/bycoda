@@ -31,6 +31,7 @@
   "That combination is not a valid shortcut": "Ця комбінація не є дійсним скороченням",
   "{p0} needs a number key from 1 to 8": "Для {p0} потрібна цифрова клавіша від 1 до 8",
   "Already used by {p0}": "Уже використовується: {p0}",
+  "Already used by “{p0}” in this project.": "Уже використовується дією «{p0}» у цьому проєкті.",
   "This shortcut needs Command or Control as a global hotkey": "Для глобальної гарячої клавіші потрібна клавіша Command або Control",
   "{p0} day": "{p0} день",
   "{p0} day with {p1}": "{p0} день із {p1}",

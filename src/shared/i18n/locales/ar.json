@@ -6180,6 +6180,7 @@
   "That combination is not a valid shortcut": "هذا التركيب ليس اختصارًا صالحًا",
   "{p0} needs a number key from 1 to 8": "يتطلب {p0} مفتاح رقم من 1 إلى 8",
   "Already used by {p0}": "مستخدم بالفعل في {p0}",
+  "Already used by “{p0}” in this project.": "مستخدم بالفعل في «{p0}» داخل هذا المشروع.",
   "Default terminal profile": "ملف تعريف الطرفية الافتراضي",
   "Add result to chat when finished": "إضافة النتيجة إلى المحادثة عند الانتهاء",
   "Default shell": "الصدفة الافتراضية",

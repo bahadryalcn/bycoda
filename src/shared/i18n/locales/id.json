@@ -2777,6 +2777,7 @@
   "That combination is not a valid shortcut": "Kombinasi tersebut bukan pintasan yang valid",
   "{p0} needs a number key from 1 to 8": "{p0} memerlukan tombol angka dari 1 sampai 8",
   "Already used by {p0}": "Sudah digunakan oleh {p0}",
+  "Already used by “{p0}” in this project.": "Sudah digunakan oleh “{p0}” di proyek ini.",
   "This shortcut needs Command or Control as a global hotkey": "Pintasan ini memerlukan Command atau Control sebagai tombol pintas global",
   "Split Right": "Bagi ke Kanan",
   "Split Down": "Bagi ke Bawah",

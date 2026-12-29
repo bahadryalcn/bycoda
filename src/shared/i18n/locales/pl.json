@@ -31,6 +31,7 @@
   "That combination is not a valid shortcut": "Ta kombinacja nie jest prawidłowym skrótem",
   "{p0} needs a number key from 1 to 8": "{p0} wymaga klawisza z cyfrą od 1 do 8",
   "Already used by {p0}": "Już używane przez {p0}",
+  "Already used by “{p0}” in this project.": "Już używane przez „{p0}” w tym projekcie.",
   "This shortcut needs Command or Control as a global hotkey": "Ten skrót jako globalny klawisz wymaga Command lub Control",
   "{p0} day": "{p0} dzień",
   "{p0} day with {p1}": "{p0} dzień z {p1}",

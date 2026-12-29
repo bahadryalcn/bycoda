@@ -31,6 +31,7 @@
   "That combination is not a valid shortcut": "該組合不是有效的快捷鍵",
   "{p0} needs a number key from 1 to 8": "{p0} 需要 1 到 8 的數字鍵",
   "Already used by {p0}": "已被 {p0} 使用",
+  "Already used by “{p0}” in this project.": "此專案中的「{p0}」已使用此快捷鍵。",
   "This shortcut needs Command or Control as a global hotkey": "此快捷鍵作為全域性熱鍵需要包含 Command 或 Control",
   "{p0} day": "{p0} 天",
   "{p0} day with {p1}": "{p0} 天有{p1}",

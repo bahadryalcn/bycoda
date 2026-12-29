@@ -2457,6 +2457,7 @@
   "That combination is not a valid shortcut": "유효한 단축키 조합이 아닙니다",
   "{p0} needs a number key from 1 to 8": "{p0}에는 1부터 8까지의 숫자 키가 필요합니다",
   "Already used by {p0}": "{p0}에서 이미 사용 중입니다",
+  "Already used by “{p0}” in this project.": "이 프로젝트의 “{p0}”에서 이미 사용 중입니다.",
   "Conversation": "대화",
   "Models": "모델",
   "Privacy": "개인정보 보호",

@@ -1488,6 +1488,7 @@
   "That combination is not a valid shortcut": "Questa combinazione non è una scorciatoia valida",
   "{p0} needs a number key from 1 to 8": "{p0} richiede un tasto numerico da 1 a 8",
   "Already used by {p0}": "Già usata da {p0}",
+  "Already used by “{p0}” in this project.": "Già usata da «{p0}» in questo progetto.",
   "This shortcut needs Command or Control as a global hotkey": "Come scorciatoia globale serve Comando o Control",
   "{p0} day": "{p0} giorno",
   "{p0} day with {p1}": "{p0} giorno con {p1}",
