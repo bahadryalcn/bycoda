@@ -370,7 +370,7 @@ describe("ByPilot Linux input", () => {
     await expect(
       linux.pointerAction(
         { target: "screen", action: "paste", text: "hello" },
-        { signal: controller.signal, confirm: () => true },
+        { signal: controller.signal, authorize: async () => true },
       ),
     ).rejects.toThrow();
     const restore = seen.at(-1);
