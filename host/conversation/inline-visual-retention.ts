@@ -127,6 +127,16 @@ function runDbRead<T>(db: SqliteLike, work: () => Promise<T>): Promise<T> {
   return work();
 }
 
+function allCandidatesFound(
+  candidates: ReadonlySet<string>,
+  referenced: ReadonlySet<string>,
+): boolean {
+  for (const id of candidates) {
+    if (!referenced.has(id)) return false;
+  }
+  return true;
+}
+
 /**
  * Scans reference-bearing SQLite tables in bounded `rowid` pages inside `db.readScope`
  * (outside the writer queue), retaining only matched visual IDs in memory.
@@ -141,14 +151,14 @@ async function collectDbReferencesPaged(
     onDbPage?: (table: string, page: number) => Promise<void> | void;
   },
 ): Promise<boolean> {
-  if (candidates.size === 0 || referenced.size >= candidates.size) return true;
+  if (allCandidatesFound(candidates, referenced)) return true;
   const tables = await runDbRead(db, () =>
     db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all(),
   );
   const existing = new Set(tables.map((row) => String(row.name)));
   for (const { table, column } of DB_REFERENCE_TABLES) {
     if (options.stopped()) return false;
-    if (referenced.size >= candidates.size) return true;
+    if (allCandidatesFound(candidates, referenced)) return true;
     if (!existing.has(table)) continue;
     let afterRowId = 0;
     let page = 0;
@@ -173,7 +183,7 @@ async function collectDbReferencesPaged(
       if (options.onDbPage) {
         await options.onDbPage(table, page);
       }
-      if (referenced.size >= candidates.size) return true;
+      if (allCandidatesFound(candidates, referenced)) return true;
       if (rows.length < options.pageSize) break;
     }
   }
@@ -191,7 +201,7 @@ async function collectExportReferences(
   referenced: Set<string>,
   stopped: () => boolean,
 ): Promise<boolean> {
-  if (candidates.size === 0 || referenced.size >= candidates.size) return true;
+  if (allCandidatesFound(candidates, referenced)) return true;
   const targets: readonly { dir: string; skipManifest: boolean }[] = [
     { dir: join(dataDir, "handoff-history", "exports"), skipManifest: false },
     { dir: join(dataDir, "handoff-history", "blobs"), skipManifest: false },
@@ -199,7 +209,7 @@ async function collectExportReferences(
   ];
   for (const { dir, skipManifest } of targets) {
     if (stopped()) return false;
-    if (referenced.size >= candidates.size) return true;
+    if (allCandidatesFound(candidates, referenced)) return true;
     const entries = await readdir(dir, { withFileTypes: true }).catch(
       (error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT") return null;
@@ -213,7 +223,7 @@ async function collectExportReferences(
       if (skipManifest && entry.name.endsWith(".manifest.json")) continue;
       const text = await readFile(join(dir, entry.name), "utf8");
       collectCandidateIdsFromText(text, candidates, referenced);
-      if (referenced.size >= candidates.size) return true;
+      if (allCandidatesFound(candidates, referenced)) return true;
     }
   }
   return true;
@@ -467,8 +477,9 @@ export async function sweepOrphanInlineVisuals(
     verifiedMutationVersion = store.db.dataMutationVersion;
     const remainingIds = new Set(batch.filter((item) => !referenced.has(item.id)).map((c) => c.id));
     if (remainingIds.size > 0) {
-      const verifyPass = await scanReferences(remainingIds, referenced);
-      collectPendingReferences(store, remainingIds, referenced);
+      const verifiedReferenced = new Set<string>();
+      const verifyPass = await scanReferences(remainingIds, verifiedReferenced);
+      collectPendingReferences(store, remainingIds, verifiedReferenced);
       if (verifyPass !== "ok" || store.db.dataMutationVersion !== verifiedMutationVersion) {
         return {
           scanned,
@@ -477,6 +488,7 @@ export async function sweepOrphanInlineVisuals(
           skipped: true,
         };
       }
+      for (const id of verifiedReferenced) referenced.add(id);
     }
   }
 

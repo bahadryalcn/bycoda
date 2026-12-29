@@ -414,3 +414,63 @@ it("runs paged readScope scans outside the write queue so concurrent saves are n
     await hostStore.close();
   }
 });
+
+it("uses a fresh reference set during verification so an already-referenced visual A never hides a mid-sweep reference to B (#2208)", async () => {
+  const dataDir = store(["already-ref-a", "mid-sweep-ref-b"]);
+  const hostStore = new HostStore(join(dataDir, "host.db"));
+  try {
+    const project = await hostStore.addProject("/tmp/verify-proj", "verify-proj");
+    const makeHostSession = (
+      sessionId: string,
+      blocks: unknown[] = [],
+      revision = 0,
+    ): HostSession =>
+      ({
+        projectId: project.id,
+        status: "idle",
+        revision,
+        updatedAt: Date.now(),
+        session: {
+          id: sessionId,
+          cwd: project.cwd,
+          title: sessionId,
+          harness: "claude",
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          blocks,
+        },
+      }) as unknown as HostSession;
+
+    // s1 starts empty (page 1); s2 already references A (page 2).
+    await hostStore.save(makeHostSession("s1"), {});
+    await hostStore.save(
+      makeHostSession("s2", [{ id: "ba", role: "tool", text: "", ...ref("already-ref-a") }]),
+      {},
+    );
+
+    let added = false;
+    const result = await sweepOrphanInlineVisuals(hostStore, dataDir, {
+      pageSize: 1,
+      onDbPage: async (table, page) => {
+        if (!added && table === "sessions" && page === 1) {
+          added = true;
+          // After page 1 (s1) is scanned, update s1 to reference B.
+          await hostStore.save(
+            makeHostSession(
+              "s1",
+              [{ id: "bb", role: "tool", text: "", ...ref("mid-sweep-ref-b") }],
+              1,
+            ),
+            {},
+          );
+        }
+      },
+    });
+
+    expect(result.removed).toEqual([]);
+    expect(exists(dataDir, "already-ref-a")).toBe(true);
+    expect(exists(dataDir, "mid-sweep-ref-b")).toBe(true);
+  } finally {
+    await hostStore.close();
+  }
+});
