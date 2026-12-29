@@ -110,6 +110,18 @@ it("translates known Host job and action errors into Turkish before opening Deta
       expect(container.textContent).not.toContain(english);
     }
 
+    // The GGUF installer names the failed step: translated headline, specifics behind Details.
+    for (const suffix of [
+      "(npm install timed out).",
+      "(npm install failed with exit code 1): npm error code ENOTFOUND",
+    ]) {
+      const english = "Could not install the local GGUF dictation runtime";
+      await renderWithStatus(`${english} ${suffix}`);
+      expect(container.textContent).toContain(t(`${english}.`));
+      expect(container.textContent).not.toContain(english);
+      expect(container.textContent).toContain(t("Details"));
+    }
+
     // Dynamic/unknown Host detail stays behind Details with the generic Turkish headline.
     await renderWithStatus("Could not download the model (HTTP 503).");
     expect(container.textContent).toContain(t("Model action failed."));

@@ -471,7 +471,7 @@ describe("encrypted mobile LAN access", () => {
     const status = await access.status();
     expect(status).toMatchObject({
       state: "unavailable",
-      reason: "The saved mobile port is in use. Free it and retry.",
+      reason: "The saved mobile port (43210) is in use. Free port 43210 and retry.",
     });
     expect(status.endpoint).toBeUndefined();
     expect(JSON.parse(await readFile(file, "utf8")).port).toBe(43210);

@@ -102,8 +102,18 @@ export function isVoiceEngineSentence(text: string): boolean {
   return engineSentences().some(([, translated]) => translated === text);
 }
 
+/** The Host appends the failed step, and sometimes the installer's output, to this sentence. */
+const GGUF_INSTALL_FAILURE = "Could not install the local GGUF dictation runtime (";
+
+/** Whether a known message carries specifics its translation leaves out, so Details must show it. */
+export function localModelMessageHasDetail(message: string): boolean {
+  return message.startsWith(GGUF_INSTALL_FAILURE);
+}
+
 /** The local model manager's own sentences, translated; undefined for anything else (raw Host text). */
 export function knownLocalModelMessage(message: string): string | undefined {
+  if (message.startsWith(GGUF_INSTALL_FAILURE))
+    return t("Could not install the local GGUF dictation runtime.");
   switch (message) {
     case "Invalid local transcription model.":
       return t("Invalid local transcription model.");
