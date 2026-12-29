@@ -265,9 +265,18 @@ export async function sendDiagnosticReport(
     const base = await deps.destination?.();
     if (!base) return "not-configured";
     const { content, ...metadata } = body;
+    const crashOrigin =
+      request.trigger === "crash"
+        ? request.crash
+          ? ("app" as const)
+          : request.hostCrash
+            ? ("host" as const)
+            : ("app" as const)
+        : undefined;
     const sent = await deps.review(
       {
         kind: "diagnostics",
+        ...(crashOrigin ? { crashOrigin } : {}),
         destination:
           base.replace(/\/+$/, "") +
           (identity.signedIn ? "/v1/diagnostics/reports" : "/v1/diagnostics/reports/anonymous"),

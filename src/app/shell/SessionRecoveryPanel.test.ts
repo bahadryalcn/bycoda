@@ -20,23 +20,22 @@ vi.mock("../../features/sessions/data/sessionStore", async (original) => ({
   getSession: vi.fn().mockResolvedValue(null),
 }));
 
-vi.mock("../../shared/ui/Modal", () => ({
-  Modal: ({
-    children,
-    title,
-    onClose,
-  }: {
-    children: React.ReactNode;
-    title: string;
-    onClose: () => void;
-  }) =>
-    createElement(
-      "div",
-      { role: "dialog", "aria-label": title },
-      children,
-      createElement("button", { onClick: onClose }, "Close"),
-    ),
-}));
+const modalMode = vi.hoisted(() => ({ real: false }));
+vi.mock("../../shared/ui/Modal", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../shared/ui/Modal")>();
+  return {
+    ...actual,
+    Modal: (props: React.ComponentProps<typeof actual.Modal>) =>
+      modalMode.real
+        ? createElement(actual.Modal, props)
+        : createElement(
+            "div",
+            { role: "dialog", "aria-label": props.title },
+            props.children,
+            createElement("button", { onClick: props.onClose }, "Close"),
+          ),
+  };
+});
 const locked = vi.hoisted(() => new Set<string>());
 vi.mock("../../features/group-lock/hooks/useGroupLock", () => ({
   useVisibleProjects: (items: { cwd: string }[]) => items.filter((item) => !locked.has(item.cwd)),
@@ -191,6 +190,54 @@ describe("session recovery navigation", () => {
     expect(onClose).not.toHaveBeenCalled();
     await act(async () => finish());
     expect(onClose).toHaveBeenCalledOnce();
+  });
+  it("disables the header close button and blocks Escape and backdrop while opening, then re-enables on failure", async () => {
+    let failOpen!: (reason: Error) => void;
+    onOpen.mockReturnValueOnce(
+      new Promise<void>((_, reject) => {
+        failOpen = reject;
+      }),
+    );
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    modalMode.real = true;
+    try {
+      render();
+      const headerClose = () =>
+        document.querySelector<HTMLButtonElement>('header button[aria-label="Close"]')!;
+      const openButton = () =>
+        [...document.querySelectorAll<HTMLButtonElement>("button")].find((item) =>
+          item.textContent?.startsWith("Open sessions"),
+        )!;
+      const backdrop = () => document.querySelector<HTMLElement>("[data-modal-layer]")!;
+
+      expect(headerClose().disabled).toBe(false);
+      await act(async () => openButton().click());
+
+      expect(headerClose().disabled).toBe(true);
+      await act(async () => {
+        headerClose().click();
+        backdrop().dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      });
+      expect(onClose).not.toHaveBeenCalled();
+
+      await act(async () => failOpen(new Error("Host busy")));
+      expect(headerClose().disabled).toBe(false);
+      await act(async () => {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      });
+      expect(onClose).toHaveBeenCalledOnce();
+    } finally {
+      modalMode.real = false;
+      vi.unstubAllGlobals();
+    }
   });
   it("removes selected entries without opening or deleting conversations", async () => {
     act(() => container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());

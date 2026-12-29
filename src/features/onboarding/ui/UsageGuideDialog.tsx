@@ -4,7 +4,7 @@ import { LiveText } from "../../../shared/ui/LiveText";
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ACTIONS, EVENTS, Joyride, STATUS, type EventData, type Step } from "react-joyride";
 import { t, useLocale } from "../../../shared/i18n";
-import { useOverlay } from "../../../shared/ui/overlay";
+import { OverlayParent, useOverlay } from "../../../shared/ui/overlay";
 import { Button } from "../../../shared/ui/Button";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { MessageSquare, Check } from "../../../shared/ui/icons";
@@ -73,8 +73,9 @@ export default function UsageGuideDialog({
     }
     close();
   };
-  const overlayRoot = useRef<HTMLElement | null>(document.body);
-  useOverlay(overlayRoot, false, () => close());
+  const overlayRoot = useRef<HTMLDivElement | null>(null);
+  const [portalElement, setPortalElement] = useState<HTMLDivElement | null>(null);
+  const overlayId = useOverlay(overlayRoot, false, () => close());
   const last = steps.length - 1;
   useTourArrowKeys(
     () => setStep(Math.max(0, step - 1)),
@@ -85,108 +86,120 @@ export default function UsageGuideDialog({
   );
   // Workspace controls can mount in the same commit as the guide. Resolve the
   // first spotlight only after those DOM nodes exist, before the browser paints.
-  useLayoutEffect(() => setReady(true), []);
-  if (!ready) return <div data-usage-guide-running="true" />;
-  const tourSteps: Step[] = steps.map((current) => {
-    const target = findUsageGuideTarget(current.targets);
-    const help =
-      !target && current.need
-        ? guideMissingHelp(current.need, { cwd: projectCwd, notesEnabled })
-        : null;
-    return {
-      target: target ?? document.body,
-      placement: target ? "auto" : "center",
-      title: current.title,
-      // A new attempt number makes the targets resolve again after a fix or a recheck.
-      data: { attempt: recheck },
-      content: (
-        <Text
-          as="section"
-          size="body"
-          tone="inherit"
-          weight="regular"
-          leading="inherit"
-          className="usage-guide-content"
-          data-usage-guide-tooltip
-          aria-label={t("Usage guide")}
-        >
-          <Text
-            as="p"
-            size="inherit"
-            tone="secondary"
-            id="usage-guide-description"
-            className="usage-guide-description"
-          >
-            {current.description}
-          </Text>
-          {help ? (
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- marks the tour ready and binds Joyride's portal to the mounted tour root
+  useLayoutEffect(() => {
+    setPortalElement(overlayRoot.current);
+    setReady(true);
+  }, []);
+  const tourSteps: Step[] = !ready
+    ? []
+    : steps.map((current) => {
+        const target = findUsageGuideTarget(current.targets);
+        const help =
+          !target && current.need
+            ? guideMissingHelp(current.need, { cwd: projectCwd, notesEnabled })
+            : null;
+        return {
+          target: target ?? document.body,
+          placement: target ? "auto" : "center",
+          title: current.title,
+          // A new attempt number makes the targets resolve again after a fix or a recheck.
+          data: { attempt: recheck },
+          content: (
             <Text
-              as="div"
-              size="caption"
-              tone="secondary"
+              as="section"
+              size="body"
+              tone="inherit"
+              weight="regular"
               leading="inherit"
-              className="usage-guide-missing"
+              className="usage-guide-content"
+              data-usage-guide-tooltip
+              aria-label={t("Usage guide")}
             >
-              <p>
-                <LiveText text={help.reason} />
-              </p>
-              <div className="usage-guide-missing-actions">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    if (LEAVES_TOUR.has(help.action)) {
-                      close("action");
-                      runGuideAction(help.action);
-                      return;
-                    }
-                    runGuideAction(help.action);
-                    window.setTimeout(() => setRecheck((value) => value + 1), 400);
-                  }}
+              <Text
+                as="p"
+                size="inherit"
+                tone="secondary"
+                id="usage-guide-description"
+                className="usage-guide-description"
+              >
+                {current.description}
+              </Text>
+              {help ? (
+                <Text
+                  as="div"
+                  size="caption"
+                  tone="secondary"
+                  leading="inherit"
+                  className="usage-guide-missing"
                 >
-                  {help.label}
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => setRecheck((value) => value + 1)}>
-                  {t("Check again")}
-                </Button>
-              </div>
-            </Text>
-          ) : null}
-          {current.example ? (
-            <blockquote
-              {...surfaceAttributes({ variant: "inset", radius: "control" }, "usage-guide-example")}
-            >
-              <MessageSquare className="icon-md" tone="muted" aria-hidden="true" />
-              <p>{current.example}</p>
-            </blockquote>
-          ) : null}
-          {current.tips.length > 0 ? (
-            <ul className="usage-guide-tips">
-              {current.tips.map((tip) => (
-                <Text as="li" key={tip} size="inherit" tone="secondary">
-                  <Check className="icon-md" tone="muted" aria-hidden="true" />
-                  <span>{tip}</span>
+                  <p>
+                    <LiveText text={help.reason} />
+                  </p>
+                  <div className="usage-guide-missing-actions">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        if (LEAVES_TOUR.has(help.action)) {
+                          close("action");
+                          runGuideAction(help.action);
+                          return;
+                        }
+                        runGuideAction(help.action);
+                        window.setTimeout(() => setRecheck((value) => value + 1), 400);
+                      }}
+                    >
+                      {help.label}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setRecheck((value) => value + 1)}
+                    >
+                      {t("Check again")}
+                    </Button>
+                  </div>
                 </Text>
-              ))}
-            </ul>
-          ) : null}
-          {current.shortcuts.length > 0 ? (
-            <div
-              {...surfaceAttributes(
-                { frame: "pane", edge: "block-start" },
-                "usage-guide-shortcut-section",
-              )}
-            >
-              <SectionLabel as="h3" className="usage-guide-shortcut-title">
-                {t("Shortcuts")}
-              </SectionLabel>
-              <GuideShortcuts items={current.shortcuts} />
-            </div>
-          ) : null}
-        </Text>
-      ),
-    };
-  });
+              ) : null}
+              {current.example ? (
+                <blockquote
+                  {...surfaceAttributes(
+                    { variant: "inset", radius: "control" },
+                    "usage-guide-example",
+                  )}
+                >
+                  <MessageSquare className="icon-md" tone="muted" aria-hidden="true" />
+                  <p>{current.example}</p>
+                </blockquote>
+              ) : null}
+              {current.tips.length > 0 ? (
+                <ul className="usage-guide-tips">
+                  {current.tips.map((tip) => (
+                    <Text as="li" key={tip} size="inherit" tone="secondary">
+                      <Check className="icon-md" tone="muted" aria-hidden="true" />
+                      <span>{tip}</span>
+                    </Text>
+                  ))}
+                </ul>
+              ) : null}
+              {current.shortcuts.length > 0 ? (
+                <div
+                  {...surfaceAttributes(
+                    { frame: "pane", edge: "block-start" },
+                    "usage-guide-shortcut-section",
+                  )}
+                >
+                  <SectionLabel as="h3" className="usage-guide-shortcut-title">
+                    {t("Shortcuts")}
+                  </SectionLabel>
+                  <GuideShortcuts items={current.shortcuts} />
+                </div>
+              ) : null}
+            </Text>
+          ),
+        };
+      });
   const onEvent = (event: EventData) => {
     if (event.status === STATUS.FINISHED) {
       finish();
@@ -207,18 +220,23 @@ export default function UsageGuideDialog({
   };
 
   return (
-    <div data-usage-guide-running="true">
-      <Joyride
-        run
-        continuous
-        stepIndex={step}
-        steps={tourSteps}
-        onEvent={onEvent}
-        tooltipComponent={UsageGuideTooltip}
-        floatingOptions={TOUR_FLOATING}
-        options={COMPACT_TOUR_OPTIONS}
-        locale={tourLocale()}
-      />
+    <div ref={overlayRoot} data-usage-guide-running="true">
+      {ready && portalElement ? (
+        <OverlayParent.Provider value={overlayId}>
+          <Joyride
+            run
+            continuous
+            stepIndex={step}
+            steps={tourSteps}
+            portalElement={portalElement}
+            onEvent={onEvent}
+            tooltipComponent={UsageGuideTooltip}
+            floatingOptions={TOUR_FLOATING}
+            options={COMPACT_TOUR_OPTIONS}
+            locale={tourLocale()}
+          />
+        </OverlayParent.Provider>
+      ) : null}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { Text } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 import { X } from "../../../shared/ui/icons";
 import { LiveText } from "../../../shared/ui/LiveText";
 import type { TooltipRenderProps } from "react-joyride";
@@ -30,6 +30,9 @@ const MASCOT: Record<TourMascotPose, string> = {
  * tours). Joyride owns positioning, focus management and tour actions; Arc owns the controls.
  * One short step: progress, title, a sentence, an optional Try it (in `content`), Skip/Back/Next.
  */
+const TABBABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), area[href], [tabindex]:not([tabindex="-1"]), [contenteditable]';
+
 export function UsageGuideTooltip({
   backProps,
   closeProps,
@@ -42,14 +45,33 @@ export function UsageGuideTooltip({
   tooltipProps,
 }: TooltipRenderProps) {
   const card = useRef<HTMLElement>(null);
-  // Joyride traps focus in the card and lands on the primary action when it opens. A Try it
-  // button disappears with its step, so focus is put back on the main action for the next card.
+  // Focus lands on the primary action when a card opens or advances (a Try it button disappears
+  // with its step). Tab wraps inside the card here while `overlay.ts` owns focus restoration.
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Moves DOM focus to the new card's primary action after the step changes.
   useEffect(() => {
     const root = card.current;
     if (!root || root.contains(document.activeElement)) return;
     root.querySelector<HTMLElement>('[data-action="primary"]')?.focus({ preventScroll: true });
   }, [index]);
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "Tab") return;
+    const root = card.current;
+    if (!root) return;
+    const controls = [...root.querySelectorAll<HTMLElement>(TABBABLE_SELECTOR)];
+    if (!controls.length) return;
+    const current = document.activeElement
+      ? controls.indexOf(document.activeElement as HTMLElement)
+      : -1;
+    const next = event.shiftKey
+      ? current <= 0
+        ? controls.length - 1
+        : current - 1
+      : current < 0 || current + 1 >= controls.length
+        ? 0
+        : current + 1;
+    event.preventDefault();
+    controls[next]?.focus({ preventScroll: true });
+  };
   return (
     <Text
       as="section"
@@ -57,6 +79,7 @@ export function UsageGuideTooltip({
       tone="primary"
       leading="normal"
       {...tooltipProps}
+      onKeyDown={handleKeyDown}
       ref={card}
       {...surfaceAttributes(
         { variant: "floating", frame: "card", radius: "panel" },

@@ -99,7 +99,9 @@ export function WorkspaceReview({
   const [message, setMessage] = useState<{ text: string; tone: "success" | "warning" } | null>(
     null,
   );
-  const [capabilities, setCapabilities] = useState<string[]>([]);
+  const [capabilityState, setCapabilityState] = useState<
+    { status: "loading" } | { status: "ready"; values: string[] } | { status: "failed" }
+  >({ status: "loading" });
   const [publication, setPublication] = useState<PublicationDraft>(
     () =>
       savedPublication<PublicationDraft>(workspace, "draft") ?? {
@@ -151,13 +153,16 @@ export function WorkspaceReview({
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- reads Host publication capabilities for the active workspace context on mount/context change
   useEffect(() => {
     let live = true;
+    setCapabilityState({ status: "loading" });
     void getWorkspaceCapabilities(context)
-      .then((value) => {
-        if (live) setCapabilities(value);
+      .then((values) => {
+        if (live) setCapabilityState({ status: "ready", values });
       })
       .catch((reason) => {
+        if (!live) return;
+        setCapabilityState({ status: "failed" });
         const message = presentRemoteError(reason);
-        if (live && message)
+        if (message)
           setError({
             title: t("Couldn’t check workspace capabilities"),
             error: describeRemoteError(reason),
@@ -407,16 +412,37 @@ export function WorkspaceReview({
     context.cwd && parseRemotePath(context.cwd)
       ? remotePath(workspace.environmentId, workspace.path)
       : workspace.path;
+  const canPublishPr =
+    capabilityState.status === "ready" &&
+    capabilityState.values.includes("workspaces.pr-publication.v1");
+  const createPrDisabledReason =
+    capabilityState.status === "loading"
+      ? t("Checking workspace capabilities…")
+      : capabilityState.status === "failed"
+        ? t("Couldn’t check workspace capabilities")
+        : !canPublishPr
+          ? t("Update bycoda Host to review and deliver workspace changes.")
+          : pending
+            ? t("Wait for the current operation to finish")
+            : undefined;
   return (
     <Modal
       title={mode === "publish" ? t("Create PR") : t("Review changes")}
       size="lg"
+      closeDisabled={!!pending}
       onClose={() => {
         if (!lock.current) onClose();
       }}
       footer={
         <ModalActions>
-          <Button variant="secondary" disabled={!!pending} onClick={onClose}>
+          <Button
+            variant="secondary"
+            disabled={!!pending}
+            disabledReason={pending ? t("Wait for the current operation to finish") : undefined}
+            onClick={() => {
+              if (!lock.current) onClose();
+            }}
+          >
             {t("Close")}
           </Button>
           {attempted ? (
@@ -504,12 +530,8 @@ export function WorkspaceReview({
           {mode === "merge" && (
             <Button
               variant="secondary"
-              disabled={!!pending || !capabilities.includes("workspaces.pr-publication.v1")}
-              disabledReason={
-                capabilities.includes("workspaces.pr-publication.v1")
-                  ? undefined
-                  : t("Update bycoda Host to review and deliver workspace changes.")
-              }
+              disabled={!!pending || !canPublishPr}
+              disabledReason={createPrDisabledReason}
               onClick={() => {
                 setMode("publish");
                 clearPlan();

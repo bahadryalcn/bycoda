@@ -94,8 +94,11 @@ export function createDiagnosticsScheduler(deps: DiagnosticsDeps) {
     };
   }
 
-  async function reportCrash(crash: PendingCrash): Promise<DiagnosticSendStatus> {
-    const status = await sendDiagnosticReport(deps, {
+  async function reportCrash(
+    crash: PendingCrash,
+    skipReview = false,
+  ): Promise<DiagnosticSendStatus> {
+    const status = await sendDiagnosticReport(skipReview ? { ...deps, review: undefined } : deps, {
       trigger: "crash",
       crash: crash.native,
       hostCrash: crash.hostCrash,
@@ -138,7 +141,7 @@ export function createDiagnosticsScheduler(deps: DiagnosticsDeps) {
     async sendPending(always = false): Promise<DiagnosticSendStatus> {
       const crash = pending;
       if (!crash) return "empty";
-      const status = await reportCrash(crash);
+      const status = await reportCrash(crash, true);
       if (status === "sent" || status === "empty") {
         if (always) setDiagnosticsMode("auto");
         if (pending === crash) setPending(null);
