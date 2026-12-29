@@ -4478,6 +4478,7 @@ describe("host work limits", () => {
     await advance();
     const used = await tasks.limits.usedMinutes();
     const restarted = new HostTasks(store, engine, () => clock.now);
+    await restarted.ready;
     expect(await restarted.limits.settings()).toMatchObject({
       maxRunningTasks: 3,
       dailyAgentMinutes: 120,

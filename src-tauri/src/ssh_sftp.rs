@@ -1890,6 +1890,8 @@ mod tests {
 
     #[test]
     #[cfg(unix)]
+    // The child must outlive this helper; the parent test kills it by its written PID.
+    #[allow(clippy::zombie_processes)]
     fn unix_setsid_descendant_helper() {
         let Ok(pid_path) = std::env::var("BYCODA_TEST_SFTP_SETSID_PID") else {
             return;
