@@ -1951,6 +1951,48 @@ it("explains expired unheld control neutrally during delayed reacquisition witho
   expect(button("Back").matches(":disabled, [aria-disabled=true]")).toBe(false);
 });
 
+it("clears heldBy when our own late control reply arrives past its deadline", async () => {
+  const claims: ((value: unknown) => void)[] = [];
+  let frameCalls = 0;
+  vi.mocked(hostFeatureRequest).mockImplementation((_cwd, _capability, method) => {
+    if (method === "browser.claim") {
+      return new Promise((resolve) => {
+        claims.push(resolve);
+      });
+    }
+    if (method === "browser.frame" && ++frameCalls > 1) {
+      return new Promise(() => {});
+    }
+    return Promise.resolve({
+      open: true,
+      url: "http://localhost:3000",
+      controlling: false,
+      ...(method === "browser.frame" ? { data: "image", mimeType: "image/jpeg" } : {}),
+    });
+  });
+  await act(async () => root.render(createElement(BrowserPanel, { cwd: "/project" })));
+  // Wait for the control loop to issue browser.claim while unheld.
+  await act(async () => vi.advanceTimersByTimeAsync(10));
+  expect(claims).toHaveLength(1);
+  // Advance past the lease lifetime before our own claim reply lands.
+  await act(async () => vi.advanceTimersByTimeAsync(2_000));
+  await act(async () => {
+    claims[0]!({
+      open: true,
+      url: "http://localhost:3000",
+      controlling: true,
+      leaseId: "late-lease",
+      leaseExpiresAt: Date.now() - 500,
+      leaseTtlMs: 1_000,
+      heldBy: { kind: "controller" },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  const backReason = button("Back").getAttribute("aria-description") ?? "";
+  expect(backReason).toContain("Browser control is unavailable right now");
+  expect(backReason).not.toContain("other device");
+});
+
 it("uses holder-aware dialog disabled reasons and hides lease warnings while a dialog reply is pending", async () => {
   vi.mocked(hostToolSupports).mockResolvedValue(true);
   let snapshot: Record<string, unknown> = {
