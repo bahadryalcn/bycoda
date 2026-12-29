@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync, existsSync }
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import type { HostSession } from "../../src/features/connections/model/protocol";
 import { HostStore } from "../store";
 import { storeInlineVisual } from "./inline-visual-store";
 import {
@@ -15,7 +16,9 @@ import {
 } from "./inline-visual-retention";
 
 const roots: string[] = [];
-afterEach(() => roots.splice(0).forEach((path) => rmSync(path, { recursive: true, force: true })));
+afterEach(() =>
+  roots.splice(0).forEach((path) => rmSync(path, { recursive: true, force: true, maxRetries: 5 })),
+);
 
 const id = (text: string) => createHash("sha256").update(text).digest("hex");
 const ref = (text: string) => ({
@@ -289,6 +292,124 @@ it("retains visuals referenced in assistant threads, drafts, side threads, and e
     expect(exists(dataDir, "draft-ref")).toBe(true);
     expect(exists(dataDir, "export-ref")).toBe(true);
     expect(exists(dataDir, "real-orphan")).toBe(false);
+  } finally {
+    await hostStore.close();
+  }
+});
+
+it("retains visuals referenced in legacy handoff-history/*.json archives and skips DB scans when no aged candidate exists (#2208)", async () => {
+  const freshDir = store(["fresh-only"], true);
+  let sessionsCalled = false;
+  const freshResult = await sweepOrphanInlineVisuals(
+    {
+      sessions: async () => {
+        sessionsCalled = true;
+        return [];
+      },
+    },
+    freshDir,
+  );
+  expect(sessionsCalled).toBe(false);
+  expect(freshResult.removed).toEqual([]);
+  expect(exists(freshDir, "fresh-only")).toBe(true);
+
+  const legacyDir = store(["legacy-handoff-ref", "aged-orphan"]);
+  mkdirSync(join(legacyDir, "handoff-history"), { recursive: true });
+  writeFileSync(
+    join(legacyDir, "handoff-history", `${id("session-legacy")}.json`),
+    JSON.stringify({
+      sessionId: "session-legacy",
+      messages: [{ id: "m1", role: "assistant", text: id("legacy-handoff-ref") }],
+    }),
+  );
+  const legacyResult = await sweepOrphanInlineVisuals({ sessions: async () => [] }, legacyDir);
+  expect(legacyResult.removed).toEqual([id("aged-orphan")]);
+  expect(exists(legacyDir, "legacy-handoff-ref")).toBe(true);
+  expect(exists(legacyDir, "aged-orphan")).toBe(false);
+});
+
+it("runs paged readScope scans outside the write queue so concurrent saves are not blocked and mid-sweep references keep their files (#2208)", async () => {
+  const dataDir = store(["added-during-sweep", "true-orphan"]);
+  const hostStore = new HostStore(join(dataDir, "host.db"));
+  try {
+    const project = await hostStore.addProject("/tmp/sweep-proj", "sweep-proj");
+    const makeHostSession = (
+      sessionId: string,
+      blocks: unknown[] = [],
+      revision = 0,
+    ): HostSession =>
+      ({
+        projectId: project.id,
+        status: "idle",
+        revision,
+        updatedAt: Date.now(),
+        session: {
+          id: sessionId,
+          cwd: project.cwd,
+          title: sessionId,
+          harness: "claude",
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          blocks,
+        },
+      }) as unknown as HostSession;
+
+    // Seed 3 sessions so pageSize=1 scans multiple pages.
+    for (const name of ["s1", "s2", "s3"]) {
+      await hostStore.save(makeHostSession(name), {});
+    }
+
+    const sessionsSpy = vi.spyOn(hostStore, "sessions");
+    const readScopeSpy = vi.spyOn(hostStore.db, "readScope");
+    const storeScopeSpy = vi.spyOn(hostStore.db, "storeScope");
+
+    let pauseReached!: () => void;
+    const paused = new Promise<void>((resolve) => {
+      pauseReached = resolve;
+    });
+    let releaseSweep!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseSweep = resolve;
+    });
+    let didPause = false;
+
+    const sweepPromise = sweepOrphanInlineVisuals(hostStore, dataDir, {
+      pageSize: 1,
+      onDbPage: async (table, page) => {
+        if (!didPause && table === "sessions" && page === 1) {
+          didPause = true;
+          pauseReached();
+          await gate;
+        }
+      },
+    });
+
+    await paused;
+    // Sweep never loads all sessions via store.sessions(), never enters storeScope, and reads via readScope.
+    expect(sessionsSpy).not.toHaveBeenCalled();
+    expect(storeScopeSpy).not.toHaveBeenCalled();
+    expect(readScopeSpy).toHaveBeenCalled();
+
+    // While the sweep is paused mid-scan, a save updating the ALREADY-SCANNED first session
+    // must complete immediately (not blocked on the write queue) and add a reference to
+    // "added-during-sweep".
+    await hostStore.save(
+      makeHostSession(
+        "s1",
+        [{ id: "b1", role: "tool", text: "", ...ref("added-during-sweep") }],
+        1,
+      ),
+      {},
+    );
+    const storeScopeCallsAfterSave = storeScopeSpy.mock.calls.length;
+
+    releaseSweep();
+    const result = await sweepPromise;
+    // Sweep completion and verification pass still never enter storeScope.
+    expect(storeScopeSpy.mock.calls.length).toBe(storeScopeCallsAfterSave);
+    expect(result.removed).toEqual([id("true-orphan")]);
+    expect(exists(dataDir, "added-during-sweep")).toBe(true);
+    expect(exists(dataDir, "true-orphan")).toBe(false);
   } finally {
     await hostStore.close();
   }

@@ -9,8 +9,11 @@ export const INLINE_VISUAL_RECLAIM_GRACE_MS = 60 * 60 * 1000;
 /** Maximum aged orphan visual files removed in one maintenance pass. */
 export const INLINE_VISUAL_SWEEP_LIMIT = 256;
 
-/** Upper bound on unreferenced candidate files stat'd per maintenance pass. */
+/** Upper bound on files stat'd per maintenance pass when searching for aged candidates. */
 export const INLINE_VISUAL_SWEEP_SCAN_LIMIT = 4096;
+
+/** Rows inspected per paged `readScope` slice so large tables never bloat memory or block writes. */
+export const INLINE_VISUAL_DB_PAGE_SIZE = 64;
 
 const VISUAL_ID_PATTERN = /[0-9a-f]{64}/g;
 
@@ -44,11 +47,14 @@ type VisualBearing = { blocks: readonly VisualBlock[] };
 
 type SqliteLike = {
   prepare(sql: string): { all(...params: unknown[]): Promise<Record<string, unknown>[]> };
+  readScope?<T>(work: () => Promise<T>): Promise<T>;
   storeScope?<T>(work: () => Promise<T>): Promise<T>;
+  dataMutationVersion?: number;
 };
 
 export type InlineVisualRetentionStore = {
   sessions(): Promise<{ session: VisualBearing }[]>;
+  pendingSessionValues?(): { session: VisualBearing }[];
   db?: SqliteLike;
 };
 
@@ -101,44 +107,99 @@ function collectCandidateIdsFromText(
   }
 }
 
-async function collectDbReferences(
+function collectPendingReferences(
+  store: InlineVisualRetentionStore,
+  candidates: ReadonlySet<string>,
+  referenced: Set<string>,
+): void {
+  if (!store.pendingSessionValues) return;
+  for (const item of store.pendingSessionValues()) {
+    if (!item?.session || !Array.isArray(item.session.blocks)) continue;
+    for (const id of inlineVisualIds(item.session)) {
+      if (candidates.has(id)) referenced.add(id);
+    }
+  }
+}
+
+function runDbRead<T>(db: SqliteLike, work: () => Promise<T>): Promise<T> {
+  if (db.readScope) return db.readScope(work);
+  if (db.storeScope) return db.storeScope(work);
+  return work();
+}
+
+/**
+ * Scans reference-bearing SQLite tables in bounded `rowid` pages inside `db.readScope`
+ * (outside the writer queue), retaining only matched visual IDs in memory.
+ */
+async function collectDbReferencesPaged(
   db: SqliteLike,
   candidates: ReadonlySet<string>,
   referenced: Set<string>,
-  stopped: () => boolean,
+  options: {
+    stopped: () => boolean;
+    pageSize: number;
+    onDbPage?: (table: string, page: number) => Promise<void> | void;
+  },
 ): Promise<boolean> {
-  const run = async () => {
-    const tables = await db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
-    const existing = new Set(tables.map((row) => String(row.name)));
-    for (const { table, column } of DB_REFERENCE_TABLES) {
-      if (stopped()) return false;
-      if (!existing.has(table)) continue;
-      const rows = await db
-        .prepare(`SELECT "${column}" AS text FROM "${table}" WHERE "${column}" IS NOT NULL`)
-        .all();
+  if (candidates.size === 0 || referenced.size >= candidates.size) return true;
+  const tables = await runDbRead(db, () =>
+    db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all(),
+  );
+  const existing = new Set(tables.map((row) => String(row.name)));
+  for (const { table, column } of DB_REFERENCE_TABLES) {
+    if (options.stopped()) return false;
+    if (referenced.size >= candidates.size) return true;
+    if (!existing.has(table)) continue;
+    let afterRowId = 0;
+    let page = 0;
+    for (;;) {
+      if (options.stopped()) return false;
+      const rows = await runDbRead(db, () =>
+        db
+          .prepare(
+            `SELECT rowid AS _rowid, "${column}" AS text FROM "${table}"
+             WHERE rowid>? ORDER BY rowid ASC LIMIT ?`,
+          )
+          .all(afterRowId, options.pageSize),
+      );
+      if (rows.length === 0) break;
+      page += 1;
       for (const row of rows) {
         if (typeof row.text === "string" && row.text.length >= 64) {
           collectCandidateIdsFromText(row.text, candidates, referenced);
         }
       }
+      afterRowId = Number(rows[rows.length - 1]!._rowid);
+      if (options.onDbPage) {
+        await options.onDbPage(table, page);
+      }
+      if (referenced.size >= candidates.size) return true;
+      if (rows.length < options.pageSize) break;
     }
-    return true;
-  };
-  return db.storeScope ? db.storeScope(run) : run();
+  }
+  return true;
 }
 
+/**
+ * Scans `handoff-history/exports/*.json`, `handoff-history/blobs/*.json`, and legacy
+ * `handoff-history/*.json` archives (still read by `HandoffHistoryStore.read()` when no
+ * manifest exists), keeping only matched visual IDs in memory.
+ */
 async function collectExportReferences(
   dataDir: string,
   candidates: ReadonlySet<string>,
   referenced: Set<string>,
   stopped: () => boolean,
 ): Promise<boolean> {
-  const exportDirs = [
-    join(dataDir, "handoff-history", "exports"),
-    join(dataDir, "handoff-history", "blobs"),
+  if (candidates.size === 0 || referenced.size >= candidates.size) return true;
+  const targets: readonly { dir: string; skipManifest: boolean }[] = [
+    { dir: join(dataDir, "handoff-history", "exports"), skipManifest: false },
+    { dir: join(dataDir, "handoff-history", "blobs"), skipManifest: false },
+    { dir: join(dataDir, "handoff-history"), skipManifest: true },
   ];
-  for (const dir of exportDirs) {
+  for (const { dir, skipManifest } of targets) {
     if (stopped()) return false;
+    if (referenced.size >= candidates.size) return true;
     const entries = await readdir(dir, { withFileTypes: true }).catch(
       (error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT") return null;
@@ -149,8 +210,10 @@ async function collectExportReferences(
     for (const entry of entries) {
       if (stopped()) return false;
       if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
+      if (skipManifest && entry.name.endsWith(".manifest.json")) continue;
       const text = await readFile(join(dir, entry.name), "utf8");
       collectCandidateIdsFromText(text, candidates, referenced);
+      if (referenced.size >= candidates.size) return true;
     }
   }
   return true;
@@ -202,7 +265,6 @@ export async function reclaimDeletedInlineVisuals(input: {
 /**
  * Runs only after a successful permanent delete. A failed scan of the remaining
  * sessions or auxiliary stores removes nothing, because ownership would then be unproven.
- * shortcut: scans every session per delete; add a reference index if deletes get slow.
  */
 export async function retireDeletedSessionVisuals(
   store: InlineVisualRetentionStore,
@@ -212,10 +274,16 @@ export async function retireDeletedSessionVisuals(
 ): Promise<{ removed: string[]; retained: string[] }> {
   if (deletedIds.length === 0) return { removed: [], retained: [] };
   const candidates = new Set(deletedIds);
-  const remaining = (await store.sessions()).map((item) => item.session);
   const additionalReferenced = new Set<string>();
+  let remaining: VisualBearing[] = [];
   if (store.db) {
-    await collectDbReferences(store.db, candidates, additionalReferenced, () => false);
+    collectPendingReferences(store, candidates, additionalReferenced);
+    await collectDbReferencesPaged(store.db, candidates, additionalReferenced, {
+      stopped: () => false,
+      pageSize: INLINE_VISUAL_DB_PAGE_SIZE,
+    });
+  } else {
+    remaining = (await store.sessions()).map((item) => item.session);
   }
   await collectExportReferences(dataDir, candidates, additionalReferenced, () => false);
   return reclaimDeletedInlineVisuals({
@@ -229,11 +297,11 @@ export async function retireDeletedSessionVisuals(
 
 /**
  * Bounded, restart-safe maintenance sweep over `inline-visuals/`.
- * Reclaims aged v2 `<sha256>.json` files left behind when a session was deleted inside the
- * grace window or when a process crashed between writing the visual file and saving the
- * transcript. Filters referenced visuals across all stores before bounding removals,
- * serializes removal with store writes per visual id, and removes nothing if any reference
- * source fails or is incomplete.
+ * Skips all DB/export scans when no aged unreferenced candidate file exists. When aged files
+ * exist, reads reference-bearing SQLite tables in bounded `rowid` pages via `db.readScope`
+ * (outside the writer queue), keeps only matched visual IDs in memory, filters references
+ * before bounding removals, re-verifies on concurrent DB mutations, and serializes removal
+ * with store writes per visual id.
  */
 export async function sweepOrphanInlineVisuals(
   store: InlineVisualRetentionStore,
@@ -242,8 +310,11 @@ export async function sweepOrphanInlineVisuals(
     now?: () => number;
     limit?: number;
     maxScan?: number;
+    pageSize?: number;
     stopped?: () => boolean;
     extraReferenceSources?: readonly (() => Promise<Iterable<string>> | Iterable<string>)[];
+    /** Internal test hook invoked after each paged DB slice. */
+    onDbPage?: (table: string, page: number) => Promise<void> | void;
     /** Internal test hook invoked after the pre-lock check and before acquiring the per-id lock. */
     beforeRemove?: (id: string) => Promise<void> | void;
   },
@@ -252,6 +323,7 @@ export async function sweepOrphanInlineVisuals(
   const nowFn = options?.now ?? Date.now;
   const limit = Math.max(1, options?.limit ?? INLINE_VISUAL_SWEEP_LIMIT);
   const maxScan = Math.max(limit, options?.maxScan ?? INLINE_VISUAL_SWEEP_SCAN_LIMIT);
+  const pageSize = Math.max(1, options?.pageSize ?? INLINE_VISUAL_DB_PAGE_SIZE);
   const dir = join(dataDir, INLINE_VISUAL_DIRECTORY);
 
   const entries = await readdir(dir, { withFileTypes: true }).catch(
@@ -276,103 +348,163 @@ export async function sweepOrphanInlineVisuals(
     return { scanned: 0, removed: [], retained: [], skipped: false };
   }
 
-  const candidateIds = new Set(files.map((item) => item.id));
-
-  // Scan every reference source FIRST (fail-closed: if any source throws or is malformed,
-  // remove nothing). Filtering references before applying the removal limit ensures any number
-  // of referenced files never stalls cleanup of orphans.
-  const sessionRows = await store.sessions();
-  if (stopped()) {
-    return { scanned: 0, removed: [], retained: [], skipped: true };
-  }
-  if (
-    !Array.isArray(sessionRows) ||
-    sessionRows.some((item) => !item?.session || !Array.isArray(item.session.blocks))
-  ) {
-    return {
-      scanned: files.length,
-      removed: [],
-      retained: files.map((item) => item.id),
-      skipped: true,
-    };
-  }
-
-  const referenced = new Set<string>();
-  for (const item of sessionRows) {
-    for (const id of inlineVisualIds(item.session)) {
-      if (candidateIds.has(id)) referenced.add(id);
-    }
-  }
-
-  if (store.db) {
-    const ok = await collectDbReferences(store.db, candidateIds, referenced, stopped);
-    if (!ok) {
-      return { scanned: 0, removed: [], retained: [], skipped: true };
-    }
-  }
-
-  const exportsOk = await collectExportReferences(dataDir, candidateIds, referenced, stopped);
-  if (!exportsOk) {
-    return { scanned: 0, removed: [], retained: [], skipped: true };
-  }
-
-  if (options?.extraReferenceSources) {
-    for (const source of options.extraReferenceSources) {
-      if (stopped()) return { scanned: 0, removed: [], retained: [], skipped: true };
-      const ids = await source();
-      for (const id of ids) {
-        if (typeof id === "string" && candidateIds.has(id)) referenced.add(id);
-      }
-    }
-  }
+  // Filter in-memory pending session references first (zero DB I/O), then stat candidates to
+  // find aged files. If no file is older than the grace window, skip all DB/export scans.
+  const allFileIds = new Set(files.map((item) => item.id));
+  const pendingReferenced = new Set<string>();
+  collectPendingReferences(store, allFileIds, pendingReferenced);
 
   const now = nowFn();
   const cutoff = now - INLINE_VISUAL_RECLAIM_GRACE_MS;
   const retained: string[] = [];
-  const unreferenced: { id: string; path: string }[] = [];
-  for (const file of files) {
-    if (referenced.has(file.id)) {
-      retained.push(file.id);
-    } else {
-      unreferenced.push(file);
-    }
-  }
-
-  // Bound the stat scan over unreferenced candidates so a large burst of fresh orphans cannot
-  // block a maintenance pass.
-  const agedUnreferenced: { id: string; path: string; mtimeMs: number }[] = [];
+  const agedCandidates: { id: string; path: string; mtimeMs: number }[] = [];
   let scanned = 0;
-  for (const candidate of unreferenced) {
+
+  for (const file of files) {
     if (stopped()) return { scanned, removed: [], retained, skipped: true };
+    if (pendingReferenced.has(file.id)) {
+      retained.push(file.id);
+      continue;
+    }
     if (scanned >= maxScan) break;
     scanned += 1;
-    const info = await stat(candidate.path).catch((error: NodeJS.ErrnoException) => {
+    const info = await stat(file.path).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return undefined;
       throw error;
     });
     if (!info || !info.isFile()) continue;
     if (info.mtimeMs > cutoff) {
-      retained.push(candidate.id);
+      retained.push(file.id);
       continue;
     }
-    agedUnreferenced.push({ id: candidate.id, path: candidate.path, mtimeMs: info.mtimeMs });
+    agedCandidates.push({ id: file.id, path: file.path, mtimeMs: info.mtimeMs });
   }
 
-  if (agedUnreferenced.length === 0) {
+  if (agedCandidates.length === 0) {
     return { scanned, removed: [], retained, skipped: false };
   }
 
-  // Limit removals AFTER filtering references so oldest orphans are always reclaimed.
-  agedUnreferenced.sort((a, b) => a.mtimeMs - b.mtimeMs);
-  const batch = agedUnreferenced.slice(0, limit);
-  const removed: string[] = [];
+  const scanReferences = async (
+    targetIds: ReadonlySet<string>,
+    referenced: Set<string>,
+    onDbPage?: (table: string, page: number) => Promise<void> | void,
+  ): Promise<"ok" | "stopped" | "malformed"> => {
+    collectPendingReferences(store, targetIds, referenced);
+    if (store.db) {
+      const ok = await collectDbReferencesPaged(store.db, targetIds, referenced, {
+        stopped,
+        pageSize,
+        onDbPage,
+      });
+      if (!ok) return "stopped";
+    } else {
+      const sessionRows = await store.sessions();
+      if (stopped()) return "stopped";
+      if (
+        !Array.isArray(sessionRows) ||
+        sessionRows.some((item) => !item?.session || !Array.isArray(item.session.blocks))
+      ) {
+        return "malformed";
+      }
+      for (const item of sessionRows) {
+        for (const id of inlineVisualIds(item.session)) {
+          if (targetIds.has(id)) referenced.add(id);
+        }
+      }
+    }
 
+    const exportsOk = await collectExportReferences(dataDir, targetIds, referenced, stopped);
+    if (!exportsOk) return "stopped";
+
+    if (options?.extraReferenceSources) {
+      for (const source of options.extraReferenceSources) {
+        if (stopped()) return "stopped";
+        const ids = await source();
+        for (const id of ids) {
+          if (typeof id === "string" && targetIds.has(id)) referenced.add(id);
+        }
+      }
+    }
+    return "ok";
+  };
+
+  const candidateIds = new Set(agedCandidates.map((item) => item.id));
+  const referenced = new Set<string>();
+  let verifiedMutationVersion = store.db?.dataMutationVersion;
+
+  const firstPass = await scanReferences(candidateIds, referenced, options?.onDbPage);
+  if (firstPass !== "ok") {
+    return {
+      scanned,
+      removed: [],
+      retained: [...retained, ...agedCandidates.map((item) => item.id)],
+      skipped: true,
+    };
+  }
+
+  // Filter references BEFORE applying the removal limit so any number of older referenced files
+  // never stalls cleanup of orphans.
+  const unreferencedAged: { id: string; path: string; mtimeMs: number }[] = [];
+  for (const candidate of agedCandidates) {
+    if (referenced.has(candidate.id)) {
+      retained.push(candidate.id);
+    } else {
+      unreferencedAged.push(candidate);
+    }
+  }
+  if (unreferencedAged.length === 0) {
+    return { scanned, removed: [], retained, skipped: false };
+  }
+
+  unreferencedAged.sort((a, b) => a.mtimeMs - b.mtimeMs);
+  let batch = unreferencedAged.slice(0, limit);
+
+  // Re-check pending sessions and, if any DB write committed while we were paging, run a bounded
+  // verification pass for the candidate batch so a reference added mid-sweep keeps its file.
+  const batchIds = new Set(batch.map((item) => item.id));
+  collectPendingReferences(store, batchIds, referenced);
+  if (store.db && store.db.dataMutationVersion !== verifiedMutationVersion) {
+    verifiedMutationVersion = store.db.dataMutationVersion;
+    const remainingIds = new Set(batch.filter((item) => !referenced.has(item.id)).map((c) => c.id));
+    if (remainingIds.size > 0) {
+      const verifyPass = await scanReferences(remainingIds, referenced);
+      collectPendingReferences(store, remainingIds, referenced);
+      if (verifyPass !== "ok" || store.db.dataMutationVersion !== verifiedMutationVersion) {
+        return {
+          scanned,
+          removed: [],
+          retained: [...retained, ...batch.map((item) => item.id)],
+          skipped: true,
+        };
+      }
+    }
+  }
+
+  batch = batch.filter((candidate) => {
+    if (referenced.has(candidate.id)) {
+      retained.push(candidate.id);
+      return false;
+    }
+    return true;
+  });
+
+  const removed: string[] = [];
   for (const candidate of batch) {
     if (stopped()) break;
     if (options?.beforeRemove) {
       await options.beforeRemove(candidate.id);
     }
     const outcome = await withInlineVisualLock(dataDir, candidate.id, async () => {
+      // Fail closed if a pending session or new DB write appeared right before removal.
+      const single = new Set([candidate.id]);
+      const lateRef = new Set<string>();
+      collectPendingReferences(store, single, lateRef);
+      if (
+        lateRef.has(candidate.id) ||
+        (store.db && store.db.dataMutationVersion !== verifiedMutationVersion)
+      ) {
+        return "retained" as const;
+      }
       // Re-check file metadata inside the per-id lock shared with `storeInlineVisual` so a
       // concurrent rewrite can never be deleted between the last stat and `rm()`.
       const latest = await stat(candidate.path).catch((error: NodeJS.ErrnoException) => {
