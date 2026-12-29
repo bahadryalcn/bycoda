@@ -3749,6 +3749,7 @@
   "Your changes were committed, but switching to “{p0}” failed. Try switching again.": "تم إيداع تغييراتك، لكن التبديل إلى «{p0}» فشل. حاول التبديل مرة أخرى.",
   "We couldn’t confirm whether your changes were saved. Refresh Git status before switching to “{p0}”.": "تعذّر التأكد مما إذا كانت تغييراتك قد حُفظت. حدّث حالة Git قبل التبديل إلى «{p0}».",
   "Your working tree is now clean. Try switching to “{p0}” again.": "شجرة العمل نظيفة الآن. حاول التبديل إلى «{p0}» مرة أخرى.",
+  "The active branch or HEAD changed. Review the current branch before pushing.": "تغيّر الفرع النشط أو HEAD. راجع الفرع الحالي قبل الدفع.",
   "Close the files and terminals open in this worktree first.": "أغلق الملفات والطرفيات المفتوحة في هذا الـ worktree أولًا.",
   "Deleting worktrees runs on this computer, so it is unavailable for a project on a connected machine.": "يتم تشغيل حذف worktrees على هذا الكمبيوتر، لذا فهو غير متاح لمشروع على كمبيوتر متصل.",
   "Updating branches…": "جارٍ تحديث الفروع…",

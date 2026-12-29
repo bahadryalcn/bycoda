@@ -4558,6 +4558,7 @@
   "Your changes were committed, but switching to “{p0}” failed. Try switching again.": "Các thay đổi của bạn đã được commit, nhưng không thể chuyển sang “{p0}”. Hãy thử chuyển lại.",
   "We couldn’t confirm whether your changes were saved. Refresh Git status before switching to “{p0}”.": "Không thể xác nhận các thay đổi của bạn đã được lưu hay chưa. Hãy làm mới trạng thái Git trước khi chuyển sang “{p0}”.",
   "Your working tree is now clean. Try switching to “{p0}” again.": "Cây làm việc của bạn hiện đã sạch. Hãy thử chuyển sang “{p0}” lại.",
+  "The active branch or HEAD changed. Review the current branch before pushing.": "Nhánh đang hoạt động hoặc HEAD đã thay đổi. Hãy kiểm tra nhánh hiện tại trước khi push.",
   "Creating “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "Tạo “{p0}” sẽ ghi đè thay đổi cục bộ. Hãy stash để dùng sau, hoặc commit trên nhánh này trước.",
   "Switching to “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "Chuyển sang “{p0}” sẽ ghi đè thay đổi cục bộ. Hãy stash để dùng sau, hoặc commit trên nhánh này trước.",
   "Commit & switch": "Commit và chuyển",

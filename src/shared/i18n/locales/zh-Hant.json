@@ -3252,6 +3252,7 @@
   "Your changes were committed, but switching to “{p0}” failed. Try switching again.": "您的更改已提交，但切換到「{p0}」失敗。請重試切換。",
   "We couldn’t confirm whether your changes were saved. Refresh Git status before switching to “{p0}”.": "無法確認您的變更是否已儲存。請在切換到「{p0}」之前重新整理 Git 狀態。",
   "Your working tree is now clean. Try switching to “{p0}” again.": "您的工作樹現在已乾淨。請再次嘗試切換到「{p0}」。",
+  "The active branch or HEAD changed. Review the current branch before pushing.": "目前分支或 HEAD 已變更。請在推送前檢查目前分支。",
   "Creating “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "建立“{p0}”將覆蓋您的本地更改。將它們存放起來供以後使用，或者先將它們提交到此分支上。",
   "Switching to “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "切換到“{p0}”將覆蓋您的本地更改。將它們存放起來供以後使用，或者先將它們提交到此分支上。",
   "Commit message": "提交訊息",

@@ -3654,6 +3654,7 @@
   "Your changes were committed, but switching to “{p0}” failed. Try switching again.": "Ваші зміни зафіксовано, але перемикання на «{p0}» не вдалося. Спробуйте перемкнутися знову.",
   "We couldn’t confirm whether your changes were saved. Refresh Git status before switching to “{p0}”.": "Не вдалося підтвердити, чи збережено ваші зміни. Оновіть стан Git перед перемиканням на «{p0}».",
   "Your working tree is now clean. Try switching to “{p0}” again.": "Робоче дерево тепер чисте. Спробуйте знову перемкнутися на «{p0}».",
+  "The active branch or HEAD changed. Review the current branch before pushing.": "Активна гілка або HEAD змінилися. Перевірте поточну гілку перед надсиланням.",
   "Creating “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "Створення «{p0}» перезапише локальні зміни. Збережіть їх у stash або спочатку закомітьте в поточній гілці.",
   "Switching to “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "Перемикання на «{p0}» перезапише локальні зміни. Збережіть їх у stash або спочатку закомітьте в поточній гілці.",
   "Commit message": "Повідомлення коміту",

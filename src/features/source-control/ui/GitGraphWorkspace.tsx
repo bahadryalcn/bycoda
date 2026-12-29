@@ -295,11 +295,13 @@ export function GitGraphWorkspace({
           // The progress label names the action that failed ("Fetching…" -> "Fetching failed").
           title: t("{p0} failed", { p0: label.replace(/…$/, "") }),
           detail: presentRemoteError(error, { explicit: true }),
-          retry: options?.retryable
-            ? async () => {
-                await run(label, action, options);
-              }
-            : undefined,
+          retry:
+            options?.retry ??
+            (options?.retryable
+              ? async () => {
+                  await run(label, action, options);
+                }
+              : undefined),
         });
       }
       if (options?.revealConflicts) {
@@ -344,6 +346,37 @@ export function GitGraphWorkspace({
   const operationReason = index.data?.operation
     ? t("Finish the current Git operation first.")
     : undefined;
+  const runPush = () => {
+    const expectedBranch = index.data?.branch ?? null;
+    const expectedHead = index.data?.head ?? null;
+    const label = t("Pushing…");
+    const retryPush = async () => {
+      if (!supported || busy) return;
+      try {
+        const current = await gitDiffIndex(cwd);
+        if (current.branch !== expectedBranch || current.head !== expectedHead) {
+          setGitFeedback(cwd, {
+            kind: "error",
+            title: t(
+              "The active branch or HEAD changed. Review the current branch before pushing.",
+            ),
+          });
+          changed();
+          return;
+        }
+      } catch (error) {
+        setGitFeedback(cwd, {
+          kind: "error",
+          title: t("{p0} failed", { p0: label.replace(/…$/, "") }),
+          detail: presentRemoteError(error, { explicit: true }),
+          retry: retryPush,
+        });
+        return;
+      }
+      await run(label, () => gitPush(cwd), { retry: retryPush });
+    };
+    void run(label, () => gitPush(cwd), { retry: retryPush });
+  };
   const syncActions = {
     fetch: {
       label: t("Fetch"),
@@ -370,7 +403,7 @@ export function GitGraphWorkspace({
       reason: hostReason ?? (index.data?.remote ? operationReason : t("No remotes")),
       disabled: !supported || !!busy || !index.data?.remote || !!index.data?.operation,
       pending: t("Pushing…"),
-      run: () => void run(t("Pushing…"), () => gitPush(cwd), { retryable: true }),
+      run: () => runPush(),
     },
   };
   const primarySync: keyof typeof syncActions = tracking?.behind

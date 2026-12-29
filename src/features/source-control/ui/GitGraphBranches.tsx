@@ -45,6 +45,8 @@ export type GraphRunOptions = {
   inlineError?: boolean;
   /** Action is safe to retry from the workspace banner. */
   retryable?: boolean;
+  /** Custom retry callback when retry must re-verify repository state before repeating the action. */
+  retry?: () => Promise<void>;
   /** Operation can leave working-tree conflicts that require returning to Working tree view. */
   revealConflicts?: boolean;
 };

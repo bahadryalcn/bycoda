@@ -3654,6 +3654,7 @@
   "Your changes were committed, but switching to “{p0}” failed. Try switching again.": "Your changes were committed, but switching to “{p0}” failed. Try switching again.",
   "We couldn’t confirm whether your changes were saved. Refresh Git status before switching to “{p0}”.": "We couldn’t confirm whether your changes were saved. Refresh Git status before switching to “{p0}”.",
   "Your working tree is now clean. Try switching to “{p0}” again.": "Your working tree is now clean. Try switching to “{p0}” again.",
+  "The active branch or HEAD changed. Review the current branch before pushing.": "The active branch or HEAD changed. Review the current branch before pushing.",
   "Creating “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "Creating “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.",
   "Switching to “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "Switching to “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.",
   "Commit message": "Commit message",

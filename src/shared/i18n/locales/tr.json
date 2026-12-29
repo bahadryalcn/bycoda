@@ -3446,6 +3446,7 @@
   "Your changes were committed, but switching to “{p0}” failed. Try switching again.": "Değişiklikleriniz commit’lendi ancak “{p0}” dalına geçilemedi. Yeniden geçmeyi deneyin.",
   "We couldn’t confirm whether your changes were saved. Refresh Git status before switching to “{p0}”.": "Değişikliklerinizin kaydedilip kaydedilmediği doğrulanamadı. “{p0}” dalına geçmeden önce Git durumunu yenileyin.",
   "Your working tree is now clean. Try switching to “{p0}” again.": "Çalışma ağacınız artık temiz. “{p0}” dalına geçmeyi yeniden deneyin.",
+  "The active branch or HEAD changed. Review the current branch before pushing.": "Etkin dal veya HEAD değişti. Push etmeden önce geçerli dalı inceleyin.",
   "Creating “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "“{p0}” oluşturulursa yerel değişiklikleriniz ezilir; önce stash’e alın veya commit yapın.",
   "Switching to “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "“{p0}” dalına geçilirse yerel değişiklikleriniz ezilir; önce stash’e alın veya commit yapın.",
   "Commit message": "Commit mesajı",
