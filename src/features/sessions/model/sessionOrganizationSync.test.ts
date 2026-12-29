@@ -62,3 +62,21 @@ it("backs off only failed legacy paths and suspends all transfer work while hidd
     stop();
   }
 });
+
+it("stops retrying deterministically blocked legacy paths while continuing transient retries", async () => {
+  vi.useFakeTimers();
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  vi.stubGlobal("document", page);
+  sync.mockImplementation(async (path) => (path === "open" ? "blocked" : false));
+  const stop = startLegacyTransfer();
+  try {
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2));
+    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(3));
+    await vi.advanceTimersByTimeAsync(120_000);
+    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(4));
+    expect(sync.mock.calls.map(([path]) => path)).toEqual(["open", "other", "other", "other"]);
+  } finally {
+    stop();
+  }
+});

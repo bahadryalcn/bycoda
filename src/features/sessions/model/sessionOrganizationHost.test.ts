@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { syncLayout } from "./sessionOrganizationHost";
 import {
   cacheKey,
+  draftPlacements,
   groupLayout,
   handoverKey,
   readOrganization,
@@ -19,6 +20,7 @@ const fixture = vi.hoisted(() => ({
   project: "project",
   supported: true,
   bound: false,
+  locked: new Set<string>(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true }));
 vi.mock("../../connections/public/connections", () => ({
@@ -43,7 +45,9 @@ vi.mock("../../projects/public/projectRepositories", () => ({
   savedRowPath: (path: string) => path,
 }));
 vi.mock("../../projects/public/recents", () => import("../../../shared/lib/paths"));
-vi.mock("../../group-lock/public/projectLock", () => ({ isProjectLocked: () => false }));
+vi.mock("../../group-lock/public/projectLock", () => ({
+  isProjectLocked: (path: string) => fixture.locked.has(path),
+}));
 
 const cwd = "remote://env/home/p";
 const other = "remote://other/home/p";
@@ -68,6 +72,7 @@ beforeEach(() => {
   fixture.project = "project";
   fixture.supported = true;
   fixture.bound = false;
+  fixture.locked.clear();
   setLayoutSupport(cwd, true);
   setLayoutSupport(other, true);
   groupLayout(cwd, []);
@@ -126,6 +131,40 @@ it("keeps local folders visible when a failed handover is followed by an empty H
   fixture.request.mockResolvedValue(confirmed);
   expect(await syncLayout(cwd, false)).toBe(true);
   expect(loadSessionFolders(cwd)[0].sessionIds).toEqual(["session"]);
+});
+
+it("blocks an overlong legacy folder name once, suppresses repeats, and imports once corrected", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  try {
+    const overlong = { ...folder, name: "a".repeat(1025) };
+    localStorage.setItem("bycoda.sessionFolders", JSON.stringify({ [cwd]: [overlong] }));
+    fixture.request.mockResolvedValue({ revision: 0, folders: [], order: {} });
+
+    expect(await syncLayout(cwd, false)).toBe("blocked");
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(fixture.request.mock.calls.map((call) => call[1])).toEqual([
+      "projects.sessionLayout.read",
+    ]);
+    expect(loadSessionFolders(cwd)[0].name).toBe(overlong.name);
+
+    expect(await syncLayout(cwd, false)).toBe("blocked");
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(fixture.request.mock.calls.map((call) => call[1])).toEqual([
+      "projects.sessionLayout.read",
+      "projects.sessionLayout.read",
+    ]);
+
+    localStorage.setItem("bycoda.sessionFolders", JSON.stringify({ [cwd]: [folder] }));
+    fixture.request.mockClear().mockResolvedValue(confirmed);
+    expect(await syncLayout(cwd, false)).toBe(true);
+    expect(fixture.request.mock.calls.map((call) => call[1])).toEqual([
+      "projects.sessionLayout.apply",
+      "projects.sessionLayout.read",
+    ]);
+    expect(readOrganization(cwd)?.folders[0].sessionIds).toEqual(["session"]);
+  } finally {
+    warn.mockRestore();
+  }
 });
 
 it("does not replace an older Host's local members with a peer-only edit during capability discovery", async () => {
@@ -279,6 +318,88 @@ it("queues an unsent chat, creates the requested folder first and files the boun
   await syncLayout(cwd, false);
   expect(stored.folders[0].sessionIds).toEqual(["bound"]);
   expect(JSON.stringify(fixture.request.mock.calls)).not.toContain('"draft"');
+});
+
+it("retires a bound draft after local or external folder deletion, but keeps it when a linked cache is incomplete or locked", async () => {
+  fixture.request.mockResolvedValue(confirmed);
+  await syncLayout(cwd, false);
+
+  // Local deletion retires the draft immediately.
+  await placeOpenSessionInFolder(cwd, "draft", undefined, { kind: "existing", folderId: "folder" });
+  expect(draftPlacements(cwd)).toHaveLength(1);
+  fixture.request.mockResolvedValue({ revision: 2, folders: [], order: {} });
+  await saveSessionFolders(cwd, []);
+  expect(draftPlacements(cwd)).toEqual([]);
+
+  // External deletion retires the bound draft once all copies are unlocked and cached.
+  fixture.request.mockResolvedValue(confirmed);
+  localStorage.removeItem(cacheKey(cwd));
+  await syncLayout(cwd, false);
+  await placeOpenSessionInFolder(cwd, "draft", undefined, { kind: "existing", folderId: "folder" });
+  fixture.bound = true;
+  fixture.request.mockResolvedValue({ revision: 2, folders: [], order: {} });
+  await syncLayout(cwd, false);
+  expect(draftPlacements(cwd)).toEqual([]);
+
+  // Incomplete linked cache (missing peer) preserves the bound draft.
+  localStorage.setItem(
+    cacheKey(other),
+    JSON.stringify({
+      environmentId: "other",
+      projectId: "project",
+      revision: 1,
+      folders: [{ id: "peer-folder", name: "Peer", sessionIds: [] }],
+      order: {},
+    }),
+  );
+  groupLayout(cwd, [other]);
+  fixture.bound = false;
+  await placeOpenSessionInFolder(cwd, "draft", undefined, {
+    kind: "existing",
+    folderId: "peer-folder",
+  });
+  localStorage.removeItem(cacheKey(other));
+  fixture.bound = true;
+  await syncLayout(cwd, true);
+  expect(draftPlacements(cwd)).toHaveLength(1);
+
+  // Locked peer also prevents retiring the bound draft even if peer was previously cached without the folder.
+  localStorage.setItem(
+    cacheKey(other),
+    JSON.stringify({
+      environmentId: "other",
+      projectId: "project",
+      revision: 2,
+      folders: [],
+      order: {},
+    }),
+  );
+  fixture.locked.add(other);
+  await syncLayout(cwd, true);
+  expect(draftPlacements(cwd)).toHaveLength(1);
+
+  // Once the peer unlocks and confirms absence, the bound draft is retired.
+  fixture.locked.delete(other);
+  await syncLayout(cwd, true);
+  expect(draftPlacements(cwd)).toEqual([]);
+});
+
+it("retains the primary apply error when the follow-up receipt read also fails", async () => {
+  fixture.request.mockResolvedValue(confirmed);
+  await syncLayout(cwd, false);
+  fixture.request.mockClear().mockImplementation(async (_machine, method) => {
+    if (method.endsWith(".apply")) throw new Error("apply disk full");
+    throw new Error("receipt read timed out");
+  });
+  const original = readOrganization(cwd)!;
+  await expect(
+    saveOrganization(
+      cwd,
+      original,
+      { ...original, folders: [{ ...original.folders[0], name: "Renamed" }] },
+      "rename-op",
+    ),
+  ).rejects.toThrow(/apply disk full.*receipt read timed out/);
 });
 
 it("keeps the legacy row on a lost reply, retries with the same identity and never imports again", async () => {

@@ -35,7 +35,8 @@ export function startLegacyTransfer() {
     for (const [path, linked] of remaining) {
       if (disposed || document.hidden) return;
       if (isProjectLocked(path)) continue;
-      if (await syncLayout(path, linked).catch(() => false)) remaining.delete(path);
+      const outcome = await syncLayout(path, linked).catch(() => false);
+      if (outcome === true || outcome === "blocked") remaining.delete(path);
     }
   }
   function start() {
