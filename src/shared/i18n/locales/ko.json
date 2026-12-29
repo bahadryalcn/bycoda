@@ -1756,6 +1756,7 @@
   "Undo {p0}": "{p0} 실행 취소",
   "Save changes before leaving?": "나가기 전에 변경 사항을 저장할까요?",
   "{p0}: 1 change": "{p0}: 변경 1개",
+  "{p0} cannot be saved yet. Choose Keep editing to review it, or discard your changes.": "{p0}은(는) 아직 저장할 수 없습니다. “계속 편집”을 선택해 확인하거나 변경 사항을 취소하세요.",
   "{p0}: {p1} changes": "{p0}: 변경 {p1}개",
   "Save and leave": "저장하고 나가기",
   "Discard and leave": "버리고 나가기",

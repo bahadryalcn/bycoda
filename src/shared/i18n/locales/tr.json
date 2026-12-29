@@ -12233,6 +12233,7 @@
   "Undo {p0}": "{p0} değişikliğini geri al",
   "Save changes before leaving?": "Ayrılmadan önce değişiklikler kaydedilsin mi?",
   "{p0}: 1 change": "{p0}: 1 değişiklik",
+  "{p0} cannot be saved yet. Choose Keep editing to review it, or discard your changes.": "{p0} henüz kaydedilemiyor. İncelemek için “Düzenlemeye devam et” seçeneğini seçin veya değişikliklerinizi yoksayın.",
   "{p0}: {p1} changes": "{p0}: {p1} değişiklik",
   "Save and leave": "Kaydet ve ayrıl",
   "Discard and leave": "Vazgeç ve ayrıl",

@@ -12237,6 +12237,7 @@
   "Undo {p0}": "Undo {p0}",
   "Save changes before leaving?": "Save changes before leaving?",
   "{p0}: 1 change": "{p0}: 1 change",
+  "{p0} cannot be saved yet. Choose Keep editing to review it, or discard your changes.": "{p0} cannot be saved yet. Choose Keep editing to review it, or discard your changes.",
   "{p0}: {p1} changes": "{p0}: {p1} changes",
   "Save and leave": "Save and leave",
   "Discard and leave": "Discard and leave",

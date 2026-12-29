@@ -8548,6 +8548,7 @@
   "Undo {p0}": "التراجع عن {p0}",
   "Save changes before leaving?": "حفظ التغييرات قبل المغادرة؟",
   "{p0}: 1 change": "{p0}: تغيير واحد",
+  "{p0} cannot be saved yet. Choose Keep editing to review it, or discard your changes.": "لا يمكن حفظ {p0} بعد. اختر «متابعة التعديل» لمراجعته، أو تجاهل التغييرات.",
   "{p0}: {p1} changes": "{p0}: {p1} تغييرات",
   "Save and leave": "حفظ ومغادرة",
   "Discard and leave": "تجاهل ومغادرة",

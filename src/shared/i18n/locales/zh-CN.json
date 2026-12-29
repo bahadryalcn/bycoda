@@ -12229,6 +12229,7 @@
   "Undo {p0}": "撤销{p0}",
   "Save changes before leaving?": "离开前保存更改？",
   "{p0}: 1 change": "{p0}：1 项更改",
+  "{p0} cannot be saved yet. Choose Keep editing to review it, or discard your changes.": "{p0} 暂时无法保存。请选择“继续编辑”进行检查，或放弃更改。",
   "{p0}: {p1} changes": "{p0}：{p1} 项更改",
   "Save and leave": "保存并离开",
   "Discard and leave": "放弃并离开",

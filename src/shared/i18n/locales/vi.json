@@ -12387,6 +12387,7 @@
   "Undo {p0}": "Hoàn tác {p0}",
   "Save changes before leaving?": "Lưu thay đổi trước khi rời đi?",
   "{p0}: 1 change": "{p0}: 1 thay đổi",
+  "{p0} cannot be saved yet. Choose Keep editing to review it, or discard your changes.": "Chưa thể lưu {p0}. Chọn “Sửa tiếp” để xem lại hoặc hủy các thay đổi của bạn.",
   "{p0}: {p1} changes": "{p0}: {p1} thay đổi",
   "Save and leave": "Lưu và rời đi",
   "Discard and leave": "Bỏ và rời đi",

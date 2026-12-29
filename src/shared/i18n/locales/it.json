@@ -12391,6 +12391,7 @@
   "Undo {p0}": "Annulla {p0}",
   "Save changes before leaving?": "Salvare le modifiche prima di uscire?",
   "{p0}: 1 change": "{p0}: 1 modifica",
+  "{p0} cannot be saved yet. Choose Keep editing to review it, or discard your changes.": "{p0} non può ancora essere salvato. Scegli «Continua a modificare» per controllarlo, oppure scarta le modifiche.",
   "{p0}: {p1} changes": "{p0}: {p1} modifiche",
   "Save and leave": "Salva ed esci",
   "Discard and leave": "Scarta ed esci",

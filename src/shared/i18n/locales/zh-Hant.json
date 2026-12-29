@@ -12229,6 +12229,7 @@
   "Undo {p0}": "撤銷{p0}",
   "Save changes before leaving?": "離開前儲存更改？",
   "{p0}: 1 change": "{p0}：1 項更改",
+  "{p0} cannot be saved yet. Choose Keep editing to review it, or discard your changes.": "{p0} 暫時無法儲存。請選擇「繼續編輯」進行檢查，或捨棄變更。",
   "{p0}: {p1} changes": "{p0}：{p1} 項更改",
   "Save and leave": "儲存並離開",
   "Discard and leave": "放棄並離開",

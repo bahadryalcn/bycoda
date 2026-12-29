@@ -12229,6 +12229,7 @@
   "Undo {p0}": "Annuler {p0}",
   "Save changes before leaving?": "Enregistrer les modifications avant de quitter ?",
   "{p0}: 1 change": "{p0} : 1 modification",
+  "{p0} cannot be saved yet. Choose Keep editing to review it, or discard your changes.": "{p0} ne peut pas encore être enregistré. Choisissez « Continuer à éditer » pour le vérifier, ou ignorez vos modifications.",
   "{p0}: {p1} changes": "{p0} : {p1} modifications",
   "Save and leave": "Enregistrer et quitter",
   "Discard and leave": "Abandonner et quitter",

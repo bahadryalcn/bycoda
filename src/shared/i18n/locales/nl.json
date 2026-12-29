@@ -12237,6 +12237,7 @@
   "Undo {p0}": "{p0} ongedaan maken",
   "Save changes before leaving?": "Wijzigingen opslaan voor het verlaten?",
   "{p0}: 1 change": "{p0}: 1 wijziging",
+  "{p0} cannot be saved yet. Choose Keep editing to review it, or discard your changes.": "{p0} kan nog niet worden opgeslagen. Kies “Blijven bewerken” om dit na te kijken, of verwerp je wijzigingen.",
   "{p0}: {p1} changes": "{p0}: {p1} wijzigingen",
   "Save and leave": "Opslaan en verlaten",
   "Discard and leave": "Negeren en verlaten",

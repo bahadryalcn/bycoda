@@ -12173,6 +12173,7 @@
   "Undo {p0}": "Отменить {p0}",
   "Save changes before leaving?": "Сохранить изменения перед выходом?",
   "{p0}: 1 change": "{p0}: 1 изменение",
+  "{p0} cannot be saved yet. Choose Keep editing to review it, or discard your changes.": "«{p0}» пока нельзя сохранить. Выберите «Продолжить редактирование», чтобы проверить изменения, или отмените их.",
   "{p0}: {p1} changes": "{p0}: изменений: {p1}",
   "Save and leave": "Сохранить и выйти",
   "Discard and leave": "Отменить и выйти",

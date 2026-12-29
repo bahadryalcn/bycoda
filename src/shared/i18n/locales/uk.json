@@ -12237,6 +12237,7 @@
   "Undo {p0}": "Скасувати {p0}",
   "Save changes before leaving?": "Зберегти зміни перед виходом?",
   "{p0}: 1 change": "{p0}: 1 зміна",
+  "{p0} cannot be saved yet. Choose Keep editing to review it, or discard your changes.": "«{p0}» ще не можна зберегти. Виберіть «Продовжити редагування», щоб перевірити зміни, або скасуйте їх.",
   "{p0}: {p1} changes": "{p0}: змін — {p1}",
   "Save and leave": "Зберегти й вийти",
   "Discard and leave": "Скасувати й вийти",

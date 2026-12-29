@@ -12229,6 +12229,7 @@
   "Undo {p0}": "{p0} を元に戻す",
   "Save changes before leaving?": "移動する前に変更を保存しますか？",
   "{p0}: 1 change": "{p0}: 1 件の変更",
+  "{p0} cannot be saved yet. Choose Keep editing to review it, or discard your changes.": "{p0} はまだ保存できません。「編集を続ける」を選んで確認するか、変更を破棄してください。",
   "{p0}: {p1} changes": "{p0}: {p1} 件の変更",
   "Save and leave": "保存して移動",
   "Discard and leave": "破棄して移動",

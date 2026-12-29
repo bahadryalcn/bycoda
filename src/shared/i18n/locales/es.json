@@ -12229,6 +12229,7 @@
   "Undo {p0}": "Deshacer {p0}",
   "Save changes before leaving?": "¿Guardar los cambios antes de salir?",
   "{p0}: 1 change": "{p0}: 1 cambio",
+  "{p0} cannot be saved yet. Choose Keep editing to review it, or discard your changes.": "{p0} aún no se puede guardar. Elige «Seguir editando» para revisarlo o descarta los cambios.",
   "{p0}: {p1} changes": "{p0}: {p1} cambios",
   "Save and leave": "Guardar y salir",
   "Discard and leave": "Descartar y salir",

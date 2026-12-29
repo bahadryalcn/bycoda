@@ -12237,6 +12237,7 @@
   "Undo {p0}": "Cofnij {p0}",
   "Save changes before leaving?": "Zapisać zmiany przed wyjściem?",
   "{p0}: 1 change": "{p0}: 1 zmiana",
+  "{p0} cannot be saved yet. Choose Keep editing to review it, or discard your changes.": "Nie można jeszcze zapisać: {p0}. Wybierz „Kontynuuj edycję”, aby to sprawdzić, lub odrzuć zmiany.",
   "{p0}: {p1} changes": "{p0}: zmian: {p1}",
   "Save and leave": "Zapisz i wyjdź",
   "Discard and leave": "Odrzuć i wyjdź",

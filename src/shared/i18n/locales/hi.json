@@ -1789,6 +1789,7 @@
   "Undo {p0}": "{p0} पूर्ववत करें",
   "Save changes before leaving?": "बाहर जाने से पहले बदलाव सहेजें?",
   "{p0}: 1 change": "{p0}: 1 बदलाव",
+  "{p0} cannot be saved yet. Choose Keep editing to review it, or discard your changes.": "{p0} अभी सहेजा नहीं जा सकता। इसकी समीक्षा करने के लिए “संपादन जारी रखें” चुनें, या अपने बदलाव छोड़ें।",
   "{p0}: {p1} changes": "{p0}: {p1} बदलाव",
   "Save and leave": "सहेजें और बाहर जाएं",
   "Keep editing": "संपादन जारी रखें",
