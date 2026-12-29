@@ -4,7 +4,9 @@ import { createWriteStream, existsSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { StringDecoder } from "node:string_decoder";
 import { pathToFileURL } from "node:url";
+import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import source from "./voice-gguf-catalog.json";
 
 export const ggufModels = source.models.map((model) => {
@@ -47,22 +49,90 @@ export async function ggufInstalled(home: string, path: string, model: GgufModel
   );
 }
 
-function runNode(args: string[], signal: AbortSignal, timeout: number, cwd?: string) {
+// eslint-disable-next-line no-control-regex -- Strip terminal control bytes from subprocess stderr.
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]+/g;
+const MAX_STDERR_CHARS = 8_192;
+
+class GgufRuntimeError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "GgufRuntimeError";
+  }
+}
+
+function summarizeStderr(stderr: string): string | undefined {
+  const last = stderr
+    .replace(CONTROL_CHARACTERS, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .pop();
+  return last ? truncateGraphemes(last, 160) : undefined;
+}
+
+function runNode(
+  args: string[],
+  signal: AbortSignal,
+  timeout: number,
+  phase: string,
+  cwd?: string,
+) {
   return new Promise<void>((resolve, reject) => {
+    const stepTimeout = AbortSignal.timeout(timeout);
     const child = spawn(process.execPath, args, {
       cwd,
-      signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
-      stdio: "ignore",
+      signal: AbortSignal.any([signal, stepTimeout]),
+      stdio: ["ignore", "ignore", "pipe"],
       windowsHide: true,
+    });
+    const decoder = new StringDecoder("utf8");
+    let stderr = "";
+    child.stderr?.on("data", (chunk: Buffer | string) => {
+      const text = typeof chunk === "string" ? chunk : decoder.write(chunk);
+      stderr += text;
+      if (stderr.length > MAX_STDERR_CHARS) stderr = stderr.slice(-MAX_STDERR_CHARS);
     });
     let failure: Error | undefined;
     child.once("error", (error) => {
       failure = error;
     });
-    child.once("close", (code) => {
-      if (failure) reject(failure);
-      else if (code === 0) resolve();
-      else reject(new Error(`Dictation runtime exited with code ${code}.`));
+    child.once("close", (code, termSignal) => {
+      stderr += decoder.end();
+      if (signal.aborted) {
+        reject(failure ?? signal.reason ?? new Error("Cancelled."));
+        return;
+      }
+      if (stepTimeout.aborted) {
+        reject(
+          new GgufRuntimeError(
+            `Could not install the local GGUF dictation runtime (${phase} timed out).`,
+            { cause: failure ?? stepTimeout.reason },
+          ),
+        );
+        return;
+      }
+      if (failure) {
+        reject(failure);
+        return;
+      }
+      if (code === 0) {
+        resolve();
+        return;
+      }
+      const exit =
+        typeof code === "number"
+          ? `exit code ${code}`
+          : termSignal
+            ? `signal ${termSignal}`
+            : "unknown exit";
+      const summary = summarizeStderr(stderr);
+      reject(
+        new GgufRuntimeError(
+          summary
+            ? `Could not install the local GGUF dictation runtime (${phase} failed with ${exit}): ${summary}`
+            : `Could not install the local GGUF dictation runtime (${phase} failed with ${exit}).`,
+        ),
+      );
     });
   });
 }
@@ -128,6 +198,7 @@ async function installRuntime(home: string, signal: AbortSignal): Promise<boolea
   if (!npm) throw new Error("Installing GGUF dictation models requires npm on this computer.");
   await mkdir(dirname(target), { recursive: true });
   const stage = await mkdtemp(`${target}.stage-`);
+  let phase = "npm install";
   try {
     await runNode(
       [
@@ -146,8 +217,10 @@ async function installRuntime(home: string, signal: AbortSignal): Promise<boolea
       ],
       signal,
       180_000,
+      phase,
       stage,
     );
+    phase = "runtime verification";
     await runNode(
       [
         "--input-type=module",
@@ -157,18 +230,31 @@ async function installRuntime(home: string, signal: AbortSignal): Promise<boolea
       ],
       signal,
       30_000,
+      phase,
     );
     signal.throwIfAborted();
+    phase = "runtime finalization";
     await rename(stage, target);
     await removeSupersededRuntimes(target);
     return true;
   } catch (error) {
     if (signal.aborted) throw error;
-    throw new Error("Could not install the local GGUF dictation runtime.");
+    if (error instanceof GgufRuntimeError) throw error;
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    const detail =
+      typeof code === "string" && code ? `${phase} failed: ${code}` : `${phase} failed`;
+    throw new GgufRuntimeError(`Could not install the local GGUF dictation runtime (${detail}).`, {
+      cause: error,
+    });
   } finally {
     await rm(stage, { recursive: true, force: true });
   }
 }
+
+export type DownloadGgufOptions = {
+  /** Called once the model file transfer itself is about to begin (not during runtime install or repair-only). */
+  onTransferStart?: () => void;
+};
 
 /** Download the pinned publication and publish only a matching, complete file. */
 export async function downloadGguf(
@@ -176,6 +262,7 @@ export async function downloadGguf(
   path: string,
   model: GgufModel,
   signal: AbortSignal,
+  options?: DownloadGgufOptions,
 ) {
   const runtimeWasMissing = await installRuntime(home, signal);
   const target = join(path, model.filename);
@@ -185,6 +272,7 @@ export async function downloadGguf(
     const existing = await lstat(target).catch(() => undefined);
     if (existing?.isFile() && existing.size === model.size) return;
   }
+  options?.onTransferStart?.();
   const partial = `${target}.partial`;
   await rm(partial, { force: true });
   const digest = createHash("sha256");
