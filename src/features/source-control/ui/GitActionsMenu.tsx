@@ -665,13 +665,36 @@ export function GitActionsMenu({
             })(),
         );
       case "stash-drop-all": {
-        const count = data.stashCount;
+        let entries: GitStashEntry[];
+        try {
+          entries = await withGitOperation(cwd, t("Loading Git options…"), () => gitStashList(cwd));
+        } catch (error) {
+          setGitFeedback(cwd, {
+            kind: "error",
+            get title() {
+              return t("Couldn’t load Git options");
+            },
+            detail: errorText(error),
+            retry: async () => {
+              await handle("stash-drop-all");
+            },
+          });
+          return;
+        }
+        setData((prev) => ({ ...prev, stashCount: entries.length }));
+        if (entries.length === 0) {
+          onStatus(t("No stashes"));
+          onMutated();
+          return;
+        }
+        const count = entries.length;
+        const expectedShas = entries.map((entry) => entry.sha);
         const confirmed = await confirmGitAction({
           title: count === 1 ? t("Drop stash?") : t("Drop all {p0} stashes?", { p0: count }),
           message: t("The stashed changes are lost."),
           confirmLabel: count === 1 ? t("Drop stash") : t("Drop all stashes"),
         });
-        if (confirmed) await run(() => gitStashClear(cwd));
+        if (confirmed) await run(() => gitStashClear(cwd, expectedShas));
         return;
       }
       case "stash-view":

@@ -46,6 +46,7 @@ vi.mock("../../../platform/tauri/fs", () => ({
   gitOperationStatus: vi.fn(async () => ({ operation: null, conflicts: [] })),
   gitStashList: vi.fn(async () => []),
   gitStashAction: vi.fn(async () => {}),
+  gitStashClear: vi.fn(async () => {}),
   gitBranches: vi.fn(async () => ({
     current: "main",
     detached: false,
@@ -136,6 +137,7 @@ import {
   gitStash,
   gitStashList,
   gitStashAction,
+  gitStashClear,
   gitDiffIndex,
   gitDiffFiles,
   gitDiffStats,
@@ -3412,5 +3414,92 @@ describe("GitChangesPanel submodule pointer commits", () => {
 
     expect(gitStageAll).toHaveBeenCalledExactlyOnceWith(cwd);
     expect(gitCommit).toHaveBeenCalledWith(cwd, "Commit everything", false, false);
+  });
+});
+
+describe("GitChangesPanel Drop All Stashes", () => {
+  it("re-lists stashes before confirming Drop All Stashes and sends the reviewed SHAs", async () => {
+    const first = "a".repeat(40);
+    const second = "b".repeat(40);
+    vi.mocked(gitDiffIndex).mockResolvedValue(index());
+    vi.mocked(gitStashList).mockResolvedValue([
+      { index: 0, sha: first, message: "First", timestamp: 1 },
+    ]);
+    vi.mocked(gitStashClear).mockClear().mockResolvedValue(undefined);
+    vi.mocked(ask).mockClear().mockResolvedValueOnce(true);
+
+    await renderPanel();
+    await openBranchMenu();
+    const stashGroup = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Stash",
+    )!;
+    await act(async () => stashGroup.click());
+    await act(async () => {});
+    const dropAll = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Drop All Stashes…",
+    )!;
+    expect(dropAll.disabled).toBe(false);
+
+    // Another Git client pushes a new stash after the menu opened, before confirmation.
+    vi.mocked(gitStashList).mockResolvedValue([
+      { index: 0, sha: second, message: "Second", timestamp: 2 },
+      { index: 1, sha: first, message: "First", timestamp: 1 },
+    ]);
+    await act(async () => dropAll.click());
+
+    expect(ask).toHaveBeenCalledExactlyOnceWith("The stashed changes are lost.", {
+      title: "Drop all 2 stashes?",
+      okLabel: "Drop all stashes",
+    });
+    expect(gitStashClear).toHaveBeenCalledExactlyOnceWith("/repo", [second, first]);
+  });
+
+  it("stops without prompting when Drop All Stashes re-list fails or becomes empty", async () => {
+    const first = "a".repeat(40);
+    vi.mocked(gitDiffIndex).mockResolvedValue(index());
+    vi.mocked(gitStashList).mockResolvedValue([
+      { index: 0, sha: first, message: "First", timestamp: 1 },
+    ]);
+    vi.mocked(gitStashClear).mockClear();
+    vi.mocked(ask).mockClear();
+
+    await renderPanel();
+    await openBranchMenu();
+    const stashGroup = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Stash",
+    )!;
+    await act(async () => stashGroup.click());
+    await act(async () => {});
+    const dropAll = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Drop All Stashes…",
+    )!;
+    expect(dropAll.disabled).toBe(false);
+
+    vi.mocked(gitStashList).mockResolvedValueOnce([]);
+    await act(async () => dropAll.click());
+
+    expect(ask).not.toHaveBeenCalled();
+    expect(gitStashClear).not.toHaveBeenCalled();
+
+    vi.mocked(gitStashList).mockResolvedValue([
+      { index: 0, sha: first, message: "First", timestamp: 1 },
+    ]);
+    await openBranchMenu();
+    const stashGroupAgain = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ].find((button) => button.textContent?.trim() === "Stash")!;
+    await act(async () => stashGroupAgain.click());
+    await act(async () => {});
+    const dropAllAgain = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ].find((button) => button.textContent?.trim() === "Drop All Stashes…")!;
+    expect(dropAllAgain.disabled).toBe(false);
+
+    vi.mocked(gitStashList).mockRejectedValueOnce(new Error("permission denied"));
+    await act(async () => dropAllAgain.click());
+
+    expect(ask).not.toHaveBeenCalled();
+    expect(gitStashClear).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Couldn’t load Git options");
   });
 });

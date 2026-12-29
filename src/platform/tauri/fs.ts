@@ -738,9 +738,9 @@ export function gitStash(cwd: string, message?: string, mode?: GitStashMode): Pr
   });
 }
 
-/** Delete every stash entry. */
-export function gitStashClear(cwd: string): Promise<void> {
-  return invoke<void>("git_stash_clear", { cwd });
+/** Delete every stash entry matching the reviewed ordered snapshot. */
+export function gitStashClear(cwd: string, expectedShas: string[]): Promise<void> {
+  return invoke<void>("git_stash_clear", { cwd, expectedShas });
 }
 
 /** Check out a commit without moving any branch. */

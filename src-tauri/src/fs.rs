@@ -2100,10 +2100,15 @@ pub async fn git_stash(
 
 /// Delete every stash entry. This cannot be undone.
 #[tauri::command]
-pub async fn git_stash_clear(cwd: String) -> Result<(), String> {
-    spawn_git_mutation(cwd, git_stash_clear_for)
-        .await
-        .map_err(|e| e.to_string())?
+pub async fn git_stash_clear(
+    cwd: String,
+    expected_shas: Option<Vec<String>>,
+) -> Result<(), String> {
+    spawn_git_mutation(cwd, move |root| {
+        git_stash_clear_for(root, expected_shas.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Check out a commit without moving any branch (detached HEAD).
@@ -7609,8 +7614,38 @@ fn git_stash_for(root: &Path, message: Option<&str>, mode: GitStashMode) -> Resu
     git_checked(root, &args)
 }
 
-fn git_stash_clear_for(root: &Path) -> Result<(), String> {
+fn git_stash_clear_for(root: &Path, expected_shas: Option<&[String]>) -> Result<(), String> {
     git_work_tree_checked(root)?;
+    if let Some(expected) = expected_shas {
+        if expected.len() > 1000
+            || !expected.iter().all(|sha| {
+                matches!(sha.len(), 40 | 64) && sha.bytes().all(|c| c.is_ascii_hexdigit())
+            })
+        {
+            return Err("Invalid expected stash snapshot".into());
+        }
+        let listed = git_run(root, &["stash", "list", "--format=%H"]).ok_or_else(|| {
+            "Could not read Git stashes. Check repository access and retry.".to_string()
+        })?;
+        let current: Vec<&str> = listed
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        if current.len() != expected.len()
+            || current
+                .iter()
+                .zip(expected.iter())
+                .any(|(actual, want)| !actual.eq_ignore_ascii_case(want))
+        {
+            return Err("Stash list changed; refresh and review the list again".into());
+        }
+        if let Some(tip) = current.first() {
+            // Compare-and-swap also protects against Git clients outside our mutation queue.
+            git_checked(root, &["update-ref", "-d", "refs/stash", tip])?;
+        }
+        return Ok(());
+    }
     git_checked(root, &["stash", "clear"])
 }
 
@@ -15032,8 +15067,27 @@ mod tests {
             "unstaged\n"
         );
 
-        assert_eq!(git_stash_list_for(&dir.0).len(), 3);
-        git_stash_clear_for(&dir.0).unwrap();
+        let reviewed: Vec<String> = git_stash_list_for(&dir.0)
+            .into_iter()
+            .map(|entry| entry.sha)
+            .collect();
+        assert_eq!(reviewed.len(), 3);
+        // A concurrent stash pushed while confirming must block clearing and leave all stashes intact.
+        write("b.txt", "fourth\n");
+        git_stash_for(&dir.0, Some("concurrent"), GitStashMode::Tracked).unwrap();
+        let updated: Vec<String> = git_stash_list_for(&dir.0)
+            .into_iter()
+            .map(|entry| entry.sha)
+            .collect();
+        assert_eq!(updated.len(), 4);
+        assert!(git_stash_clear_for(&dir.0, Some(&reviewed))
+            .unwrap_err()
+            .contains("Stash list changed"));
+        assert_eq!(git_stash_list_for(&dir.0).len(), 4);
+        assert!(git_stash_clear_for(&dir.0, Some(&["HEAD".to_string()]))
+            .unwrap_err()
+            .contains("Invalid expected"));
+        git_stash_clear_for(&dir.0, Some(&updated)).unwrap();
         assert_eq!(git_stash_list_for(&dir.0), Vec::new());
     }
 
