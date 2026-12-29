@@ -17,6 +17,10 @@ export type SprintCatalogSource = {
   failed: boolean;
   /** What to show for the failure; null for a success or a passing transport blip the shared connection notice already covers. */
   error: string | null;
+  /** True while this source's sprint list read is currently in flight. */
+  isFetching?: boolean;
+  /** Refetches this source immediately without cancelling an already-running read. */
+  refetch?: () => Promise<unknown>;
 };
 
 export const SPRINT_CATALOG_QUERY_KEY = ["sprint-catalog"] as const;
@@ -81,6 +85,8 @@ export function useSprintCatalog(machines: readonly RemoteMachine[], boardOwner?
               sprints: answer.data?.sprints ?? [],
               failed: !!answer.error,
               error: answer.error?.message || null,
+              isFetching: answer.isFetching,
+              refetch: () => answer.refetch({ cancelRefetch: false }),
             },
           ],
     ),

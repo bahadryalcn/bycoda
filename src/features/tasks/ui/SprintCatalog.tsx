@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import { Button } from "../../../shared/ui/Button";
 import { Plus } from "../../../shared/ui/icons";
 import { WorkStart } from "../public/WorkStart";
@@ -28,6 +29,20 @@ export function SprintCatalog({
   onSelect: (id: string) => void;
 }) {
   const t = useT();
+  const [retryingBoard, setRetryingBoard] = useState(false);
+  const boardRetryGate = useRef(false);
+  const retryBoard = () => {
+    if (boardRetryGate.current) return;
+    boardRetryGate.current = true;
+    setRetryingBoard(true);
+    void board
+      .refresh()
+      .catch(() => undefined)
+      .finally(() => {
+        boardRetryGate.current = false;
+        setRetryingBoard(false);
+      });
+  };
   const owner =
     board.coordinator && !board.error && (board.supported || board.loading)
       ? board.coordinator
@@ -117,20 +132,39 @@ export function SprintCatalog({
       ) : readable ? (
         <EmptyState size="inline" description={t("No sprints match these filters.")} />
       ) : null}
-      {failures.map((source) =>
-        source.error ? (
+      {failures.map((source) => {
+        if (!source.error) return null;
+        const deduplicatedCoordinator =
+          Boolean(board.error) && source.machine.environmentId === board.coordinatorEnvironmentId;
+        const pending =
+          Boolean(source.isFetching) ||
+          (deduplicatedCoordinator && (retryingBoard || board.loading));
+        return (
           <InlineError
             key={source.machine.environmentId}
             details={`${source.machine.name}: ${source.error}`}
+            retry={{
+              onRetry: () => {
+                if (source.refetch) void source.refetch().catch(() => undefined);
+                if (deduplicatedCoordinator) retryBoard();
+              },
+              pending,
+            }}
           />
-        ) : null,
-      )}
+        );
+      })}
       {/* The planning server's own read error shows here unless its catalog read already failed. */}
       {board.error &&
       !failures.some(
         (source) => source.error && source.machine.environmentId === board.coordinatorEnvironmentId,
       ) ? (
-        <InlineError details={board.error} />
+        <InlineError
+          details={board.error}
+          retry={{
+            onRetry: retryBoard,
+            pending: retryingBoard || board.loading,
+          }}
+        />
       ) : null}
     </>
   );
