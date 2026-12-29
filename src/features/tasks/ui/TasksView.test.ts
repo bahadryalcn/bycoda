@@ -1715,6 +1715,50 @@ it("reveals an explicitly requested epic without issuing an approval", async () 
   expect(requests.some((value) => value.method === "epics.approve")).toBe(false);
 });
 
+it("clears prior search and board filters when epicReveal opens an epic", async () => {
+  host(
+    [task({ id: "t-blocked", title: "Blocked task", status: "blocked" })],
+    ["tasks", "epics"],
+    [
+      epic({ id: "launch", title: "Launch the beta", status: "running" }),
+      epic({ id: "other", title: "Other epic", status: "running" }),
+    ],
+  );
+  await act(async () =>
+    root.render(
+      createElement(TasksView, {
+        cwd: "/work/project",
+        recents: [],
+        onClose: vi.fn(),
+        onOpenBackgroundSession: vi.fn(),
+      }),
+    ),
+  );
+  await vi.waitFor(() => expect(container.querySelector('input[type="search"]')).not.toBeNull());
+  await chooseOption(container, "Status:", "Blocked (1)");
+  const search = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+  await act(async () => type(search, "zzz-hides-epic"));
+  expect(container.querySelector(".epic-row")).toBeNull();
+
+  await act(async () =>
+    root.render(
+      createElement(TasksView, {
+        cwd: "/work/project",
+        recents: [],
+        onClose: vi.fn(),
+        onOpenBackgroundSession: vi.fn(),
+        epicReveal: { machineId: "machine-local", epicId: "launch", token: 1 },
+      }),
+    ),
+  );
+  await vi.waitFor(() => {
+    const epics = [...container.querySelectorAll(".epic-row")].map((row) => row.textContent);
+    expect(epics.join(" ")).toContain("Launch the beta");
+    expect(epics.join(" ")).not.toContain("Other epic");
+  });
+  expect(container.querySelector<HTMLInputElement>('input[type="search"]')?.value).toBe("");
+});
+
 it("shows a plan waiting for approval and asks the epic's machine to approve it", async () => {
   const requests = host(
     [],
