@@ -10032,6 +10032,8 @@
   "Search fonts…": "Поиск шрифтов…",
   "Installed font name…": "Название установленного шрифта…",
   "No matching fonts": "Нет подходящих шрифтов",
+  "Could not load installed fonts.": "Не удалось загрузить установленные шрифты.",
+  "Installed fonts are unavailable.": "Установленные шрифты недоступны.",
   "Typography preview": "Предпросмотр типографики",
   "Resizes only the preview. The app's text size is Interface scale in the Interface tab.": "Меняет размер только предпросмотра. Размер текста приложения задаётся в «Масштабе интерфейса» на вкладке «Интерфейс».",
   "The agent receives only a reference. The value is encrypted on this device, stays saved for this project until you remove it in Settings → Secrets, and never appears in chat or transcripts.": "Агент получает только ссылку. Значение шифруется на этом устройстве и никогда не показывается в чате.",

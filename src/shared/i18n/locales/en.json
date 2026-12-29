@@ -10081,6 +10081,8 @@
   "Search fonts…": "Search fonts…",
   "Installed font name…": "Installed font name…",
   "No matching fonts": "No matching fonts",
+  "Could not load installed fonts.": "Could not load installed fonts.",
+  "Installed fonts are unavailable.": "Installed fonts are unavailable.",
   "Typography preview": "Typography preview",
   "Resizes only the preview. The app's text size is Interface scale in the Interface tab.": "Resizes only the preview. The app's text size is Interface scale in the Interface tab.",
   "The agent receives only a reference. The value is encrypted on this device, stays saved for this project until you remove it in Settings → Secrets, and never appears in chat or transcripts.": "The agent receives only a reference. The value is encrypted here and never shown in chat.",

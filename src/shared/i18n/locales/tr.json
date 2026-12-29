@@ -10059,6 +10059,8 @@
   "Search fonts…": "Yazı tiplerinde ara…",
   "Installed font name…": "Kurulu yazı tipi adı…",
   "No matching fonts": "Eşleşen yazı tipi yok",
+  "Could not load installed fonts.": "Yüklü yazı tipleri yüklenemedi.",
+  "Installed fonts are unavailable.": "Yüklü yazı tipleri kullanılamıyor.",
   "Typography preview": "Tipografi önizlemesi",
   "Resizes only the preview. The app's text size is Interface scale in the Interface tab.": "Yalnızca önizlemeyi boyutlandırır. Uygulamanın metin boyutu Arayüz sekmesindeki Arayüz ölçeğidir.",
   "The agent receives only a reference. The value is encrypted on this device, stays saved for this project until you remove it in Settings → Secrets, and never appears in chat or transcripts.": "Ajan yalnızca bir referans alır; değer bu cihazda şifrelenir, siz kaldırana kadar saklanır ve sohbette görünmez.",

@@ -6332,6 +6332,8 @@
   "What to create": "ما تريد إنشاءه",
   "Search fonts…": "ابحث في الخطوط…",
   "No matching fonts": "لا توجد خطوط مطابقة",
+  "Could not load installed fonts.": "تعذر تحميل الخطوط المثبتة.",
+  "Installed fonts are unavailable.": "الخطوط المثبتة غير متوفرة.",
   "Installed font name…": "اسم خط مثبَّت…",
   "Generate themes": "توليد سمات",
   "For example “midnight ocean” or “warm kiln”": "مثل «محيط منتصف الليل» أو «فرن خزف دافئ»",

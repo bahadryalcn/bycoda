@@ -10449,6 +10449,8 @@
   "Search fonts…": "Cerca caratteri…",
   "Installed font name…": "Nome di un carattere installato…",
   "No matching fonts": "Nessun carattere corrispondente",
+  "Could not load installed fonts.": "Impossibile caricare i caratteri installati.",
+  "Installed fonts are unavailable.": "I caratteri installati non sono disponibili.",
   "Typography preview": "Anteprima tipografica",
   "Resizes only the preview. The app's text size is Interface scale in the Interface tab.": "Ridimensiona solo l'anteprima. Il testo dell'app si regola con Scala dell'interfaccia nella scheda Interfaccia.",
   "The agent receives only a reference. The value is encrypted on this device, stays saved for this project until you remove it in Settings → Secrets, and never appears in chat or transcripts.": "L'agente riceve solo un riferimento. Il valore è cifrato qui e non compare mai in chat.",

@@ -10057,6 +10057,8 @@
   "Search fonts…": "Rechercher des polices…",
   "Installed font name…": "Nom de police installée…",
   "No matching fonts": "Aucune police correspondante",
+  "Could not load installed fonts.": "Impossible de charger les polices installées.",
+  "Installed fonts are unavailable.": "Les polices installées ne sont pas disponibles.",
   "Typography preview": "Aperçu de la typographie",
   "Resizes only the preview. The app's text size is Interface scale in the Interface tab.": "Ne redimensionne que l'aperçu. La taille du texte de l'app est l'échelle de l'interface dans l'onglet Interface.",
   "The agent receives only a reference. The value is encrypted on this device, stays saved for this project until you remove it in Settings → Secrets, and never appears in chat or transcripts.": "L’agent ne reçoit qu’une référence. La valeur est chiffrée sur cet appareil, reste enregistrée pour ce projet jusqu’à ce que vous la supprimiez dans Réglages → Secrets, et n’apparaît jamais dans le chat ni dans les transcriptions.",

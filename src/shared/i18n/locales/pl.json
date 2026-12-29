@@ -10081,6 +10081,8 @@
   "Search fonts…": "Szukaj czcionek…",
   "Installed font name…": "Nazwa zainstalowanej czcionki…",
   "No matching fonts": "Brak pasujących czcionek",
+  "Could not load installed fonts.": "Nie udało się wczytać zainstalowanych czcionek.",
+  "Installed fonts are unavailable.": "Zainstalowane czcionki są niedostępne.",
   "Typography preview": "Podgląd typografii",
   "Resizes only the preview. The app's text size is Interface scale in the Interface tab.": "Zmienia rozmiar tylko podglądu. Rozmiar tekstu aplikacji to Skala interfejsu na karcie Interfejs.",
   "The agent receives only a reference. The value is encrypted on this device, stays saved for this project until you remove it in Settings → Secrets, and never appears in chat or transcripts.": "Agent otrzymuje tylko odwołanie. Wartość jest szyfrowana na tym urządzeniu, zostaje zapisana dla tego projektu, dopóki nie usuniesz jej w Ustawienia → Sekrety, i nigdy nie pojawia się w czacie ani transkrypcjach.",

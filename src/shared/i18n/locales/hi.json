@@ -2637,6 +2637,8 @@
   "Same as code font": "कोड फ़ॉन्ट जैसा ही",
   "Search fonts…": "फ़ॉन्ट खोजें…",
   "No matching fonts": "कोई मेल खाता फ़ॉन्ट नहीं",
+  "Could not load installed fonts.": "इंस्टॉल किए गए फ़ॉन्ट लोड नहीं हो सके।",
+  "Installed fonts are unavailable.": "इंस्टॉल किए गए फ़ॉन्ट उपलब्ध नहीं हैं।",
   "Installed font name…": "इंस्टॉल फ़ॉन्ट का नाम…",
   "Enter a name.": "नाम लिखें।",
   "Use": "उपयोग करें",

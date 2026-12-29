@@ -10057,6 +10057,8 @@
   "Search fonts…": "搜索字体…",
   "Installed font name…": "已安装的字体名称…",
   "No matching fonts": "没有匹配的字体",
+  "Could not load installed fonts.": "无法加载已安装的字体。",
+  "Installed fonts are unavailable.": "已安装的字体不可用。",
   "Typography preview": "排版预览",
   "Resizes only the preview. The app's text size is Interface scale in the Interface tab.": "仅调整预览大小。应用的文字大小是“界面”标签页中的界面缩放。",
   "The agent receives only a reference. The value is encrypted on this device, stays saved for this project until you remove it in Settings → Secrets, and never appears in chat or transcripts.": "代理只会收到一个引用。该值在此设备上加密，并为此项目保存，直到你在“设置 → 密钥”中将其移除，绝不会出现在聊天或记录中。",

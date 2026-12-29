@@ -10057,6 +10057,8 @@
   "Search fonts…": "フォントを検索…",
   "Installed font name…": "インストール済みフォント名…",
   "No matching fonts": "一致するフォントがありません",
+  "Could not load installed fonts.": "インストール済みのフォントを読み込めませんでした。",
+  "Installed fonts are unavailable.": "インストール済みのフォントは利用できません。",
   "Typography preview": "タイポグラフィのプレビュー",
   "Resizes only the preview. The app's text size is Interface scale in the Interface tab.": "プレビューのサイズだけを変更します。アプリの文字サイズは「インターフェース」タブのインターフェース倍率です。",
   "The agent receives only a reference. The value is encrypted on this device, stays saved for this project until you remove it in Settings → Secrets, and never appears in chat or transcripts.": "エージェントに渡されるのは参照のみです。値はこのデバイスで暗号化され、設定 → シークレットで削除するまでこのプロジェクト用に保存され、チャットや記録には表示されません。",

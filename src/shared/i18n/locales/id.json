@@ -10857,6 +10857,8 @@
   "Search fonts…": "Cari font…",
   "Installed font name…": "Nama font terpasang…",
   "No matching fonts": "Tidak ada font yang cocok",
+  "Could not load installed fonts.": "Tidak dapat memuat font yang terpasang.",
+  "Installed fonts are unavailable.": "Font yang terpasang tidak tersedia.",
   "Typography preview": "Pratinjau tipografi",
   "Resizes only the preview. The app's text size is Interface scale in the Interface tab.": "Hanya mengubah ukuran pratinjau. Ukuran teks aplikasi diatur lewat Skala antarmuka di tab Antarmuka.",
   "Secrets": "Rahasia",

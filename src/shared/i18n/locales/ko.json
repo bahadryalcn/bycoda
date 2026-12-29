@@ -3350,6 +3350,8 @@
   "Search fonts…": "글꼴 검색…",
   "Installed font name…": "설치된 글꼴 이름…",
   "No matching fonts": "일치하는 글꼴이 없습니다",
+  "Could not load installed fonts.": "설치된 글꼴을 불러오지 못했습니다.",
+  "Installed fonts are unavailable.": "설치된 글꼴을 사용할 수 없습니다.",
   "Code, Markdown, PDF, image and terminal views keep their own Ctrl+wheel zoom.": "코드, Markdown, PDF, 이미지 및 터미널 보기는 각자의 Ctrl+휠 확대/축소 설정을 유지합니다.",
   "Working projects": "작업 중인 프로젝트",
   "Reset working projects": "작업 중인 프로젝트 재설정",

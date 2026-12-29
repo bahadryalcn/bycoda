@@ -10057,6 +10057,8 @@
   "Search fonts…": "Pesquisar fontes…",
   "Installed font name…": "Nome da fonte instalada…",
   "No matching fonts": "Nenhuma fonte correspondente",
+  "Could not load installed fonts.": "Não foi possível carregar as fontes instaladas.",
+  "Installed fonts are unavailable.": "As fontes instaladas não estão disponíveis.",
   "Typography preview": "Pré-visualização da tipografia",
   "Resizes only the preview. The app's text size is Interface scale in the Interface tab.": "Redimensiona apenas a pré-visualização. O tamanho do texto do app é a escala da interface na aba Interface.",
   "The agent receives only a reference. The value is encrypted on this device, stays saved for this project until you remove it in Settings → Secrets, and never appears in chat or transcripts.": "O agente recebe apenas uma referência. O valor é criptografado neste dispositivo, permanece salvo para este projeto até você removê-lo em Configurações → Segredos e nunca aparece no chat nem nas transcrições.",

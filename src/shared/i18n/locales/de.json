@@ -10057,6 +10057,8 @@
   "Search fonts…": "Schriften suchen…",
   "Installed font name…": "Installierter Schriftname…",
   "No matching fonts": "Keine passenden Schriften",
+  "Could not load installed fonts.": "Installierte Schriften konnten nicht geladen werden.",
+  "Installed fonts are unavailable.": "Installierte Schriften sind nicht verfügbar.",
   "Typography preview": "Typografie-Vorschau",
   "Resizes only the preview. The app's text size is Interface scale in the Interface tab.": "Ändert nur die Vorschau. Die Textgröße der App ist die Oberflächenskalierung im Tab Oberfläche.",
   "The agent receives only a reference. The value is encrypted on this device, stays saved for this project until you remove it in Settings → Secrets, and never appears in chat or transcripts.": "Der Agent erhält nur einen Verweis. Der Wert wird auf diesem Gerät verschlüsselt, bleibt für dieses Projekt gespeichert, bis Sie ihn unter Einstellungen → Geheimnisse entfernen, und erscheint nie im Chat oder in Protokollen.",

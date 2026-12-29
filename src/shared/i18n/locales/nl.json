@@ -10081,6 +10081,8 @@
   "Search fonts…": "Lettertypen zoeken…",
   "Installed font name…": "Naam van geïnstalleerd lettertype…",
   "No matching fonts": "Geen overeenkomende lettertypen",
+  "Could not load installed fonts.": "Geïnstalleerde lettertypen konden niet worden geladen.",
+  "Installed fonts are unavailable.": "Geïnstalleerde lettertypen zijn niet beschikbaar.",
   "Typography preview": "Typografievoorbeeld",
   "Resizes only the preview. The app's text size is Interface scale in the Interface tab.": "Past alleen het voorbeeld aan. De tekstgrootte van de app is Interfaceschaal op het tabblad Interface.",
   "The agent receives only a reference. The value is encrypted on this device, stays saved for this project until you remove it in Settings → Secrets, and never appears in chat or transcripts.": "De agent ontvangt alleen een verwijzing. De waarde wordt versleuteld op dit apparaat en nooit getoond in de chat.",
