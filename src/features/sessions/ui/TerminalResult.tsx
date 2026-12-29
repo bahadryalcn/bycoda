@@ -84,11 +84,13 @@ export function TerminalResultPill({ citation }: { citation: TerminalCitation })
 export function TerminalResultRow({
   citation,
   disabled,
+  disabledReason,
   className,
   onRemove,
 }: {
   citation: TerminalCitation;
   disabled?: boolean;
+  disabledReason?: string;
   className?: string;
   onRemove: () => void;
 }) {
@@ -123,7 +125,7 @@ export function TerminalResultRow({
         variant="ghost"
         size="sm"
         disabled={disabled}
-        disabledReason={t("Action unavailable.")}
+        disabledReason={disabledReason ?? t("Wait for the current action to finish.")}
         onClick={onRemove}
       >
         <X />

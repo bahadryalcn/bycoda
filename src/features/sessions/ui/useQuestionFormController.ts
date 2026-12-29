@@ -176,6 +176,14 @@ export function useQuestionFormController({
   const active = Boolean(prompt && question && (onReply || onDraftReply));
   const canAttach =
     attachmentsSupported && !!question?.allowCustom && !question.preserveCustomWhitespace;
+  const attachUnavailableReason =
+    !question || !attachmentsSupported
+      ? undefined
+      : !question.allowCustom
+        ? t("This question accepts only the listed choices, not file attachments.")
+        : question.preserveCustomWhitespace
+          ? t("This question expects typed text only and does not accept file attachments.")
+          : undefined;
   const files = draft.attachments?.[question?.id ?? ""] ?? NO_FILES;
   const internalFilesRef = useRef(files);
   const filesRef = externalFilesRef ?? internalFilesRef;
@@ -649,6 +657,7 @@ export function useQuestionFormController({
     externalTextKind,
     externalTextValue,
     canAttach,
+    attachUnavailableReason,
     files,
     attachmentNotice,
     missingAttachmentNotice,

@@ -5115,6 +5115,11 @@ export const Composer = memo(function Composer({
             <ComposerCitations
               citations={citations}
               disabled={parentClosed || !!submission || finishing !== null}
+              disabledReason={
+                parentClosed
+                  ? t("Preparing session checkpoint. Your draft is kept.")
+                  : t("Wait for the current action to finish.")
+              }
               onChange={changeCitations}
               drafts={citationCommentDrafts}
             />
@@ -5288,6 +5293,16 @@ export const Composer = memo(function Composer({
                   placeholder={composerPlaceholder}
                   readOnly={parentClosed || (liveQuestionActive && liveQuestion.held)}
                   disabled={disabled}
+                  disabledReason={
+                    parentClosed
+                      ? t("Preparing session checkpoint. Your draft is kept.")
+                      : liveQuestionActive && liveQuestion.held
+                        ? (liveQuestion.submitDisabledReason ??
+                          t("Wait for the current action to finish."))
+                        : disabled
+                          ? (actionBlockedReason ?? t("Wait for the current action to finish."))
+                          : undefined
+                  }
                   spellCheck={spelling}
                   onInlineAttachments={setInlineAttachments}
                   onRemoveAttachment={removeAttachment}
@@ -5525,9 +5540,12 @@ export const Composer = memo(function Composer({
                       ? t("Update this machine’s host to attach files")
                       : !harnessSupportsAttachments(harness)
                         ? t("{p0} does not support attachments", { p0: HARNESS_TITLE[harness] })
-                        : t("Action unavailable.")
+                        : (liveQuestion.attachUnavailableReason ??
+                          t("This question does not accept file attachments."))
                     : liveQuestion.held
-                      ? t("Wait for the current action to finish.")
+                      ? liveQuestion.readingAttachments
+                        ? t("Wait for the current attachments to finish loading")
+                        : t("Wait for the current action to finish.")
                       : liveQuestion.files.length >= MAX_ATTACHMENTS
                         ? t("You can attach up to {p0} files.", { p0: MAX_ATTACHMENTS })
                         : undefined
