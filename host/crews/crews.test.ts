@@ -551,6 +551,60 @@ describe("host crews", () => {
     expect(run.status).toBe("active");
     expect(run.error).toBeUndefined();
   });
+  it("isolates repeated lead read failures so later active runs still advance once", async () => {
+    const f = await setup();
+    const leadTwo = {
+      session: {
+        runtimeMode: "supervised",
+        harness: "codex",
+        model: "codex:fixture",
+        modelSettings: {},
+        title: "Coordinator 2",
+        blocks: [],
+      },
+      projectId: f.project.id,
+      status: "idle",
+      runId: undefined as string | undefined,
+    };
+    const baseSession = vi.mocked(f.store.session).getMockImplementation();
+    const secondPrincipal = { projectId: f.project.id, sessionId: "lead-second" };
+    await f.service.startRun(f.project.id, "crew", "First", "run-first", "supervised", {
+      projectId: f.project.id,
+      sessionId: "lead-first",
+    });
+    await f.service.startRun(
+      f.project.id,
+      "crew",
+      "Second",
+      "run-second",
+      "supervised",
+      secondPrincipal,
+    );
+    await f.service.call(
+      "crews.request",
+      { runId: "run-second", requestId: "req-2", text: "Second run needs input" },
+      f.project.id,
+      secondPrincipal,
+    );
+    f.engine.command.mockClear();
+    vi.mocked(f.store.session).mockImplementation(async (id: string) => {
+      if (id === "lead-first") throw new Error("Database temporarily unavailable");
+      if (id === "lead-second") return leadTwo as Awaited<ReturnType<HostStore["session"]>>;
+      return baseSession ? baseSession(id) : (leadTwo as Awaited<ReturnType<HostStore["session"]>>);
+    });
+    await expect(f.service.tick()).rejects.toThrow(/run-first.*Database temporarily unavailable/);
+    await expect(f.service.tick()).rejects.toThrow(/run-first.*Database temporarily unavailable/);
+    const sends = f.engine.command.mock.calls.filter(
+      ([cmd]) => cmd.type === "send" && cmd.sessionId === "lead-second",
+    );
+    expect(sends).toHaveLength(1);
+    expect(sends[0][0]).toMatchObject({
+      text: expect.stringContaining("Second run needs input"),
+    });
+    const firstRun = (await f.service.list(f.project.id)).runs.find((r) => r.id === "run-first");
+    expect(firstRun?.status).toBe("active");
+    expect(firstRun?.error).toBeUndefined();
+  });
   it.each(["idle", "interrupted"] as const)(
     "resumes %s planning with one durable continuation without repeating it",
     async (status) => {
