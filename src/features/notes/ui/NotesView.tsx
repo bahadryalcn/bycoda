@@ -16,6 +16,7 @@ import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { InlineAction } from "../../../shared/ui/ActionHost";
 import { ContextMenu } from "../../../shared/ui/ContextMenu";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
+import { Alert } from "../../../shared/ui/Alert";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { LiveText } from "../../../shared/ui/LiveText";
@@ -1781,6 +1782,7 @@ function NoteEditor({
   );
   const sourceCwd = projectChange?.path ?? note.sourceCwd;
   const [saveError, setSaveErrorState] = useState<string | null>(draftState.error);
+  const [imageNotice, setImageNotice] = useState<string | null>(null);
   const setSaveError = (error: string | null) => {
     setSaveErrorState(error);
     setDraftError(draftState, error);
@@ -1827,9 +1829,11 @@ function NoteEditor({
       onInserted: (value) => {
         editNote({ body: value });
         setSaveError(null);
+        setImageNotice(null);
         scheduleSave();
       },
       onError: setSaveError,
+      onPartialFailure: setImageNotice,
     });
   // A body that starts with a heading replaces the title field, so its port ends there too.
   useNoteTextInput(inputOwner, "title", titleFieldRef, !(noteHeading(body) && !titleError));
@@ -2286,6 +2290,16 @@ function NoteEditor({
                 },
               }}
             />
+          ) : null}
+          {imageNotice ? (
+            <Alert
+              tone="warning"
+              className="note-detail-error"
+              title={t("Some images could not be added")}
+              onDismiss={() => setImageNotice(null)}
+            >
+              {imageNotice}
+            </Alert>
           ) : null}
         </header>
         <Tabs

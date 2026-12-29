@@ -18,11 +18,13 @@ import type { ExternalDropVerdict } from "../../../shared/lib/externalDrop";
 import { useExternalDropFeedback } from "../../../shared/hooks/useExternalDropFeedback";
 import { filesFromClipboard } from "../../sessions/model/attachments";
 import {
+  formatNoteImageFailures,
   insertNoteImagesMarkdown,
   saveNoteImagesFromFiles,
   saveNoteImagesFromPaths,
   NoteImageApplicationError,
   noteImageApplicationErrors,
+  noteImageFailures,
   type NoteImageAsset,
 } from "../noteImages";
 import { draftInputOwner, type Draft } from "../noteDrafts";
@@ -70,6 +72,7 @@ export function useNoteImageInsertion({
   documentRef,
   onInserted,
   onError,
+  onPartialFailure,
 }: {
   noteId: string;
   inputOwner: NoteInputOwner;
@@ -82,6 +85,8 @@ export function useNoteImageInsertion({
   /** Applies the new body inside the insertion's input work. */
   onInserted: (body: string) => void;
   onError: (message: string) => void;
+  /** Reports skipped or failed siblings after at least one image succeeded, independent of save errors. */
+  onPartialFailure?: (message: string) => void;
 }) {
   const { show: showDrop, hide: hideDrop } = useExternalDropFeedback();
   const [imageBusy, setImageBusy] = useState(false);
@@ -108,9 +113,9 @@ export function useNoteImageInsertion({
   const lastDropAt = useRef(0);
   // The draft owner's callbacks change identity with each render; reading the
   // committed ones here keeps the native drop subscription stable.
-  const owners = useRef({ onInserted, onError });
+  const owners = useRef({ onInserted, onError, onPartialFailure });
   useLayoutEffect(() => {
-    owners.current = { onInserted, onError };
+    owners.current = { onInserted, onError, onPartialFailure };
   });
 
   const insertionRange = useCallback((): InsertionRange => {
@@ -165,7 +170,13 @@ export function useNoteImageInsertion({
                 message: error.message,
               })),
             );
-            owners.current.onError(unresolved[0].message);
+          }
+          const failures = noteImageFailures(images);
+          const reportPartial = owners.current.onPartialFailure ?? owners.current.onError;
+          if (failures.length) {
+            reportPartial(formatNoteImageFailures(failures, images.length));
+          } else if (unresolved.length) {
+            reportPartial(unresolved[0].message);
           }
         });
         if (unchanged)
