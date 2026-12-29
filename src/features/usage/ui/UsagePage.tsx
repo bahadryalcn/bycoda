@@ -124,7 +124,6 @@ function UsageLimits({
   const accounts = (["codex", "claude"] as const)
     .filter((id) => !hidden.includes(id))
     .flatMap(providerAccounts);
-  const identities = useProviderAccountIdentities(accounts, refresh);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- refresh account rows on provider profile changes
   useEffect(() => subscribeProviderAccounts(() => setVersion((v) => v + 1)), []);
   const antigravityInstalled = isHarnessAvailable("antigravity");
@@ -145,6 +144,7 @@ function UsageLimits({
         filters.provider.includes("antigravity") ||
         filters.account.includes(`antigravity:${account.id}`)),
   );
+  const identities = useProviderAccountIdentities([...accounts, ...agyAccounts], refresh);
   return (
     <div className="usage-limits-content" data-accounts-version={version}>
       <div className="usage-toolbar">
@@ -172,6 +172,7 @@ function UsageLimits({
             account={account}
             accounts={agyAccounts}
             refresh={refresh}
+            identity={identities[identityKey(account)]}
           />
         ))}
         {additional.map((quota) => (

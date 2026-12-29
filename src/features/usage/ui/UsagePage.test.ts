@@ -3,34 +3,53 @@ import { Activity, act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
-const { limits, filters, profiles, loadRateLimits, loadPolledRateLimits } = vi.hoisted(() => ({
-  profiles: { empty: false, antigravity: false, limitsVisible: true, extra: false },
-  loadRateLimits: vi.fn(),
-  loadPolledRateLimits: vi.fn(),
-  filters: {
-    provider: [] as string[],
-    account: [] as string[],
-    accountKind: [],
-    actorKind: [],
-    project: [],
-    model: [],
-    group: [],
-    machine: [],
-  },
-  limits: {
-    status: "ready",
-    error: null as string | null,
-    reason: undefined as string | undefined,
-    session: { usedPercent: 42, windowMinutes: 300, resetsAt: null as number | null },
-    weekly: null,
-    monthly: null,
-  },
-}));
+const { limits, filters, profiles, loadRateLimits, loadPolledRateLimits, runProviderOperation } =
+  vi.hoisted(() => ({
+    profiles: {
+      empty: false,
+      antigravity: false,
+      antigravityAccounts: null as
+        | { id: string; provider: string; label: string; color?: string }[]
+        | null,
+      limitsVisible: true,
+      extra: false,
+    },
+    loadRateLimits: vi.fn(),
+    loadPolledRateLimits: vi.fn(),
+    runProviderOperation: vi.fn<
+      (op: { name: string; accountId?: string }) => Promise<{ email?: string | null } | null>
+    >(async () => null),
+    filters: {
+      provider: [] as string[],
+      account: [] as string[],
+      accountKind: [],
+      actorKind: [],
+      project: [],
+      model: [],
+      group: [],
+      machine: [],
+    },
+    limits: {
+      status: "ready",
+      error: null as string | null,
+      reason: undefined as string | undefined,
+      session: { usedPercent: 42, windowMinutes: 300, resetsAt: null as number | null },
+      weekly: null,
+      monthly: null,
+    },
+  }));
 vi.mock("../../providers/model/providerAccounts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../providers/model/providerAccounts")>()),
   providerAccounts: (provider: string) =>
-    profiles.empty ? [] : [{ id: "default", provider, label: "Default account", color: "pink" }],
+    provider === "antigravity" && profiles.antigravityAccounts
+      ? profiles.antigravityAccounts
+      : profiles.empty
+        ? []
+        : [{ id: "default", provider, label: "Default account", color: "pink" }],
   subscribeProviderAccounts: () => () => {},
+}));
+vi.mock("../../../integrations/harness/core/hostOperation", () => ({
+  runProviderOperation,
 }));
 vi.mock("../../providers/model/rateLimitsCache", () => ({
   useCachedRateLimits: (provider: string) =>
@@ -77,6 +96,8 @@ vi.mock("./UsageActiveTime", () => ({
 }));
 import { UsagePage } from "./UsagePage";
 import { RevealedSetting } from "../../../shared/ui/settings";
+import { invalidateProviderAccountIdentities } from "../../providers/model/providerAccountIdentity";
+import { loadMaskEmails, saveMaskEmails } from "../../settings/model/displayPrefs";
 
 it("includes installed OpenCode and both Pi quota sources and respects the provider filter", () => {
   profiles.extra = true;
@@ -203,6 +224,72 @@ it("keeps known quota visible when refresh fails", () => {
   expect(markup).toMatch(/role="alert"[^>]*class="[^"]*usage-account-error/);
   expect(markup).toContain("Retry: Default account");
   limits.error = null;
+});
+
+it("loads filtered Antigravity identities with masked subtitles, fallback and remount reuse", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  let root = createRoot(host);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const previousMask = loadMaskEmails();
+  saveMaskEmails(true);
+  invalidateProviderAccountIdentities();
+  runProviderOperation.mockReset();
+  runProviderOperation.mockImplementation(async (op) => {
+    if (op.name === "antigravity.identity" && op.accountId === "default")
+      return { email: "ada@example.com" };
+    return null;
+  });
+  profiles.antigravity = true;
+  profiles.antigravityAccounts = [
+    { id: "default", provider: "antigravity", label: "Work", color: "pink" },
+    { id: "second", provider: "antigravity", label: "Backup", color: "blue" },
+  ];
+  filters.provider = ["antigravity"];
+  try {
+    await act(async () => root.render(createElement(UsagePage)));
+    await vi.waitFor(() => {
+      expect(host.querySelectorAll("section.usage-account")).toHaveLength(2);
+      expect(host.querySelector('button[aria-label="Reveal email"]')).not.toBeNull();
+    });
+    const reveal = host.querySelector<HTMLButtonElement>('button[aria-label="Reveal email"]')!;
+    expect(reveal.getAttribute("aria-pressed")).toBe("false");
+    expect(reveal.querySelector('span[aria-hidden="true"]')?.textContent).toBe("ada@example.com");
+    expect(host.querySelectorAll('button[aria-label="Reveal email"]')).toHaveLength(1);
+    expect(host.textContent).toContain("Work");
+    expect(host.textContent).toContain("Backup");
+    expect(runProviderOperation).toHaveBeenCalledTimes(2);
+    expect(runProviderOperation).toHaveBeenCalledWith({
+      name: "antigravity.identity",
+      accountId: "default",
+    });
+    expect(runProviderOperation).toHaveBeenCalledWith({
+      name: "antigravity.identity",
+      accountId: "second",
+    });
+
+    // Remounting with the same accounts reuses the cached identities without repeating probes.
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => root.render(createElement(UsagePage)));
+    expect(host.querySelector('button[aria-label="Reveal email"]')).not.toBeNull();
+    expect(runProviderOperation).toHaveBeenCalledTimes(2);
+
+    // Explicit refresh invalidates cached identities and probes again.
+    await act(async () => host.querySelector<HTMLButtonElement>("[data-refresh]")!.click());
+    await vi.waitFor(() => {
+      expect(runProviderOperation).toHaveBeenCalledTimes(4);
+    });
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+    saveMaskEmails(previousMask);
+    profiles.antigravity = false;
+    profiles.antigravityAccounts = null;
+    filters.provider = [];
+    invalidateProviderAccountIdentities();
+  }
 });
 
 it("offers sign-in on the selected provider account when its quota reader reports signed out", () => {

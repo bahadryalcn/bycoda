@@ -155,7 +155,7 @@ impl Smtp {
             Credential::OAuth { user, token } => {
                 if !supports("XOAUTH2") {
                     return Err(format!(
-                        "{} does not support Microsoft sign-in (XOAUTH2).",
+                        "{} does not support OAuth sign-in (XOAUTH2).",
                         self.host
                     ));
                 }

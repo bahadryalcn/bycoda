@@ -178,11 +178,11 @@ export function useDecisionModels(client: DecisionModelsClient) {
   const removeSource = useCallback(
     async (id: string) => {
       const result = await track(`remove:${id}`, () => client.sources.remove({ id }));
-      await reloadSources();
+      await Promise.all([reloadSources(), reloadRouting()]);
       invalidateDecisionAssistAvailability();
       return result;
     },
-    [client, reloadSources, track],
+    [client, reloadSources, reloadRouting, track],
   );
 
   const testSource = useCallback(
@@ -240,11 +240,12 @@ export function useDecisionModels(client: DecisionModelsClient) {
             ? client.local.stop({ id })
             : client.local.uninstall({ id });
       const result = await track(`local:${id}`, call);
-      await reloadSources();
+      if (kind === "uninstall") await Promise.all([reloadSources(), reloadRouting()]);
+      else await reloadSources();
       invalidateDecisionAssistAvailability();
       return result;
     },
-    [client, reloadSources, track],
+    [client, reloadSources, reloadRouting, track],
   );
 
   const isPending = (key: string) => pending[key] === true;

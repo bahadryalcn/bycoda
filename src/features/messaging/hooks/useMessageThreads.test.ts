@@ -128,6 +128,69 @@ it("retries only the failed accounts and keeps the healthy account's threads", a
   }
 });
 
+it("keeps healthy rows on a partial warning, avoids marking the snapshot fresh, and clears on full success", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const accounts: MessagingAccount[] = ["discord-partial", "discord-clean"].map((id) => ({
+    id,
+    provider: "discord",
+    label: id,
+    identity: "",
+    config: {},
+    connected: true,
+    createdAt: 1,
+    updatedAt: 1,
+  }));
+  const row = (accountId: string, id: string): MessageThread => ({
+    id,
+    accountId,
+    provider: "discord",
+    title: `#${id}`,
+    participants: [],
+    preview: "hi",
+    updatedAt: 10,
+    unread: false,
+  });
+  list.mockReset();
+  list.mockImplementation(async (accountId: string) =>
+    accountId === "discord-partial"
+      ? {
+          threads: [row(accountId, "ops")],
+          warning: "1 channel could not be loaded. Channel 1122 was not found.",
+        }
+      : { threads: [row(accountId, "general")] },
+  );
+  let result!: ReturnType<typeof useMessageThreads>;
+  function Probe() {
+    result = useMessageThreads(accounts, "discord", false);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    expect(result.threads.map((item) => item.id).sort()).toEqual(["general", "ops"]);
+    expect(result.failures).toEqual([
+      {
+        account: accounts[0],
+        error: "1 channel could not be loaded. Channel 1122 was not found.",
+        partial: true,
+      },
+    ]);
+
+    // Targeted retry refreshes only the partially failed account and clears the warning on full success.
+    list.mockClear();
+    list.mockResolvedValueOnce({
+      threads: [row("discord-partial", "ops"), row("discord-partial", "alerts")],
+    });
+    await act(async () => result.refreshAccounts(["discord-partial"]));
+    expect(list.mock.calls.map(([accountId]) => accountId)).toEqual(["discord-partial"]);
+    expect(result.failures).toEqual([]);
+    expect(result.threads.map((item) => item.id).sort()).toEqual(["alerts", "general", "ops"]);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps refreshing the other accounts while one is slow", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();

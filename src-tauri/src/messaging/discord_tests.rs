@@ -234,7 +234,9 @@ fn list_threads_maps_channels_and_sorts_newest_first() {
             &format!("/channels/{OTHER}"),
             json!({ "id": OTHER, "name": "ops" }),
         );
-    let threads = list_threads_with(&mut fake, "acct", &[CHANNEL.into(), OTHER.into()]).unwrap();
+    let result = list_threads_with(&mut fake, "acct", &[CHANNEL.into(), OTHER.into()]).unwrap();
+    assert_eq!(result.warning, None);
+    let threads = result.threads;
     assert_eq!(threads.len(), 2);
     assert_eq!(
         (threads[0].title.as_str(), threads[0].preview.as_str()),
@@ -256,7 +258,10 @@ fn list_threads_maps_channels_and_sorts_newest_first() {
 }
 
 #[test]
-fn list_threads_skips_failing_channels_and_stops_on_long_rate_limit() {
+fn list_threads_reports_partial_warnings_and_stops_on_long_rate_limit() {
+    const THIRD: &str = "556677889900112233";
+
+    // Mixed 404 channel + healthy channel: keeps healthy row and warns about the skipped channel.
     let mut fake = Fake::default()
         .status(
             &format!("/channels/{CHANNEL}"),
@@ -268,14 +273,59 @@ fn list_threads_skips_failing_channels_and_stops_on_long_rate_limit() {
             &format!("/channels/{OTHER}"),
             json!({ "id": OTHER, "name": "ops", "last_message_id": OTHER }),
         );
-    let threads = list_threads_with(&mut fake, "acct", &[CHANNEL.into(), OTHER.into()]).unwrap();
-    assert_eq!(threads.len(), 1);
-    assert_eq!(threads[0].updated_at, snowflake_ms(OTHER).unwrap());
+    let result = list_threads_with(&mut fake, "acct", &[CHANNEL.into(), OTHER.into()]).unwrap();
+    assert_eq!(result.threads.len(), 1);
+    assert_eq!(result.threads[0].updated_at, snowflake_ms(OTHER).unwrap());
+    let warning = result.warning.as_deref().unwrap();
+    assert!(
+        warning.contains("1 channel could not be loaded"),
+        "{warning}"
+    );
+    assert!(warning.contains(CHANNEL), "{warning}");
 
+    // Mixed 403 channel + preview 403 on another channel: keeps useful row and warns about both.
+    let mut mixed_403 = Fake::default()
+        .status(&format!("/channels/{CHANNEL}"), 403, json!({}))
+        .status(&format!("/channels/{OTHER}/messages"), 403, json!({}))
+        .ok(
+            &format!("/channels/{OTHER}"),
+            json!({ "id": OTHER, "name": "ops" }),
+        );
+    let result =
+        list_threads_with(&mut mixed_403, "acct", &[CHANNEL.into(), OTHER.into()]).unwrap();
+    assert_eq!(result.threads.len(), 1);
+    assert_eq!(result.threads[0].title, "#ops");
+    assert_eq!(result.threads[0].preview, "");
+    let warning = result.warning.as_deref().unwrap();
+    assert!(
+        warning.contains("1 channel and 1 preview could not be loaded"),
+        "{warning}"
+    );
+    assert!(warning.contains(CHANNEL), "{warning}");
+
+    // Preview failure alone still returns a warning alongside the channel row.
+    let mut preview_failed = Fake::default()
+        .status(&format!("/channels/{CHANNEL}/messages"), 403, json!({}))
+        .ok(
+            &format!("/channels/{CHANNEL}"),
+            json!({ "id": CHANNEL, "name": "general" }),
+        );
+    let result = list_threads_with(&mut preview_failed, "acct", &[CHANNEL.into()]).unwrap();
+    assert_eq!(result.threads.len(), 1);
+    assert_eq!(result.threads[0].title, "#general");
+    let warning = result.warning.as_deref().unwrap();
+    assert!(
+        warning.contains("1 channel preview could not be loaded"),
+        "{warning}"
+    );
+    assert!(warning.contains(CHANNEL), "{warning}");
+
+    // All channels failing returns an error.
     let mut only_failures = Fake::default().status(&format!("/channels/{CHANNEL}"), 403, json!({}));
     let error = list_threads_with(&mut only_failures, "acct", &[CHANNEL.into()]).unwrap_err();
     assert!(error.contains(CHANNEL));
 
+    // Final 429 on channel metadata stops iteration, counts remaining channels, and makes no later calls.
     let mut limited = Fake::default()
         .ok(&format!("/channels/{CHANNEL}/messages"), json!([]))
         .ok(
@@ -283,9 +333,43 @@ fn list_threads_skips_failing_channels_and_stops_on_long_rate_limit() {
             json!({ "id": CHANNEL, "name": "general" }),
         )
         .limited(&format!("/channels/{OTHER}"), 30.0);
-    let threads = list_threads_with(&mut limited, "acct", &[CHANNEL.into(), OTHER.into()]).unwrap();
-    assert_eq!(threads.len(), 1);
+    let result = list_threads_with(
+        &mut limited,
+        "acct",
+        &[CHANNEL.into(), OTHER.into(), THIRD.into()],
+    )
+    .unwrap();
+    assert_eq!(result.threads.len(), 1);
     assert_eq!(limited.calls.len(), 3);
+    let warning = result.warning.as_deref().unwrap();
+    assert!(
+        warning.contains("2 channels could not be loaded"),
+        "{warning}"
+    );
+    assert!(warning.contains("30 seconds"), "{warning}");
+
+    // Final 429 on message preview keeps the channel row, warns about preview + skipped remaining, and stops.
+    let mut limited_preview = Fake::default()
+        .limited(&format!("/channels/{CHANNEL}/messages"), 30.0)
+        .ok(
+            &format!("/channels/{CHANNEL}"),
+            json!({ "id": CHANNEL, "name": "general" }),
+        );
+    let result = list_threads_with(
+        &mut limited_preview,
+        "acct",
+        &[CHANNEL.into(), OTHER.into()],
+    )
+    .unwrap();
+    assert_eq!(result.threads.len(), 1);
+    assert_eq!(result.threads[0].title, "#general");
+    assert_eq!(limited_preview.calls.len(), 2);
+    let warning = result.warning.as_deref().unwrap();
+    assert!(
+        warning.contains("1 channel and 1 preview could not be loaded"),
+        "{warning}"
+    );
+    assert!(warning.contains("30 seconds"), "{warning}");
 }
 
 #[test]

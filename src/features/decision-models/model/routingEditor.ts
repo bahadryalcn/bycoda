@@ -16,10 +16,43 @@ export function mergeRoutingDraft(
   const next = { ...incoming };
   for (const task of DECISION_TASK_TYPES) {
     if (!routingChanges({ [task]: previous[task] }, { [task]: draft[task] })) continue;
-    if (draft[task]) next[task] = draft[task];
+    const prevRoute = previous[task];
+    const draftRoute = draft[task];
+    const incomingRoute = incoming[task];
+    const sameIds =
+      (prevRoute?.sourceIds.length ?? 0) === (draftRoute?.sourceIds.length ?? 0) &&
+      (prevRoute?.sourceIds ?? []).every((id, index) => id === draftRoute?.sourceIds[index]);
+    if (sameIds && draftRoute) {
+      if (incomingRoute?.sourceIds.length) {
+        next[task] = { ...incomingRoute, threshold: draftRoute.threshold };
+      } else {
+        delete next[task];
+      }
+      continue;
+    }
+    if (draftRoute) next[task] = draftRoute;
     else delete next[task];
   }
   return next;
+}
+
+/** Drops removed source IDs from retained draft routes without discarding unrelated choices. */
+export function pruneRemovedSourcesFromDraft(
+  draft: DecisionRouting,
+  removedIds: ReadonlySet<string>,
+): DecisionRouting {
+  if (removedIds.size === 0) return draft;
+  let changed = false;
+  const next: DecisionRouting = { ...draft };
+  for (const task of DECISION_TASK_TYPES) {
+    const route = draft[task];
+    if (!route || !route.sourceIds.some((id) => removedIds.has(id))) continue;
+    changed = true;
+    const kept = route.sourceIds.filter((id) => !removedIds.has(id));
+    if (kept.length > 0) next[task] = { ...route, sourceIds: kept };
+    else delete next[task];
+  }
+  return changed ? next : draft;
 }
 
 /** A test describes one source configuration and lifecycle state. */
