@@ -244,7 +244,8 @@ fn apply(base: &Path, target: Mode, force: bool) -> Result<bool, String> {
         Mode::App => {
             if let Err(error) = uninstall(!force) {
                 return failed_service_removal(error, force, || {
-                    if bundled_host::lifecycle_status(base).is_none() {
+                    let status = read_status(base)?;
+                    if !status.registered || bundled_host::lifecycle_status(base).is_none() {
                         install().map(|_| ())
                     } else {
                         Ok(())
@@ -264,7 +265,14 @@ fn apply(base: &Path, target: Mode, force: bool) -> Result<bool, String> {
             });
             if let Err(error) = started {
                 super::stop_owned(base, false)?;
-                return Err(match install() {
+                let rollback = read_status(base).and_then(|status| {
+                    if !status.registered || bundled_host::lifecycle_status(base).is_none() {
+                        install().map(|_| ())
+                    } else {
+                        Ok(())
+                    }
+                });
+                return Err(match rollback {
                     Ok(_) => error,
                     Err(rollback) => format!("{error}\nCould not restore service mode: {rollback}"),
                 });

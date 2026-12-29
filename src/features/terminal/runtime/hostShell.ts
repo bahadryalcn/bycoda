@@ -117,6 +117,11 @@ export function createHostShell(
         handlers.onExit(result.terminal.exitCode);
         return;
       }
+      if (result.terminal.state === "unknown") {
+        stopped = true;
+        handlers.onFailure(new Error("Terminal state is unknown"));
+        return;
+      }
       next = result.hasMore ? 0 : idleDelay();
     } catch (reason) {
       if (stopped) return;

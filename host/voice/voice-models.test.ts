@@ -7,6 +7,20 @@ import { expect, it, vi } from "vitest";
 import { VoiceModelsService } from "./voice-models";
 import { downloadGguf, ggufInstalled, ggufModels, ggufWorkerArgs } from "./voice-gguf";
 
+const { downloadGgufOverride } = vi.hoisted(() => ({
+  downloadGgufOverride: {
+    fn: undefined as typeof downloadGguf | undefined,
+  },
+}));
+vi.mock("./voice-gguf", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./voice-gguf")>();
+  return {
+    ...actual,
+    downloadGguf: ((...args: Parameters<typeof actual.downloadGguf>) =>
+      (downloadGgufOverride.fn ?? actual.downloadGguf)(...args)) as typeof actual.downloadGguf,
+  };
+});
+
 it("lists the pinned GGUF families without touching the network or changing the legacy selections", async () => {
   const home = await mkdtemp(join(tmpdir(), "voice-models-"));
   try {
@@ -316,6 +330,89 @@ it("reports an incomplete download as an integrity problem, not a connection pro
     await vi.waitFor(() => expect(service.status().state).toBe("error"));
     expect(service.status().detail).toMatch(/incomplete/);
   } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+it("keeps GGUF downloads indeterminate during runtime install, then tracks bytes on transfer and classifies wrapped fs failures", async () => {
+  const [model] = ggufModels;
+  const home = await mkdtemp(join(tmpdir(), "voice-models-gguf-progress-"));
+  let startTransfer!: () => void;
+  let finishTransfer!: () => void;
+  downloadGgufOverride.fn = async (_home, path, _model, signal, options) => {
+    await new Promise<void>((resolve, reject) => {
+      startTransfer = resolve;
+      signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+    });
+    options?.onTransferStart?.();
+    await writeFile(join(path, `${model.filename}.partial`), "x".repeat(512));
+    await new Promise<void>((resolve, reject) => {
+      finishTransfer = resolve;
+      signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+    });
+  };
+  const service = new VoiceModelsService(home, undefined, undefined, { stallMs: 40, pollMs: 10 });
+  try {
+    service.start("download", model.id, false, {});
+    await vi.waitFor(() => expect(startTransfer).toBeTypeOf("function"));
+    // Stay paused past stallMs: runtime install must remain indeterminate and must not trip stall.
+    await new Promise((resolve) => setTimeout(resolve, 70));
+    expect(service.status()).toMatchObject({ state: "working", id: model.id, action: "download" });
+    expect(service.status().bytesDone).toBeUndefined();
+    expect(service.status().bytesTotal).toBeUndefined();
+    startTransfer();
+    await vi.waitFor(
+      () =>
+        expect(service.status()).toMatchObject({
+          state: "working",
+          bytesDone: 512,
+          bytesTotal: model.expectedBytes,
+        }),
+      { timeout: 3000 },
+    );
+    finishTransfer();
+    await vi.waitFor(() => expect(service.status().state).toBe("ready"));
+
+    // Repair-only completes without starting byte tracking.
+    downloadGgufOverride.fn = async () => {};
+    service.start("download", model.id, false, {});
+    await vi.waitFor(() => expect(service.status().state).toBe("ready"));
+
+    // Wrapped rename ENOSPC and EACCES errors are classified through cause traversal.
+    for (const [code, expected] of [
+      ["ENOSPC", /Not enough disk space/],
+      ["EACCES", /permissions/],
+    ] as const) {
+      downloadGgufOverride.fn = async () => {
+        throw new Error(
+          `Could not install the local GGUF dictation runtime (runtime finalization failed: ${code}).`,
+          { cause: Object.assign(new Error(code), { code }) },
+        );
+      };
+      service.start("download", model.id, false, {});
+      await vi.waitFor(() => expect(service.status().state).toBe("error"));
+      expect(service.status().detail).toMatch(expected);
+    }
+
+    // Cancellation while paused in GGUF install reports cancelled.
+    let startedCancel!: () => void;
+    downloadGgufOverride.fn = async (_home, _path, _model, signal) => {
+      startedCancel();
+      await new Promise<void>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      });
+    };
+    const waiting = new Promise<void>((resolve) => {
+      startedCancel = resolve;
+    });
+    service.start("download", model.id, false, {});
+    await waiting;
+    service.cancel();
+    await vi.waitFor(() =>
+      expect(service.status()).toMatchObject({ state: "error", detail: "Model action cancelled." }),
+    );
+  } finally {
+    downloadGgufOverride.fn = undefined;
     await rm(home, { recursive: true, force: true });
   }
 });

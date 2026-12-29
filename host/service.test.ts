@@ -1,16 +1,29 @@
 import { expect, it, vi } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import {
   commandSucceeds,
   launchAgent,
+  MACOS_DIRECT_LOG_ROTATE,
+  serviceStartTimeoutMessage,
   systemdUnit,
   uninstallService,
   stopHostWithServicePolicy,
   stopPosixHostForUninstall,
   stopWindowsHostForUninstall,
+  waitForServiceConnection,
 } from "./service";
 
 it("allows an unconditional POSIX uninstall to wait out an already-stopping unreachable host", async () => {
@@ -91,11 +104,61 @@ it("keeps paths and environment content from injecting service configuration", (
   expect(plist).toContain("<key>RunAtLoad</key><true/>");
   // Without it launchd throttles the CPU and disk of the Host and its agents.
   expect(plist).toContain("<key>ProcessType</key><string>Interactive</string>");
+  // Direct LaunchAgent without macos-launch.sh still rotates oversized host.log before exec.
+  expect(plist).toContain("<string>/bin/sh</string><string>-c</string>");
+  expect(plist).toContain("<string>bycoda-host-launch</string>");
+  expect(plist).toContain("10485760");
+  const wrapped = launchAgent(options, "/bin", "/runtime/macos-launch.sh");
+  expect(wrapped).toContain("<string>/bin/sh</string><string>/runtime/macos-launch.sh</string>");
+  expect(wrapped).not.toContain("bycoda-host-launch");
   const unit = systemdUnit(options, "/bin:/a\n[Service]\nExecStart=/bad");
   expect(unit.match(/^ExecStart=/gm)).toHaveLength(1);
   expect(unit).toContain("%%folder");
   expect(unit).toContain("$$name");
   expect(unit).toContain("KillMode=control-group");
+});
+
+it("formats platform-specific service startup timeout guidance without directing Linux to a raw host.log", async () => {
+  const dir = "/srv/bycoda-host";
+  const rawLog = join(dir, "host.log");
+  const structuredLog = join(dir, "logs", "host.log");
+
+  const linuxInstalled = serviceStartTimeoutMessage(dir, { platform: "linux", installed: true });
+  expect(linuxInstalled).toContain("The host service was installed but did not start.");
+  expect(linuxInstalled).toContain("journalctl --user -u bycoda-host.service");
+  expect(linuxInstalled).toContain(structuredLog);
+  expect(linuxInstalled).not.toContain(rawLog);
+
+  const linuxActive = serviceStartTimeoutMessage(dir, { platform: "linux", installed: false });
+  expect(linuxActive).not.toContain("was installed");
+  expect(linuxActive).toContain("journalctl --user -u bycoda-host.service");
+  expect(linuxActive).toContain(structuredLog);
+  expect(linuxActive).not.toContain(rawLog);
+
+  const macosInstalled = serviceStartTimeoutMessage(dir, { platform: "darwin", installed: true });
+  expect(macosInstalled).toBe(`The host service was installed but did not start. Check ${rawLog}.`);
+  const macosActive = serviceStartTimeoutMessage(dir, { platform: "darwin", installed: false });
+  expect(macosActive).not.toContain("was installed");
+  expect(macosActive).toContain(rawLog);
+
+  const windowsInstalled = serviceStartTimeoutMessage(dir, { platform: "win32", installed: true });
+  expect(windowsInstalled).toContain("Task Scheduler");
+  expect(windowsInstalled).toContain(rawLog);
+
+  await expect(
+    waitForServiceConnection(
+      { directory: dir, port: 3776, executable: "/bin/node", entry: "/opt/host.mjs" },
+      {
+        platform: "linux",
+        installed: false,
+        attempts: 1,
+        pollMs: 0,
+        probe: async () => {
+          throw new Error("not ready");
+        },
+      },
+    ),
+  ).rejects.toThrow(/journalctl --user -u bycoda-host\.service/);
 });
 
 it.each(["darwin", "linux"] as const)(
@@ -423,6 +486,98 @@ it.skipIf(process.platform === "win32")(
       // The app moved away after it was recorded.
       rmSync(recorded, { recursive: true });
       expect(start()).toBe("standard:host-service:/bin/echo:a b");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  },
+);
+
+it.skipIf(process.platform === "win32")(
+  "rotates oversized macOS LaunchAgent logs with open inherited streams for both wrapped and direct launches",
+  () => {
+    const home = mkdtempSync(join(tmpdir(), "bycoda-launch-log-"));
+    const dataDir = join(home, "custom-data");
+    mkdirSync(dataDir, { recursive: true });
+    const logPath = join(dataDir, "host.log");
+    const backupPath = `${logPath}.old`;
+    const runWithInheritedLog = (args: string[]) => {
+      const fd = openSync(logPath, "a", 0o600);
+      try {
+        execFileSync("/bin/sh", args, {
+          env: { ...process.env, HOME: home, PATH: `${join(home, "bin")}:${process.env.PATH}` },
+          stdio: ["ignore", fd, fd],
+        });
+      } finally {
+        closeSync(fd);
+      }
+    };
+    try {
+      mkdirSync(join(home, "bin"), { recursive: true });
+      writeFileSync(join(home, "bin/mdfind"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      const writer = join(home, "bin/write-both");
+      writeFileSync(writer, "#!/bin/sh\necho fresh-stdout\necho fresh-stderr >&2\n", {
+        mode: 0o755,
+      });
+
+      // Small logs stay in place without rotation.
+      writeFileSync(logPath, "small-old\n", { mode: 0o600 });
+      runWithInheritedLog([
+        resolve("host/service/macos-launch.sh"),
+        writer,
+        "host.mjs",
+        "serve",
+        "--data-dir",
+        dataDir,
+      ]);
+      expect(existsSync(backupPath)).toBe(false);
+      expect(readFileSync(logPath, "utf8")).toContain("small-old\n");
+      expect(readFileSync(logPath, "utf8")).toContain("fresh-stdout");
+      expect(readFileSync(logPath, "utf8")).toContain("fresh-stderr");
+
+      // Oversized (> 10 MiB) log under macos-launch.sh rotates and reopens both inherited streams.
+      const oversize = Buffer.concat([
+        Buffer.from("wrapped-old-header\n"),
+        Buffer.alloc(10 * 1024 * 1024, 0x61),
+      ]);
+      writeFileSync(logPath, oversize, { mode: 0o600 });
+      runWithInheritedLog([
+        resolve("host/service/macos-launch.sh"),
+        writer,
+        "host.mjs",
+        "serve",
+        "--data-dir",
+        dataDir,
+      ]);
+      expect(statSync(backupPath).size).toBe(oversize.length);
+      expect(readFileSync(backupPath, "utf8").startsWith("wrapped-old-header\n")).toBe(true);
+      const wrappedCurrent = readFileSync(logPath, "utf8");
+      expect(wrappedCurrent).toContain("fresh-stdout");
+      expect(wrappedCurrent).toContain("fresh-stderr");
+      expect(wrappedCurrent).not.toContain("wrapped-old-header");
+
+      // Direct LaunchAgent (when macos-launch.sh is absent) rotates identically.
+      const directOversize = Buffer.concat([
+        Buffer.from("direct-old-header\n"),
+        Buffer.alloc(10 * 1024 * 1024, 0x62),
+      ]);
+      writeFileSync(logPath, directOversize, { mode: 0o600 });
+      runWithInheritedLog([
+        "-c",
+        MACOS_DIRECT_LOG_ROTATE,
+        "bycoda-host-launch",
+        logPath,
+        writer,
+        "host.mjs",
+        "serve",
+        "--data-dir",
+        dataDir,
+      ]);
+      expect(statSync(backupPath).size).toBe(directOversize.length);
+      expect(readFileSync(backupPath, "utf8").startsWith("direct-old-header\n")).toBe(true);
+      const directCurrent = readFileSync(logPath, "utf8");
+      expect(directCurrent).toContain("fresh-stdout");
+      expect(directCurrent).toContain("fresh-stderr");
+      expect(directCurrent).not.toContain("direct-old-header");
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

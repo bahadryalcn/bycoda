@@ -13,6 +13,19 @@ export type OwnedTerminalProcess = {
   resize?(cols: number, rows: number): Promise<void>;
 };
 
+/** Thrown only when the launch adapter proved no OS process was spawned. */
+export class TerminalNotSpawnedError extends Error {
+  readonly notSpawned = true as const;
+  constructor(message = "Could not start terminal shell") {
+    super(message);
+    this.name = "TerminalNotSpawnedError";
+  }
+}
+
+export function isTerminalNotSpawnedError(error: unknown): error is TerminalNotSpawnedError {
+  return error instanceof TerminalNotSpawnedError;
+}
+
 /** Input written before the first user command; empty where the shell needs no setup. */
 export function terminalStartupInput(
   kind: string,
@@ -57,28 +70,35 @@ export function startTerminalProcess(
   exit: (code: number | null) => void,
   command?: string,
 ): OwnedTerminalProcess {
-  const args =
-    command !== undefined
-      ? terminalCommandArgs(profile.kind, command)
-      : profile.kind === "pwsh" || profile.kind === "powershell"
-        ? ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "-"]
-        : profile.kind === "cmd"
-          ? ["/D", "/Q"]
-          : profile.kind === "wsl"
-            ? ["--exec", "sh"]
-            : [];
-  const child = spawn(
-    process.execPath,
-    [fileURLToPath(new URL("./provider-guard.mjs", import.meta.url)), profile.path, ...args],
-    {
-      cwd,
-      env: { ...process.env, TERM: "dumb", NO_COLOR: "1", BYCODA_HOST: "1" },
-      stdio: ["pipe", "pipe", "pipe", "pipe", command === undefined ? "ignore" : "ipc"],
-      detached: process.platform !== "win32",
-      windowsHide: true,
-      shell: false,
-    },
-  ) as ChildProcessWithoutNullStreams;
+  let args: string[];
+  let guardPath: string;
+  try {
+    args =
+      command !== undefined
+        ? terminalCommandArgs(profile.kind, command)
+        : profile.kind === "pwsh" || profile.kind === "powershell"
+          ? ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "-"]
+          : profile.kind === "cmd"
+            ? ["/D", "/Q"]
+            : profile.kind === "wsl"
+              ? ["--exec", "sh"]
+              : [];
+    guardPath = fileURLToPath(new URL("./provider-guard.mjs", import.meta.url));
+  } catch (error) {
+    throw new TerminalNotSpawnedError(
+      error instanceof Error && error.message.includes("unsupported")
+        ? error.message
+        : "Could not start terminal shell",
+    );
+  }
+  const child = spawn(process.execPath, [guardPath, profile.path, ...args], {
+    cwd,
+    env: { ...process.env, TERM: "dumb", NO_COLOR: "1", BYCODA_HOST: "1" },
+    stdio: ["pipe", "pipe", "pipe", "pipe", command === undefined ? "ignore" : "ipc"],
+    detached: process.platform !== "win32",
+    windowsHide: true,
+    shell: false,
+  }) as ChildProcessWithoutNullStreams;
   let ended = false;
   let pending = false;
   let stopPromise: Promise<void> | undefined;

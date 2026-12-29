@@ -9,7 +9,7 @@ export const HostTerminalSchema = z.strictObject({
   cwd: z.string(),
   shell: z.string(),
   transport: z.enum(["pipe", "pty"]),
-  state: z.enum(["running", "exited"]),
+  state: z.enum(["running", "exited", "unknown"]),
   createdAt: SafeCounterSchema,
   exitCode: SignedSafeIntegerSchema.nullable(),
 });

@@ -412,3 +412,89 @@ it("opens a presented request in the dialog over its visible chat and names who 
     element.remove();
   }
 });
+
+it("disposes any typed secret draft on terminal removal and never carries it to a later request", async () => {
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  let active = true;
+  let notifyRevoked: (() => void) | undefined;
+  try {
+    await act(async () =>
+      root.render(
+        createElement(OwnerApprovalChat, {
+          sessionId: "secret-chat",
+          visible: true,
+          children: createElement("p", {}, "Conversation"),
+        }),
+      ),
+    );
+    let first!: Promise<string | null>;
+    await act(async () => {
+      first = requestOwnerSecretInput(
+        {
+          id: "secret-revoked-1",
+          sessionId: "secret-chat",
+          input: {
+            title: "Secret request",
+            message: "Project: /repo\nName: API_KEY\nPurpose: Call API",
+            fieldLabel: "API_KEY",
+            confirmLabel: "Save secret",
+            cancelLabel: "Cancel",
+            deadline: Date.now() + 60_000,
+          },
+        },
+        () => active,
+        (listener) => {
+          notifyRevoked = listener;
+          return () => undefined;
+        },
+      );
+    });
+    const input = element.querySelector<HTMLInputElement>("input")!;
+    expect(input).not.toBeNull();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        "synthetic-unsaved-draft",
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(input.value).toBe("synthetic-unsaved-draft");
+
+    // Revoking the source terminally removes the form and disposes its typed draft.
+    await act(async () => {
+      active = false;
+      notifyRevoked?.();
+    });
+    expect(await first).toBeNull();
+    expect(element.querySelector("input")).toBeNull();
+    expect(element.textContent).not.toContain("synthetic-unsaved-draft");
+
+    // A later request mounts a clean, empty input.
+    let second!: Promise<string | null>;
+    await act(async () => {
+      second = requestOwnerSecretInput({
+        id: "secret-revoked-2",
+        sessionId: "secret-chat",
+        input: {
+          title: "Secret request",
+          message: "Project: /repo\nName: API_KEY\nPurpose: Call API",
+          fieldLabel: "API_KEY",
+          confirmLabel: "Save secret",
+          cancelLabel: "Cancel",
+          deadline: Date.now() + 60_000,
+        },
+      });
+    });
+    const nextInput = element.querySelector<HTMLInputElement>("input")!;
+    expect(nextInput).not.toBeNull();
+    expect(nextInput.value).toBe("");
+    await act(async () => cancelOwnerSecretInput("secret-revoked-2"));
+    expect(await second).toBeNull();
+  } finally {
+    for (const request of ownerSecretInputsSnapshot()) cancelOwnerSecretInput(request.id);
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
