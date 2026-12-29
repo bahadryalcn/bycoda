@@ -324,6 +324,23 @@ struct UnixProcessGroup {
 }
 
 #[cfg(unix)]
+fn leader_exited_unreaped(pid: u32) -> std::io::Result<bool> {
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    let rc = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            libc::id_t::from(pid),
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        )
+    };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(info.si_signo != 0 || info.si_code != 0)
+}
+
+#[cfg(unix)]
 impl UnixProcessGroup {
     fn new(pid: u32) -> Self {
         Self {
@@ -347,19 +364,19 @@ impl UnixProcessGroup {
         }
     }
 
+    /// Signals the process group only while we still own it and the leader has not
+    /// been reaped (an unreaped leader pins its PGID so the OS cannot reuse it).
     fn signal(&self, sig: libc::c_int) -> bool {
         let Ok(state) = self.state.lock() else {
             return false;
         };
-        if !state.owned || self.pid <= 1 {
+        if !state.owned || state.leader_reaped || self.pid <= 1 {
             return false;
         }
         let ipid = self.pid as i32;
         unsafe {
             libc::kill(-ipid, sig);
-            if !state.leader_reaped {
-                libc::kill(ipid, sig);
-            }
+            libc::kill(ipid, sig);
         }
         true
     }
@@ -379,56 +396,109 @@ impl UnixProcessGroup {
         mut child: Option<std::process::Child>,
         term_grace: Duration,
         kill_wait: Duration,
-    ) -> (bool, bool) {
-        let mut exited = child.is_none();
-        let mut try_reap = |child: &mut Option<std::process::Child>, exited: &mut bool| {
-            if child
-                .as_mut()
-                .filter(|_| !*exited)
-                .is_some_and(|proc| matches!(proc.try_wait(), Ok(Some(_))))
-            {
-                *exited = true;
-                self.mark_leader_reaped();
+    ) -> (Option<std::process::ExitStatus>, bool, bool) {
+        // Never signal a group once the leader has been reaped; keep `child` unreaped
+        // across TERM -> KILL so the leader's PID/PGID remains pinned until teardown ends.
+        let mut status: Option<std::process::ExitStatus> = None;
+        let has_unreaped_leader = child.is_some();
+        let leader_gone = |child: &Option<std::process::Child>| -> bool {
+            match child {
+                None => true,
+                Some(proc) => matches!(leader_exited_unreaped(proc.id()), Ok(true)),
             }
         };
 
-        self.signal(libc::SIGTERM);
-        let term_deadline = Instant::now() + term_grace;
-        let mut settled = false;
-        loop {
-            try_reap(&mut child, &mut exited);
-            if exited && !self.is_alive() {
-                settled = true;
-                break;
-            }
-            if Instant::now() >= term_deadline {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(15));
-        }
-        if !settled {
-            self.signal(libc::SIGKILL);
-            if let Some(proc) = child.as_mut().filter(|_| !exited) {
-                let _ = proc.kill();
-            }
-            let kill_deadline = Instant::now() + kill_wait;
+        let mut group_clear_unreaped = false;
+        if has_unreaped_leader {
+            self.signal(libc::SIGTERM);
+            let term_deadline = Instant::now() + term_grace;
             loop {
-                try_reap(&mut child, &mut exited);
-                if exited && !self.is_alive() {
-                    settled = true;
+                if leader_gone(&child) && !unix_non_zombie_members_alive(self.pid as i32) {
+                    group_clear_unreaped = true;
                     break;
                 }
-                if Instant::now() >= kill_deadline {
+                if Instant::now() >= term_deadline {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(15));
             }
+            if !group_clear_unreaped {
+                self.signal(libc::SIGKILL);
+                if let Some(proc) = child.as_mut() {
+                    let _ = proc.kill();
+                }
+                let kill_deadline = Instant::now() + kill_wait;
+                loop {
+                    if leader_gone(&child) && !unix_non_zombie_members_alive(self.pid as i32) {
+                        group_clear_unreaped = true;
+                        break;
+                    }
+                    if Instant::now() >= kill_deadline {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(15));
+                }
+            }
         }
+
+        // Reap the leader only after all destructive signals have been sent.
+        let mut exited = child.is_none();
+        if let Some(proc) = child.as_mut() {
+            let reap_deadline = Instant::now() + Duration::from_millis(150);
+            loop {
+                if let Ok(Some(exit_status)) = proc.try_wait() {
+                    status = Some(exit_status);
+                    exited = true;
+                    self.mark_leader_reaped();
+                    break;
+                }
+                if Instant::now() >= reap_deadline {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        let settled = exited && (group_clear_unreaped || !self.is_alive());
         if exited && settled {
             self.release_ownership();
         }
-        (exited, settled)
+        (status, exited, settled)
     }
+}
+
+/// Checks whether any non-zombie member of process group `pid` is still running.
+/// On Linux `/proc` excludes zombie leaders directly; on other Unix platforms we
+/// cannot distinguish a zombie leader from live descendants via `kill(-pid, 0)`
+/// alone, so this conservatively returns `true` while the leader is unreaped.
+#[cfg(unix)]
+fn unix_non_zombie_members_alive(pid: i32) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(entries) = fs::read_dir("/proc") {
+            return entries.flatten().any(|entry| {
+                let Some(member) = entry
+                    .file_name()
+                    .to_str()
+                    .and_then(|name| name.parse::<i32>().ok())
+                else {
+                    return false;
+                };
+                let Ok(stat) = fs::read_to_string(entry.path().join("stat")) else {
+                    return false;
+                };
+                let Some((_, rest)) = stat.rsplit_once(')') else {
+                    return false;
+                };
+                let mut fields = rest.split_whitespace();
+                let state = fields.next().unwrap_or("Z");
+                let group = fields.nth(1).and_then(|field| field.parse::<i32>().ok());
+                !matches!(state, "Z" | "X") && (group == Some(pid) || member == pid)
+            });
+        }
+    }
+    let _ = pid;
+    true
 }
 
 #[cfg(unix)]
@@ -529,10 +599,16 @@ impl<T: Send + 'static> PipeTask<T> {
         }
     }
 
-    fn finish(mut self) -> Result<T, ()> {
+    /// Finishes the pipe reader within `deadline`. If a detached descendant in another
+    /// process group still holds the pipe open past `deadline`, returns `Err(())` without
+    /// blocking indefinitely on `join()`.
+    fn finish(mut self, deadline: Instant) -> Result<T, ()> {
         let value = match self.ready.take() {
             Some(result) => result?,
-            None => self.rx.recv().map_err(|_| ())?,
+            None => self
+                .rx
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .map_err(|_| ())?,
         };
         if let Some(handle) = self.handle.take() {
             handle.join().map_err(|_| ())?;
@@ -542,6 +618,8 @@ impl<T: Send + 'static> PipeTask<T> {
 }
 
 struct PipeResults {
+    #[cfg(unix)]
+    status: Option<std::process::ExitStatus>,
     input: std::io::Result<()>,
     output: Vec<u8>,
     diagnostic: Vec<u8>,
@@ -572,7 +650,7 @@ fn retire_process(
             (exited, settled)
         };
         #[cfg(unix)]
-        let (exited, settled) = job.terminate_bounded(child, TERM_GRACE, RETIRE_KILL_WAIT);
+        let (status, exited, settled) = job.terminate_bounded(child, TERM_GRACE, RETIRE_KILL_WAIT);
         #[cfg(not(any(windows, unix)))]
         let (exited, settled) = {
             let () = job;
@@ -590,8 +668,15 @@ fn retire_process(
             let _ = send.send(None);
             return;
         }
-        let results = match (input.finish(), output.finish(), diagnostic.finish()) {
+        let pipe_deadline = Instant::now() + NORMAL_EXIT_PIPE_GRACE;
+        let results = match (
+            input.finish(pipe_deadline),
+            output.finish(pipe_deadline),
+            diagnostic.finish(pipe_deadline),
+        ) {
             (Ok(input), Ok(output), Ok(diagnostic)) => Some(PipeResults {
+                #[cfg(unix)]
+                status,
                 input,
                 output,
                 diagnostic,
@@ -731,95 +816,212 @@ fn run_spawned_command(
     // Transfers (the only callers with progress) get an idle window that live
     // data keeps extending plus a total ceiling; metadata keeps a flat limit.
     let mut deadline = transfer::Deadline::new(&operation.id, activity.is_some(), Instant::now());
-    let status = loop {
-        let cancelled = operation.check().is_err();
-        let expired = if cancelled {
-            None
-        } else {
-            deadline.expired(
-                Instant::now(),
-                activity.as_ref().map_or(0, |progress| progress.activity()),
-            )
-        };
-        if cancelled || expired.is_some() {
-            let verified = retire_cancelled(child, input, output, diagnostic, process_guard, job);
-            return Err(match (verified, expired) {
-                (false, _) => "SFTP process retirement is unknown".into(),
-                (true, Some(expiry)) => expiry.message(),
-                (true, None) => "SFTP operation cancelled".into(),
-            });
-        }
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => std::thread::sleep(Duration::from_millis(40)),
-            Err(_) => {
-                let verified =
-                    retire_cancelled(child, input, output, diagnostic, process_guard, job);
-                return Err(if verified {
-                    "SFTP process failed"
-                } else {
-                    "SFTP process retirement is unknown"
-                }
-                .into());
-            }
-        }
-    };
     #[cfg(unix)]
-    job.mark_leader_reaped();
-    let drain_deadline = Instant::now() + NORMAL_EXIT_PIPE_GRACE;
-    let mut settled_cleanly = false;
-    loop {
-        let input_ready = input.poll_ready();
-        let output_ready = output.poll_ready();
-        let diagnostic_ready = diagnostic.poll_ready();
-        #[cfg(unix)]
-        let group_done = !job.is_alive();
-        #[cfg(not(unix))]
-        let group_done = true;
-        if input_ready && output_ready && diagnostic_ready && group_done {
-            settled_cleanly = true;
-            break;
-        }
-        if operation.check().is_err()
-            || deadline
-                .expired(
+    let (status, results) = {
+        loop {
+            let cancelled = operation.check().is_err();
+            let expired = if cancelled {
+                None
+            } else {
+                deadline.expired(
                     Instant::now(),
                     activity.as_ref().map_or(0, |progress| progress.activity()),
                 )
-                .is_some()
-            || Instant::now() >= drain_deadline
-        {
-            break;
+            };
+            if cancelled || expired.is_some() {
+                let verified =
+                    retire_cancelled(child, input, output, diagnostic, process_guard, job);
+                return Err(match (verified, expired) {
+                    (false, _) => "SFTP process retirement is unknown".into(),
+                    (true, Some(expiry)) => expiry.message(),
+                    (true, None) => "SFTP operation cancelled".into(),
+                });
+            }
+            match leader_exited_unreaped(child.id()) {
+                Ok(true) => break,
+                Ok(false) => std::thread::sleep(Duration::from_millis(40)),
+                Err(_) => {
+                    let verified =
+                        retire_cancelled(child, input, output, diagnostic, process_guard, job);
+                    return Err(if verified {
+                        "SFTP process failed"
+                    } else {
+                        "SFTP process retirement is unknown"
+                    }
+                    .into());
+                }
+            }
         }
-        std::thread::sleep(Duration::from_millis(15));
-    }
-    let results = if settled_cleanly {
-        #[cfg(unix)]
-        job.release_ownership();
-        drop(process_guard);
-        let bytes = output.finish().map_err(|_| "SFTP output failed")?;
-        let diagnostic = diagnostic.finish().map_err(|_| "SFTP diagnostics failed")?;
-        let input = input.finish().map_err(|_| "SFTP input failed")?;
-        PipeResults {
-            input,
-            output: bytes,
-            diagnostic,
+        // Keep the leader unreaped while checking pipe drain and group exit so
+        // its PGID stays pinned if retirement needs to signal surviving members.
+        let drain_deadline = Instant::now() + NORMAL_EXIT_PIPE_GRACE;
+        let mut settled_cleanly = false;
+        loop {
+            let input_ready = input.poll_ready();
+            let output_ready = output.poll_ready();
+            let diagnostic_ready = diagnostic.poll_ready();
+            #[cfg(target_os = "linux")]
+            let group_done = !unix_non_zombie_members_alive(child.id() as i32);
+            #[cfg(not(target_os = "linux"))]
+            let group_done = true;
+            if input_ready && output_ready && diagnostic_ready && group_done {
+                settled_cleanly = true;
+                break;
+            }
+            if operation.check().is_err()
+                || deadline
+                    .expired(
+                        Instant::now(),
+                        activity.as_ref().map_or(0, |progress| progress.activity()),
+                    )
+                    .is_some()
+                || Instant::now() >= drain_deadline
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
         }
-    } else {
-        let Some(results) = retire_process(None, input, output, diagnostic, process_guard, job)
-        else {
-            return Err("SFTP process retirement is unknown".into());
+        if settled_cleanly {
+            let status = child.wait().map_err(|_| "SFTP process failed")?;
+            job.mark_leader_reaped();
+            if job.is_alive() {
+                std::mem::forget(process_guard);
+                return Err("SFTP process retirement is unknown".into());
+            }
+            job.release_ownership();
+            drop(process_guard);
+            let pipe_deadline = Instant::now() + NORMAL_EXIT_PIPE_GRACE;
+            let bytes = output
+                .finish(pipe_deadline)
+                .map_err(|_| "SFTP output failed")?;
+            let diagnostic = diagnostic
+                .finish(pipe_deadline)
+                .map_err(|_| "SFTP diagnostics failed")?;
+            let input = input
+                .finish(pipe_deadline)
+                .map_err(|_| "SFTP input failed")?;
+            (
+                status,
+                PipeResults {
+                    status: Some(status),
+                    input,
+                    output: bytes,
+                    diagnostic,
+                },
+            )
+        } else {
+            let Some(results) =
+                retire_process(Some(child), input, output, diagnostic, process_guard, job)
+            else {
+                return Err("SFTP process retirement is unknown".into());
+            };
+            if operation.check().is_err() {
+                return Err("SFTP operation cancelled".into());
+            }
+            if let Some(expiry) = deadline.expired(
+                Instant::now(),
+                activity.as_ref().map_or(0, |progress| progress.activity()),
+            ) {
+                return Err(expiry.message());
+            }
+            let status = results.status.ok_or("SFTP process retirement is unknown")?;
+            (status, results)
+        }
+    };
+    #[cfg(not(unix))]
+    let (status, results) = {
+        let status = loop {
+            let cancelled = operation.check().is_err();
+            let expired = if cancelled {
+                None
+            } else {
+                deadline.expired(
+                    Instant::now(),
+                    activity.as_ref().map_or(0, |progress| progress.activity()),
+                )
+            };
+            if cancelled || expired.is_some() {
+                let verified =
+                    retire_cancelled(child, input, output, diagnostic, process_guard, job);
+                return Err(match (verified, expired) {
+                    (false, _) => "SFTP process retirement is unknown".into(),
+                    (true, Some(expiry)) => expiry.message(),
+                    (true, None) => "SFTP operation cancelled".into(),
+                });
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) => std::thread::sleep(Duration::from_millis(40)),
+                Err(_) => {
+                    let verified =
+                        retire_cancelled(child, input, output, diagnostic, process_guard, job);
+                    return Err(if verified {
+                        "SFTP process failed"
+                    } else {
+                        "SFTP process retirement is unknown"
+                    }
+                    .into());
+                }
+            }
         };
-        if operation.check().is_err() {
-            return Err("SFTP operation cancelled".into());
+        let drain_deadline = Instant::now() + NORMAL_EXIT_PIPE_GRACE;
+        let mut settled_cleanly = false;
+        loop {
+            let input_ready = input.poll_ready();
+            let output_ready = output.poll_ready();
+            let diagnostic_ready = diagnostic.poll_ready();
+            if input_ready && output_ready && diagnostic_ready {
+                settled_cleanly = true;
+                break;
+            }
+            if operation.check().is_err()
+                || deadline
+                    .expired(
+                        Instant::now(),
+                        activity.as_ref().map_or(0, |progress| progress.activity()),
+                    )
+                    .is_some()
+                || Instant::now() >= drain_deadline
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(15));
         }
-        if let Some(expiry) = deadline.expired(
-            Instant::now(),
-            activity.as_ref().map_or(0, |progress| progress.activity()),
-        ) {
-            return Err(expiry.message());
-        }
-        results
+        let results = if settled_cleanly {
+            drop(process_guard);
+            let pipe_deadline = Instant::now() + NORMAL_EXIT_PIPE_GRACE;
+            let bytes = output
+                .finish(pipe_deadline)
+                .map_err(|_| "SFTP output failed")?;
+            let diagnostic = diagnostic
+                .finish(pipe_deadline)
+                .map_err(|_| "SFTP diagnostics failed")?;
+            let input = input
+                .finish(pipe_deadline)
+                .map_err(|_| "SFTP input failed")?;
+            PipeResults {
+                input,
+                output: bytes,
+                diagnostic,
+            }
+        } else {
+            let Some(results) =
+                retire_process(None, input, output, diagnostic, process_guard, job)
+            else {
+                return Err("SFTP process retirement is unknown".into());
+            };
+            if operation.check().is_err() {
+                return Err("SFTP operation cancelled".into());
+            }
+            if let Some(expiry) = deadline.expired(
+                Instant::now(),
+                activity.as_ref().map_or(0, |progress| progress.activity()),
+            ) {
+                return Err(expiry.message());
+            }
+            results
+        };
+        (status, results)
     };
     if results.input.is_err() {
         return Err("Could not send SFTP operation".into());
@@ -1586,7 +1788,60 @@ mod tests {
         assert!(!unix_group_alive(exit_desc_pid, false));
         assert!(unrelated.0.try_wait().unwrap().is_none());
 
+        // 4. Signal refuses to target a group once the leader has been reaped.
+        let group = UnixProcessGroup::new(999_999);
+        group.mark_leader_reaped();
+        assert!(!group.signal(libc::SIGKILL));
+
+        // 5. A child that switches process groups (setsid) and holds stderr open cannot hang finish().
+        let escaped_ready = root.join("escaped.pid");
+        let mut escaped_cmd = Command::new("sh");
+        escaped_cmd.args([
+            "-c",
+            &format!(
+                "setsid sh -c 'echo $$ > \"{}\"; sleep 30' >/dev/null & printf ok",
+                escaped_ready.display()
+            ),
+        ]);
+        hidden(&mut escaped_cmd);
+        escaped_cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let started = Instant::now();
+        let escaped_id = format!("unix-escaped-{}", uuid::Uuid::new_v4());
+        let operation = Operation::begin(escaped_id).unwrap();
+        let result = run_spawned_command(escaped_cmd, String::new(), &operation, None);
+        assert!(
+            result.is_err(),
+            "escaped child holding stderr must fail closed rather than hanging"
+        );
+        assert!(started.elapsed() < Duration::from_secs(4));
+        if let Ok(pid_text) = fs::read_to_string(&escaped_ready) {
+            if let Ok(escaped_pid) = pid_text.trim().parse::<i32>() {
+                unsafe {
+                    libc::kill(-escaped_pid, libc::SIGKILL);
+                    libc::kill(escaped_pid, libc::SIGKILL);
+                }
+            }
+        }
+
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn pipe_task_finish_returns_bounded_error_when_descendant_holds_pipe_open() {
+        let (hold_tx, hold_rx) = std::sync::mpsc::channel::<()>();
+        let task = PipeTask::spawn(move || {
+            let _ = hold_rx.recv();
+            vec![1u8]
+        });
+        let started = Instant::now();
+        assert!(task
+            .finish(Instant::now() + Duration::from_millis(80))
+            .is_err());
+        assert!(started.elapsed() < Duration::from_secs(1));
+        drop(hold_tx);
     }
 
     #[test]
