@@ -27,9 +27,38 @@ import {
   siblingBlocker,
 } from "../git/git-worktrees";
 
+const hooks = vi.hoisted(() => ({
+  statErrorFor: undefined as undefined | ((target: string) => Error | undefined),
+  rollbackErrorFor: undefined as undefined | ((repository: string) => Error | undefined),
+}));
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    stat: async (...args: Parameters<typeof actual.stat>) => {
+      const injected = hooks.statErrorFor?.(String(args[0]));
+      if (injected) throw injected;
+      return actual.stat(...args);
+    },
+  };
+});
+vi.mock("../git/git-worktrees", async (original) => {
+  const actual = await original<typeof import("../git/git-worktrees")>();
+  return {
+    ...actual,
+    rollbackExtraWorktree: async (record: Parameters<typeof actual.rollbackExtraWorktree>[0]) => {
+      const injected = hooks.rollbackErrorFor?.(record.repository);
+      if (injected) throw injected;
+      return actual.rollbackExtraWorktree(record);
+    },
+  };
+});
+
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 });
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
+  hooks.statErrorFor = undefined;
+  hooks.rollbackErrorFor = undefined;
   vi.restoreAllMocks();
   for (const fn of cleanup.splice(0).reverse()) await fn();
   invalidateHostWorktrees();
@@ -613,6 +642,59 @@ it("boot recovery never throws: a vanished sibling repository drops its row, a b
   await f.store.saveWorkspaceBranchRename(workspace.id, "by/gone-a", "by/gone-b");
   await expect(f.registry.recoverBranchRenames()).resolves.toBeUndefined();
 });
+
+it.each(["EACCES", "EIO", "ENOTDIR"] as const)(
+  "boot recovery keeps a journaled sibling row on %s stat failure, processes neighbors, and clears on retry",
+  async (code) => {
+    const f = await fixture();
+    const extraA = makeRepo(f.parent, "extra-a");
+    const extraB = makeRepo(f.parent, "extra-b");
+    const realExtraA = realpathSync(extraA);
+    const save = f.store.saveWorkspaceReceipt.bind(f.store);
+    vi.spyOn(f.store, "saveWorkspaceReceipt").mockImplementation(async (scope, ...rest) => {
+      if (scope === "workspace.prepare.result") throw new Error("host crashed");
+      return save(scope, ...rest);
+    });
+    await expect(
+      f.registry.prepare({ ...f.request, repositories: [extraA, extraB] }),
+    ).rejects.toThrow("host crashed");
+
+    const opsBefore = await f.store.uncommittedSiblingOperations();
+    expect(opsBefore).toHaveLength(1);
+    const operationId = opsBefore[0];
+    const siblingsBefore = await f.store.workspaceSiblings({ operationId });
+    expect(siblingsBefore).toHaveLength(2);
+
+    hooks.rollbackErrorFor = (repository) =>
+      repository.toLowerCase() === realExtraA.toLowerCase()
+        ? new Error(`rollback failed (${code})`)
+        : undefined;
+    hooks.statErrorFor = (target) =>
+      target.toLowerCase() === realExtraA.toLowerCase()
+        ? Object.assign(new Error(`stat failed: ${code}`), { code })
+        : undefined;
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await expect(f.registry.recoverSiblings()).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(`rollback failed (${code})`));
+    } finally {
+      warn.mockRestore();
+    }
+
+    // Affected row stays journaled while neighbor row was cleaned up.
+    expect(await f.store.uncommittedSiblingOperations()).toEqual([operationId]);
+    const remaining = await f.store.workspaceSiblings({ operationId });
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].repository.toLowerCase()).toBe(realExtraA.toLowerCase());
+
+    // After transient error resolves, retry clears the retained sibling row.
+    hooks.rollbackErrorFor = undefined;
+    hooks.statErrorFor = undefined;
+    await expect(f.registry.recoverSiblings()).resolves.toBeUndefined();
+    expect(await f.store.uncommittedSiblingOperations()).toEqual([]);
+  },
+);
 
 it("rename follows into the sibling rows so the workspace stays removable", async () => {
   const f = await fixture();
