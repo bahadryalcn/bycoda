@@ -74,11 +74,31 @@ export function ServerFiles({
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [upload, setUpload] = useState<{ localPath: string; name: string }>();
-  const [overwrite, setOverwrite] = useState(false);
+  const [overwriteTarget, setOverwriteTarget] = useState<{
+    connectionId: string;
+    directory: string;
+    name: string;
+  } | null>(null);
+  const overwrite =
+    Boolean(upload?.name) &&
+    overwriteTarget !== null &&
+    overwriteTarget.connectionId === connectionId &&
+    overwriteTarget.directory === path &&
+    overwriteTarget.name === upload?.name;
   const [progress, setProgress] = useState<SftpProgress>();
   const [recoveries, setRecoveries] = useState<SftpRecovery[]>([]);
   const [review, setReview] = useState<SftpRecovery>();
-  const [resumeOverwrite, setResumeOverwrite] = useState(false);
+  const [resumeOverwriteTarget, setResumeOverwriteTarget] = useState<{
+    connectionId: string;
+    id: string;
+    remotePath: string;
+  } | null>(null);
+  const resumeOverwrite =
+    Boolean(review && review.direction === "upload") &&
+    resumeOverwriteTarget !== null &&
+    resumeOverwriteTarget.connectionId === connectionId &&
+    resumeOverwriteTarget.id === review?.id &&
+    resumeOverwriteTarget.remotePath === review?.remotePath;
   const operation = useRef<string | null>(null);
   const cancelledOperation = useRef<string | null>(null);
   const mounted = useRef(true);
@@ -130,6 +150,11 @@ export function ServerFiles({
       setEntries(result);
       setPath(next);
       setQuery(next);
+      setOverwriteTarget((current) =>
+        current && current.connectionId === connectionId && current.directory === next
+          ? current
+          : null,
+      );
       setLoaded(true);
       setFileSearch("");
     }, options);
@@ -137,6 +162,10 @@ export function ServerFiles({
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the SFTP progress listener and the pending native operation in step with this page while mounted; opening the page for a server is also the request to list its home directory once
   useEffect(() => {
     mounted.current = true;
+    setUpload(undefined);
+    setOverwriteTarget(null);
+    setReview(undefined);
+    setResumeOverwriteTarget(null);
     void loadSftpRecoveries(connectionId)
       .then((records) => {
         if (mounted.current) setRecoveries(records);
@@ -232,7 +261,7 @@ export function ServerFiles({
                 void open({ multiple: false, directory: false })
                   .then((value) => {
                     if (typeof value === "string" && mounted.current) {
-                      setOverwrite(false);
+                      setOverwriteTarget(null);
                       setUpload({ localPath: value, name: value.split(/[\\/]/).pop() ?? "" });
                     }
                   })
@@ -291,14 +320,20 @@ export function ServerFiles({
                 value={upload.name}
                 disabled={busy}
                 onChange={(event) => {
-                  setOverwrite(false);
+                  setOverwriteTarget(null);
                   setUpload({ ...upload, name: event.target.value });
                 }}
               />
               <Checkbox
                 checked={overwrite}
                 disabled={busy}
-                onChange={(event) => setOverwrite(event.target.checked)}
+                onChange={(event) =>
+                  setOverwriteTarget(
+                    event.target.checked && upload.name
+                      ? { connectionId, directory: path, name: upload.name }
+                      : null,
+                  )
+                }
                 label={t("I allow replacement if this remote filename already exists.")}
                 size="caption"
                 className="flex items-start gap-2"
@@ -340,7 +375,7 @@ export function ServerFiles({
                         );
                         if (mounted.current) {
                           setUpload(undefined);
-                          setOverwrite(false);
+                          setOverwriteTarget(null);
                           setStatus(`${t("Uploaded")}: ${formatBytes(bytes)}`);
                           uploaded = true;
                         }
@@ -358,7 +393,7 @@ export function ServerFiles({
                   variant="ghost"
                   onClick={() => {
                     setUpload(undefined);
-                    setOverwrite(false);
+                    setOverwriteTarget(null);
                   }}
                 >
                   {t("Cancel")}
@@ -401,7 +436,7 @@ export function ServerFiles({
                       }
                       onClick={() => {
                         setReview(item);
-                        setResumeOverwrite(false);
+                        setResumeOverwriteTarget(null);
                       }}
                     >
                       {t("Review resume")}
@@ -419,7 +454,10 @@ export function ServerFiles({
                           });
                           if (ticket === null || !canContinue(id)) return;
                           await discardSftp(connectionId, item.id, id, ticket);
-                          if (mounted.current && review?.id === item.id) setReview(undefined);
+                          if (mounted.current && review?.id === item.id) {
+                            setReview(undefined);
+                            setResumeOverwriteTarget(null);
+                          }
                         })
                       }
                     >
@@ -452,7 +490,13 @@ export function ServerFiles({
                 <Checkbox
                   checked={resumeOverwrite}
                   disabled={busy}
-                  onChange={(event) => setResumeOverwrite(event.target.checked)}
+                  onChange={(event) =>
+                    setResumeOverwriteTarget(
+                      event.target.checked
+                        ? { connectionId, id: review.id, remotePath: review.remotePath }
+                        : null,
+                    )
+                  }
                   label={t("I allow replacement if this remote filename already exists.")}
                   size="caption"
                   className="flex items-start gap-2"
@@ -470,17 +514,18 @@ export function ServerFiles({
                   }
                   onClick={() =>
                     void act(async (id) => {
+                      const confirmed = resumeOverwrite;
                       const ticket = await approve({
                         kind: "sftpResume",
                         operationId: id,
                         recoveryId: review.id,
-                        overwriteConfirmed: resumeOverwrite,
+                        overwriteConfirmed: confirmed,
                       });
                       if (ticket === null || !canContinue(id)) return;
-                      await resumeSftp(connectionId, review.id, resumeOverwrite, id, ticket);
+                      await resumeSftp(connectionId, review.id, confirmed, id, ticket);
                       if (mounted.current) {
                         setReview(undefined);
-                        setResumeOverwrite(false);
+                        setResumeOverwriteTarget(null);
                         setStatus(t("Transfer completed"));
                       }
                     })
@@ -488,7 +533,14 @@ export function ServerFiles({
                 >
                   {t("Resume")}
                 </Button>
-                <Button variant="ghost" disabled={busy} onClick={() => setReview(undefined)}>
+                <Button
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => {
+                    setReview(undefined);
+                    setResumeOverwriteTarget(null);
+                  }}
+                >
                   {t("Close")}
                 </Button>
               </div>
