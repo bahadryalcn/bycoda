@@ -749,7 +749,7 @@ describe("FileTree excluded files", () => {
     expect(row("debug.log")).toBeNull();
     const scope = container.querySelector("[data-explorer-selection-scope]");
     expect(scope?.textContent).toContain("Selection includes hidden items: 1");
-    const confirm = vi.fn(() => false);
+    const confirm = vi.fn((_message?: string) => false);
     vi.stubGlobal("confirm", confirm);
     await press(row("first.ts"), { key: "Delete" });
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining(`${cwd}/debug.log`));
@@ -779,7 +779,7 @@ describe("FileTree excluded files", () => {
     );
     act(() => saveShowExcludedFiles(false));
     expect(row("src/secret.log")).toBeNull();
-    const confirm = vi.fn(() => false);
+    const confirm = vi.fn((_message?: string) => false);
     vi.stubGlobal("confirm", confirm);
     await press(row("src"), { key: "Delete" });
     const message = String(confirm.mock.calls[0]?.[0] ?? "");
@@ -1296,7 +1296,7 @@ describe("FileTree multiple selection", () => {
   it("deletes the selection with one confirmation and respects cancellation", async () => {
     await click("a.ts");
     await click("c.ts", { ctrlKey: true });
-    const confirm = vi.fn(() => false);
+    const confirm = vi.fn((_message?: string) => false);
     vi.stubGlobal("confirm", confirm);
     await press(row("c.ts"), { key: "Delete" });
     expect(props.onFileDeleted).not.toHaveBeenCalled();

@@ -1249,24 +1249,47 @@ it("opens epic-only plan runs in history and inspector for the run's specific ma
     endpoint: "https://mac.example",
     environmentId: "env-remote",
   };
+  const planConfig = (id: string, name: string, projectId: string) => ({
+    id,
+    name,
+    prompt: "Review changes",
+    projectId,
+    harness: "codex" as const,
+    model: "model",
+    modelSettings: {},
+    runtimeMode: "supervised" as const,
+    scheduleKind: "daily" as const,
+    minute: 0,
+    time: "09:00",
+    dayOfWeek: 1,
+    maxRunMinutes: 20,
+    maxRunsPerDay: 4,
+    enabled: true,
+    action: "plan" as const,
+    nextRunAt: 0,
+    createdAt: 1,
+    updatedAt: 1,
+  });
   const primaryPlan = hostRow({
     id: "plan-local",
     name: "Local nightly plan",
     workRecipe: undefined,
-    hostAction: "plan",
-    host: { ...LOCAL_HOST },
+    host: {
+      ...LOCAL_HOST,
+      configuration: planConfig("plan-local", "Local nightly plan", LOCAL_HOST.projectId),
+    },
   });
   const remotePlan = hostRow({
     id: "plan-remote",
     name: "Remote weekly plan",
     cwd: "remote://env-remote/work/app",
     workRecipe: undefined,
-    hostAction: "plan",
     host: {
       machineId: remoteMachine.id,
       machineName: remoteMachine.name,
       environmentId: remoteMachine.environmentId,
       projectId: "proj-remote",
+      configuration: planConfig("plan-remote", "Remote weekly plan", "proj-remote"),
     },
   });
   const runsByAutomation: Record<string, AutomationRun[]> = {

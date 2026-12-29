@@ -1172,7 +1172,12 @@ it("keeps the journal consistent for recovery when authorization fails right aft
       saveOperation: async (op, phase) => {
         await store.saveWorkspaceOperation(op, phase);
         await save(op, phase);
-        if (op.kind === "removal" && op.detachedTrackedLinks && op.phase === "reserved")
+        if (
+          op.kind === "removal" &&
+          "detachedTrackedLinks" in op &&
+          op.detachedTrackedLinks &&
+          op.phase === "reserved"
+        )
           authorized = false;
       },
     },

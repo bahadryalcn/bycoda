@@ -20,7 +20,7 @@ import {
   type LocalDictationModel,
   type LocalModelJob,
 } from "../model/localDictationModels";
-import { knownLocalModelMessage } from "../model/voiceEngineMessages";
+import { knownLocalModelMessage, localModelMessageHasDetail } from "../model/voiceEngineMessages";
 import { voiceRuntimeSettings, type VoiceSettings } from "../model/voiceSettings";
 import { DICTATION_LANGUAGES } from "../model/dictationModels";
 import { useDetectedDictationLanguage } from "../model/dictationActivity";
@@ -213,7 +213,7 @@ export function LocalDictationModels({
                 },
               }}
               extra={
-                hostText && !knownText ? (
+                hostText && (!knownText || localModelMessageHasDetail(hostText)) ? (
                   <ErrorDetails title={headline} detail={hostText} />
                 ) : undefined
               }
