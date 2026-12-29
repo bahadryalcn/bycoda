@@ -453,6 +453,35 @@ describe("migrateProjectAppearanceKeys", () => {
       expect(secondStore.get("bycoda:tab-group:key-version")).toBeUndefined();
     },
   );
+
+  it.each([
+    ["POSIX root", "/", "/"],
+    ["Windows drive root", "c:/", "c:"],
+  ])(
+    "keeps appearance entries for root projects where projectName equals projectKey (%s)",
+    (_label, rootPath, rootKey) => {
+      const firstStore = mockLocalStorage({
+        "bycoda.recentProjects": JSON.stringify([
+          { path: rootPath, openedAt: 2 },
+          { path: FINANCE, openedAt: 1 },
+        ]),
+        "bycoda:tab-group:labels": JSON.stringify({
+          [rootKey]: "Root label",
+          agentbase: "Legacy Agentbase",
+        }),
+      });
+
+      const migrated = loadTabGroupLabels();
+      expect(migrated[projectKey(rootPath)]).toBe("Root label");
+      expect(migrated[projectKey(FINANCE)]).toBe("Legacy Agentbase");
+      expect(firstStore.get("bycoda:tab-group:key-version")).toBe("2");
+
+      // Reload with a fresh storage instance still keeps the root label.
+      const persisted = Object.fromEntries(firstStore.entries());
+      mockLocalStorage(persisted);
+      expect(loadTabGroupLabels()[projectKey(rootPath)]).toBe("Root label");
+    },
+  );
 });
 
 describe("resolveTabGroupColor", () => {

@@ -191,13 +191,14 @@ function migrateNow(): boolean {
       if (keys) {
         for (const key of keys) {
           if (
-            !Object.prototype.hasOwnProperty.call(record, key) &&
-            !Object.prototype.hasOwnProperty.call(next, key)
+            key === name ||
+            (!Object.prototype.hasOwnProperty.call(record, key) &&
+              !Object.prototype.hasOwnProperty.call(next, key))
           ) {
             next[key] = value;
           }
         }
-        changed = true;
+        changed ||= keys.some((key) => key !== name);
         continue;
       }
       // A name nothing claims stays put, and keeps the pass unfinished.
