@@ -23,9 +23,11 @@ type MenuAction = {
   label: string;
   description?: string;
   shortcut?: string;
-  /** Tooltip, useful to explain why an item is disabled. */
+  /** Optional tooltip description for an action. Not treated as a disabled reason on its own. */
   title?: string;
   disabled?: boolean;
+  /** Why the row is unavailable while `disabled`: allows inspection on focus/hover without activation. */
+  disabledReason?: string;
   danger?: boolean;
   checked?: boolean;
 };
@@ -63,14 +65,24 @@ export type ContextMenuProps = (
 
 const MENU_WIDTH = 228;
 
-/** First enabled action at or after `start`; the keyboard never highlights a disabled row. */
-function itemIndexAt(items: ContextMenuItem[], start: number, dir: 1 | -1): number {
+function isExplainedDisabled(item: Pick<MenuAction, "disabled" | "disabledReason">): boolean {
+  return Boolean(item.disabled && item.disabledReason?.trim());
+}
+
+function isNavigableAction(item: MenuAction | MenuSeparator | undefined): item is MenuAction {
+  return Boolean(item?.kind === "item" && (!item.disabled || isExplainedDisabled(item)));
+}
+
+/** First enabled action at or after `start`; falls back to explained disabled actions if none are enabled. */
+function itemIndexAt(items: (MenuAction | MenuSeparator)[], start: number, dir: 1 | -1): number {
   let i = start;
   while (i >= 0 && i < items.length) {
     const item = items[i];
     if (item?.kind === "item" && !item.disabled) return i;
     i += dir;
   }
+  const firstNavigable = items.findIndex((item) => isNavigableAction(item));
+  if (firstNavigable >= 0) return firstNavigable;
   const first = items.findIndex((item) => item.kind === "item");
   return first < 0 ? 0 : first;
 }
@@ -167,7 +179,7 @@ export function NativeContextMenu({
   const ids = useMemo(
     () =>
       items.flatMap((item, index) =>
-        item.kind === "item" ? [{ index, id: item.id, disabled: !!item.disabled }] : [],
+        item.kind === "item" ? [{ index, id: item.id, navigable: isNavigableAction(item) }] : [],
       ),
     [items],
   );
@@ -184,19 +196,19 @@ export function NativeContextMenu({
 
   const move = (dir: 1 | -1) => {
     keyboardMove.current = true;
-    const enabled = ids.filter((item) => !item.disabled);
-    if (!enabled.length) return;
-    const from = enabled.findIndex((item) => item.index === active);
+    const navigable = ids.filter((item) => item.navigable);
+    if (!navigable.length) return;
+    const from = navigable.findIndex((item) => item.index === active);
     const next =
       from < 0
-        ? enabled[dir === 1 ? 0 : enabled.length - 1]
-        : enabled[(from + dir + enabled.length) % enabled.length];
+        ? navigable[dir === 1 ? 0 : navigable.length - 1]
+        : navigable[(from + dir + navigable.length) % navigable.length];
     if (next) setActive(next.index);
   };
   const edge = (end: boolean) => {
     keyboardMove.current = true;
-    const enabled = ids.filter((item) => !item.disabled);
-    const next = enabled[end ? enabled.length - 1 : 0];
+    const navigable = ids.filter((item) => item.navigable);
+    const next = navigable[end ? navigable.length - 1 : 0];
     if (next) setActive(next.index);
   };
 
@@ -229,16 +241,16 @@ export function NativeContextMenu({
                   : submenuItems.length - 1
                 : (next + direction + submenuItems.length) % submenuItems.length;
             const candidate = submenuItems[next];
-            if (candidate?.kind === "item" && !candidate.disabled) return next;
+            if (isNavigableAction(candidate)) return next;
           }
           return current;
         });
       } else if (e.key === "Home" || e.key === "End") {
         e.preventDefault();
-        const enabled = submenuItems
+        const navigable = submenuItems
           .map((item, index) => ({ item, index }))
-          .filter(({ item }) => item.kind === "item" && !item.disabled);
-        const target = enabled[e.key === "Home" ? 0 : enabled.length - 1];
+          .filter(({ item }) => isNavigableAction(item));
+        const target = navigable[e.key === "Home" ? 0 : navigable.length - 1];
         if (target) setSubmenuActive(target.index);
       } else if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
@@ -273,7 +285,7 @@ export function NativeContextMenu({
         if (anchor) {
           cancelClose();
           setSubmenu({ index: active, anchor });
-          setSubmenuActive(0);
+          setSubmenuActive(itemIndexAt(item.submenu, 0, 1));
         }
       } else if (e.key !== "ArrowRight") {
         onPick(item.id);
@@ -292,6 +304,7 @@ export function NativeContextMenu({
   ) => {
     const highlighted = index === (inSubmenu ? submenuActive : active);
     const hasSubmenu = !!item.submenu?.length;
+    const explained = isExplainedDisabled(item);
     return (
       <MenuRow
         key={item.id}
@@ -305,14 +318,17 @@ export function NativeContextMenu({
         tabIndex={-1}
         aria-checked={item.checked}
         aria-label={item.description ? item.label : undefined}
-        aria-description={item.description}
+        aria-description={explained ? item.disabledReason : item.description}
+        aria-disabled={explained ? "true" : undefined}
         aria-haspopup={hasSubmenu ? "menu" : undefined}
         aria-expanded={hasSubmenu ? submenu?.index === index : undefined}
         aria-controls={hasSubmenu && submenu?.index === index ? `${menuId}-submenu` : undefined}
-        disabled={item.disabled}
-        title={item.title}
+        disabled={item.disabled && !explained}
+        disabledReason={explained ? item.disabledReason : undefined}
+        title={explained ? undefined : item.title}
         onMouseDown={(e) => e.preventDefault()}
         onMouseEnter={(e) => {
+          if (item.disabled && !explained) return;
           cancelClose();
           keyboardMove.current = false;
           if (inSubmenu) {
@@ -330,11 +346,14 @@ export function NativeContextMenu({
           }
         }}
         onClick={(e) => {
-          if (item.disabled) return;
+          if (item.disabled) {
+            e.preventDefault();
+            return;
+          }
           if (hasSubmenu) {
             cancelClose();
             setSubmenu({ index, anchor: e.currentTarget });
-            setSubmenuActive(0);
+            setSubmenuActive(itemIndexAt(item.submenu as (MenuAction | MenuSeparator)[], 0, 1));
             if (item.submenuSearch) searchRef.current?.focus({ preventScroll: true });
             else submenuRef.current?.focus({ preventScroll: true });
           } else {

@@ -1,10 +1,13 @@
-import { useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import { Popover } from "./Popover";
 import { Tooltip } from "./Tooltip";
 import styles from "./arc/context-menu/context-menu.module.css";
 export const menuRowClassName = styles.item;
 export type MenuRowProps = ComponentProps<"button"> & {
   destructive?: boolean;
   branchWidth?: number;
+  /** Visible explanation shown on focus, highlight or hover for an `aria-disabled` menu row. */
+  disabledReason?: string;
 };
 /**
  * Menu row presentation only (icon, label, shortcut, chevron, active state); owns no open state, focus or keyboard handling.
@@ -20,14 +23,32 @@ export function MenuRow({
   ref,
   branchWidth = 228,
   title,
+  disabledReason,
+  onFocus,
+  onBlur,
+  onPointerEnter,
+  onPointerMove,
+  onPointerLeave,
+  onMouseEnter,
+  onMouseLeave,
+  "aria-describedby": ariaDescribedBy,
   ...props
-}: ComponentProps<"button"> & { destructive?: boolean; branchWidth?: number }) {
+}: MenuRowProps) {
   const row = useRef<HTMLButtonElement>(null);
-  const [branchSide, setBranchSide] = useState("right");
+  const [branchSide, setBranchSide] = useState<"left" | "right">("right");
+  const [reasonAnchor, setReasonAnchor] = useState<HTMLButtonElement | null>(null);
+  const [inspecting, setInspecting] = useState(false);
+  const reasonId = useId();
   const hasBranch = props["aria-haspopup"] === "menu";
+  const reason = disabledReason?.trim() || undefined;
+  const highlighted =
+    (props as Record<string, unknown>)["data-highlighted"] === "true" ||
+    (props as Record<string, unknown>)["data-highlighted"] === true;
+  const showReason = Boolean(reason) && (inspecting || highlighted);
+
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps submenu direction in step with popup DOM placement and viewport resize listeners
   useLayoutEffect(() => {
-    if (!hasBranch || !row.current) return;
+    if ((!hasBranch && !showReason) || !row.current) return;
     const update = () => {
       const bounds = row.current?.getBoundingClientRect();
       if (!bounds) return;
@@ -36,6 +57,7 @@ export function MenuRow({
       setBranchSide(right >= branchWidth || right >= left ? "right" : "left");
     };
     update();
+    if (!hasBranch) return;
     const frame = row.current.closest("[data-popover-side]")?.parentElement;
     const observer = new MutationObserver(update);
     if (frame) observer.observe(frame, { attributes: true, attributeFilter: ["style"] });
@@ -44,10 +66,49 @@ export function MenuRow({
       observer.disconnect();
       window.removeEventListener("resize", update);
     };
-  }, [hasBranch, branchWidth]);
+  }, [hasBranch, showReason, branchWidth]);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- binds the rendered row element as tooltip anchor once a disabled reason opens
+  useLayoutEffect(() => {
+    if (showReason && row.current && reasonAnchor !== row.current) setReasonAnchor(row.current);
+  }, [showReason, reasonAnchor]);
+
+  const describedBy = showReason
+    ? [ariaDescribedBy, reasonId].filter(Boolean).join(" ")
+    : ariaDescribedBy;
+
   const button = (
     <button
       {...props}
+      aria-describedby={describedBy}
+      onFocus={(event) => {
+        if (reason) setInspecting(true);
+        onFocus?.(event);
+      }}
+      onBlur={(event) => {
+        if (inspecting) setInspecting(false);
+        onBlur?.(event);
+      }}
+      onPointerEnter={(event) => {
+        if (reason && event.pointerType !== "touch") setInspecting(true);
+        onPointerEnter?.(event);
+      }}
+      onPointerMove={(event) => {
+        if (reason && !inspecting && event.pointerType !== "touch") setInspecting(true);
+        onPointerMove?.(event);
+      }}
+      onPointerLeave={(event) => {
+        if (inspecting) setInspecting(false);
+        onPointerLeave?.(event);
+      }}
+      onMouseEnter={(event) => {
+        if (reason) setInspecting(true);
+        onMouseEnter?.(event);
+      }}
+      onMouseLeave={(event) => {
+        if (inspecting) setInspecting(false);
+        onMouseLeave?.(event);
+      }}
       ref={(element) => {
         row.current = element;
         if (typeof ref === "function") return ref(element);
@@ -57,6 +118,30 @@ export function MenuRow({
       className={`bycoda-arc ${styles.item} ${destructive ? styles.destructive : ""} ${className ?? ""}`}
     />
   );
+  if (reason) {
+    return (
+      <>
+        {button}
+        {showReason && reasonAnchor ? (
+          <Popover
+            anchor={reasonAnchor}
+            role="tooltip"
+            id={reasonId}
+            side={branchSide}
+            align="center"
+            gap={6}
+            passive
+            variant="compact"
+            restoreFocus={false}
+            motion="none"
+            className="pointer-events-none max-w-60 break-words text-(length:--ui-font-caption) text-content"
+          >
+            {reason}
+          </Popover>
+        ) : null}
+      </>
+    );
+  }
   return title ? (
     <Tooltip asChild label={title}>
       {button}

@@ -247,3 +247,121 @@ it("uses a translated generic accessible name by default", async () => {
     vi.unstubAllGlobals();
   }
 });
+
+it("allows keyboard and hover inspection of explained disabled items across main and submenus without activating them", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const pick = vi.fn();
+  const close = vi.fn();
+  try {
+    await act(async () =>
+      root.render(
+        createElement(ContextMenu, {
+          x: 20,
+          y: 20,
+          ariaLabel: "Explained commands",
+          onPick: pick,
+          onClose: close,
+          items: [
+            { kind: "item", id: "skip", label: "Skip", disabled: true, title: "Title only" },
+            {
+              kind: "item",
+              id: "blocked",
+              label: "Blocked",
+              disabled: true,
+              disabledReason: "File is read-only.",
+              submenu: [{ kind: "item", id: "never", label: "Never" }],
+            },
+            {
+              kind: "item",
+              id: "more",
+              label: "More",
+              submenu: [
+                { kind: "item", id: "ok", label: "Allowed" },
+                {
+                  kind: "item",
+                  id: "sub-blocked",
+                  label: "Sub blocked",
+                  disabled: true,
+                  disabledReason: "Unavailable on remote.",
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+    const menu = document.querySelector<HTMLElement>(
+      '[role="menu"][aria-label="Explained commands"]',
+    )!;
+    const skip = document.querySelector<HTMLButtonElement>('button[data-menu-index="0"]')!;
+    const blocked = document.querySelector<HTMLButtonElement>('button[data-menu-index="1"]')!;
+    const more = document.querySelector<HTMLButtonElement>('button[data-menu-index="2"]')!;
+    // Title alone does not turn an unexplained disabled row into an inspectable one.
+    expect(skip.disabled).toBe(true);
+    expect(blocked.disabled).toBe(false);
+    expect(blocked.getAttribute("aria-disabled")).toBe("true");
+    expect(blocked.getAttribute("aria-description")).toBe("File is read-only.");
+    // Starts on the first enabled item ("More").
+    expect(more.getAttribute("data-highlighted")).toBe("true");
+
+    // ArrowUp moves to explained "Blocked" and shows its reason, without opening its submenu or picking.
+    await act(async () =>
+      menu.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })),
+    );
+    expect(blocked.getAttribute("data-highlighted")).toBe("true");
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("File is read-only.");
+    for (const key of ["Enter", " ", "ArrowRight"]) {
+      await act(async () =>
+        menu.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })),
+      );
+    }
+    await act(async () => blocked.click());
+    expect(pick).not.toHaveBeenCalled();
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+
+    // ArrowDown returns to "More" (skipping "Skip"), opens submenu, and inspects explained submenu item.
+    await act(async () =>
+      menu.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })),
+    );
+    expect(more.getAttribute("data-highlighted")).toBe("true");
+    await act(async () =>
+      menu.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })),
+    );
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(2);
+    await act(async () =>
+      menu.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })),
+    );
+    const subBlocked = document.querySelector<HTMLButtonElement>(
+      '[aria-label="More"] button[data-menu-index="1"]',
+    )!;
+    expect(subBlocked.getAttribute("data-highlighted")).toBe("true");
+    expect(subBlocked.getAttribute("aria-disabled")).toBe("true");
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("Unavailable on remote.");
+    await act(async () =>
+      menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+    );
+    await act(async () => subBlocked.click());
+    expect(pick).not.toHaveBeenCalled();
+
+    // Hover on the top-level explained disabled row also reveals its reason without activating.
+    await act(async () => {
+      blocked.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    });
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("File is read-only.");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

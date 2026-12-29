@@ -620,3 +620,114 @@ it("places flyouts a fixed gap outside the parent edge with the first row on the
     frame.remove();
   }
 });
+
+it("lets keyboard and hover inspect explained disabled rows without activating or opening submenus", async () => {
+  const pick = vi.fn();
+  const close = vi.fn();
+  await act(async () =>
+    root.render(
+      createElement(DropdownMenu, {
+        anchor,
+        label: "Actions",
+        onPick: pick,
+        onClose: close,
+        items: [
+          {
+            kind: "item",
+            id: "unexplained",
+            label: "Unexplained",
+            disabled: true,
+            title: "Plain title",
+          },
+          { kind: "item", id: "open", label: "Open" },
+          {
+            kind: "item",
+            id: "blocked",
+            label: "Blocked branch",
+            disabled: true,
+            title: "General title",
+            disabledReason: "Wait until ready.",
+            submenu: [{ kind: "item", id: "leaf", label: "Leaf" }],
+          },
+        ],
+      }),
+    ),
+  );
+  const unexplained = document.querySelector<HTMLButtonElement>('[aria-label="Unexplained"]')!;
+  const blocked = document.querySelector<HTMLButtonElement>('[aria-label="Blocked branch"]')!;
+  expect(unexplained.disabled).toBe(true);
+  expect(unexplained.getAttribute("aria-disabled")).toBeNull();
+  expect(blocked.disabled).toBe(false);
+  expect(blocked.getAttribute("aria-disabled")).toBe("true");
+  expect(blocked.getAttribute("aria-description")).toBe("Wait until ready.");
+
+  // Opens on the first enabled row, skipping unexplained disabled rows.
+  expect(focused()).toBe("Open");
+  expect(document.querySelector('[role="tooltip"]')).toBeNull();
+
+  // ArrowDown moves to the explained disabled row and shows its disabledReason (overriding title).
+  await key("ArrowDown");
+  expect(focused()).toBe("Blocked branch");
+  expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("Wait until ready.");
+
+  // Enter, Space, ArrowRight and click never pick or open a submenu.
+  await key("Enter");
+  await key(" ");
+  await key("ArrowRight");
+  await act(async () => blocked.click());
+  expect(pick).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1);
+
+  // ArrowDown wraps back to Open, skipping the unexplained disabled row and hiding the tooltip.
+  await key("ArrowDown");
+  expect(focused()).toBe("Open");
+  expect(document.querySelector('[role="tooltip"]')).toBeNull();
+
+  // Pointer hover shows the disabled reason without activating or opening the submenu.
+  await act(async () => {
+    blocked.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+  });
+  expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("Wait until ready.");
+  await act(async () => {
+    blocked.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, pointerType: "mouse" }));
+  });
+  expect(document.querySelector('[role="tooltip"]')).toBeNull();
+});
+
+it("navigates explained disabled rows in searchable menus without activating them", async () => {
+  const pick = vi.fn();
+  await act(async () =>
+    root.render(
+      createElement(DropdownMenu, {
+        anchor,
+        label: "Searchable",
+        onPick: pick,
+        onClose: vi.fn(),
+        search: { value: "", onChange: vi.fn(), label: "Filter" },
+        items: [
+          { kind: "item", id: "first", label: "First" },
+          { kind: "item", id: "skip", label: "Skip", disabled: true },
+          {
+            kind: "item",
+            id: "why",
+            label: "Why off",
+            disabled: true,
+            disabledReason: "Requires selection.",
+          },
+        ],
+      }),
+    ),
+  );
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="Filter"]')!;
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  });
+  const why = document.querySelector<HTMLButtonElement>('[aria-label="Why off"]')!;
+  expect(why.getAttribute("data-highlighted")).toBe("true");
+  expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("Requires selection.");
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(pick).not.toHaveBeenCalled();
+});
