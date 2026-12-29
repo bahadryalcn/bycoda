@@ -194,6 +194,10 @@ html[data-performance-no-blur] [data-transcript-preview] {
 [data-session-body]:has(> [data-session-composer="docked"]) {
   --transcript-dock-inset: var(--ui-space-3);
 }
+/* The compact composer has nothing under its box but the composer's own padding (p-1.5). */
+[data-session-body]:has(> [data-session-composer="docked"] > [data-composer-reading]) {
+  --transcript-dock-inset: calc(var(--ui-space-3) / 2);
+}
 [data-session-body] .agent-transcript {
   block-size: calc(100% - var(--transcript-dock-inset));
 }
