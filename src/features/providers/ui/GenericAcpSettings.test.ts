@@ -178,16 +178,180 @@ it("shows a load failure reason without a raw Error prefix", async () => {
   expect(document.body.textContent).not.toContain("Error: Host offline");
 });
 
-it("keeps the agent form draft and focuses its first field when adding", async () => {
+it("resets a clean edit when Add agent is pressed, and keeps a dirty edit with an explanation", async () => {
   await render();
   act(() => button("Edit").click());
+  expect(container.querySelector("#acp-agent-form-disclosure h3")?.textContent).toBe("Edit agent");
+
+  // Clean edit: Add agent resets back to a fresh Add form and focuses the remounted first field.
   await act(async () => {
     button("Add agent").click();
-    await new Promise((resolve) => requestAnimationFrame(resolve));
   });
-  const field = container.querySelector<HTMLInputElement>("#acp-agent-form-disclosure input")!;
-  expect(field.value).toBe(config.id);
-  expect(document.activeElement).toBe(field);
+  const freshField = container.querySelector<HTMLInputElement>("#acp-agent-form-disclosure input")!;
+  expect(container.querySelector("#acp-agent-form-disclosure h3")?.textContent).toBe("Add agent");
+  expect(freshField.value).toBe("");
+  expect(document.activeElement).toBe(freshField);
+
+  // Dirty edit: Add agent preserves the unsaved draft, explains why, and focuses the form.
+  act(() => button("Edit").click());
+  const nameInput = container.querySelectorAll<HTMLInputElement>(
+    "#acp-agent-form-disclosure input",
+  )[1]!;
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setValue.call(nameInput, "Renamed agent");
+    nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+    nameInput.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => {
+    button("Add agent").click();
+  });
+  const dirtyField = container.querySelector<HTMLInputElement>("#acp-agent-form-disclosure input")!;
+  expect(dirtyField.value).toBe(config.id);
+  expect(container.querySelector("#acp-agent-form-disclosure h3")?.textContent).toBe("Edit agent");
+  expect(container.textContent).toContain(
+    "Save or cancel the current agent draft before opening another.",
+  );
+  expect(document.activeElement).toBe(dirtyField);
+});
+
+it("validates arguments and environment JSON before saving without echoing secret input", async () => {
+  await render();
+  act(() => button("Edit").click());
+  const argsInput = container.querySelector<HTMLTextAreaElement>("textarea")!;
+  const envInput = container.querySelector<HTMLInputElement>('input[type="password"]')!;
+  const setArea = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+  const setInput = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+
+  // Invalid args shape (not array of strings) and invalid env JSON with a secret-like string.
+  await act(async () => {
+    setArea.call(argsInput, '{"not":"array"}');
+    argsInput.dispatchEvent(new Event("input", { bubbles: true }));
+    setInput.call(envInput, '{"TOKEN":"super-secret-value"');
+    envInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () =>
+    container
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+  );
+  expect(mock.local).not.toHaveBeenCalledWith(
+    "generic_acp_save",
+    expect.anything(),
+    expect.anything(),
+  );
+  expect(argsInput.getAttribute("aria-invalid")).toBe("true");
+  expect(envInput.getAttribute("aria-invalid")).toBe("true");
+  expect(container.textContent).not.toContain("super-secret-value");
+  const alertText = [...container.querySelectorAll('[role="alert"]')]
+    .map((node) => node.textContent ?? "")
+    .join(" ");
+  expect(alertText).toContain('Enter a JSON array of strings, for example ["--acp"].');
+  expect(alertText).toContain("Enter a JSON object of string values, or leave blank.");
+  expect(alertText).not.toContain('{"not":"array"}');
+  expect(alertText).not.toContain("super-secret-value");
+
+  // Non-string env values are rejected too.
+  await act(async () => {
+    setArea.call(argsInput, '["--acp"]');
+    argsInput.dispatchEvent(new Event("input", { bubbles: true }));
+    setInput.call(envInput, '{"PORT":1234}');
+    envInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () =>
+    container
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+  );
+  expect(mock.local).not.toHaveBeenCalledWith(
+    "generic_acp_save",
+    expect.anything(),
+    expect.anything(),
+  );
+  expect(argsInput.getAttribute("aria-invalid")).not.toBe("true");
+  expect(envInput.getAttribute("aria-invalid")).toBe("true");
+
+  // Blank environment passes validation and omits env so stored values are preserved.
+  await act(async () => {
+    setInput.call(envInput, "   ");
+    envInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () =>
+    container
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+  );
+  expect(mock.local).toHaveBeenCalledWith(
+    "generic_acp_save",
+    {
+      config: expect.not.objectContaining({ env: expect.anything() }),
+    },
+    true,
+  );
+});
+
+it("uses cache-aware opens for the registry, offers explicit Refresh and inline Retry, and isolates list reload failures", async () => {
+  const entry = {
+    id: "test-reg",
+    name: "Registry agent",
+    version: "1.0.0",
+    description: "Registry fixture",
+    package: "reg-agent@1.0.0",
+    args: [],
+    supported: true,
+  };
+  let failRegistry = true;
+  mock.local.mockImplementation(async (command, params) => {
+    if (command === "generic_acp_registry") {
+      if (failRegistry) throw new Error("Registry offline");
+      return [entry];
+    }
+    if (command === "generic_acp_list") return [config];
+    return params;
+  });
+  await render();
+  const listCallsBeforeOpen = mock.local.mock.calls.filter(
+    ([command]) => command === "generic_acp_list",
+  ).length;
+
+  // First open uses cache-aware fetch (refresh: false) and renders inline retry on cold failure.
+  await act(async () =>
+    container.querySelector<HTMLElement>("#setting-acp-registry summary")!.click(),
+  );
+  expect(mock.local).toHaveBeenCalledWith("generic_acp_registry", { refresh: false }, true);
+  // Opening the registry does not reload the configured agent list.
+  expect(mock.local.mock.calls.filter(([command]) => command === "generic_acp_list")).toHaveLength(
+    listCallsBeforeOpen,
+  );
+  const results = container.querySelector("#setting-acp-registry-results")!;
+  expect(results.textContent).toContain("Could not load the ACP registry.");
+  const retryButton = [...results.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent?.trim() === "Retry",
+  );
+  expect(retryButton).toBeDefined();
+
+  // Inline Retry forces refresh: true and loads entries.
+  failRegistry = false;
+  await act(async () => retryButton!.click());
+  expect(mock.local).toHaveBeenLastCalledWith("generic_acp_registry", { refresh: true }, true);
+  expect(results.textContent).toContain("Registry agent");
+
+  // Explicit Refresh forces refresh: true.
+  const refreshButton = [...results.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent?.trim() === "Refresh",
+  );
+  expect(refreshButton).toBeDefined();
+  await act(async () => refreshButton!.click());
+  expect(mock.local).toHaveBeenLastCalledWith("generic_acp_registry", { refresh: true }, true);
+
+  // Closing and reopening uses cache-aware refresh: false again.
+  await act(async () =>
+    container.querySelector<HTMLElement>("#setting-acp-registry summary")!.click(),
+  );
+  await act(async () =>
+    container.querySelector<HTMLElement>("#setting-acp-registry summary")!.click(),
+  );
+  expect(mock.local).toHaveBeenLastCalledWith("generic_acp_registry", { refresh: false }, true);
 });
 
 it.each([false, true])(

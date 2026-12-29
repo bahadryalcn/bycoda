@@ -14774,6 +14774,8 @@
   "Could not change the Ollama port.": "Impossibile cambiare la porta di Ollama.",
   "Wait for the install to finish.": "Attendi la fine dell'installazione.",
   "Could not load the ACP registry.": "Impossibile caricare il registro ACP.",
+  "Enter a JSON array of strings, for example [\"--acp\"].": "Inserisci un array JSON di stringhe, ad esempio [\"--acp\"].",
+  "Enter a JSON object of string values, or leave blank.": "Inserisci un oggetto JSON con valori stringa oppure lascia vuoto.",
   "Choose a provider first.": "Scegli prima un provider.",
   "Wait for the current test to finish.": "Attendi la fine del test in corso.",
   "Already first.": "Già il primo.",

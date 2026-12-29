@@ -14693,6 +14693,8 @@
   "Could not change the Ollama port.": "Could not change the Ollama port.",
   "Wait for the install to finish.": "Wait for the install to finish.",
   "Could not load the ACP registry.": "Could not load the ACP registry.",
+  "Enter a JSON array of strings, for example [\"--acp\"].": "Enter a JSON array of strings, for example [\"--acp\"].",
+  "Enter a JSON object of string values, or leave blank.": "Enter a JSON object of string values, or leave blank.",
   "Choose a provider first.": "Choose a provider first.",
   "Wait for the current test to finish.": "Wait for the current test to finish.",
   "Already first.": "Already first.",

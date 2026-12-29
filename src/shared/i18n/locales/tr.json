@@ -14693,6 +14693,8 @@
   "Could not change the Ollama port.": "Ollama bağlantı noktası değiştirilemedi.",
   "Wait for the install to finish.": "Kurulumun bitmesini bekleyin.",
   "Could not load the ACP registry.": "ACP kayıt defteri yüklenemedi.",
+  "Enter a JSON array of strings, for example [\"--acp\"].": "Metinlerden oluşan bir JSON dizisi girin, örneğin [\"--acp\"].",
+  "Enter a JSON object of string values, or leave blank.": "Metin değerleri içeren bir JSON nesnesi girin veya boş bırakın.",
   "Choose a provider first.": "Önce bir sağlayıcı seçin.",
   "Wait for the current test to finish.": "Geçerli testin bitmesini bekleyin.",
   "Already first.": "Zaten ilk sırada.",

@@ -14774,6 +14774,8 @@
   "Could not change the Ollama port.": "Không đổi được cổng Ollama.",
   "Wait for the install to finish.": "Chờ cài đặt xong.",
   "Could not load the ACP registry.": "Không tải được registry ACP.",
+  "Enter a JSON array of strings, for example [\"--acp\"].": "Nhập một mảng JSON gồm các chuỗi, ví dụ [\"--acp\"].",
+  "Enter a JSON object of string values, or leave blank.": "Nhập một đối tượng JSON có giá trị chuỗi hoặc để trống.",
   "Choose a provider first.": "Chọn nhà cung cấp trước.",
   "Wait for the current test to finish.": "Chờ bài kiểm tra hiện tại xong.",
   "Already first.": "Đã ở đầu.",

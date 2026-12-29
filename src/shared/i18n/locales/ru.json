@@ -14693,6 +14693,8 @@
   "Could not change the Ollama port.": "Не удалось изменить порт Ollama.",
   "Wait for the install to finish.": "Дождитесь завершения установки.",
   "Could not load the ACP registry.": "Не удалось загрузить реестр ACP.",
+  "Enter a JSON array of strings, for example [\"--acp\"].": "Введите JSON-массив строк, например [\"--acp\"].",
+  "Enter a JSON object of string values, or leave blank.": "Введите JSON-объект со строковыми значениями или оставьте поле пустым.",
   "Choose a provider first.": "Сначала выберите провайдера.",
   "Wait for the current test to finish.": "Дождитесь завершения текущей проверки.",
   "Already first.": "Уже первый.",

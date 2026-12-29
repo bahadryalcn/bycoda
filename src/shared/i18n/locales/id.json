@@ -2331,6 +2331,8 @@
   "Could not load terminal profiles.": "Tidak dapat memuat profil terminal.",
   "Could not load the ACP agents.": "Tidak dapat memuat agen ACP.",
   "Could not load the ACP registry.": "Tidak dapat memuat registri ACP.",
+  "Enter a JSON array of strings, for example [\"--acp\"].": "Masukkan array JSON berisi string, misalnya [\"--acp\"].",
+  "Enter a JSON object of string values, or leave blank.": "Masukkan objek JSON berisi nilai string, atau biarkan kosong.",
   "Could not open the folder picker.": "Tidak dapat membuka pemilih folder.",
   "Could not refresh models. Showing the built-in list ({p0}).": "Tidak dapat memuat ulang model. Menampilkan daftar bawaan ({p0}).",
   "Could not refresh models. Showing the earlier list ({p0}).": "Tidak dapat memuat ulang model. Menampilkan daftar sebelumnya ({p0}).",

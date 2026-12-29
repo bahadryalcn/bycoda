@@ -14693,6 +14693,8 @@
   "Could not change the Ollama port.": "Kon de Ollama-poort niet wijzigen.",
   "Wait for the install to finish.": "Wacht tot de installatie is voltooid.",
   "Could not load the ACP registry.": "Kon het ACP-register niet laden.",
+  "Enter a JSON array of strings, for example [\"--acp\"].": "Voer een JSON-array met tekenreeksen in, bijvoorbeeld [\"--acp\"].",
+  "Enter a JSON object of string values, or leave blank.": "Voer een JSON-object met tekenreekswaarden in, of laat dit leeg.",
   "Choose a provider first.": "Kies eerst een provider.",
   "Wait for the current test to finish.": "Wacht tot de huidige test is voltooid.",
   "Already first.": "Staat al bovenaan.",

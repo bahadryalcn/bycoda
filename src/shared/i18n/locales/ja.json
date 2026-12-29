@@ -14693,6 +14693,8 @@
   "Could not change the Ollama port.": "Ollama のポートを変更できませんでした。",
   "Wait for the install to finish.": "インストールが完了するまでお待ちください。",
   "Could not load the ACP registry.": "ACP レジストリを読み込めませんでした。",
+  "Enter a JSON array of strings, for example [\"--acp\"].": "文字列の JSON 配列を入力してください（例: [\"--acp\"]）。",
+  "Enter a JSON object of string values, or leave blank.": "文字列値を持つ JSON オブジェクトを入力するか、空のままにしてください。",
   "Choose a provider first.": "先にプロバイダーを選択してください。",
   "Wait for the current test to finish.": "現在のテストが完了するまでお待ちください。",
   "Already first.": "すでに先頭です。",

@@ -14693,6 +14693,8 @@
   "Could not change the Ollama port.": "无法更改 Ollama 端口。",
   "Wait for the install to finish.": "请等待安装完成。",
   "Could not load the ACP registry.": "无法加载 ACP 注册表。",
+  "Enter a JSON array of strings, for example [\"--acp\"].": "请输入字符串 JSON 数组，例如 [\"--acp\"]。",
+  "Enter a JSON object of string values, or leave blank.": "请输入字符串值的 JSON 对象，或留空。",
   "Choose a provider first.": "请先选择提供商。",
   "Wait for the current test to finish.": "请等待当前测试完成。",
   "Already first.": "已在首位。",

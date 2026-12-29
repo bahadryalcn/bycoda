@@ -11629,6 +11629,8 @@
   "Could not reload the ACP agents.": "ACP 에이전트를 다시 불러오지 못했습니다.",
   "Could not change the Ollama port.": "Ollama 포트를 변경하지 못했습니다.",
   "Could not load the ACP registry.": "ACP 레지스트리를 불러오지 못했습니다.",
+  "Enter a JSON array of strings, for example [\"--acp\"].": "문자열 JSON 배열을 입력하세요(예: [\"--acp\"]).",
+  "Enter a JSON object of string values, or leave blank.": "문자열 값으로 구성된 JSON 객체를 입력하거나 비워 두세요.",
   "Could not save the ACP agent.": "ACP 에이전트를 저장하지 못했습니다.",
   "Could not remove the ACP agent.": "ACP 에이전트를 제거하지 못했습니다.",
   "Wait for the sign-in to finish.": "로그인이 끝날 때까지 기다려 주세요.",

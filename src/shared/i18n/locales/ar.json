@@ -7756,6 +7756,8 @@
   "Loading ACP agents…": "جارٍ تحميل وكلاء ACP…",
   "Could not load the ACP agents.": "تعذّر تحميل وكلاء ACP.",
   "Could not load the ACP registry.": "تعذّر تحميل سجل ACP.",
+  "Enter a JSON array of strings, for example [\"--acp\"].": "أدخل مصفوفة JSON من النصوص، مثل [\"--acp\"].",
+  "Enter a JSON object of string values, or leave blank.": "أدخل كائن JSON بقيم نصية، أو اتركه فارغًا.",
   "Could not save the ACP agent.": "تعذّر حفظ وكيل ACP.",
   "Could not remove the ACP agent.": "تعذّرت إزالة وكيل ACP.",
   "Could not install the ACP agent.": "تعذّر تثبيت وكيل ACP.",
