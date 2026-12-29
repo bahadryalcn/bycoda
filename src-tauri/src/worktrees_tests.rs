@@ -518,6 +518,108 @@ fn removal_recovery_finishes_a_gone_worktree_whose_branch_was_deleted() {
 }
 
 #[test]
+fn malformed_receipt_and_abandoned_temp_do_not_block_valid_tree_and_fail_closed_for_unresolved() {
+    let repo = repo();
+    let root = repo.0.join("repo");
+    let valid_tree = create(&root, "valid-receipt", "main", false).unwrap();
+    let broken_tree = create(&root, "broken-receipt", "main", false).unwrap();
+    let valid_path = Path::new(&valid_tree.path);
+    let broken_path = Path::new(&broken_tree.path);
+    let main = list(&root).unwrap().remove(0).path;
+
+    let journal_dir = removal_journal_directory(&root).unwrap();
+    std::fs::create_dir_all(&journal_dir).unwrap();
+
+    // Valid receipt for tree 1, truncated final receipt for tree 2, and abandoned temp file.
+    let valid_receipt = journal_dir.join("valid.json");
+    let valid_saved = NativeRemovalJournal {
+        path: valid_tree.path.clone(),
+        branch: "valid-receipt".into(),
+        head: valid_tree.head.clone(),
+        manifest: native_removal_manifest(valid_path).unwrap(),
+    };
+    std::fs::write(&valid_receipt, serde_json::to_vec(&valid_saved).unwrap()).unwrap();
+    let truncated_receipt = journal_dir.join("truncated.json");
+    std::fs::write(&truncated_receipt, "{\"path\":\"").unwrap();
+    let abandoned_temp = journal_dir.join("abandoned.tmp-12345678");
+    std::fs::write(&abandoned_temp, "{partial").unwrap();
+
+    // Unregister both trees and leave remnants behind on disk.
+    git_checked(
+        &root,
+        &["worktree", "remove", "--force", "--", &valid_tree.path],
+    )
+    .unwrap();
+    git_checked(
+        &root,
+        &["worktree", "remove", "--force", "--", &broken_tree.path],
+    )
+    .unwrap();
+    std::fs::create_dir_all(valid_path).unwrap();
+    std::fs::create_dir_all(broken_path).unwrap();
+    std::fs::write(broken_path.join("keep.txt"), "must survive").unwrap();
+
+    let file = journal();
+    prepare_removal(&file, valid_path, &main).unwrap();
+    prepare_removal(&file, broken_path, &main).unwrap();
+    crate::worktree_lifecycle::block_removal_recovery(valid_path);
+    crate::worktree_lifecycle::block_removal_recovery(broken_path);
+
+    reconcile_removals(&file).unwrap();
+
+    // Valid tree recovered completely, its receipt removed, its journal row cleared.
+    assert!(!valid_path.exists());
+    assert!(!valid_receipt.exists());
+    // Unresolved tree stays pending, fenced, untouched, and the malformed receipt is preserved.
+    assert!(broken_path.join("keep.txt").exists());
+    assert!(truncated_receipt.exists());
+    assert_eq!(
+        pending_removals(&file).unwrap(),
+        [(broken_tree.path.clone(), main.clone())]
+    );
+    assert!(crate::worktree_lifecycle::reserve_spawn(broken_path).is_err());
+
+    // Direct removal of the unresolved tree fails closed with diagnostics and deletes nothing.
+    let err = remove_tracked(&file, &root, broken_path, true)
+        .err()
+        .expect("expected unreadable receipt failure");
+    assert!(err.contains("truncated.json"), "expected diagnostic: {err}");
+    assert!(broken_path.join("keep.txt").exists());
+    assert!(truncated_receipt.exists());
+    assert_eq!(
+        pending_removals(&file).unwrap(),
+        [(broken_tree.path.clone(), main)]
+    );
+
+    crate::worktree_lifecycle::finish_removal_recovery(broken_path);
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+#[test]
+fn abandoned_temp_receipt_alone_does_not_block_untouched_startup_reconciliation() {
+    let repo = repo();
+    let root = repo.0.join("repo");
+    let tree = create(&root, "abandoned-temp-only", "main", false).unwrap();
+    let path = Path::new(&tree.path);
+    let main = list(&root).unwrap().remove(0).path;
+
+    let journal_dir = removal_journal_directory(&root).unwrap();
+    std::fs::create_dir_all(&journal_dir).unwrap();
+    std::fs::write(journal_dir.join("in-flight.tmp-deadbeef"), "{partial").unwrap();
+
+    let file = journal();
+    prepare_removal(&file, path, &main).unwrap();
+    crate::worktree_lifecycle::block_removal_recovery(path);
+    reconcile_removals(&file).unwrap();
+
+    // Untouched registered worktree stays on disk, journal and fence clear cleanly.
+    assert!(path.exists());
+    assert!(pending_removals(&file).unwrap().is_empty());
+    assert!(crate::worktree_lifecycle::reserve_spawn(path).is_ok());
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+#[test]
 fn orchestration_worktree_starts_from_the_lead_checkout_contents() {
     let repo = repo();
     let root = repo.0.join("repo");

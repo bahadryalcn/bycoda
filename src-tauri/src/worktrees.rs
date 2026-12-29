@@ -903,7 +903,6 @@ fn remove_inner(root: &Path, path: &Path, force: bool) -> Result<(), String> {
 
 fn persist_native_removal(root: &Path, tree: &Worktree) -> Result<(), String> {
     let journal = removal_journal_directory(root)?;
-    std::fs::create_dir_all(&journal).map_err(|e| e.to_string())?;
     let receipt = journal.join(format!("{}.json", uuid::Uuid::new_v4()));
     let saved = NativeRemovalJournal {
         path: tree.path.clone(),
@@ -914,14 +913,7 @@ fn persist_native_removal(root: &Path, tree: &Worktree) -> Result<(), String> {
         head: tree.head.clone(),
         manifest: native_removal_manifest(Path::new(&tree.path))?,
     };
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&receipt)
-        .map_err(|e| e.to_string())?;
-    serde_json::to_writer(&file, &saved).map_err(|e| e.to_string())?;
-    file.sync_all().map_err(|e| e.to_string())?;
-    Ok(())
+    crate::json_store::write(&receipt, &saved)
 }
 
 fn git_remove_and_reconcile(root: &Path, tree: &Worktree, force: bool) -> Result<(), String> {
@@ -1033,54 +1025,107 @@ fn removal_journal_directory(root: &Path) -> Result<PathBuf, String> {
     Ok(directory)
 }
 
-fn native_removal_receipts(root: &Path, path: &Path) -> Result<Vec<PathBuf>, String> {
+struct ValidNativeReceipt {
+    file: PathBuf,
+    journal: NativeRemovalJournal,
+}
+
+struct NativeReceiptScan {
+    matching: Vec<ValidNativeReceipt>,
+    malformed: Vec<String>,
+}
+
+fn is_temp_receipt_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext == "tmp" || ext.starts_with("tmp-"))
+}
+
+fn malformed_receipts_error(malformed: &[String]) -> String {
+    format!(
+        "Cleanup blocked: unreadable removal receipt(s) ({})",
+        malformed.join("; ")
+    )
+}
+
+fn scan_native_removal_receipts(root: &Path, path: &Path) -> Result<NativeReceiptScan, String> {
     let directory = removal_journal_directory(root)?;
     let entries = match std::fs::read_dir(&directory) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(NativeReceiptScan {
+                matching: Vec::new(),
+                malformed: Vec::new(),
+            })
+        }
         Err(e) => return Err(e.to_string()),
     };
-    let mut receipts = Vec::new();
+    let mut matching = Vec::new();
+    let mut malformed = Vec::new();
     for entry in entries {
         let receipt = entry.map_err(|e| e.to_string())?.path();
+        if is_temp_receipt_file(&receipt) {
+            continue;
+        }
         crate::worktree_lifecycle::validate_removal_descendant(&directory, &receipt)?;
-        let saved: NativeRemovalJournal =
-            serde_json::from_slice(&std::fs::read(&receipt).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?;
+        let name = receipt
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| receipt.display().to_string());
+        let bytes = match std::fs::read(&receipt) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                malformed.push(format!("{name}: {e}"));
+                continue;
+            }
+        };
+        let saved: NativeRemovalJournal = match serde_json::from_slice(&bytes) {
+            Ok(saved) => saved,
+            Err(e) => {
+                malformed.push(format!("{name}: {e}"));
+                continue;
+            }
+        };
         if same_path(path, Path::new(&saved.path)) {
-            receipts.push(receipt);
+            matching.push(ValidNativeReceipt {
+                file: receipt,
+                journal: saved,
+            });
         }
     }
-    Ok(receipts)
-}
-
-fn finish_native_removal_receipts(root: &Path, path: &Path) -> Result<(), String> {
-    for receipt in native_removal_receipts(root, path)? {
-        std::fs::remove_file(receipt).map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    Ok(NativeReceiptScan {
+        matching,
+        malformed,
+    })
 }
 
 fn recover_remnants(root: &Path, path: &Path) -> Result<(), String> {
-    let directory = removal_journal_directory(root)?;
-    let entries = std::fs::read_dir(&directory)
-        .map_err(|_| "This path is not a registered worktree of this repository".to_string())?;
-    for entry in entries {
-        let receipt = entry.map_err(|e| e.to_string())?.path();
-        crate::worktree_lifecycle::validate_removal_descendant(&directory, &receipt)?;
-        let saved: NativeRemovalJournal =
-            serde_json::from_slice(&std::fs::read(&receipt).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?;
-        if !same_path(path, Path::new(&saved.path)) {
-            continue;
+    let scan = scan_native_removal_receipts(root, path)?;
+    if !scan.malformed.is_empty() && !scan.matching.is_empty() {
+        log::warn!(
+            "Preserving malformed worktree removal receipt(s): {}",
+            scan.malformed.join("; ")
+        );
+    }
+    if scan.matching.is_empty() {
+        if !scan.malformed.is_empty() {
+            return Err(malformed_receipts_error(&scan.malformed));
         }
-        // Nothing is left to delete. The recovery-branch check below guards removing
-        // remnants; a branch deleted later must not keep the receipt (and the startup
-        // retry with its Git processes) pending forever.
-        if !path.try_exists().map_err(|e| e.to_string())? {
-            finish_native_removal_receipts(root, path)?;
-            return Ok(());
+        return Err("This path is not a registered worktree of this repository".into());
+    }
+    // Nothing is left to delete. The recovery-branch check below guards removing
+    // remnants; a branch deleted later must not keep the receipt (and the startup
+    // retry with its Git processes) pending forever.
+    if !path.try_exists().map_err(|e| e.to_string())? {
+        for receipt in &scan.matching {
+            std::fs::remove_file(&receipt.file).map_err(|e| e.to_string())?;
         }
+        return Ok(());
+    }
+    let current = native_removal_manifest(path)?;
+    let mut last_error: Option<String> = None;
+    for receipt in &scan.matching {
+        let saved = &receipt.journal;
         let branch = format!("refs/heads/{}", saved.branch);
         if git(
             root,
@@ -1089,20 +1134,25 @@ fn recover_remnants(root: &Path, path: &Path) -> Result<(), String> {
         .trim()
             != saved.head
         {
-            return Err("Cleanup blocked: recovery branch changed".into());
+            last_error = Some("Cleanup blocked: recovery branch changed".into());
+            continue;
         }
-        let current = native_removal_manifest(path)?;
         if current
             .iter()
-            .any(|(path, fingerprint)| saved.manifest.get(path) != Some(fingerprint))
+            .any(|(entry_path, fingerprint)| saved.manifest.get(entry_path) != Some(fingerprint))
         {
-            return Err("Cleanup blocked: directory remnants contain new or changed source".into());
+            last_error =
+                Some("Cleanup blocked: directory remnants contain new or changed source".into());
+            continue;
         }
         remove_remnants(path)?;
-        finish_native_removal_receipts(root, path)?;
+        for matched in &scan.matching {
+            std::fs::remove_file(&matched.file).map_err(|e| e.to_string())?;
+        }
         return Ok(());
     }
-    Err("This path is not a registered worktree of this repository".into())
+    Err(last_error
+        .unwrap_or_else(|| "This path is not a registered worktree of this repository".into()))
 }
 
 /// Preflight the complete tree before detaching any link. Unknown Windows reparse
@@ -1363,8 +1413,8 @@ fn reconcile_removal(file: &Path, path: &str, project: &str) -> Result<(), Strin
     // A user removal of the same folder owns it meanwhile; retry next launch.
     let _reservation = crate::worktree_lifecycle::reserve_removal(worktree)?;
     crate::fs::with_git_mutation(root, || {
-        match native_removal_receipts(root, worktree) {
-            Ok(receipts) if !receipts.is_empty() => {
+        match scan_native_removal_receipts(root, worktree) {
+            Ok(scan) if !scan.matching.is_empty() => {
                 // Registered partial removals need a fresh explicit review;
                 // never force through new source changes during startup.
                 let registered = list(root)?.iter().any(|entry| entry.path == path);
@@ -1373,6 +1423,13 @@ fn reconcile_removal(file: &Path, path: &str, project: &str) -> Result<(), Strin
                 }
                 recover_remnants(root, worktree)?;
                 crate::worktree_lifecycle::finish_removal_recovery(worktree);
+            }
+            Ok(scan) if !scan.malformed.is_empty() => {
+                // Never treat an unreadable receipt as permission to clear the fence.
+                return Err(format!(
+                    "Cannot reconcile pending worktree cleanup: {}",
+                    malformed_receipts_error(&scan.malformed)
+                ));
             }
             Ok(_) => crate::worktree_lifecycle::finish_removal_recovery(worktree),
             Err(error) => {
@@ -1397,11 +1454,17 @@ fn remove_tracked(
     let tree = match removal_target(root, path) {
         Ok(tree) => tree,
         Err(error) => {
-            if native_removal_receipts(root, path)?.is_empty()
-                || list(root)?
-                    .iter()
-                    .any(|entry| same_path(Path::new(&entry.path), path))
+            if list(root)?
+                .iter()
+                .any(|entry| same_path(Path::new(&entry.path), path))
             {
+                return Err(error);
+            }
+            let scan = scan_native_removal_receipts(root, path)?;
+            if scan.matching.is_empty() {
+                if !scan.malformed.is_empty() {
+                    return Err(malformed_receipts_error(&scan.malformed));
+                }
                 return Err(error);
             }
             remove(root, path, force)?;
@@ -1425,8 +1488,9 @@ fn remove_tracked(
     prepare_removal(journal, Path::new(&tree.path), &main.path)?;
     // Use the main copy even if Settings was opened directly on the target.
     if let Err(error) = remove(Path::new(&main.path), path, force) {
-        if !native_removal_receipts(Path::new(&main.path), path)?.is_empty() {
-            // Keep the journal and process-start fence through partial failures.
+        let scan = scan_native_removal_receipts(Path::new(&main.path), path)?;
+        if !scan.matching.is_empty() || !scan.malformed.is_empty() {
+            // Keep the journal and process-start fence through partial or uncertain failures.
             return Err(error);
         }
         finish_removal(journal, &tree.path).map_err(|cleanup| {
