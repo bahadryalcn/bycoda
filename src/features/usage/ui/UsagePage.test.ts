@@ -292,6 +292,63 @@ it("loads filtered Antigravity identities with masked subtitles, fallback and re
   }
 });
 
+it("keeps emails masked for accounts whose stored label is an id or generated id", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const previousMask = loadMaskEmails();
+  saveMaskEmails(true);
+  invalidateProviderAccountIdentities();
+  runProviderOperation.mockReset();
+  runProviderOperation.mockImplementation(async (op) => {
+    if (op.accountId === "custom-id") return { email: "private-one@example.com" };
+    if (op.accountId === "gen-id") return { email: "private-two@example.com" };
+    return null;
+  });
+  profiles.antigravity = true;
+  profiles.antigravityAccounts = [
+    { id: "custom-id", provider: "antigravity", label: "custom-id", color: "pink" },
+    {
+      id: "gen-id",
+      provider: "antigravity",
+      label: "account-ee4f0373-d06c-406a-9eb3-135f622ab501",
+      color: "blue",
+    },
+  ];
+  filters.provider = ["antigravity"];
+  limits.error = "Could not refresh limits";
+  try {
+    await act(async () => root.render(createElement(UsagePage)));
+    await vi.waitFor(() => {
+      expect(host.querySelectorAll('button[aria-label="Reveal email"]')).toHaveLength(2);
+    });
+    const headings = Array.from(host.querySelectorAll(".usage-account-name")).map(
+      (node) => node.textContent,
+    );
+    expect(headings).toEqual(["Account 1", "Account 2"]);
+    const sections = Array.from(host.querySelectorAll("section.usage-account"));
+    for (const section of sections) {
+      expect(section.getAttribute("aria-label")).not.toContain("@example.com");
+    }
+    const labeled = Array.from(host.querySelectorAll("[aria-label], [title]"));
+    for (const node of labeled) {
+      expect(node.getAttribute("aria-label") ?? "").not.toContain("@example.com");
+      expect(node.getAttribute("title") ?? "").not.toContain("@example.com");
+    }
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+    saveMaskEmails(previousMask);
+    profiles.antigravity = false;
+    profiles.antigravityAccounts = null;
+    filters.provider = [];
+    limits.error = null;
+    invalidateProviderAccountIdentities();
+  }
+});
+
 it("offers sign-in on the selected provider account when its quota reader reports signed out", () => {
   limits.status = "unavailable";
   limits.reason = "signedOut";

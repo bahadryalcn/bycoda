@@ -208,7 +208,8 @@ function AccountLimits({
 }) {
   useLocale();
   const { id: accountId } = account;
-  const name = accountDisplayLabel(account, accounts, identity?.email);
+  // Emails belong in ProviderAccountSubtitle (masked via PrivateEmail), never unmasked in headings or aria-labels.
+  const name = accountDisplayLabel(account, accounts);
   const showRemaining = useShowRemainingUsage();
   const { limits, retry } = useUsageAccountQuota(provider, accountId, refresh);
   const [signInOpen, setSignInOpen] = useState(false);
