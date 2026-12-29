@@ -216,16 +216,76 @@ it("shows a preview notice for clipped messages and expands full stored text via
     },
     call,
   );
-  // Only the flagged preview gets the notice and expansion button; exact fit does not.
-  const expandButtons = [...container.querySelectorAll("button")].filter(
+  // Only the flagged preview gets the notice and expansion button (in the alert and in history); exact fit does not.
+  const allExpandButtons = [...container.querySelectorAll("button")].filter(
     (item) => item.textContent?.trim() === "Show full message",
   );
-  expect(expandButtons).toHaveLength(1);
+  const requestExpandButtons = allExpandButtons.filter((item) => !item.closest("details"));
+  const historyExpandButtons = allExpandButtons.filter((item) => Boolean(item.closest("details")));
+  expect(requestExpandButtons).toHaveLength(1);
+  expect(historyExpandButtons).toHaveLength(1);
   expect(container.textContent).toContain("Showing a preview.");
   expect(container.textContent).not.toContain("FINAL_SENTENCE");
 
-  await act(async () => expandButtons[0]!.click());
+  await act(async () => requestExpandButtons[0]!.click());
   expect(call).toHaveBeenCalledWith("crews.get", { runId: "run" });
   expect(container.textContent).toContain("FINAL_SENTENCE");
+  expect(container.textContent).not.toContain("Showing a preview.");
+});
+
+it("lets resolved clipped messages in history load full stored text via crews.get", async () => {
+  const fullText = `${"Resolved long detail ".repeat(80)}FINAL_RESOLVED_SENTENCE`;
+  const call = vi.fn().mockResolvedValue({
+    ...run("active"),
+    messages: [
+      {
+        id: "m-resolved",
+        from: "lead-session",
+        text: fullText,
+        createdAt: 1000,
+        resolvedAt: 2000,
+      },
+    ],
+  });
+  await render(
+    {
+      ...run("active"),
+      messages: [
+        {
+          id: "m-exact-resolved",
+          from: "lead-session",
+          text: "x".repeat(1000),
+          createdAt: 900,
+          resolvedAt: 950,
+        },
+        {
+          id: "m-resolved",
+          from: "lead-session",
+          text: fullText.slice(0, 1000),
+          createdAt: 1000,
+          resolvedAt: 2000,
+          previewTruncated: true,
+        },
+      ],
+    },
+    call,
+  );
+  // Resolved messages leave the pending requests list.
+  expect(container.textContent).not.toContain("Needs decision");
+
+  // Open History disclosure.
+  const summary = container.querySelector("details summary") as HTMLElement;
+  await act(async () => summary.click());
+
+  const expandButtons = [...container.querySelectorAll("button")].filter(
+    (item) => item.textContent?.trim() === "Show full message",
+  );
+  expect(expandButtons.length).toBeGreaterThanOrEqual(1);
+  expect(container.textContent).toContain("Showing a preview.");
+  expect(container.textContent).not.toContain("FINAL_RESOLVED_SENTENCE");
+
+  await act(async () => expandButtons[0]!.click());
+  expect(call).toHaveBeenCalledWith("crews.get", { runId: "run" });
+  expect(container.textContent).toContain("FINAL_RESOLVED_SENTENCE");
   expect(container.textContent).not.toContain("Showing a preview.");
 });
