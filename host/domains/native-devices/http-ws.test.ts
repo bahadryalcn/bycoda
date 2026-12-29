@@ -498,9 +498,11 @@ it("serves the media socket beside the RPC socket under the claim of the same cr
     );
   const messages: object[] = [];
   const media = open(`&projectId=${f.project.id}`);
+  const mediaOpen = once(media, "open");
   media.on("message", (data: Buffer) => messages.push(JSON.parse(data.subarray(1).toString())));
   const refused = await new Promise((resolve) => open("&projectId=absent").once("error", resolve));
   expect(String(refused)).toContain("400");
+  await mediaOpen;
   const ws = await f.connect();
   const { leaseId } = await ws.call("devices.control.claim", { deviceId, requestId: "media" });
   const send = (message: object) => media.send(JSON.stringify(message));

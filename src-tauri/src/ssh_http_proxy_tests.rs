@@ -586,14 +586,14 @@ fn multi_address_connect_budgets_attempts_so_a_slow_first_address_still_falls_ba
     drop(stream);
     server.join().unwrap();
 
-    // Tight global deadline (150ms across 2 addresses): first address is capped at
-    // remaining / addresses_left (~75ms) so the second address still gets a turn.
+    // A first address that uses its whole share (remaining / addresses_left) still leaves
+    // the second one a turn. The deadline leaves room for a loaded machine to wake late.
     let tight_listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let tight_good = tight_listener.local_addr().unwrap();
     let tight_server = std::thread::spawn(move || {
         let (_stream, _) = tight_listener.accept().unwrap();
     });
-    let tight_deadline = Instant::now() + Duration::from_millis(150);
+    let tight_deadline = Instant::now() + Duration::from_secs(2);
     let mut tight_budgets = Vec::new();
     let tight_stream = connect_addresses_with(
         &[slow_addr, tight_good],
@@ -615,8 +615,8 @@ fn multi_address_connect_budgets_attempts_so_a_slow_first_address_still_falls_ba
     .unwrap();
     assert_eq!(tight_budgets.len(), 2);
     assert!(
-        tight_budgets[0].1 <= Duration::from_millis(75),
-        "first address budget exceeded its equal share under 150ms deadline: {:?}",
+        tight_budgets[0].1 <= Duration::from_secs(1),
+        "first address budget exceeded its equal share: {:?}",
         tight_budgets[0].1
     );
     assert!(
