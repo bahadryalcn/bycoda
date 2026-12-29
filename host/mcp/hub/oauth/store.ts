@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { SecretValueStore } from "../../../secrets/secret-store";
-import { readStateFile, writeFileAtomic } from "../../../storage/atomic-write";
+import {
+  AtomicWritePublishedError,
+  readStateFile,
+  writeFileAtomic,
+} from "../../../storage/atomic-write";
 import type { AuthServer } from "./discovery";
 import type { OAuthClient, OAuthTokens } from "./tokens";
 
@@ -75,11 +79,20 @@ function parseCredential(text: string): StoredCredential {
   return value;
 }
 
+const sameEntry = (a: OAuthIndexEntry, b: OAuthIndexEntry) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+type DiskIndexState =
+  | { status: "ok"; value: OAuthIndexEntry[] }
+  | { status: "missing" }
+  | { status: "unreadable" };
+
 /** Index in `<dataDir>/mcp-hub/oauth/index.json`; credentials in the OS-backed secrets vault. */
 export class OAuthStore {
   private readonly file: string;
   private queue: Promise<unknown> = Promise.resolve();
   private cache?: OAuthIndexEntry[];
+  private readonly pendingDeletes = new Set<string>();
 
   constructor(
     dataDir: string,
@@ -94,6 +107,42 @@ export class OAuthStore {
     return run;
   }
 
+  private async readDiskEntries(): Promise<DiskIndexState> {
+    try {
+      const result = await readStateFile(this.file, parseIndex, { quarantine: false });
+      if (result.status === "ok") return { status: "ok", value: result.value };
+      if (result.status === "missing") return { status: "missing" };
+      return { status: "unreadable" };
+    } catch {
+      return { status: "unreadable" };
+    }
+  }
+
+  private async deleteVaultRecoverable(ref: string): Promise<void> {
+    try {
+      await this.values.delete(ref);
+      this.pendingDeletes.delete(ref);
+    } catch (error) {
+      this.pendingDeletes.add(ref);
+      console.warn(
+        "Deferred MCP OAuth credential cleanup failed; will retry on next change:",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  private async drainPendingDeletes(): Promise<void> {
+    if (!this.pendingDeletes.size) return;
+    for (const ref of [...this.pendingDeletes]) {
+      try {
+        await this.values.delete(ref);
+        this.pendingDeletes.delete(ref);
+      } catch {
+        // Keep queued for the next operation.
+      }
+    }
+  }
+
   private async load(): Promise<OAuthIndexEntry[]> {
     if (this.cache) return this.cache;
     const result = await readStateFile(this.file, parseIndex);
@@ -104,8 +153,16 @@ export class OAuthStore {
 
   private async save(entries: OAuthIndexEntry[]): Promise<void> {
     await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
-    await writeFileAtomic(this.file, JSON.stringify({ version: 1, entries }), { mode: 0o600 });
-    this.cache = entries;
+    try {
+      await writeFileAtomic(this.file, JSON.stringify({ version: 1, entries }), { mode: 0o600 });
+      this.cache = entries;
+    } catch (error) {
+      const disk = await this.readDiskEntries();
+      if (disk.status === "ok") this.cache = disk.value;
+      else if (disk.status === "missing") this.cache = [];
+      else this.cache = undefined;
+      throw error;
+    }
   }
 
   entries(): Promise<OAuthIndexEntry[]> {
@@ -128,14 +185,45 @@ export class OAuthStore {
 
   /** Vault first, then the index, so a listed entry always has a credential behind it. */
   async put(entry: OAuthIndexEntry, credential: StoredCredential): Promise<void> {
-    await this.locked(() => this.write(entry, credential));
+    await this.locked(() => this.write(entry, credential, { preserveOnFailure: false }));
   }
 
-  private async write(entry: OAuthIndexEntry, credential: StoredCredential): Promise<void> {
-    await this.values.set(vaultRef(entry.id), JSON.stringify(credential));
-    const others = (await this.load()).filter((item) => item.id !== entry.id);
+  private async write(
+    entry: OAuthIndexEntry,
+    credential: StoredCredential,
+    options: { preserveOnFailure: boolean },
+  ): Promise<void> {
+    const current = await this.load();
+    const others = current.filter((item) => item.id !== entry.id);
     if (others.length >= MAX_ENTRIES) throw new Error("Too many MCP sign-ins.");
-    await this.save([...others, entry]);
+    const priorEntry = current.find((item) => item.id === entry.id);
+    const ref = vaultRef(entry.id);
+    const priorVaultRaw = options.preserveOnFailure ? undefined : await this.values.get(ref);
+    this.pendingDeletes.delete(ref);
+    await this.values.set(ref, JSON.stringify(credential));
+    try {
+      await this.save([...others, entry]);
+      await this.drainPendingDeletes();
+    } catch (error) {
+      if (!options.preserveOnFailure && !(error instanceof AtomicWritePublishedError)) {
+        const disk = await this.readDiskEntries();
+        const published =
+          disk.status === "ok" &&
+          disk.value.some((item) => sameEntry(item, entry)) &&
+          (!priorEntry || !sameEntry(priorEntry, entry));
+        if (!published) {
+          const provenNonPublished = !priorEntry
+            ? (disk.status === "missing" && current.length === 0) ||
+              (disk.status === "ok" && !disk.value.some((item) => item.id === entry.id))
+            : disk.status === "ok" && disk.value.some((item) => sameEntry(item, priorEntry));
+          if (provenNonPublished) {
+            if (priorVaultRaw === undefined) await this.deleteVaultRecoverable(ref);
+            else await this.values.set(ref, priorVaultRaw).catch(() => undefined);
+          }
+        }
+      }
+      throw error;
+    }
   }
 
   /**
@@ -160,7 +248,8 @@ export class OAuthStore {
   ): Promise<boolean> {
     return await this.locked(async () => {
       if (!(await this.unchanged(entry.id, from))) return false;
-      await this.write(entry, credential);
+      // Preserve rotated refresh credentials in the vault even if index publication fails.
+      await this.write(entry, credential, { preserveOnFailure: true });
       return true;
     });
   }
@@ -173,6 +262,7 @@ export class OAuthStore {
     return await this.locked(async () => {
       if (!(await this.unchanged(entry.id, from))) return false;
       const others = (await this.load()).filter((item) => item.id !== entry.id);
+      if (others.length >= MAX_ENTRIES) throw new Error("Too many MCP sign-ins.");
       await this.save([...others, entry]);
       return true;
     });
@@ -186,23 +276,47 @@ export class OAuthStore {
       const old = entries.find((item) => item.id === previous);
       if (!old || old.name !== name || old.account !== account || id === previous) return;
       const remaining = entries.filter((item) => item !== old);
+      let copiedTarget = false;
       if (!remaining.some((item) => item.id === id)) {
+        if (remaining.length >= MAX_ENTRIES) throw new Error("Too many MCP sign-ins.");
         if (old.state !== "none") {
           const credential = await this.credential(previous);
           if (!credential)
             throw new Error("MCP sign-in credential unavailable during profile adoption.");
+          this.pendingDeletes.delete(vaultRef(id));
           await this.values.set(vaultRef(id), JSON.stringify(credential));
+          copiedTarget = true;
         }
         remaining.push({ ...old, id });
       }
-      await this.save(remaining);
-      if (old.state !== "none") await this.values.delete(vaultRef(previous)).catch(() => undefined);
+      try {
+        await this.save(remaining);
+      } catch (error) {
+        const disk = await this.readDiskEntries();
+        const published =
+          error instanceof AtomicWritePublishedError ||
+          (disk.status === "ok" && !disk.value.some((item) => item.id === previous));
+        if (published) {
+          if (old.state !== "none") await this.deleteVaultRecoverable(vaultRef(previous));
+        } else if (
+          copiedTarget &&
+          disk.status === "ok" &&
+          disk.value.some((item) => item.id === previous) &&
+          !disk.value.some((item) => item.id === id)
+        ) {
+          await this.deleteVaultRecoverable(vaultRef(id));
+        }
+        throw error;
+      }
+      if (old.state !== "none") await this.deleteVaultRecoverable(vaultRef(previous));
+      await this.drainPendingDeletes();
     });
   }
 
   async mark(entry: OAuthIndexEntry): Promise<void> {
     await this.locked(async () => {
       const others = (await this.load()).filter((item) => item.id !== entry.id);
+      if (others.length >= MAX_ENTRIES) throw new Error("Too many MCP sign-ins.");
       await this.save([...others, entry]);
     });
   }
@@ -225,8 +339,20 @@ export class OAuthStore {
 
   async remove(id: string): Promise<void> {
     await this.locked(async () => {
-      await this.values.delete(vaultRef(id));
-      await this.save((await this.load()).filter((item) => item.id !== id));
+      const current = await this.load();
+      const next = current.filter((item) => item.id !== id);
+      try {
+        await this.save(next);
+      } catch (error) {
+        const disk = await this.readDiskEntries();
+        const published =
+          error instanceof AtomicWritePublishedError ||
+          (disk.status === "ok" && !disk.value.some((item) => item.id === id));
+        if (published) await this.deleteVaultRecoverable(vaultRef(id));
+        throw error;
+      }
+      await this.deleteVaultRecoverable(vaultRef(id));
+      await this.drainPendingDeletes();
     });
   }
 
@@ -235,9 +361,22 @@ export class OAuthStore {
       const entries = await this.load();
       const others = entries.filter((item) => item.id !== entry.id);
       if (others.length >= MAX_ENTRIES) throw new Error("Too many MCP sign-ins.");
-      if (entries.some((item) => item.id === entry.id && item.state !== "none"))
-        await this.values.delete(vaultRef(entry.id));
-      await this.save([...others, entry]);
+      const needsDelete = entries.some((item) => item.id === entry.id && item.state !== "none");
+      try {
+        await this.save([...others, entry]);
+      } catch (error) {
+        if (needsDelete) {
+          const disk = await this.readDiskEntries();
+          const published =
+            error instanceof AtomicWritePublishedError ||
+            (disk.status === "ok" &&
+              disk.value.some((item) => item.id === entry.id && item.state === "none"));
+          if (published) await this.deleteVaultRecoverable(vaultRef(entry.id));
+        }
+        throw error;
+      }
+      if (needsDelete) await this.deleteVaultRecoverable(vaultRef(entry.id));
+      await this.drainPendingDeletes();
     });
   }
 }
