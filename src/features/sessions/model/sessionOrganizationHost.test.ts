@@ -448,3 +448,56 @@ it("keeps collapse local and rolls an offline rename back to the confirmed cache
   ).rejects.toThrow("offline");
   expect(readOrganization(cwd)).toEqual(expanded);
 });
+
+it("still sends a queued independent order edit after an earlier rename fails", async () => {
+  let stored = { ...confirmed, order: { pinned: ["a", "b"] } };
+  fixture.request.mockResolvedValue(stored);
+  await syncLayout(cwd, false);
+
+  let rejectRename!: (error: Error) => void;
+  const renameGate = new Promise<never>((_resolve, reject) => {
+    rejectRename = reject;
+  });
+  const applied: LayoutRequest[] = [];
+  fixture.request.mockClear().mockImplementation(async (_machine, method, input) => {
+    if (method.endsWith(".apply")) {
+      const request = input as LayoutRequest;
+      applied.push(request);
+      if (request.operationId === "rename-a") return renameGate;
+      if (request.gesture.kind === "edit") {
+        const layout = applyLayoutEdits(stored, request.gesture.edits);
+        stored = { ...layout, revision: stored.revision + 1 };
+        return stored;
+      }
+    }
+    if (input.operationId === "rename-a") return { ...stored, applied: false };
+    return stored;
+  });
+
+  const initial = readOrganization(cwd)!;
+  const renamed = {
+    ...initial,
+    folders: [{ ...initial.folders[0], name: "Failed rename" }],
+  };
+  const reordered = {
+    ...renamed,
+    order: { pinned: ["b", "a"] },
+  };
+
+  const renamePromise = saveOrganization(cwd, initial, renamed, "rename-a");
+  const orderPromise = saveOrganization(cwd, renamed, reordered, "order-b");
+  rejectRename(new Error("rename rejected"));
+
+  await expect(renamePromise).rejects.toThrow("rename rejected");
+  await expect(orderPromise).resolves.toBeUndefined();
+
+  expect(applied.map((request) => request.operationId)).toEqual(["rename-a", "order-b"]);
+  expect(applied[1].gesture).toMatchObject({
+    kind: "edit",
+    edits: [{ kind: "move", list: "pinned", ids: ["b"], before: "a" }],
+  });
+  expect(readOrganization(cwd)).toMatchObject({
+    folders: [{ id: "folder", name: "Original", sessionIds: ["session"] }],
+    order: { pinned: ["b", "a"] },
+  });
+});

@@ -279,6 +279,7 @@ export function saveOrganization(
   pending.set(key, next);
   announceLayout(cwd);
   const result = (writes.get(key) ?? Promise.resolve())
+    .catch(() => undefined)
     .then(async () => {
       const { writeLayout } = await import("./sessionOrganizationHost");
       await writeLayout(cwd, paths, from, to, operationId, next.folders);
