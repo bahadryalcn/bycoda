@@ -6,7 +6,7 @@ import { ActionHost, InlineAction } from "../../../shared/ui/ActionHost";
 import { Button } from "../../../shared/ui/Button";
 import { Sheet } from "../../../shared/ui/Sheet";
 import { Tab, TabList, Tabs } from "../../../shared/ui/Tabs";
-import { t as translate, useT } from "../../../shared/i18n";
+import { useT } from "../../../shared/i18n";
 import { confirmInApp } from "../../../shared/model/appConfirm";
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
@@ -127,6 +127,7 @@ export function useBtwConversation({
   onStop,
   onModelChange,
 }: Options) {
+  const t = useT();
   const inputClosed = useParentInputsClosed(parentSessionId);
   const [scopeSessionId, setScopeSessionId] = useState(parentSessionId);
   const [requestedOpen, setRequestedOpen] = useState(false);
@@ -503,15 +504,15 @@ export function useBtwConversation({
       confirmingDeleteRef.current = tab.id;
       const ownerSessionId = parentSessionId;
       const label = truncateGraphemes(compactQuestion(tab.question), 80);
-      const title = translate("Delete side question?");
-      const message = translate(
+      const title = t("Delete side question?");
+      const message = t(
         "“{p0}” and its replies will be permanently deleted. This can’t be undone.",
         { p0: label },
       );
       void confirmInApp({
         title,
         message,
-        confirmLabel: translate("Delete"),
+        confirmLabel: t("Delete"),
         tone: "danger",
         fallbackText: `${title}\n\n${message}`,
       })
