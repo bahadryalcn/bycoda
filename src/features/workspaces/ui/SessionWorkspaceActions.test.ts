@@ -322,7 +322,7 @@ it("explains busy-session restrictions and missing lifecycle capability without 
   const removeItem = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
     (node) => node.textContent?.includes("Delete worktree directory"),
   )!;
-  expect(removeItem.disabled).toBe(true);
+  expect(removeItem.getAttribute("aria-disabled")).toBe("true");
   expect(removeItem.getAttribute("aria-description")).toBe(
     "Update bycoda on the computer running the work to inspect storage and safely remove managed directories.",
   );
