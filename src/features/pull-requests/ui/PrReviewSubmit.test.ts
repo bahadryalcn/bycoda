@@ -27,6 +27,13 @@ import { PrReviewSubmit, reviewBlocker } from "./PrReviewSubmit";
 const REF = { host: "github.com", repo: "acme/web", number: 42 } as const;
 const HEAD = "a".repeat(40);
 const COMMENT = { id: "c1", path: "a.ts", side: "new", line: 2, body: "Name this" } as const;
+const OTHER_COMMENT = {
+  id: "c2",
+  path: "b.ts",
+  side: "new",
+  line: 9,
+  body: "Check edge case",
+} as const;
 
 function detail(didAuthor = false): PullRequestDetail {
   const base = fixturePullRequestDetail({ ...REF, title: "Ship it", headSha: HEAD });
@@ -87,12 +94,22 @@ describe("PrReviewSubmit", () => {
       );
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
-  const answer = (draft: ReviewDraft | null, submit: () => unknown) =>
-    mocks.request.mockImplementation(async (_cwd: string, method: string) => {
-      if (method === "pullRequests.review.draft.get") return { draft };
-      if (method === "pullRequests.review.submit") return submit();
+  const answer = (
+    draft: ReviewDraft | null,
+    submit: () => unknown,
+    afterSubmit: ReviewDraft | null = null,
+  ) => {
+    let current = draft;
+    return mocks.request.mockImplementation(async (_cwd: string, method: string) => {
+      if (method === "pullRequests.review.draft.get") return { draft: current };
+      if (method === "pullRequests.review.submit") {
+        const result = await submit();
+        current = afterSubmit;
+        return result;
+      }
       throw new Error(`Unexpected ${method}`);
     });
+  };
 
   beforeEach(() => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -147,6 +164,38 @@ describe("PrReviewSubmit", () => {
     expect(document.querySelector("[data-pr-review]")).toBeNull();
     await act(async () => trigger().click());
     expect(document.querySelector("textarea")!.value).toBe("");
+  });
+
+  it("refreshes the draft after submit so another client's unsent comment reappears", async () => {
+    const initial: ReviewDraft = {
+      ref: REF,
+      headSha: HEAD,
+      body: "",
+      updatedAt: 1,
+      comments: [COMMENT],
+    };
+    const remaining: ReviewDraft = {
+      ref: REF,
+      headSha: HEAD,
+      body: "",
+      updatedAt: 2,
+      comments: [OTHER_COMMENT],
+    };
+    answer(initial, () => ({ reviewId: "r1" }), remaining);
+    await render();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Comments on lines: 1"));
+
+    await type("Looks good");
+    await act(async () => button("comment").click());
+
+    await vi.waitFor(() =>
+      expect(client.getQueryData(pullRequestKeys.part("/repo", "draft", REF))).toEqual(remaining),
+    );
+    expect(document.querySelector("[data-pr-review]")).toBeNull();
+    expect(trigger().textContent).toContain("1");
+    await act(async () => trigger().click());
+    expect(document.querySelector("textarea")!.value).toBe("");
+    expect(document.body.textContent).toContain("Comments on lines: 1");
   });
 
   it("keeps the typed text when the form closes, and counts line comments on the button", async () => {

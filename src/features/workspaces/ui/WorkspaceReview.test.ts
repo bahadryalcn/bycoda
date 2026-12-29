@@ -202,6 +202,58 @@ it("reports a confirmed merge even when the workspace refresh fails and retries 
   ).toHaveLength(1);
 });
 
+it("shows localized timeout guidance before disclosing raw diagnostics on merge and refresh failures", async () => {
+  const getWorkspace = vi
+    .fn()
+    .mockResolvedValueOnce(workspace)
+    .mockRejectedValueOnce(new Error("RPC_WS_DEADLINE: refresh timed out"))
+    .mockResolvedValueOnce(workspace);
+  const merge = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("RPC_WS_DEADLINE: merge timed out"))
+    .mockResolvedValueOnce({});
+  vi.mocked(workspaceRequest).mockImplementation(async (method) => {
+    if (method === "workspaces.get") return getWorkspace();
+    if (method === "workspaces.delivery.review") return plan as never;
+    if (method === "workspaces.delivery.merge") return merge() as never;
+    throw new Error(method);
+  });
+  await renderReview();
+  await act(async () => button("Merge into main").click());
+
+  expect(container.textContent).toContain("Couldn’t merge workspace changes");
+  expect(container.textContent).toContain(
+    "This computer didn’t answer in time. Try again in a moment.",
+  );
+  expect(container.textContent).not.toContain("RPC_WS_DEADLINE");
+  await act(async () => button("Details").click());
+  expect(document.querySelector("pre")?.textContent).toContain("RPC_WS_DEADLINE: merge timed out");
+
+  // Re-review and merge so the post-merge refresh times out instead.
+  getWorkspace.mockReset();
+  getWorkspace
+    .mockResolvedValueOnce(workspace)
+    .mockRejectedValueOnce(new Error("RPC_WS_DEADLINE: refresh timed out"))
+    .mockResolvedValueOnce(workspace);
+  await act(async () => button("Retry review").click());
+  await act(async () => button("Merge into main").click());
+
+  expect(container.textContent).toContain("Merged into main.");
+  expect(container.textContent).toContain("Couldn’t refresh workspace status");
+  expect(container.textContent).toContain(
+    "This computer didn’t answer in time. Try again in a moment.",
+  );
+  expect(container.textContent).not.toContain("RPC_WS_DEADLINE");
+  await act(async () => button("Details").click());
+  expect(document.querySelector("pre")?.textContent).toContain(
+    "RPC_WS_DEADLINE: refresh timed out",
+  );
+
+  await act(async () => button("Refresh workspace status").click());
+  expect(container.textContent).not.toContain("Couldn’t refresh workspace status");
+  expect(merge).toHaveBeenCalledTimes(2);
+});
+
 const cleanupPlan = (blockers: string[] = []) => ({
   token: "cleanup-plan",
   expiresAt: Date.now() + 60000,

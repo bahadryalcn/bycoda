@@ -202,6 +202,46 @@ export async function fingerprintSource(data: Record<string, unknown>): Promise<
   }
 }
 
+async function captureTrackedLinks(
+  workspacePath: string,
+  links: readonly Link[],
+): Promise<Record<string, string>> {
+  if (links.length === 0) return {};
+  const entries = (await git(workspacePath, ["ls-files", "--stage", "-z"]))
+    .split("\0")
+    .filter(Boolean);
+  const tracked: Record<string, string> = {};
+  for (const link of links) {
+    const name = relative(workspacePath, link.path).split(sep).join("/");
+    if (entries.some((entry) => entry.startsWith("120000 ") && entry.endsWith(`\t${name}`)))
+      tracked[name] = readlinkSync(link.path);
+  }
+  return tracked;
+}
+
+async function restoreMissingTrackedLinks(
+  workspacePath: string,
+  recorded?: Record<string, string>,
+): Promise<Map<string, string>> {
+  const restored = new Map<string, string>();
+  if (!recorded) return restored;
+  const pairs = Object.entries(recorded);
+  if (pairs.length === 0) return restored;
+  const entries = (await git(workspacePath, ["ls-files", "--stage", "-z"]))
+    .split("\0")
+    .filter(Boolean);
+  for (const [name, target] of pairs) {
+    if (!name || typeof target !== "string" || /(^|[\\/])\.{1,2}([\\/]|$)/.test(name)) continue;
+    const full = resolve(workspacePath, name);
+    if (!inside(workspacePath, full)) continue;
+    if (!entries.some((entry) => entry.startsWith("120000 ") && entry.endsWith(`\t${name}`)))
+      continue;
+    if (lstatSync(full, { throwIfNoEntry: false }) !== undefined) continue;
+    restored.set(name, target);
+  }
+  return restored;
+}
+
 async function sourceState(path: string, detachedLinks = new Map<string, string>()) {
   // A failed status is propagated, never converted to a clean result.
   const status = (await git(path, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]))
@@ -523,6 +563,10 @@ export interface GuardedRemovalInput {
   ): Promise<void>;
   /** Only durable removal recovery may accept remnants whose status no longer reads. */
   recovering?: boolean;
+  /** Tracked symlinks (repo-relative POSIX path -> target) journaled before detachment. */
+  detachedTrackedLinks?: Record<string, string>;
+  /** Called immediately before detaching links so tracked targets are durably journaled first. */
+  beforeDetach?(trackedLinks: Record<string, string>): Promise<void>;
 }
 
 /** Shared destructive primitive: legacy tasks and all managed removals use the same order. */
@@ -557,9 +601,13 @@ export async function guardedRemoveWorkspace(
     const links = await inventoryWorkspaceLinks(input.path);
     if (links.some((l) => l.kind === "unsafe"))
       throw new Error("Unsafe or unknown reparse point blocks cleanup.");
+    const priorTrackedLinks =
+      exists(input.path) && (registered || exists(join(input.path, ".git")))
+        ? await restoreMissingTrackedLinks(input.path, input.detachedTrackedLinks)
+        : new Map<string, string>();
     let beforeDetachment: Awaited<ReturnType<typeof sourceState>> | null = null;
     if (registered && exists(input.path) && !input.recovering) {
-      const state = await sourceState(input.path);
+      const state = await sourceState(input.path, priorTrackedLinks);
       if (state.branch !== input.branchRef || (input.head && state.head !== input.head))
         throw new Error("Workspace branch/HEAD changed.");
       if (input.fingerprint && state.fingerprint !== input.fingerprint)
@@ -573,20 +621,15 @@ export async function guardedRemoveWorkspace(
       throw new Error("Recovery must be outside the workspace.");
     const archives: string[] = [];
     const recoveryIds: string[] = [];
-    const trackedLinks = new Map<string, string>();
+    const trackedLinks = new Map<string, string>(priorTrackedLinks);
     if (beforeDetachment) {
-      const entries = (await git(input.path, ["ls-files", "--stage", "-z"]))
-        .split("\0")
-        .filter(Boolean);
-      for (const link of links) {
-        const name = relative(input.path, link.path).split(sep).join("/");
-        if (entries.some((entry) => entry.startsWith("120000 ") && entry.endsWith(`\t${name}`)))
-          trackedLinks.set(name, readlinkSync(link.path));
-      }
+      for (const [name, target] of Object.entries(await captureTrackedLinks(input.path, links)))
+        trackedLinks.set(name, target);
     }
     // Keep this synchronous batch intact after its grant check; do not add a
     // cancellation yield between detaching entries and recording the phase.
     await input.assertAuthorized?.();
+    if (trackedLinks.size > 0) await input.beforeDetach?.(Object.fromEntries(trackedLinks));
     detachWorkspaceLinks(input.managedRoot, links);
     await input.phase?.("links-detached", recoveryIds, archives);
     await validateWorkspaceCleanupPaths(input.managedRoot, input.path);
@@ -640,7 +683,10 @@ export async function guardedRemoveWorkspace(
         { mode: 0o600 },
       );
       recoveryIds.push(ref, indexRef, destination);
-      if (input.fingerprint && (await sourceState(input.path)).fingerprint !== input.fingerprint)
+      if (
+        input.fingerprint &&
+        (await sourceState(input.path, trackedLinks)).fingerprint !== input.fingerprint
+      )
         throw new Error("Source changed while preserving recovery material; preview again.");
     }
     if (exists(join(input.path, "temp"))) {
@@ -661,7 +707,7 @@ export async function guardedRemoveWorkspace(
     }
     if (input.recovering && exists(input.path)) {
       if (exists(join(input.path, ".git"))) {
-        const state = await sourceState(input.path);
+        const state = await sourceState(input.path, priorTrackedLinks);
         if (state.status || (input.fingerprint && state.fingerprint !== input.fingerprint))
           throw new Error(
             "Cleanup blocked: uncommitted changes or changed source; owner preview required.",
@@ -767,6 +813,7 @@ export type WorkspaceRemovalJournal = WorkspaceRemovalOperation & {
   automatic?: boolean;
   workspaceRevision?: number;
   archiveRoot?: string;
+  detachedTrackedLinks?: Record<string, string>;
 };
 type RemovalJournal = WorkspaceRemovalJournal;
 
@@ -965,7 +1012,7 @@ export function createWorkspaceRemovalService(
     storageStatus: deps.storageStatus,
     async detachDependencyLinks(request) {
       const operations = await deps.registry.listOperations(request.workspaceId);
-      const op = operations.find(
+      let op: RemovalJournal | undefined = operations.find(
         (candidate): candidate is WorkspaceRemovalOperation =>
           candidate.kind === "removal" &&
           candidate.reservationId === request.reservationId &&
@@ -974,7 +1021,7 @@ export function createWorkspaceRemovalService(
       );
       if (!op) throw new Error("No reserved removal operation matches this plan.");
       const w = await get(request.workspaceId);
-      requireRevision(w, (op as RemovalJournal).workspaceRevision ?? op.expectedRevision);
+      requireRevision(w, op.workspaceRevision ?? op.expectedRevision);
       const reservation = await deps.reservations.reserve({
         workspaceId: w.id,
         operationId: op.id,
@@ -984,11 +1031,25 @@ export function createWorkspaceRemovalService(
       if (reservation.id !== request.reservationId) throw new Error("Removal reservation changed.");
       const location = await deps.location(w);
       await validateWorkspaceCleanupPaths(location.managedRoot, w.path);
-      if ((await sourceState(w.path)).fingerprint !== op.plan.statusFingerprint)
+      const priorTracked = await restoreMissingTrackedLinks(w.path, op.detachedTrackedLinks);
+      if ((await sourceState(w.path, priorTracked)).fingerprint !== op.plan.statusFingerprint)
         throw new Error("Cleanup fingerprint changed; preview again.");
       const links = await inventoryWorkspaceLinks(w.path);
       if (links.some((link) => link.kind === "unsafe"))
         throw new Error("Unsafe or unknown reparse point blocks cleanup.");
+      const tracked = await captureTrackedLinks(w.path, links);
+      if (Object.keys(tracked).length > 0) {
+        const merged = { ...op.detachedTrackedLinks, ...tracked };
+        if (JSON.stringify(merged) !== JSON.stringify(op.detachedTrackedLinks)) {
+          const withLinks: RemovalJournal = {
+            ...op,
+            detachedTrackedLinks: merged,
+            updatedAt: now(),
+          };
+          await deps.registry.saveOperation(withLinks, "reserved");
+          op = withLinks;
+        }
+      }
       const detachedPaths = detachWorkspaceLinks(location.managedRoot, links);
       await deps.registry.saveOperation(
         { ...op, phase: "links-detached", updatedAt: now() },
@@ -1110,6 +1171,14 @@ export function createWorkspaceRemovalService(
         allowDirty: op.plan.preservationRequired,
         fingerprint: op.plan.statusFingerprint,
         recovering: partial,
+        detachedTrackedLinks: op.detachedTrackedLinks,
+        beforeDetach: async (tracked) => {
+          if (Object.keys(tracked).length === 0) return;
+          const merged = { ...op.detachedTrackedLinks, ...tracked };
+          if (JSON.stringify(merged) === JSON.stringify(op.detachedTrackedLinks)) return;
+          op = { ...op, detachedTrackedLinks: merged };
+          await save(op.phase);
+        },
         inUse: async () => (await deps.reservations.list(w.id)).length > 0,
         phase: async (next, ids, archives) => {
           op.recoveryIds = [...new Set([...op.recoveryIds, ...ids, ...archives])];
