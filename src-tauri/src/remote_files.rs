@@ -685,6 +685,7 @@ fn stage_manifest_file(directory: &Path, bytes: &[u8]) -> Result<StagedManifest,
 }
 
 fn rename_manifest_atomic(temp: &Path, directory: &Path) -> Result<(), String> {
+    // ast-grep-ignore: rust-rename-without-fsync -- stage_manifest_file syncs this temp file before it is renamed
     std::fs::rename(temp, directory.join(MANIFEST)).map_err(|error| error.to_string())
 }
 
