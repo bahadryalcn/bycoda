@@ -1,8 +1,9 @@
 import { readFile, readdir, realpath, stat, symlink, lstat, mkdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { desktopDataDirs } from "./desktop-data-dirs";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
+import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { providerLaunch, resolveProvider } from "../process";
 import { providerAccountColorValue } from "../../src/features/providers/model/providerAccounts";
 import { HostDomainRefusalError } from "../domains/context";
@@ -108,12 +109,13 @@ async function readTerminalProfilesRegistry(root: string): Promise<Record<string
 export async function hostProviderAccounts(
   givenRoots?: string[],
   env: NodeJS.ProcessEnv = process.env,
+  providers: readonly ProfileProvider[] = PROFILE_PROVIDERS,
 ): Promise<HostProviderAccountCatalog> {
   const roots = givenRoots ?? (await desktopDataDirs());
   const uniqueRoots = [...new Set(roots)].slice(0, 16);
   const registries = await Promise.all(uniqueRoots.map(readTerminalProfilesRegistry));
   const entries = await Promise.all(
-    PROFILE_PROVIDERS.map(async (provider) => {
+    providers.map(async (provider) => {
       const ids = new Set<string>();
       for (let rootIndex = 0; rootIndex < uniqueRoots.length; rootIndex++) {
         const root = uniqueRoots[rootIndex]!;
@@ -287,13 +289,71 @@ async function claudeDuplicates(
   return duplicates;
 }
 
+const ANTIGRAVITY_EVIDENCE_TTL_MS = 60_000;
+const agyEvidenceCache = new Map<string, number>();
+const agyEvidenceInFlight = new Map<string, Promise<boolean>>();
+let agyEvidenceEpoch = 0;
+
+const normalizeDirKey = (dir: string) =>
+  process.platform === "win32" ? resolve(dir).toLowerCase() : resolve(dir);
+
+async function agyCacheKey(dir: string): Promise<string> {
+  const resolved = await realpath(dir).catch(() => resolve(dir));
+  return normalizeDirKey(resolved);
+}
+
+/** Clears cached Antigravity sign-in evidence after account lifecycle changes. */
+export function invalidateAntigravityEvidence(dir?: string): void {
+  agyEvidenceEpoch++;
+  if (!dir) {
+    agyEvidenceCache.clear();
+    agyEvidenceInFlight.clear();
+    return;
+  }
+  const rawKey = normalizeDirKey(dir);
+  agyEvidenceCache.delete(rawKey);
+  agyEvidenceInFlight.delete(rawKey);
+  void agyCacheKey(dir)
+    .then((realKey) => {
+      agyEvidenceCache.delete(realKey);
+      agyEvidenceInFlight.delete(realKey);
+    })
+    .catch(() => undefined);
+}
+
+/**
+ * Coalesces concurrent `agy login --status` inventory probes per resolved directory and caches
+ * confirmed sign-in evidence briefly. Transient errors are never cached as confirmed sign-outs.
+ */
+async function hasAntigravitySignedInEvidence(dir: string): Promise<boolean> {
+  if (!(await isDirectory(join(dir, ".gemini", "antigravity-cli")))) return false;
+  const key = await agyCacheKey(dir);
+  const checkedAt = agyEvidenceCache.get(key);
+  if (checkedAt !== undefined && elapsedSince(checkedAt) < ANTIGRAVITY_EVIDENCE_TTL_MS) {
+    return true;
+  }
+  if (checkedAt !== undefined) agyEvidenceCache.delete(key);
+  const running = agyEvidenceInFlight.get(key);
+  if (running) return running;
+  const epoch = agyEvidenceEpoch;
+  const probe = agyIdentity(dir)
+    .then((identity) => {
+      const signedIn = Boolean(identity);
+      if (signedIn && agyEvidenceEpoch === epoch) agyEvidenceCache.set(key, monotonicNow());
+      return signedIn;
+    })
+    .catch(() => false)
+    .finally(() => {
+      if (agyEvidenceInFlight.get(key) === probe) agyEvidenceInFlight.delete(key);
+    });
+  agyEvidenceInFlight.set(key, probe);
+  return probe;
+}
+
 /** Whether a profile directory holds a sign-in. Returns a boolean only; contents are never returned. */
 async function hasSignedInEvidence(provider: ProfileProvider, dir: string): Promise<boolean> {
   if (!(await isDirectory(dir))) return false;
-  if (provider === "antigravity") {
-    if (!(await isDirectory(join(dir, ".gemini", "antigravity-cli")))) return false;
-    return Boolean(await agyIdentity(dir).catch(() => null));
-  }
+  if (provider === "antigravity") return hasAntigravitySignedInEvidence(dir);
   if (provider === "claude") {
     if (await isFile(join(dir, ".credentials.json"))) return true;
     const email = (await claudeOauthAccount(join(dir, ".claude.json")))?.emailAddress;
@@ -371,8 +431,12 @@ export async function createProviderAccountProfile(
     }
     const dir = join(parent, accountId);
     await mkdir(dir, { mode: 0o700 });
+    if (provider === "antigravity") invalidateAntigravityEvidence(dir);
     // Windows can keep a just-stopped CLI's files locked for a moment.
-    return () => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    return async () => {
+      if (provider === "antigravity") invalidateAntigravityEvidence(dir);
+      await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code) throw new Error(code);

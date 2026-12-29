@@ -7,8 +7,13 @@ import {
   skillReachGroups,
   skillReachProblem,
 } from "../../src/features/skills/model/skillReachState";
-import { listSkillReach, recordSkillReach, resetSkillReachForTest } from "./skill-reach";
-import { configureFeatureSkills, saveSkillPolicy } from "./skill-policy";
+import {
+  listSkillReach,
+  listedNatively,
+  recordSkillReach,
+  resetSkillReachForTest,
+} from "./skill-reach";
+import { configureFeatureSkills, saveSkillPolicy, setSkillEnabled } from "./skill-policy";
 
 let home = "";
 let cwd = "";
@@ -85,6 +90,108 @@ it("reports a skill that a started session was offered and did not list", async 
   // The next session of the same account and project replaces the report.
   recordSkillReach({ provider: "claude", accountId: "work", cwd, missing: [] });
   expect(await states("claude-css")).toMatchObject({ claude: "listed" });
+});
+
+it("uses only the latest report per provider in the requested project and clears stale misses on policy changes", async () => {
+  skill(".claude/skills", "claude-css");
+  skill(".claude/skills", "other-css");
+  const otherCwd = join(home, "other-project");
+  mkdirSync(otherCwd);
+
+  // A work-account miss is cleared by a later default-account success in the same project.
+  recordSkillReach({
+    provider: "claude",
+    accountId: "work",
+    cwd,
+    missing: ["claude-css", "other-css"],
+  });
+  expect(await states("claude-css")).toMatchObject({ claude: "missing" });
+  recordSkillReach({ provider: "claude", accountId: "default", cwd, missing: [] });
+  expect(await states("claude-css")).toMatchObject({ claude: "listed" });
+
+  // A miss in one project does not bleed into another project or the global (null cwd) view.
+  recordSkillReach({ provider: "claude", accountId: "work", cwd, missing: ["claude-css"] });
+  const otherReach = parseSkillReach(await listSkillReach(otherCwd, home));
+  expect(skillReachProblem(otherReach, "claude-css")).toBeNull();
+  const globalReach = parseSkillReach(await listSkillReach(null, home));
+  expect(skillReachProblem(globalReach, "claude-css")).toBeNull();
+
+  // Disabling and re-enabling a skill invalidates its obsolete miss without clearing unrelated misses.
+  recordSkillReach({
+    provider: "claude",
+    accountId: "work",
+    cwd,
+    missing: ["claude-css", "other-css"],
+  });
+  await setSkillEnabled("claude-css", false, home);
+  expect(await states("claude-css")).toMatchObject({ claude: "off" });
+  await setSkillEnabled("claude-css", true, home);
+  expect(await states("claude-css")).toMatchObject({ claude: "listed" });
+  expect(await states("other-css")).toMatchObject({ claude: "missing" });
+
+  // Full policy replacement clears obsolete observations as well.
+  saveSkillPolicy({ disabledNames: [], disabledPaths: [] }, home);
+  expect(await states("other-css")).toMatchObject({ claude: "listed" });
+});
+
+it("distinguishes personal vs project native visibility for added Grok and Antigravity accounts", () => {
+  expect(
+    listedNatively("grok", { source: "grok", scope: "user", path: "/h/.grok/skills/a/SKILL.md" }),
+  ).toBe(true);
+  expect(
+    listedNatively(
+      "grok",
+      { source: "grok", scope: "user", path: "/h/.grok/skills/a/SKILL.md" },
+      "work",
+    ),
+  ).toBe(false);
+  expect(
+    listedNatively(
+      "grok",
+      { source: "grok", scope: "project", path: "/p/.grok/skills/a/SKILL.md" },
+      "work",
+    ),
+  ).toBe(true);
+  expect(
+    listedNatively(
+      "grok",
+      { source: "claude", scope: "user", path: "/h/.claude/skills/a/SKILL.md" },
+      "work",
+    ),
+  ).toBe(true);
+
+  expect(
+    listedNatively(
+      "antigravity",
+      { source: "agents", scope: "user", path: "/h/.agents/skills/a/SKILL.md" },
+      "default",
+    ),
+  ).toBe(true);
+  expect(
+    listedNatively(
+      "antigravity",
+      { source: "agents", scope: "user", path: "/h/.agents/skills/a/SKILL.md" },
+      "work",
+    ),
+  ).toBe(false);
+  expect(
+    listedNatively(
+      "antigravity",
+      { source: "agents", scope: "project", path: "/p/.agents/skills/a/SKILL.md" },
+      "work",
+    ),
+  ).toBe(true);
+  expect(
+    listedNatively(
+      "antigravity",
+      {
+        source: "antigravity",
+        scope: "user",
+        path: "/h/.gemini/antigravity/skills/a/SKILL.md",
+      },
+      "default",
+    ),
+  ).toBe(false);
 });
 
 it("shows a feature's skill as off while the feature is off", async () => {

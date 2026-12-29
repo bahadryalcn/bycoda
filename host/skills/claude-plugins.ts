@@ -52,15 +52,52 @@ export function claudePluginSettings(project: string | null, claudeDir: string):
   return [...new Set([...files, join(claudeDir, "settings.json")])];
 }
 
-/** Claude loads an installed plugin only when a settings file enables it. */
-export const pluginEnabled = (settings: readonly unknown[], id: string): boolean => {
+/**
+ * First settings file that names `id` with a boolean decides.
+ * Installed plugins default to off; claude.ai synced plugins default to on.
+ */
+export const pluginEnabled = (
+  settings: readonly unknown[],
+  id: string,
+  defaultEnabled = false,
+): boolean => {
   for (const value of settings) {
     const enabled = (value as { enabledPlugins?: Record<string, unknown> } | null)
       ?.enabledPlugins?.[id];
     if (typeof enabled === "boolean") return enabled;
   }
-  return false;
+  return defaultEnabled;
 };
+
+export type SyncedPluginRef = { name: string; dir: string };
+
+/** Valid plugin directories declared in one claude.ai synced bucket manifest. */
+export function syncedManifestEntries(bucketDir: string, manifest: unknown): SyncedPluginRef[] {
+  const plugins = (manifest as { plugins?: { name?: unknown; generation?: unknown }[] } | null)
+    ?.plugins;
+  if (!Array.isArray(plugins)) return [];
+  const out: SyncedPluginRef[] = [];
+  for (const entry of plugins) {
+    if (typeof entry?.name !== "string" || !entry.name || /[\\/]|^\.+$/.test(entry.name)) continue;
+    const generation = Number(entry.generation);
+    const dir = join(bucketDir, generation > 1 ? `${entry.name}~g${generation}` : entry.name);
+    out.push({ name: entry.name, dir });
+  }
+  return out;
+}
+
+/** Resolves a synced plugin entry's namespace and first-boolean enablement (defaulting to on). */
+export function resolveSyncedPlugin(
+  entry: SyncedPluginRef,
+  declared: unknown,
+  settings: readonly unknown[],
+): ClaudePlugin | undefined {
+  const declaredName = (declared as { name?: unknown } | null)?.name;
+  const namespace = typeof declaredName === "string" ? declaredName : entry.name;
+  const id = `${namespace}@synced`;
+  if (!pluginName(namespace) || !pluginEnabled(settings, id, true)) return undefined;
+  return { id, namespace, dir: entry.dir, scope: "user" };
+}
 
 /** Where a registry entry of `installed_plugins.json` applies to this project, if it does. */
 export function installedPluginScope(
@@ -139,31 +176,16 @@ export async function claudeProfilePlugins(
     }
   }
   const synced = join(claudeDir, "plugins/synced");
-  const buckets = await readdir(synced).catch(() => []);
-  for (const bucket of buckets.filter((name) => !name.startsWith("."))) {
-    const manifest = (await readJson(join(synced, bucket, "manifest.json"))) as {
-      plugins?: { name?: unknown; generation?: unknown }[];
-    };
-    for (const entry of Array.isArray(manifest?.plugins) ? manifest.plugins : []) {
-      if (typeof entry?.name !== "string" || /[\\/]|^\.+$/.test(entry.name)) continue;
-      const generation = Number(entry.generation);
-      const dir = join(
-        synced,
-        bucket,
-        generation > 1 ? `${entry.name}~g${generation}` : entry.name,
-      );
-      const declared = (await readJson(join(dir, ".claude-plugin/plugin.json"))) as {
-        name?: unknown;
-      };
-      const namespace = typeof declared?.name === "string" ? declared.name : entry.name;
-      const id = `${namespace}@synced`;
-      const off = settings.some(
-        (value) =>
-          (value as { enabledPlugins?: Record<string, unknown> } | undefined)?.enabledPlugins?.[
-            id
-          ] === false,
-      );
-      if (pluginName(namespace) && !off) out.push({ id, namespace, dir, scope: "user" });
+  const buckets = (await readdir(synced).catch(() => []))
+    .filter((name) => !name.startsWith("."))
+    .sort();
+  for (const bucket of buckets) {
+    const bucketDir = join(synced, bucket);
+    const manifest = await readJson(join(bucketDir, "manifest.json"));
+    for (const entry of syncedManifestEntries(bucketDir, manifest)) {
+      const declared = await readJson(join(entry.dir, ".claude-plugin/plugin.json"));
+      const plugin = resolveSyncedPlugin(entry, declared, settings);
+      if (plugin) out.push(plugin);
     }
   }
   return out;
