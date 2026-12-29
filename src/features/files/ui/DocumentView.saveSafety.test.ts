@@ -73,6 +73,11 @@ const show = (path: string) =>
   );
 const button = (label: string) =>
   container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+const usable = (label: string) => {
+  const found = button(label);
+  // A disabled button with a reason stays focusable, so it only sets `aria-disabled`.
+  return !!found && !found.disabled && found.getAttribute("aria-disabled") !== "true";
+};
 const click = (label: string) => act(async () => button(label)!.click());
 
 function udf(text: string): Uint8Array {
@@ -83,7 +88,7 @@ function udf(text: string): Uint8Array {
 
 async function openUnlockedUdf(path: string): Promise<HTMLElement> {
   await show(path);
-  await vi.waitFor(() => expect(button("Unlock UDF")?.disabled).toBe(false));
+  await vi.waitFor(() => expect(usable("Unlock UDF")).toBe(true));
   await click("Unlock UDF");
   return vi.waitFor(() => {
     const page = container.querySelector<HTMLElement>('[role="textbox"][contenteditable="true"]');
@@ -134,7 +139,7 @@ it("keeps UDF text typed while a save is still running (#2160)", async () => {
   expect(page.isConnected).toBe(true);
   expect(page.textContent).toContain("First edit and more");
   expect(page.getAttribute("contenteditable")).toBe("true");
-  expect(button("Save")?.disabled).toBe(false);
+  expect(usable("Save")).toBe(true);
   expect(container.textContent).not.toContain(CONFLICT);
 });
 
@@ -180,7 +185,7 @@ it("keeps a sheet draft and writes nothing when the file changed on disk (#2160)
   await vi.waitFor(() => expect(container.textContent).toContain(CONFLICT));
   expect(fsMock.writeBinaryFile).not.toHaveBeenCalled();
   expect(container.textContent).toContain("Draft");
-  expect(button("Save")?.disabled).toBe(false);
+  expect(usable("Save")).toBe(true);
 });
 
 it("keeps the draft when a remote file changes during the upload (#2160)", async () => {
