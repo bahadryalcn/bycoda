@@ -901,6 +901,7 @@
   "This request only": "이번 요청만 허용",
   "Allow": "허용",
   "Deny": "거부",
+  "Deny all": "모두 거부",
   "Output actions": "출력 작업",
   "Retry copy": "복사 다시 시도",
   "Wrap lines": "줄 바꿈",

@@ -437,6 +437,7 @@
   "Copy message": "Sao chép tin nhắn",
   "Allow": "Cho phép",
   "Deny": "Từ chối",
+  "Deny all": "Từ chối tất cả",
   "Preparing a handoff to {p0}": "Đang chuẩn bị bàn giao cho {p0}",
   "Continued with {p0}": "Tiếp tục với {p0}",
   "Question": "Câu hỏi",

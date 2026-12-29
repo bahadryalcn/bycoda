@@ -277,6 +277,54 @@ it("stages several approvals one by one and sends every decision together", asyn
   }
 });
 
+it("denies every request in a chat batch, including staged approvals, when Deny all is chosen", async () => {
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  const ask = (id: string) =>
+    requestOwnerApproval({
+      id,
+      sessionId: "batch-deny-all",
+      input: {
+        title: `Request ${id}`,
+        message: `Exact ${id}`,
+        confirmLabel: "Approve",
+        cancelLabel: "Cancel",
+        deadline: Date.now() + 60_000,
+      },
+    });
+  const button = (name: string) =>
+    [...element.querySelectorAll<HTMLButtonElement>("button")].find(
+      (item) => item.textContent?.trim() === name || item.getAttribute("aria-label") === name,
+    );
+  try {
+    await act(async () =>
+      root.render(
+        createElement(OwnerApprovalChat, {
+          sessionId: "batch-deny-all",
+          children: "Conversation",
+        }),
+      ),
+    );
+    let answers!: Promise<boolean>[];
+    await act(async () => {
+      answers = ["deny-one", "deny-two", "deny-three"].map(ask);
+    });
+    expect(button("Cancel")).toBeUndefined();
+    expect(button("Deny all")).toBeDefined();
+    await act(async () => button("Approve")!.click());
+    await act(async () => button("Approve")!.click());
+    expect(element.textContent).toContain("2 approved, 0 denied");
+    await act(async () => button("Deny all")!.click());
+    expect(await Promise.all(answers)).toEqual([false, false, false]);
+    expect(ownerApprovalsSnapshot()).toHaveLength(0);
+  } finally {
+    for (const request of ownerApprovalsSnapshot()) settleOwnerApproval(request.id, false);
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
+
 it("defers an off-page batch without answering it and reopens it from the pending list", async () => {
   const element = document.createElement("div");
   document.body.append(element);

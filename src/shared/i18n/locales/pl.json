@@ -2675,6 +2675,7 @@
   "Tool call: {p0}": "Wywołanie narzędzia: {p0}",
   "Allow": "Zezwól",
   "Deny": "Odmów",
+  "Deny all": "Odmów wszystkim",
   "Preparing a handoff to {p0}": "Przygotowanie przekazania do {p0}",
   "Continued with {p0}": "Kontynuowano z {p0}",
   "Interjection: {p0}": "Wtrącenie: {p0}",

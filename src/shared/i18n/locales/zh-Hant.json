@@ -2295,6 +2295,7 @@
   "Tool call: {p0}": "工具呼叫：{p0}",
   "Allow": "允許",
   "Deny": "否認",
+  "Deny all": "全部否認",
   "Preparing a handoff to {p0}": "準備移交到 {p0}",
   "Continued with {p0}": "繼續{p0}",
   "Interjection: {p0}": "感嘆詞：{p0}",

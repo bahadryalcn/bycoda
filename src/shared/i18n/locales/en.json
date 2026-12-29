@@ -2675,6 +2675,7 @@
   "Tool call: {p0}": "Tool call: {p0}",
   "Allow": "Allow",
   "Deny": "Deny",
+  "Deny all": "Deny all",
   "Preparing a handoff to {p0}": "Preparing a handoff to {p0}",
   "Continued with {p0}": "Continued with {p0}",
   "Interjection: {p0}": "Interjection: {p0}",

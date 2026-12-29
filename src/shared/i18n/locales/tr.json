@@ -2470,6 +2470,7 @@
   "Tool call: {p0}": "Araç çağrısı: {p0}",
   "Allow": "İzin ver",
   "Deny": "Reddet",
+  "Deny all": "Tümünü reddet",
   "Preparing a handoff to {p0}": "Devir hazırlanıyor: {p0}",
   "Continued with {p0}": "{p0} ile devam etti",
   "Interjection: {p0}": "Araya eklenen mesaj: {p0}",

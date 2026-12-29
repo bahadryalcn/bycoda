@@ -2295,6 +2295,7 @@
   "Tool call: {p0}": "Appel d'outil : {p0}",
   "Allow": "Autoriser",
   "Deny": "Refuser",
+  "Deny all": "Tout refuser",
   "Preparing a handoff to {p0}": "Préparation d'un transfert vers {p0}",
   "Continued with {p0}": "Suite avec {p0}",
   "Interjection: {p0}": "Interjection : {p0}",

@@ -2675,6 +2675,7 @@
   "Tool call: {p0}": "Виклик інструмента: {p0}",
   "Allow": "Дозволити",
   "Deny": "Відхилити",
+  "Deny all": "Відхилити всі",
   "Preparing a handoff to {p0}": "Підготовка передачі до {p0}",
   "Continued with {p0}": "Продовжено з {p0}",
   "Interjection: {p0}": "Репліка: {p0}",

@@ -2675,6 +2675,7 @@
   "Tool call: {p0}": "Toolaanroep: {p0}",
   "Allow": "Toestaan",
   "Deny": "Weigeren",
+  "Deny all": "Alles weigeren",
   "Preparing a handoff to {p0}": "Overdracht aan {p0} voorbereiden",
   "Continued with {p0}": "Voortgezet met {p0}",
   "Interjection: {p0}": "Tussenkomst: {p0}",

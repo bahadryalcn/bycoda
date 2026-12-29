@@ -2295,6 +2295,7 @@
   "Tool call: {p0}": "ツール呼び出し: {p0}",
   "Allow": "許可する",
   "Deny": "拒否する",
+  "Deny all": "すべて拒否する",
   "Preparing a handoff to {p0}": "{p0} へのハンドオフを準備しています",
   "Continued with {p0}": "{p0} に続く",
   "Interjection: {p0}": "間投詞: {p0}",
