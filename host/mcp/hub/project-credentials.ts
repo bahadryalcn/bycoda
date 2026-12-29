@@ -10,6 +10,7 @@ type Kind = InventoryDefinition["kind"];
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const HEADER_NAME = /^[!#$%&'*+.\x2d^_`|~0-9A-Za-z]+$/;
+const TEMPLATE_PATTERN = /\$\{[^}]+\}|\{env:[^}]+\}/;
 const RESERVED_HEADERS = new Set([
   "accept",
   "connection",
@@ -96,6 +97,62 @@ export function permitsPrivateHeaders(url: string): boolean {
     endpoint.protocol === "http:" &&
     (host === "[::1]" || (isIP(host) === 4 && host.startsWith("127.")))
   );
+}
+
+export type SkippedMcpCredential = {
+  /** Safe header or env variable name; never a credential value. */
+  name?: string;
+  reason: "templated" | "empty" | "reserved" | "invalid" | "insecureEndpoint";
+};
+
+/** Splits discovered headers or env vars into vault-storable entries and safe skipped metadata. */
+export function partitionImportCredentials(
+  kind: Kind,
+  rawValues: Record<string, string>,
+  url?: string,
+): { storable: Record<string, string>; skipped: SkippedMcpCredential[] } {
+  const header = kind === "http";
+  const endpointPermitted = !header || (Boolean(url) && permitsPrivateHeaders(url!));
+  const storable: Record<string, string> = {};
+  const skipped: SkippedMcpCredential[] = [];
+  const seen = new Set<string>();
+  let count = 0;
+
+  for (const [key, value] of Object.entries(rawValues)) {
+    const validKeySyntax =
+      key.length > 0 && key.length <= 128 && (header ? HEADER_NAME.test(key) : ENV_NAME.test(key));
+    const safeName = validKeySyntax ? key : undefined;
+    const normalized = header || process.platform === "win32" ? key.toLowerCase() : key;
+
+    if (header && validKeySyntax && RESERVED_HEADERS.has(normalized)) {
+      skipped.push({ name: safeName, reason: "reserved" });
+      continue;
+    }
+    if (typeof value !== "string" || value.length === 0) {
+      skipped.push({ ...(safeName ? { name: safeName } : {}), reason: "empty" });
+      continue;
+    }
+    if (TEMPLATE_PATTERN.test(value)) {
+      skipped.push({ ...(safeName ? { name: safeName } : {}), reason: "templated" });
+      continue;
+    }
+    if (!endpointPermitted) {
+      skipped.push({ ...(safeName ? { name: safeName } : {}), reason: "insecureEndpoint" });
+      continue;
+    }
+    const validValue =
+      value.length <= 8192 &&
+      !["\0", "\r", "\n"].some((ch) => value.includes(ch)) &&
+      (!header || !/[^\t\x20-\x7e\x80-\xff]/.test(value));
+    if (!validKeySyntax || !validValue || seen.has(normalized) || count >= 32) {
+      skipped.push({ ...(safeName ? { name: safeName } : {}), reason: "invalid" });
+      continue;
+    }
+    seen.add(normalized);
+    storable[key] = value;
+    count++;
+  }
+  return { storable, skipped };
 }
 
 export class ProjectMcpCredentials {
