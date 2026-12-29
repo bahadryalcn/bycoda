@@ -5723,6 +5723,7 @@
   "Variable name": "Имя переменной",
   "Couldn’t review the SSH configuration.": "Не удалось проверить конфигурацию SSH.",
   "Enter valid group defaults and literal environment values.": "Введите корректные значения группы по умолчанию и буквальные значения окружения.",
+  "Remote environment exceeds the PowerShell command budget. Shorten values or use POSIX.": "Удалённое окружение превышает лимит длины команды PowerShell. Сократите значения или используйте POSIX.",
   "Literal non-secret values apply only to new interactive SSH terminals. SFTP and port forwarding inherit connection defaults only. Do not put passwords, tokens or private keys here.": "Буквальные несекретные значения применяются только к новым интерактивным SSH-терминалам. SFTP и перенаправление портов наследуют только значения подключения по умолчанию. Не указывайте здесь пароли, токены или закрытые ключи.",
   "Local connection values stay saved. Only checked fields inherit from the selected group.": "Локальные значения подключения сохраняются. Из выбранной группы наследуются только отмеченные поля.",
   "SSH configuration changed. Refresh and preview again.": "Конфигурация SSH изменилась. Обновите и просмотрите предпросмотр снова.",

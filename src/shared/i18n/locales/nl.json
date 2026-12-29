@@ -5764,6 +5764,7 @@
   "Variable name": "Variabelenaam",
   "Couldn’t review the SSH configuration.": "Kon de SSH-configuratie niet controleren.",
   "Enter valid group defaults and literal environment values.": "Voer geldige groepsstandaarden en letterlijke omgevingswaarden in.",
+  "Remote environment exceeds the PowerShell command budget. Shorten values or use POSIX.": "De externe omgeving overschrijdt de opdrachtlimiet van PowerShell. Verkort de waarden of gebruik POSIX.",
   "Literal non-secret values apply only to new interactive SSH terminals. SFTP and port forwarding inherit connection defaults only. Do not put passwords, tokens or private keys here.": "Letterlijke niet-geheime waarden gelden alleen voor nieuwe interactieve SSH-terminals. Zet hier nooit wachtwoorden, tokens of privésleutels.",
   "Local connection values stay saved. Only checked fields inherit from the selected group.": "Lokale verbindingswaarden blijven opgeslagen. Alleen aangevinkte velden erven over van de gekozen groep.",
   "SSH configuration changed. Refresh and preview again.": "SSH-configuratie gewijzigd. Vernieuw en bekijk opnieuw.",

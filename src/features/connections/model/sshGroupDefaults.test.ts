@@ -4,7 +4,9 @@ const bridge = vi.hoisted(() => ({ invoke: vi.fn(async () => undefined), refresh
 vi.mock("@tauri-apps/api/core", () => ({ invoke: bridge.invoke }));
 vi.mock("./serverInventory", () => ({ refreshServerInventory: bridge.refresh }));
 import {
+  powershellEnvironmentCommandBytes,
   sshGroupDraft,
+  sshGroupDraftError,
   sshGroupProfileFromDraft,
   saveSshGroupDefaults,
   removeSshGroupDefaults,
@@ -90,6 +92,27 @@ it("rejects partial ports/default references and bounds environment count/total 
     value: "x".repeat(4096),
   }));
   expect(sshGroupProfileFromDraft(draft)).toBeUndefined();
+
+  // Two 3 KiB values exceed the double-encoded PowerShell budget, while POSIX allows them.
+  draft.shellKind = "powershell";
+  draft.environment = [
+    { name: "APP_A", value: "a".repeat(3072) },
+    { name: "APP_B", value: "b".repeat(3072) },
+  ];
+  expect(sshGroupProfileFromDraft(draft)).toBeUndefined();
+  expect(sshGroupDraftError(draft)).toBe("powershell-budget");
+  expect(powershellEnvironmentCommandBytes(draft.environment)).toBeGreaterThanOrEqual(8000);
+  draft.shellKind = "posix";
+  expect(sshGroupProfileFromDraft(draft)).toBeDefined();
+  expect(sshGroupDraftError(draft)).toBeUndefined();
+
+  // Quoted Unicode near the encoded boundary hits the PowerShell budget cleanly.
+  draft.shellKind = "powershell";
+  draft.environment = [{ name: "APP_UNI", value: '"日本語"'.repeat(360) }];
+  expect(sshGroupProfileFromDraft(draft)).toBeUndefined();
+  expect(sshGroupDraftError(draft)).toBe("powershell-budget");
+  draft.shellKind = "posix";
+  expect(sshGroupProfileFromDraft(draft)).toBeDefined();
 });
 it("sends exact revision/binding/digest CAS inputs and refreshes only after successful writes", async () => {
   await saveSshGroupDefaults(group, 3);

@@ -26,6 +26,7 @@ import { connectionProblem } from "../model/connectionReason";
 import {
   SSH_INHERITED_FIELDS,
   sshGroupDraft,
+  sshGroupDraftError,
   sshGroupProfileFromDraft,
   sshInheritedFieldLabel,
   listSshGroupDefaults,
@@ -212,6 +213,7 @@ export function SshGroupSettings({
         : t("Choose a group first.");
   const busyReason = busy ? t("Wait for the current action to finish.") : undefined;
   const profile = draft ? sshGroupProfileFromDraft(draft.value) : undefined;
+  const draftError = draft ? sshGroupDraftError(draft.value) : undefined;
   const effectiveValue = (field: string) => {
     const value = (
       activePreview?.value.configuration.endpoint as Record<string, unknown> | undefined
@@ -412,7 +414,11 @@ export function SshGroupSettings({
           </Disclosure>
           {!profile ? (
             <InlineError live="polite">
-              {t("Enter valid group defaults and literal environment values.")}
+              {draftError === "powershell-budget"
+                ? t(
+                    "Remote environment exceeds the PowerShell command budget. Shorten values or use POSIX.",
+                  )
+                : t("Enter valid group defaults and literal environment values.")}
             </InlineError>
           ) : null}
         </div>

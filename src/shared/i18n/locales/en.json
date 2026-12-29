@@ -5764,6 +5764,7 @@
   "Variable name": "Variable name",
   "Couldn’t review the SSH configuration.": "Couldn’t review the SSH configuration.",
   "Enter valid group defaults and literal environment values.": "Enter valid group defaults and literal environment values.",
+  "Remote environment exceeds the PowerShell command budget. Shorten values or use POSIX.": "Remote environment exceeds the PowerShell command budget. Shorten values or use POSIX.",
   "Literal non-secret values apply only to new interactive SSH terminals. SFTP and port forwarding inherit connection defaults only. Do not put passwords, tokens or private keys here.": "Literal non-secret values apply to new interactive SSH terminals only. Never put passwords, tokens or private keys here.",
   "Local connection values stay saved. Only checked fields inherit from the selected group.": "Local connection values stay saved. Only checked fields inherit from the selected group.",
   "SSH configuration changed. Refresh and preview again.": "SSH configuration changed. Refresh and preview again.",

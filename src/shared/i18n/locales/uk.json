@@ -5764,6 +5764,7 @@
   "Variable name": "Назва змінної",
   "Couldn’t review the SSH configuration.": "Не вдалося перевірити конфігурацію SSH.",
   "Enter valid group defaults and literal environment values.": "Введіть коректні стандартні параметри групи та буквальні значення середовища.",
+  "Remote environment exceeds the PowerShell command budget. Shorten values or use POSIX.": "Віддалене середовище перевищує ліміт довжини команди PowerShell. Скоротіть значення або використайте POSIX.",
   "Literal non-secret values apply only to new interactive SSH terminals. SFTP and port forwarding inherit connection defaults only. Do not put passwords, tokens or private keys here.": "Буквальні несекретні значення застосовуються лише до нових інтерактивних SSH-терміналів. Ніколи не вводьте тут паролі, токени чи приватні ключі.",
   "Local connection values stay saved. Only checked fields inherit from the selected group.": "Локальні параметри підключення залишаються збереженими. Із обраної групи успадковуються лише позначені поля.",
   "SSH configuration changed. Refresh and preview again.": "Конфігурація SSH змінилася. Оновіть і перегляньте знову.",

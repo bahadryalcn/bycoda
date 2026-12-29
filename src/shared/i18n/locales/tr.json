@@ -5559,6 +5559,7 @@
   "Variable name": "Değişken adı",
   "Couldn’t review the SSH configuration.": "SSH yapılandırması incelenemedi.",
   "Enter valid group defaults and literal environment values.": "Geçerli grup varsayılanlarını ve düz metin ortam değerlerini girin.",
+  "Remote environment exceeds the PowerShell command budget. Shorten values or use POSIX.": "Uzak ortam, PowerShell komut sınırını aşıyor. Değerleri kısaltın veya POSIX kullanın.",
   "Literal non-secret values apply only to new interactive SSH terminals. SFTP and port forwarding inherit connection defaults only. Do not put passwords, tokens or private keys here.": "Gizli olmayan düz metin değerler yalnız yeni SSH terminallerine uygulanır; parola, token veya özel anahtar girmeyin.",
   "Local connection values stay saved. Only checked fields inherit from the selected group.": "Yerel bağlantı değerleri kayıtlı kalır. Yalnız işaretli alanlar seçilen gruptan devralınır.",
   "SSH configuration changed. Refresh and preview again.": "SSH yapılandırması değişti. Yenileyip tekrar önizleyin.",
