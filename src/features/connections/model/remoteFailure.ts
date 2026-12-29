@@ -402,6 +402,9 @@ export function presentRemoteError(
     );
   if (
     wsCode &&
+    // A plain outage keeps the sentence that the shared connection notice and panels recognize.
+    wsCode !== "RPC_WS_INTERRUPTED" &&
+    wsCode !== "RPC_WS_UNAVAILABLE" &&
     (typedUncertain ||
       (uncertainText && wsCode !== "RPC_WS_DEADLINE" && wsCode !== "RPC_WS_REMOTE"))
   )
