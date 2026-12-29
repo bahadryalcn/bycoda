@@ -16946,6 +16946,8 @@
   "Tailscale could not open an internet address. Check that it is connected, then try again.": "Tailscale 无法开放互联网地址。请确认它已连接，然后重试。",
   "The link ended, but the internet address is still open. Stop it in Access.": "链接已结束，但互联网地址仍处于开放状态。请在“访问”中停止。",
   "Cancel link": "取消链接",
+  "Could not cancel the link. Try again.": "无法取消该链接。请重试。",
+  "Stop internet address": "停止互联网地址",
   "Paired phones reach this computer over your home network or Tailscale, encrypted. Away from home, the phone and this computer both need Tailscale on. It is never open to the public internet.": "已配对的手机通过家庭网络或 Tailscale 加密访问这台电脑。外出时，手机和这台电脑都需要开启 Tailscale。它从不向公共互联网开放。",
   "Your other computers reach this one over your home network or Tailscale, encrypted. Away from home, both computers need Tailscale on. It is never open to the public internet.": "你的其他电脑通过家庭网络或 Tailscale 加密访问这台电脑。外出时，两台电脑都需要开启 Tailscale。它从不向公共互联网开放。",
   "Works away from home when the phone has Tailscale on.": "手机开启 Tailscale 时，外出也可用。",

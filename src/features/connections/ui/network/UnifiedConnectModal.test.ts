@@ -324,6 +324,7 @@ it("copies this computer's link, and names the switch when others cannot reach i
     ticket: "t".repeat(43),
     expiresAt: new Date(Date.now() + 120_000).toISOString(),
   };
+  answers["mobile.pairing.cancel"] = { state: "cancelled" };
   await press("Copy link");
   await vi.waitFor(() =>
     expect(copyText).toHaveBeenCalledExactlyOnceWith(
@@ -336,4 +337,138 @@ it("copies this computer's link, and names the switch when others cannot reach i
     pairingId: "p1",
   });
   expect(text()).not.toContain("Works once");
+});
+
+it("retries clipboard copy without recreating the share link, guards in-flight cancel, and retries failed cleanup", async () => {
+  const funnelId = "11111111-1111-4111-8111-111111111110";
+  const funnel = {
+    id: funnelId,
+    provider: "tailscale",
+    target: "host",
+    state: "ready",
+    localUrl: local.endpoint,
+    publicUrl: "https://laptop.tail.ts.net",
+    startedAt: 1,
+    canStop: true,
+  };
+  let tunnels: (typeof funnel)[] = [];
+  let createCalls = 0;
+  let cancelDeferred:
+    | { resolve: (value: unknown) => void; reject: (reason: unknown) => void }
+    | undefined;
+  let stopFails = true;
+  let stopCalls = 0;
+  remoteRequest.mockImplementation(async (_id: string, method: string, params?: any) => {
+    switch (method) {
+      case "environment.describe":
+        return { name: "Laptop" };
+      case "desktop.access.status":
+        return {
+          enabled: true,
+          state: "ready",
+          caPin: `sha256/${"A".repeat(43)}=`,
+          lan: { address: "192.168.1.10", port: 3778, endpoint: "https://192.168.1.10:3778" },
+        };
+      case "tunnels.status":
+        return {
+          environmentId: local.environmentId,
+          hostLocalUrl: local.endpoint,
+          providers: [
+            { provider: "cloudflare", installed: true, credential: "not-required" },
+            { provider: "ngrok", installed: true, credential: "missing" },
+            { provider: "tailscale", installed: true, credential: "not-required" },
+          ],
+          tunnels,
+          publicReachability: "unverified",
+        };
+      case "tunnels.start":
+        if (!params?.automatic) tunnels = [funnel];
+        return funnel;
+      case "tunnels.stop":
+        stopCalls += 1;
+        if (stopFails) throw new Error("stop-failed");
+        tunnels = [];
+        return { ...funnel, state: "stopped" };
+      case "mobile.pairing.create":
+        createCalls += 1;
+        return {
+          pairingId: `p${createCalls}`,
+          environmentId: "env-local",
+          ticket: "t".repeat(43),
+          expiresAt: new Date(Date.now() + 120_000).toISOString(),
+        };
+      case "mobile.pairing.status":
+        return { state: "pending" };
+      case "mobile.pairing.cancel":
+        return await new Promise((resolve, reject) => {
+          cancelDeferred = { resolve, reject };
+        });
+      default:
+        throw new Error(`Unsupported host method: ${method}`);
+    }
+  });
+  vi.mocked(copyText).mockRejectedValueOnce(new Error("clipboard denied"));
+
+  await show(true);
+  const tab = [...document.body.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+    (entry) => entry.textContent === "Share this computer",
+  )!;
+  await act(async () => tab.click());
+  const tailscale = document.body.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  await act(async () => tailscale.click());
+
+  // First click creates the link; clipboard failure keeps expiry visible alongside the error.
+  await press("Copy link");
+  await vi.waitFor(() => expect(text()).toContain("The link could not be copied. Try again."), {
+    timeout: 3_000,
+  });
+  expect(text()).toContain("Works once, until");
+  expect(createCalls).toBe(1);
+  const firstUrl = vi.mocked(copyText).mock.calls[0]![0];
+
+  // Retrying Copy link with unchanged options copies the same URL without recreating it.
+  await press("Copy link");
+  await vi.waitFor(() => expect(copyText).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(copyText).mock.calls[1]![0]).toBe(firstUrl);
+  expect(createCalls).toBe(1);
+
+  // Deferred cancel keeps the link active and disables conflicting controls until it settles.
+  await press("Cancel link");
+  await vi.waitFor(() => expect(cancelDeferred).toBeDefined());
+  expect(text()).toContain("Works once, until");
+  const copyButton = button("Copy link") ?? button("Copied");
+  expect(copyButton.disabled || copyButton.getAttribute("aria-disabled") === "true").toBe(true);
+  await act(async () => copyButton.click());
+  expect(copyText).toHaveBeenCalledTimes(2);
+  expect(createCalls).toBe(1);
+  expect(tailscale.disabled).toBe(true);
+
+  // Rejected cancel keeps the link active and allows retrying Cancel link.
+  const firstCancel = cancelDeferred!;
+  cancelDeferred = undefined;
+  await act(async () => firstCancel.reject(new Error("network down")));
+  await vi.waitFor(() => expect(text()).toContain("Could not cancel the link. Try again."));
+  expect(text()).toContain("Works once, until");
+  expect(button("Cancel link")).toBeDefined();
+
+  // Confirmed cancel followed by a failed tunnel stop removes the active link and offers cleanup retry.
+  await press("Cancel link");
+  await vi.waitFor(() => expect(cancelDeferred).toBeDefined());
+  const secondCancel = cancelDeferred!;
+  cancelDeferred = undefined;
+  await act(async () => secondCancel.resolve({ state: "cancelled" }));
+  await vi.waitFor(() =>
+    expect(text()).toContain("The link ended, but the internet address is still open."),
+  );
+  expect(text()).not.toContain("Works once, until");
+  expect(button("Cancel link")).toBeUndefined();
+  expect(stopCalls).toBe(1);
+
+  // Retrying cleanup stops only the outstanding tunnel without calling cancel again.
+  stopFails = false;
+  await press("Stop internet address");
+  await vi.waitFor(() => expect(stopCalls).toBe(2));
+  await vi.waitFor(() =>
+    expect(text()).not.toContain("The link ended, but the internet address is still open."),
+  );
 });

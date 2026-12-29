@@ -16946,6 +16946,8 @@
   "Tailscale could not open an internet address. Check that it is connected, then try again.": "Tailscale không mở được địa chỉ internet. Kiểm tra xem đã kết nối chưa, rồi thử lại.",
   "The link ended, but the internet address is still open. Stop it in Access.": "Liên kết đã kết thúc nhưng địa chỉ internet vẫn đang mở. Hãy dừng trong Quyền truy cập.",
   "Cancel link": "Hủy liên kết",
+  "Could not cancel the link. Try again.": "Không thể hủy liên kết. Hãy thử lại.",
+  "Stop internet address": "Dừng địa chỉ internet",
   "Paired phones reach this computer over your home network or Tailscale, encrypted. Away from home, the phone and this computer both need Tailscale on. It is never open to the public internet.": "Điện thoại đã ghép nối truy cập máy tính này qua mạng ở nhà hoặc Tailscale, có mã hóa. Khi ra ngoài, cả điện thoại và máy tính này đều phải bật Tailscale. Máy không bao giờ mở ra internet công cộng.",
   "Your other computers reach this one over your home network or Tailscale, encrypted. Away from home, both computers need Tailscale on. It is never open to the public internet.": "Các máy tính khác của bạn truy cập máy này qua mạng ở nhà hoặc Tailscale, có mã hóa. Khi ra ngoài, cả hai máy tính đều phải bật Tailscale. Máy không bao giờ mở ra internet công cộng.",
   "Works away from home when the phone has Tailscale on.": "Dùng được khi ra ngoài nếu điện thoại đang bật Tailscale.",

@@ -16946,6 +16946,8 @@
   "Tailscale could not open an internet address. Check that it is connected, then try again.": "Tailscale could not open an internet address. Check that it is connected, then try again.",
   "The link ended, but the internet address is still open. Stop it in Access.": "The link ended, but the internet address is still open. Stop it in Access.",
   "Cancel link": "Cancel link",
+  "Could not cancel the link. Try again.": "Could not cancel the link. Try again.",
+  "Stop internet address": "Stop internet address",
   "Paired phones reach this computer over your home network or Tailscale, encrypted. Away from home, the phone and this computer both need Tailscale on. It is never open to the public internet.": "Paired phones reach this computer over your home network or Tailscale, encrypted. Away from home, the phone and this computer both need Tailscale on. It is never open to the public internet.",
   "Your other computers reach this one over your home network or Tailscale, encrypted. Away from home, both computers need Tailscale on. It is never open to the public internet.": "Your other computers reach this one over your home network or Tailscale, encrypted. Away from home, both computers need Tailscale on. It is never open to the public internet.",
   "Works away from home when the phone has Tailscale on.": "Works away from home when the phone has Tailscale on.",

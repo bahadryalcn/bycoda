@@ -16946,6 +16946,8 @@
   "Tailscale could not open an internet address. Check that it is connected, then try again.": "Tailscale इंटरनेट पता नहीं खोल सका। जाँचें कि वह कनेक्टेड है, फिर दोबारा कोशिश करें।",
   "The link ended, but the internet address is still open. Stop it in Access.": "लिंक समाप्त हो गया, पर इंटरनेट पता अब भी खुला है। इसे पहुँच में बंद करें।",
   "Cancel link": "लिंक रद्द करें",
+  "Could not cancel the link. Try again.": "लिंक रद्द नहीं किया जा सका। फिर से प्रयास करें।",
+  "Stop internet address": "इंटरनेट पता बंद करें",
   "Paired phones reach this computer over your home network or Tailscale, encrypted. Away from home, the phone and this computer both need Tailscale on. It is never open to the public internet.": "पेयर किए फ़ोन आपके घर के नेटवर्क या Tailscale से एन्क्रिप्टेड रूप में इस कंप्यूटर तक पहुँचते हैं। घर से बाहर फ़ोन और इस कंप्यूटर दोनों पर Tailscale चालू होना चाहिए। यह कभी सार्वजनिक इंटरनेट के लिए खुला नहीं होता।",
   "Your other computers reach this one over your home network or Tailscale, encrypted. Away from home, both computers need Tailscale on. It is never open to the public internet.": "आपके दूसरे कंप्यूटर आपके घर के नेटवर्क या Tailscale से एन्क्रिप्टेड रूप में इस तक पहुँचते हैं। घर से बाहर दोनों कंप्यूटरों पर Tailscale चालू होना चाहिए। यह कभी सार्वजनिक इंटरनेट के लिए खुला नहीं होता।",
   "Works away from home when the phone has Tailscale on.": "फ़ोन पर Tailscale चालू हो तो घर से बाहर भी चलता है।",

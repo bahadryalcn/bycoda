@@ -16946,6 +16946,8 @@
   "Tailscale could not open an internet address. Check that it is connected, then try again.": "Tailscale bir internet adresi açamadı. Bağlı olduğunu kontrol edin, ardından yeniden deneyin.",
   "The link ended, but the internet address is still open. Stop it in Access.": "Bağlantı sona erdi, ancak internet adresi hâlâ açık. Erişim bölümünden durdurun.",
   "Cancel link": "Bağlantıyı iptal et",
+  "Could not cancel the link. Try again.": "Bağlantı iptal edilemedi. Tekrar deneyin.",
+  "Stop internet address": "İnternet adresini durdur",
   "Paired phones reach this computer over your home network or Tailscale, encrypted. Away from home, the phone and this computer both need Tailscale on. It is never open to the public internet.": "Eşleştirilen telefonlar bu bilgisayara ev ağınız veya Tailscale üzerinden şifreli olarak ulaşır. Evden uzaktayken hem telefonda hem bu bilgisayarda Tailscale açık olmalıdır. Genel internete hiçbir zaman açılmaz.",
   "Your other computers reach this one over your home network or Tailscale, encrypted. Away from home, both computers need Tailscale on. It is never open to the public internet.": "Diğer bilgisayarlarınız buna ev ağınız veya Tailscale üzerinden şifreli olarak ulaşır. Evden uzaktayken her iki bilgisayarda da Tailscale açık olmalıdır. Genel internete hiçbir zaman açılmaz.",
   "Works away from home when the phone has Tailscale on.": "Telefonda Tailscale açıkken evden uzakta da çalışır.",

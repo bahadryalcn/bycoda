@@ -16946,6 +16946,8 @@
   "Tailscale could not open an internet address. Check that it is connected, then try again.": "Tailscale nie mógł otworzyć adresu internetowego. Sprawdź, czy jest połączony, i spróbuj ponownie.",
   "The link ended, but the internet address is still open. Stop it in Access.": "Link wygasł, ale adres internetowy jest nadal otwarty. Zatrzymaj go w sekcji Dostęp.",
   "Cancel link": "Anuluj link",
+  "Could not cancel the link. Try again.": "Nie udało się anulować linku. Spróbuj ponownie.",
+  "Stop internet address": "Zatrzymaj adres internetowy",
   "Paired phones reach this computer over your home network or Tailscale, encrypted. Away from home, the phone and this computer both need Tailscale on. It is never open to the public internet.": "Sparowane telefony łączą się z tym komputerem przez sieć domową lub Tailscale, z szyfrowaniem. Poza domem Tailscale musi być włączony na telefonie i na tym komputerze. Nigdy nie jest otwarty na publiczny internet.",
   "Your other computers reach this one over your home network or Tailscale, encrypted. Away from home, both computers need Tailscale on. It is never open to the public internet.": "Twoje pozostałe komputery łączą się z tym przez sieć domową lub Tailscale, z szyfrowaniem. Poza domem Tailscale musi być włączony na obu komputerach. Nigdy nie jest otwarty na publiczny internet.",
   "Works away from home when the phone has Tailscale on.": "Działa poza domem, gdy na telefonie jest włączony Tailscale.",

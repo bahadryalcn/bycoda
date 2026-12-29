@@ -5,7 +5,7 @@ import {
   encodeConnectScheme,
   type ConnectSchemePayload,
 } from "./connectScheme";
-import { createShareLink, redeemConnectScheme } from "./connectSchemePairing";
+import { createShareLink, redeemConnectScheme, ShareCleanupError } from "./connectSchemePairing";
 import type { InternetProvider } from "./hostInternetAddress";
 import type { RemoteMachine } from "./protocol";
 
@@ -65,6 +65,7 @@ function hostAnswers(answers: Record<string, unknown>) {
   const all: Record<string, unknown> = {
     "environment.describe": { name: "Studio" },
     "mobile.pairing.create": { pairingId: "pairing", environmentId: "studio", ticket, expiresAt },
+    "mobile.pairing.cancel": { state: "cancelled" },
     ...answers,
   };
   remoteRequest.mockImplementation(async (_machineId: string, method: string) => {
@@ -203,6 +204,55 @@ describe("computer connect links", () => {
       used = false;
       await (await make()).cancel();
       expect(params("tunnels.stop")).toHaveLength(1);
+
+      // Redemption racing cancel: status was pending, but cancel reports paired so the tunnel stays open.
+      tunnels = [];
+      const raced = await make();
+      const baseAnswer = remoteRequest.getMockImplementation()!;
+      remoteRequest.mockImplementation(async (id: string, method: string, p: any) => {
+        if (method === "mobile.pairing.status") return { state: "pending" };
+        if (method === "mobile.pairing.cancel") return { state: "paired", deviceName: "Office" };
+        return baseAnswer(id, method, p);
+      });
+      await raced.cancel();
+      expect(params("tunnels.stop")).toHaveLength(1);
+
+      // Failed cancel rejects without stopping tunnels; retrying once cancel confirms only stops
+      // failed tunnels on subsequent cleanup retry.
+      tunnels = [];
+      let failCancel = true;
+      let failStop = true;
+      let cancelCalls = 0;
+      const stopAttempts: string[] = [];
+      remoteRequest.mockImplementation(async (id: string, method: string, p: any) => {
+        if (method === "mobile.pairing.cancel") {
+          cancelCalls += 1;
+          if (failCancel) throw new Error("host unreachable");
+          return { state: "cancelled" };
+        }
+        if (method === "tunnels.stop") {
+          stopAttempts.push(p.id);
+          if (failStop) throw new Error("stop timed out");
+          tunnels = [];
+          return { ...funnel, state: "stopped" };
+        }
+        return baseAnswer(id, method, p);
+      });
+      const retried = await make();
+      await expect(retried.cancel()).rejects.toThrow("host unreachable");
+      expect(stopAttempts).toEqual([]);
+      failCancel = false;
+      await expect(retried.cancel()).rejects.toBeInstanceOf(ShareCleanupError);
+      expect(stopAttempts).toEqual([overview([funnel]).tunnels[0]!.id]);
+      expect(cancelCalls).toBe(2);
+      failStop = false;
+      await retried.cancel();
+      expect(cancelCalls).toBe(2);
+      expect(stopAttempts).toEqual([
+        overview([funnel]).tunnels[0]!.id,
+        overview([funnel]).tunnels[0]!.id,
+      ]);
+      remoteRequest.mockImplementation(baseAnswer);
 
       // Tailscale asks its owner once, on its own page.
       tunnels = [];

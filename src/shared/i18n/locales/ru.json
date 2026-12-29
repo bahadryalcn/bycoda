@@ -16946,6 +16946,8 @@
   "Tailscale could not open an internet address. Check that it is connected, then try again.": "Tailscale не удалось открыть интернет-адрес. Убедитесь, что он подключён, и повторите попытку.",
   "The link ended, but the internet address is still open. Stop it in Access.": "Ссылка больше не действует, но интернет-адрес всё ещё открыт. Отключите его в разделе «Доступ».",
   "Cancel link": "Отменить ссылку",
+  "Could not cancel the link. Try again.": "Не удалось отменить ссылку. Попробуйте снова.",
+  "Stop internet address": "Остановить интернет-адрес",
   "Paired phones reach this computer over your home network or Tailscale, encrypted. Away from home, the phone and this computer both need Tailscale on. It is never open to the public internet.": "Связанные телефоны подключаются к этому компьютеру через домашнюю сеть или Tailscale с шифрованием. Вне дома Tailscale должен быть включён и на телефоне, и на этом компьютере. Он никогда не открыт для публичного интернета.",
   "Your other computers reach this one over your home network or Tailscale, encrypted. Away from home, both computers need Tailscale on. It is never open to the public internet.": "Остальные ваши компьютеры подключаются к этому через домашнюю сеть или Tailscale с шифрованием. Вне дома Tailscale должен быть включён на обоих компьютерах. Он никогда не открыт для публичного интернета.",
   "Works away from home when the phone has Tailscale on.": "Работает вне дома, когда на телефоне включён Tailscale.",

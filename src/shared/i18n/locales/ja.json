@@ -16946,6 +16946,8 @@
   "Tailscale could not open an internet address. Check that it is connected, then try again.": "Tailscale はインターネットアドレスを開けませんでした。接続されていることを確認して、もう一度お試しください。",
   "The link ended, but the internet address is still open. Stop it in Access.": "リンクは終了しましたが、インターネットアドレスはまだ開いています。「アクセス」で停止してください。",
   "Cancel link": "リンクを取り消す",
+  "Could not cancel the link. Try again.": "リンクを取り消せませんでした。もう一度お試しください。",
+  "Stop internet address": "インターネットアドレスを停止",
   "Paired phones reach this computer over your home network or Tailscale, encrypted. Away from home, the phone and this computer both need Tailscale on. It is never open to the public internet.": "ペアリングしたスマートフォンは、ホームネットワークか Tailscale 経由で暗号化して接続します。外出先では、スマートフォンとこのコンピューターの両方で Tailscale をオンにする必要があります。公開インターネットに開かれることはありません。",
   "Your other computers reach this one over your home network or Tailscale, encrypted. Away from home, both computers need Tailscale on. It is never open to the public internet.": "他のコンピューターは、ホームネットワークか Tailscale 経由で暗号化して接続します。外出先では、両方のコンピューターで Tailscale をオンにする必要があります。公開インターネットに開かれることはありません。",
   "Works away from home when the phone has Tailscale on.": "スマートフォンで Tailscale がオンなら、外出先でも使えます。",

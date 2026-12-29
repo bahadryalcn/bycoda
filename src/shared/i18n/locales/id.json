@@ -16946,6 +16946,8 @@
   "Tailscale could not open an internet address. Check that it is connected, then try again.": "Tailscale tidak dapat membuka alamat internet. Periksa apakah sudah terhubung, lalu coba lagi.",
   "The link ended, but the internet address is still open. Stop it in Access.": "Tautan telah berakhir, tetapi alamat internet masih terbuka. Hentikan di Akses.",
   "Cancel link": "Batalkan tautan",
+  "Could not cancel the link. Try again.": "Tidak dapat membatalkan tautan. Coba lagi.",
+  "Stop internet address": "Hentikan alamat internet",
   "Paired phones reach this computer over your home network or Tailscale, encrypted. Away from home, the phone and this computer both need Tailscale on. It is never open to the public internet.": "Ponsel yang dipasangkan menjangkau komputer ini lewat jaringan rumah atau Tailscale, terenkripsi. Di luar rumah, Tailscale harus aktif di ponsel dan di komputer ini. Tidak pernah terbuka ke internet publik.",
   "Your other computers reach this one over your home network or Tailscale, encrypted. Away from home, both computers need Tailscale on. It is never open to the public internet.": "Komputer lain Anda menjangkau komputer ini lewat jaringan rumah atau Tailscale, terenkripsi. Di luar rumah, Tailscale harus aktif di kedua komputer. Tidak pernah terbuka ke internet publik.",
   "Works away from home when the phone has Tailscale on.": "Berfungsi di luar rumah saat Tailscale aktif di ponsel.",
