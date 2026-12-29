@@ -247,13 +247,18 @@ fn graph_raw(
                 return Err(Failure::new(Some(status), status_message(status, &body)));
             }
             Err(ureq::Error::Transport(error)) => {
-                return Err(Failure::new(
-                    None,
-                    format!("Could not reach Microsoft Teams ({}).", error.kind()),
-                ));
+                return Err(Failure::new(None, transport_error(method, &error)));
             }
         }
     }
+}
+
+fn transport_error(method: Method, error: &ureq::Transport) -> String {
+    crate::integrations::http::unreachable_text(
+        "Microsoft Teams",
+        error,
+        matches!(method, Method::Post),
+    )
 }
 
 fn read_json(response: ureq::Response) -> Result<Value, String> {

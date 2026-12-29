@@ -473,3 +473,41 @@ fn members_expand_400_fallback_stays_local_to_failing_list_call() {
     assert_eq!(urls_fail.len(), 2);
     assert_eq!(error, "Microsoft Teams request failed (500).");
 }
+
+fn fake_transport(kind: std::io::ErrorKind, message: &str) -> ureq::Transport {
+    match ureq::Error::from(std::io::Error::new(kind, message)) {
+        ureq::Error::Transport(transport) => transport,
+        ureq::Error::Status(..) => unreachable!("io errors are transport errors"),
+    }
+}
+
+#[test]
+fn transport_errors_warn_about_possible_delivery_only_on_timed_out_post() {
+    let timeout = fake_transport(std::io::ErrorKind::TimedOut, "secret=raw-timeout");
+    let post_timeout = transport_error(Method::Post, &timeout);
+    assert!(
+        post_timeout.starts_with("Microsoft Teams did not answer in time."),
+        "{post_timeout}"
+    );
+    assert!(
+        post_timeout.contains("may already have been sent"),
+        "{post_timeout}"
+    );
+    assert!(!post_timeout.contains("raw-timeout"));
+
+    let get_timeout = transport_error(Method::Get, &timeout);
+    assert_eq!(
+        get_timeout,
+        "Could not reach Microsoft Teams (the request timed out). Check your connection and try again."
+    );
+    assert!(!get_timeout.contains("may already have been sent"));
+
+    let refused = fake_transport(std::io::ErrorKind::ConnectionRefused, "secret=raw-refused");
+    let post_refused = transport_error(Method::Post, &refused);
+    assert_eq!(
+        post_refused,
+        "Could not reach Microsoft Teams (connection or TLS failed). Check your connection and try again."
+    );
+    assert!(!post_refused.contains("may already have been sent"));
+    assert!(!post_refused.contains("raw-refused"));
+}
