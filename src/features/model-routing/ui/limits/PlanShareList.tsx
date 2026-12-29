@@ -129,9 +129,11 @@ export function PlanShareList({
     return <InlineError details={share.error}>{t("Could not estimate plan usage.")}</InlineError>;
   const coverage = share.result?.coverage;
   const truncated = coverage?.truncated === true;
-  const builtInPricing = coverage?.pricing === "built-in";
   // An account without jobs would be a bare header; it is dropped, "no usage" is said once.
   const shown = (share.result?.accounts ?? []).filter((account) => account.jobs.length > 0);
+  const builtInPricing =
+    coverage?.pricing === "built-in" &&
+    shown.some((account) => account.calibration.basis === "costUsd");
   if (shown.length === 0) {
     if (!truncated) return <EmptyState size="inline" title={t("No usage in this window")} />;
     return (
