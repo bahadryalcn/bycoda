@@ -657,6 +657,15 @@ function WorkspaceToolPanelsComponent({
                   setTaskReveal({ ...target, token: Date.now() });
                   onSelectTool("tasks");
                 }}
+                onOpenEpic={(target) => {
+                  if (isProjectLocked(target.cwd)) throw new LinkedTargetUnavailable("target");
+                  setEpicReveal({
+                    machineId: target.machineId,
+                    epicId: target.epicId,
+                    token: Date.now(),
+                  });
+                  onSelectTool("tasks");
+                }}
                 cwd={projectCwd}
                 recents={visibleRecents}
                 onLaunchAssistant={onLaunchAutomationAssistant}

@@ -63,6 +63,7 @@ export const AutomationRunReasonSchema = z.enum([
   "previous_run_waiting",
   "open_proposal_limit",
   "scan_session_missing",
+  "no_eligible_model",
 ]);
 export type AutomationRunReason = z.infer<typeof AutomationRunReasonSchema>;
 const stepId = z.string().min(1).max(64);

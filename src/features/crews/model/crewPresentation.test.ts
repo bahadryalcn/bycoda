@@ -135,6 +135,45 @@ describe("execution state and attention are separate (CR-W04)", () => {
     );
     expect(crewWorkStatus(run({ status: "active", coordinatorStatus: "running" }))).toBe("working");
   });
+
+  it("shows coordinator and assignment model waits without treating them as owner decisions", () => {
+    const future = Date.now() + 30 * 60_000;
+    const coordinatorWait = run({
+      status: "active",
+      coordinatorSessionId: undefined,
+      coordinatorStatus: undefined,
+      routingWait: { nextResetAt: future },
+    });
+    expect(crewExecutionState(coordinatorWait)).toBe("waiting");
+    expect(crewExecutionLabel("waiting")).toBe("Waiting for model");
+    expect(crewRunAttention(coordinatorWait)).toBeNull();
+    expect(crewOpenAttention(coordinatorWait)).toBeNull();
+    expect(crewWorkStatus(coordinatorWait)).toBe("waiting");
+
+    const routingMessage = {
+      id: "routing:assign-1",
+      from: "lead-session",
+      text: "Assignment assign-1 is waiting for an eligible model. Retry the same crews.assign request when notified; keep its original request ID and inputs.",
+      createdAt: 1,
+      routingWait: { memberId: "dev", required: [], nextResetAt: future },
+    };
+    const assignmentWait = run({
+      status: "active",
+      coordinatorSessionId: "lead-session",
+      messages: [routingMessage],
+    });
+    expect(crewExecutionState(assignmentWait)).toBe("waiting");
+    expect(crewRunAttention(assignmentWait)).toBeNull();
+    expect(crewWorkStatus(assignmentWait)).toBe("waiting");
+
+    const mixed = run({
+      status: "active",
+      coordinatorSessionId: "lead-session",
+      messages: [routingMessage, open],
+    });
+    expect(crewRunAttention(mixed)).toBe("decision");
+    expect(crewWorkStatus(mixed)).toBe("input");
+  });
 });
 
 describe("request completeness (CR-W01)", () => {
@@ -160,9 +199,12 @@ describe("request completeness (CR-W01)", () => {
     expect(crewRequestInfo({ launch: undefined, title: "  " })).toEqual({ kind: "unavailable" });
   });
 
-  it("flags only messages that reach the list clip limit", () => {
+  it("flags only messages that reach the list clip limit or carry explicit truncation flags", () => {
     expect(crewMessageMayBeClipped("x".repeat(CREW_LIST_MESSAGE_LIMIT - 1))).toBe(false);
     expect(crewMessageMayBeClipped("x".repeat(CREW_LIST_MESSAGE_LIMIT))).toBe(true);
+    expect(crewMessageMayBeClipped({ text: "x".repeat(CREW_LIST_MESSAGE_LIMIT) })).toBe(false);
+    expect(crewMessageMayBeClipped({ text: "short", previewTruncated: true })).toBe(true);
+    expect(crewMessageMayBeClipped({ text: "stored cap", truncated: true })).toBe(true);
   });
 });
 

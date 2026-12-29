@@ -30,6 +30,8 @@ export function crewTimelineText(event: CrewTimelineEvent): string {
       return t("Accepted: {p0}", { p0 });
     case "blocked":
       return t("Blocked: {p0}", { p0 });
+    case "model-wait":
+      return p0 || t("Waiting for an eligible model.");
     case "request":
       return t("Request: {p0}", { p0 });
     case "resolved":
