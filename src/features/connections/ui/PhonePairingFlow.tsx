@@ -18,6 +18,7 @@ import { Copy, Download, ExternalLink } from "../../../shared/ui/icons";
 import { watchPairingView } from "../../account";
 import { isLocalSyncMachine } from "../model/localSync";
 import { canPairPhone, readyPhoneRoutes } from "../model/phoneAccess";
+import { localizeMobileAccessText } from "../model/phonePairingContract";
 import type {
   PhoneAccess,
   PhonePairingError,
@@ -168,8 +169,9 @@ function CodeReach({ access }: { access: PhoneAccess }) {
   const { lan, tailscale } = access;
   const hint = !routes.includes("tailscale")
     ? // A reason means Tailscale is there but failed; without one it is not signed in here.
-      (tailscale?.reason ??
-      t("To use it away from home, sign in to Tailscale on the computer and on your phone."))
+      tailscale?.reason
+      ? localizeMobileAccessText(tailscale.reason)
+      : t("To use it away from home, sign in to Tailscale on the computer and on your phone.")
     : routes.includes("lan")
       ? t("Away from home, turn on Tailscale on your phone.")
       : t("Turn on Tailscale on your phone first.");
@@ -182,9 +184,11 @@ function CodeReach({ access }: { access: PhoneAccess }) {
         {hint}
       </Text>
       {!routes.includes("tailscale") && !tailscale?.addresses?.length ? <GetTailscale /> : null}
-      {!routes.includes("lan") && lan?.reason ? <Alert tone="warning">{lan.reason}</Alert> : null}
+      {!routes.includes("lan") && lan?.reason ? (
+        <Alert tone="warning">{localizeMobileAccessText(lan.reason)}</Alert>
+      ) : null}
       {lan?.networkHint && routes.includes("lan") ? (
-        <Alert tone="warning">{lan.networkHint}</Alert>
+        <Alert tone="warning">{localizeMobileAccessText(lan.networkHint)}</Alert>
       ) : null}
     </div>
   );
@@ -221,12 +225,15 @@ function AccessStep({
   return (
     <>
       <Alert tone="warning">
-        {lan?.reason ||
-          lan?.networkHint ||
-          tailscale?.reason ||
-          t(
-            "This computer is not on a network your phone can reach. Connect it to Wi-Fi, then check again.",
-          )}
+        {lan?.reason
+          ? localizeMobileAccessText(lan.reason)
+          : lan?.networkHint
+            ? localizeMobileAccessText(lan.networkHint)
+            : tailscale?.reason
+              ? localizeMobileAccessText(tailscale.reason)
+              : t(
+                  "This computer is not on a network your phone can reach. Connect it to Wi-Fi, then check again.",
+                )}
       </Alert>
       {addresses.length > 1 ? (
         <SearchableSelect

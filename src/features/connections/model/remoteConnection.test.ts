@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { setLanguagePreference } from "../../../shared/i18n";
 import {
   autoRetryDelay,
   blocksSending,
@@ -6,6 +7,7 @@ import {
   connectionOutcome,
   INITIAL_CONNECTION,
   isPairingRefused,
+  localizeConnectionReason,
   reduceConnection,
   sanitizeConnectionError,
   sendAfterReconnect,
@@ -479,6 +481,41 @@ describe("a result the app refused (RPC_WS_RESULT)", () => {
       const typed = Object.assign(new Error("local admission issue"), { code });
       expect(connectionOutcome(stored)).toEqual({});
       expect(connectionOutcome(typed)).toEqual({});
+    }
+  });
+
+  it("localizes host-key hints and dropped SSH prefixes in non-English locales while keeping redaction", async () => {
+    try {
+      await setLanguagePreference("de");
+      const hostKey = connectionOutcome("SSH connection failed: Host key verification failed.");
+      expect(hostKey.status).toBe("host-key");
+      const localizedHostKey = localizeConnectionReason(hostKey.error!);
+      expect(localizedHostKey).not.toBe(hostKey.error);
+      expect(localizedHostKey).not.toContain("Sign in and reconnect");
+
+      const dropped = reduceConnection(
+        { status: "connected", lastSeen: 10 },
+        {
+          type: "tunnel-exit",
+          exitCode: 255,
+          stderr: "Connection reset by peer token=secret123",
+          at: 20,
+        },
+      );
+      expect(dropped.status).toBe("unreachable");
+      const localizedDropped = localizeConnectionReason(dropped.error!);
+      expect(localizedDropped).not.toBe(dropped.error);
+      expect(localizedDropped).not.toContain("The SSH connection dropped");
+      expect(localizedDropped).toContain("Connection reset by peer");
+      expect(localizedDropped).not.toContain("secret123");
+
+      const droppedBare = reduceConnection(
+        { status: "connected", lastSeen: 10 },
+        { type: "tunnel-exit", exitCode: 255, stderr: "", at: 20 },
+      );
+      expect(localizeConnectionReason(droppedBare.error!)).not.toBe(droppedBare.error);
+    } finally {
+      await setLanguagePreference("en");
     }
   });
 });

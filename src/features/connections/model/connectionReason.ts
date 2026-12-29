@@ -2,7 +2,7 @@ import { t } from "../../../shared/i18n/core";
 import { errorText } from "../../../shared/lib/errors";
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import type { RemoteConnectionStatus } from "./remoteConnection";
-import { classifySshFailure, parseSshStartFailure } from "./sshFailure";
+import { classifySshFailure, localizeSshFailureHint, parseSshStartFailure } from "./sshFailure";
 
 /** Takes anything secret or machine-sized out of an error before it is shown:
  * bearer tokens, key=value credentials and whole `ssh …` command lines. */
@@ -124,9 +124,17 @@ export function localizeConnectionReason(reason: string): string {
     ),
     [WS_TASK_REASON]: t("A local connection task ended unexpectedly. Try again."),
     "SSH could not connect.": t("SSH could not connect."),
+    "The SSH connection dropped.": t("The SSH connection dropped."),
     "The machine did not answer.": t("The machine did not answer."),
   };
-  return known[reason] ?? reason;
+  if (known[reason]) return known[reason];
+  const sshHint = localizeSshFailureHint(reason);
+  if (sshHint !== reason) return sshHint;
+  const sshFailed = /^SSH could not connect:\s*(.+)$/.exec(reason);
+  if (sshFailed) return t("SSH could not connect: {p0}", { p0: sshFailed[1]! });
+  const sshDropped = /^The SSH connection dropped:\s*(.+)$/.exec(reason);
+  if (sshDropped) return t("The SSH connection dropped: {p0}", { p0: sshDropped[1]! });
+  return reason;
 }
 
 /**
