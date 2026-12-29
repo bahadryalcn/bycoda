@@ -376,7 +376,7 @@ function shrinkBlockToPreview(
   if (toolShortened && preview?.tool) preview.tool.outputTruncated = true;
   let result = {
     ...core,
-    ...(preview ?? {}),
+    ...preview,
     id: block.id,
     role: block.role,
     text: boundedText,

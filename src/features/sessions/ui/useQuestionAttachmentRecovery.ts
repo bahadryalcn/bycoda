@@ -69,7 +69,9 @@ export function useQuestionAttachmentRecovery(
     value: boolean;
   }>({ scope, value: false });
   const reconcileFailed = reconcileFailedState.scope === scope ? reconcileFailedState.value : false;
-  const setReconcileFailed = (value: boolean) => setReconcileFailedState({ scope, value });
+  const setReconcileFailed = useStableCallback((value: boolean) =>
+    setReconcileFailedState({ scope, value }),
+  );
   const [attempt, setAttempt] = useState(0);
   const listErrorOwned = useRef(false);
   const reconcileErrorOwned = useRef(false);
@@ -250,6 +252,7 @@ export function useQuestionAttachmentRecovery(
     latestUpdate,
     latestSetError,
     latestVerifyError,
+    setReconcileFailed,
   ]);
   return {
     blocked: (!!sessionId && !!prompt && !!scope && blocked) || foreignCustody,
