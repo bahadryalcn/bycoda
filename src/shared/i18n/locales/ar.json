@@ -8103,6 +8103,7 @@
   "Updated reminders on {p0}, but failed on {p1}.": "تم تحديث التذكيرات على {p0}، لكن فشل التحديث على {p1}.",
   "Updated reminders on {p0}, but could not confirm {p1}.": "تم تحديث التذكيرات على {p0}، لكن تعذّر التأكيد على {p1}.",
   "Could not confirm reminder update on {p0}.": "تعذّر تأكيد تحديث التذكير على {p0}.",
+  "Could not update reminders on {p0}, and could not confirm {p1}.": "تعذّر تحديث التذكيرات على {p0}، وتعذّر التأكيد على {p1}.",
   "{p0} could not finish": "تعذّر على {p0} الإكمال",
   "Has a question": "لديه سؤال",
   "{p0} has a question for you": "لدى {p0} سؤال لك",

@@ -2875,6 +2875,7 @@
   "Updated reminders on {p0}, but failed on {p1}.": "Updated reminders on {p0}, but failed on {p1}.",
   "Updated reminders on {p0}, but could not confirm {p1}.": "Updated reminders on {p0}, but could not confirm {p1}.",
   "Could not confirm reminder update on {p0}.": "Could not confirm reminder update on {p0}.",
+  "Could not update reminders on {p0}, and could not confirm {p1}.": "Could not update reminders on {p0}, and could not confirm {p1}.",
   "Could not set up file access.": "Could not set up file access.",
   "Could not open the workspace options.": "Could not open the workspace options.",
   "Snooze": "Snooze",

@@ -2875,6 +2875,7 @@
   "Updated reminders on {p0}, but failed on {p1}.": "Herinneringen bijgewerkt op {p0}, maar mislukt op {p1}.",
   "Updated reminders on {p0}, but could not confirm {p1}.": "Herinneringen bijgewerkt op {p0}, maar kon {p1} niet bevestigen.",
   "Could not confirm reminder update on {p0}.": "Kon de herinneringsupdate op {p0} niet bevestigen.",
+  "Could not update reminders on {p0}, and could not confirm {p1}.": "Kon herinneringen op {p0} niet bijwerken en kon {p1} niet bevestigen.",
   "Could not set up file access.": "Kon bestandstoegang niet instellen.",
   "Could not open the workspace options.": "Kon de werkruimteopties niet openen.",
   "Snooze": "Sluimeren",

@@ -120,13 +120,41 @@ export function reminderOwner(id: string) {
   return id.startsWith("@") ? decodeURIComponent(id.slice(1, id.indexOf(":"))) : undefined;
 }
 
+const failedCapabilityEnvironments = new Set<string>();
+const failedCapabilityListeners = new Set<() => void>();
+
+function notifyFailedCapabilities() {
+  for (const listener of failedCapabilityListeners) listener();
+}
+
+function subscribeFailedCapabilities(listener: () => void) {
+  failedCapabilityListeners.add(listener);
+  return () => {
+    failedCapabilityListeners.delete(listener);
+  };
+}
+
+function markCapabilityProbeFailed(environmentId: string) {
+  if (failedCapabilityEnvironments.has(environmentId)) return;
+  failedCapabilityEnvironments.add(environmentId);
+  notifyFailedCapabilities();
+}
+
+function clearCapabilityProbeFailed(environmentId: string) {
+  if (!failedCapabilityEnvironments.delete(environmentId)) return;
+  notifyFailedCapabilities();
+}
+
 export function reminderSupport({ cwd }: { cwd: string }): ReminderSupport {
   const owner = parseRemotePath(cwd);
   if (!owner) return "supported";
   if (isBackgroundPollingSuspended(owner.environmentId)) return "disconnected";
   const capabilities = cachedRemoteCapabilities(owner.environmentId);
-  if (!capabilities) return "pending";
-  return capabilities.includes(SESSION_REMINDERS_CAPABILITY) ? "supported" : "unsupported";
+  if (capabilities) {
+    return capabilities.includes(SESSION_REMINDERS_CAPABILITY) ? "supported" : "unsupported";
+  }
+  if (failedCapabilityEnvironments.has(owner.environmentId)) return "disconnected";
+  return "pending";
 }
 
 export function supportsReminders(row: { cwd: string }): boolean {
@@ -165,9 +193,11 @@ export function useRemindersSupport(
   const subscribe = (listener: () => void) => {
     const stopCapabilities = subscribeRemoteCapabilities(listener);
     const stopPolling = subscribeBackgroundPollingState(listener);
+    const stopFailed = subscribeFailedCapabilities(listener);
     return () => {
       stopCapabilities();
       stopPolling();
+      stopFailed();
     };
   };
   const snapshot = () => combinedReminderSupport(rows);
@@ -176,24 +206,52 @@ export function useRemindersSupport(
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Load uncached remote reminder capabilities while the reminder menu is open and on reconnect.
   useEffect(() => {
     if (!active || !scope) return;
+    let cancelled = false;
     const ids = scope.split("\n");
-    const probeMissing = (onlyEnv?: string) => {
+    const wasSuspended = new Map(ids.map((id) => [id, isBackgroundPollingSuspended(id)]));
+    const probeMissing = (onlyEnv?: string, clearFailure = false) => {
       for (const environmentId of ids) {
         if (onlyEnv && onlyEnv !== environmentId) continue;
+        if (clearFailure) clearCapabilityProbeFailed(environmentId);
         if (isBackgroundPollingSuspended(environmentId)) continue;
-        if (cachedRemoteCapabilities(environmentId)) continue;
-        void loadRemoteCapabilities(environmentId).catch(() => {});
+        if (cachedRemoteCapabilities(environmentId)) {
+          clearCapabilityProbeFailed(environmentId);
+          continue;
+        }
+        void loadRemoteCapabilities(environmentId).then(
+          (capabilities) => {
+            if (cancelled) return;
+            if (capabilities) clearCapabilityProbeFailed(environmentId);
+            else markCapabilityProbeFailed(environmentId);
+          },
+          () => {
+            if (cancelled) return;
+            markCapabilityProbeFailed(environmentId);
+          },
+        );
       }
     };
-    probeMissing();
+    probeMissing(undefined, true);
     const stopRecovered = subscribeRemoteRecovered((recoveredEnv) => {
-      probeMissing(recoveredEnv);
+      probeMissing(recoveredEnv, true);
+    });
+    const stopCapabilities = subscribeRemoteCapabilities(() => {
+      for (const environmentId of ids) {
+        if (cachedRemoteCapabilities(environmentId)) clearCapabilityProbeFailed(environmentId);
+      }
     });
     const stopPolling = subscribeBackgroundPollingState(() => {
-      probeMissing();
+      for (const environmentId of ids) {
+        const suspended = isBackgroundPollingSuspended(environmentId);
+        const resumed = wasSuspended.get(environmentId) === true && !suspended;
+        wasSuspended.set(environmentId, suspended);
+        if (resumed) probeMissing(environmentId, true);
+      }
     });
     return () => {
+      cancelled = true;
       stopRecovered();
+      stopCapabilities();
       stopPolling();
     };
   }, [active, scope]);
@@ -223,7 +281,11 @@ async function reminderMachine(environmentId: string): Promise<ReminderMachineRe
   const machine = await remoteMachineFor(environmentId);
   if (!machine) return { status: "disconnected" };
   const capabilities = await loadRemoteCapabilities(environmentId);
-  if (!capabilities) return { status: "disconnected" };
+  if (!capabilities) {
+    markCapabilityProbeFailed(environmentId);
+    return { status: "disconnected" };
+  }
+  clearCapabilityProbeFailed(environmentId);
   return capabilities.includes(SESSION_REMINDERS_CAPABILITY)
     ? { status: "supported", machine }
     : { status: "unsupported" };

@@ -2355,6 +2355,7 @@
   "Updated reminders on {p0}, but failed on {p1}.": "Pengingat diperbarui di {p0}, tetapi gagal di {p1}.",
   "Updated reminders on {p0}, but could not confirm {p1}.": "Pengingat diperbarui di {p0}, tetapi tidak dapat dikonfirmasi di {p1}.",
   "Could not confirm reminder update on {p0}.": "Tidak dapat mengonfirmasi pembaruan pengingat di {p0}.",
+  "Could not update reminders on {p0}, and could not confirm {p1}.": "Tidak dapat memperbarui pengingat di {p0}, dan tidak dapat mengonfirmasi {p1}.",
   "Could not verify the signed-in account. Please try again.": "Tidak dapat memverifikasi akun yang masuk. Silakan coba lagi.",
   "Couldn’t count the saved sessions": "Tidak dapat menghitung sesi tersimpan",
   "Couldn’t create the folder": "Tidak dapat membuat folder",
