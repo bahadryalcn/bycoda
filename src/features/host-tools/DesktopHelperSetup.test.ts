@@ -175,3 +175,128 @@ it("names a failed status read and retries the read, not a preparation", async (
   expect(mock.request).toHaveBeenCalledTimes(2);
   expect(container.textContent).not.toContain("Could not check the helper.");
 });
+
+it("preserves prepare failure across missing, preparing and failed background polls until recovery", async () => {
+  vi.useFakeTimers();
+  try {
+    let statusResponse: () => Promise<unknown> = async () => ({ phase: "missing" });
+    mock.request.mockImplementation(async (input) => {
+      if (input.op === "status") return statusResponse();
+      if (input.op === "prepare") throw new Error("Helper checksum did not match.");
+      return { phase: "missing" };
+    });
+    await render();
+    // Deliberate Install click fails.
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button:not([aria-label="Help"])')!.click(),
+    );
+    expect(container.textContent).toContain("Could not prepare the helper.");
+
+    // Next background status poll returns missing: action error and Retry -> prepare must stay.
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(container.textContent).toContain("Could not prepare the helper.");
+    expect(container.textContent).not.toContain("Could not check the helper.");
+
+    // Background poll fails: action error details and Retry -> prepare must not be overwritten.
+    statusResponse = async () => {
+      throw new Error("temporary status poll failure");
+    };
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(container.textContent).toContain("Could not prepare the helper.");
+    expect(container.textContent).not.toContain("Could not check the helper.");
+
+    // Open Details popover and confirm the prepare failure detail survived.
+    await act(async () =>
+      [...container.querySelectorAll<HTMLButtonElement>("button")]
+        .find((button) => button.getAttribute("aria-label")?.startsWith("Details"))!
+        .click(),
+    );
+    expect(document.body.textContent).toContain("Helper checksum did not match.");
+    expect(document.body.textContent).not.toContain("temporary status poll failure");
+
+    // Retry routes to prepare (not status reload), and succeeds into ready, clearing the message.
+    mock.request.mockImplementation(async (input) => {
+      if (input.op === "prepare") return { phase: "ready", helper };
+      return { phase: "ready", helper };
+    });
+    const preparesBefore = prepares();
+    await act(async () =>
+      [...container.querySelectorAll<HTMLButtonElement>("button")]
+        .find((button) => button.textContent === "Retry")!
+        .click(),
+    );
+    expect(prepares()).toBe(preparesBefore + 1);
+    expect(container.textContent).not.toContain("Could not prepare the helper.");
+    expect(container.textContent).toContain("Ready");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("preserves cancel failure across preparing and failed polls, ignores stale status responses, and clears on recovery", async () => {
+  vi.useFakeTimers();
+  try {
+    let statusResponse: () => Promise<unknown> = async () => ({
+      phase: "preparing",
+      stage: "building",
+    });
+    mock.request.mockImplementation(async (input) => {
+      if (input.op === "status") return statusResponse();
+      if (input.op === "cancel") throw new Error("Cancel request timed out.");
+      return { phase: "preparing", stage: "building" };
+    });
+    await render();
+    expect(container.textContent).toContain("Stop preparation");
+
+    // Start an in-flight background poll that will resolve late with stale state.
+    let resolveStale!: (value: unknown) => void;
+    statusResponse = () =>
+      new Promise((resolve) => {
+        resolveStale = resolve;
+      });
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+
+    // User clicks Stop preparation while that older poll is still in flight; cancel rejects.
+    await act(async () =>
+      [...container.querySelectorAll<HTMLButtonElement>("button")]
+        .find((button) => button.textContent === "Stop preparation")!
+        .click(),
+    );
+    expect(container.textContent).toContain("Could not prepare the helper.");
+
+    // Older in-flight status response resolves with ready/missing: must be ignored.
+    await act(async () => {
+      resolveStale({ phase: "missing" });
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain("Could not prepare the helper.");
+    expect(container.textContent).toContain("Stop preparation");
+
+    // Subsequent fresh preparing poll and failed poll preserve cancel error.
+    statusResponse = async () => ({ phase: "preparing", stage: "building" });
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(container.textContent).toContain("Could not prepare the helper.");
+
+    statusResponse = async () => {
+      throw new Error("poll offline");
+    };
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(container.textContent).toContain("Could not prepare the helper.");
+    expect(container.textContent).not.toContain("Could not check the helper.");
+
+    await act(async () =>
+      [...container.querySelectorAll<HTMLButtonElement>("button")]
+        .find((button) => button.getAttribute("aria-label")?.startsWith("Details"))!
+        .click(),
+    );
+    expect(document.body.textContent).toContain("Cancel request timed out.");
+
+    // Fresh authoritative status resolution (missing) clears the cancel failure.
+    statusResponse = async () => ({ phase: "missing" });
+    await act(async () => vi.advanceTimersByTimeAsync(4000));
+    expect(container.textContent).not.toContain("Could not prepare the helper.");
+    expect(container.textContent).toContain("Install");
+  } finally {
+    vi.useRealTimers();
+  }
+});
