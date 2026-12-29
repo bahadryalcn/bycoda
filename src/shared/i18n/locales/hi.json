@@ -12343,6 +12343,7 @@
   "A group can hold at most 32 environment values.": "एक समूह में अधिकतम 32 पर्यावरण मान हो सकते हैं।",
   "Add environment value": "पर्यावरण मान जोड़ें",
   "Enter valid group defaults and literal environment values.": "मान्य समूह डिफ़ॉल्ट और स्थिर पर्यावरण मान दर्ज करें।",
+  "Remote environment exceeds the PowerShell command budget. Shorten values or use POSIX.": "रिमोट वातावरण PowerShell कमांड सीमा से अधिक है। मान छोटे करें या POSIX का उपयोग करें।",
   "Apply inheritance": "इनहेरिटेंस लागू करें",
   "SSH inheritance updated.": "SSH इनहेरिटेंस अपडेट किया गया।",
   "SSH group": "SSH समूह",

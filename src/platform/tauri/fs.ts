@@ -1,5 +1,10 @@
 import { createWorkspacePathMutations } from "./fs/pathMutations";
-import { downloadRemoteChunks, retryTransient, type RemoteChunk } from "./fs/remoteFileCopy";
+import {
+  downloadRemoteChunks,
+  isTransientFinishError,
+  retryTransient,
+  type RemoteChunk,
+} from "./fs/remoteFileCopy";
 export type { MovePathResult } from "./fs/pathMutations";
 import { invoke as invokeLocal } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -1441,7 +1446,10 @@ async function downloadRemoteFileCopy(
     if (current.version !== info.version || current.size !== info.size)
       throw new Error("The file changed while downloading. Try again.");
     signal.throwIfAborted();
-    return await invokeLocal<string>("finish_remote_file_copy", { id });
+    return await retryTransient(() => invokeLocal<string>("finish_remote_file_copy", { id }), {
+      signal,
+      isTransient: isTransientFinishError,
+    });
   } catch (error) {
     await invokeLocal<void>("cancel_remote_file_copy", { id }).catch(() => undefined);
     throw error;

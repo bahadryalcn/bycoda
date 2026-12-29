@@ -86,6 +86,10 @@ export function ServerItem({
   const tags = server.metadata.tags;
   const status = server.machine ? (
     <MachineStatus machine={server.machine} quiet />
+  ) : server.configurationError ? (
+    <Badge tone="warning" size="xs">
+      {t("Needs attention")}
+    </Badge>
   ) : server.kind === "ssh" ? (
     <Badge tone="neutral" size="xs">
       {t("Saved SSH")}

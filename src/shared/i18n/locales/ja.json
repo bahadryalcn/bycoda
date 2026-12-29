@@ -5251,6 +5251,7 @@
   "Variable name": "変数名",
   "Couldn’t review the SSH configuration.": "SSH 設定を確認できませんでした。",
   "Enter valid group defaults and literal environment values.": "有効なグループ既定値とリテラル環境値を入力してください。",
+  "Remote environment exceeds the PowerShell command budget. Shorten values or use POSIX.": "リモート環境が PowerShell のコマンド上限を超えています。値を短くするか POSIX を使用してください。",
   "Literal non-secret values apply only to new interactive SSH terminals. SFTP and port forwarding inherit connection defaults only. Do not put passwords, tokens or private keys here.": "機密情報を含まないリテラル値は、新しい対話型 SSH ターミナルにのみ適用されます。SFTP とポート転送は接続の既定値のみ継承します。パスワード、トークン、秘密鍵を入力しないでください。",
   "Local connection values stay saved. Only checked fields inherit from the selected group.": "ローカル接続値は保存されたままです。選択したグループから継承するのは、チェックした項目のみです。",
   "SSH configuration changed. Refresh and preview again.": "SSH 設定が変更されました。更新して再度プレビューしてください。",

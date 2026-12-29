@@ -5251,6 +5251,7 @@
   "Variable name": "變數名",
   "Couldn’t review the SSH configuration.": "無法稽核 SSH 配置。",
   "Enter valid group defaults and literal environment values.": "請輸入有效的組預設值和字面環境值。",
+  "Remote environment exceeds the PowerShell command budget. Shorten values or use POSIX.": "遠端環境超過 PowerShell 命令長度上限。請縮短值或改用 POSIX。",
   "Literal non-secret values apply only to new interactive SSH terminals. SFTP and port forwarding inherit connection defaults only. Do not put passwords, tokens or private keys here.": "非敏感字面值僅適用於新建互動式 SSH 終端。SFTP 和埠轉發僅繼承連線預設值。請勿在此填寫密碼、令牌或私鑰。",
   "Local connection values stay saved. Only checked fields inherit from the selected group.": "本地連線值仍會保留。僅勾選的欄位從所選組繼承。",
   "SSH configuration changed. Refresh and preview again.": "SSH 配置已更改。請重新整理後重新預覽。",

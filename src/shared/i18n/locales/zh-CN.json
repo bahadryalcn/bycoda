@@ -5251,6 +5251,7 @@
   "Variable name": "变量名",
   "Couldn’t review the SSH configuration.": "无法审核 SSH 配置。",
   "Enter valid group defaults and literal environment values.": "请输入有效的组默认值和字面环境值。",
+  "Remote environment exceeds the PowerShell command budget. Shorten values or use POSIX.": "远程环境超出了 PowerShell 命令长度限制。请缩短值或改用 POSIX。",
   "Literal non-secret values apply only to new interactive SSH terminals. SFTP and port forwarding inherit connection defaults only. Do not put passwords, tokens or private keys here.": "非敏感字面值仅适用于新建交互式 SSH 终端。SFTP 和端口转发仅继承连接默认值。请勿在此填写密码、令牌或私钥。",
   "Local connection values stay saved. Only checked fields inherit from the selected group.": "本地连接值仍会保留。仅勾选的字段从所选组继承。",
   "SSH configuration changed. Refresh and preview again.": "SSH 配置已更改。请刷新后重新预览。",

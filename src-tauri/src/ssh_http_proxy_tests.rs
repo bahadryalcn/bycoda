@@ -146,7 +146,13 @@ fn client(lease: &HttpProxyLease) -> TcpStream {
     stream
 }
 fn ack(stream: &mut TcpStream) -> Vec<u8> {
-    read_bounded(stream, b"\n", 16, Instant::now() + Duration::from_secs(3)).unwrap()
+    read_bounded(
+        stream,
+        b"\n",
+        MAX_ACK_BYTES,
+        Instant::now() + Duration::from_secs(3),
+    )
+    .unwrap()
 }
 fn wait_failure(lease: &HttpProxyLease) -> HttpProxyFailure {
     let deadline = Instant::now() + Duration::from_secs(1);
@@ -460,4 +466,189 @@ fn trickled_header_bytes_cannot_extend_global_read_deadline() {
     let _ = stream.shutdown(Shutdown::Both);
     drop(stream);
     server.join().unwrap();
+}
+
+#[test]
+fn non_http_failures_preserve_fixed_sanitized_categories_across_helper_ack() {
+    for failure in [
+        HttpProxyFailure::Lookup,
+        HttpProxyFailure::Refused,
+        HttpProxyFailure::Timeout,
+        HttpProxyFailure::TlsTrust,
+        HttpProxyFailure::TlsHandshake,
+        HttpProxyFailure::UnexpectedEof,
+        HttpProxyFailure::Invalid,
+        HttpProxyFailure::Cancelled,
+        HttpProxyFailure::Transport,
+        HttpProxyFailure::Rejected(407),
+    ] {
+        let wire = failure.wire_ack();
+        assert!(wire.len() <= MAX_ACK_BYTES, "{wire:?}");
+        assert_eq!(HttpProxyFailure::from_wire_ack(wire.as_bytes()), failure);
+        assert!(!failure.to_string().is_empty());
+    }
+    assert_eq!(
+        HttpProxyFailure::from_wire_ack(b"ERR 0\n"),
+        HttpProxyFailure::Transport
+    );
+
+    // Closed peer during CONNECT reports UnexpectedEof over the helper ack.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        drop(stream);
+    });
+    let lease = HttpProxyLease::start(
+        HttpProxyEndpoint {
+            scheme: Default::default(),
+            host: "127.0.0.1".into(),
+            port,
+        },
+        target(),
+        None,
+    )
+    .unwrap();
+    let mut local = client(&lease);
+    let reply = ack(&mut local);
+    assert_eq!(reply, b"ERR EOF\n");
+    assert_eq!(
+        HttpProxyFailure::from_wire_ack(&reply),
+        HttpProxyFailure::UnexpectedEof
+    );
+    assert_eq!(wait_failure(&lease), HttpProxyFailure::UnexpectedEof);
+    server.join().unwrap();
+
+    // Closed port reports Refused end-to-end through the helper ack.
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+    let closed_port = closed.local_addr().unwrap().port();
+    drop(closed);
+    let lease = HttpProxyLease::start(
+        HttpProxyEndpoint {
+            scheme: Default::default(),
+            host: "127.0.0.1".into(),
+            port: closed_port,
+        },
+        target(),
+        None,
+    )
+    .unwrap();
+    let mut local = client(&lease);
+    let reply = ack(&mut local);
+    assert_eq!(reply, b"ERR REFUSED\n");
+    assert_eq!(wait_failure(&lease), HttpProxyFailure::Refused);
+    assert_eq!(
+        HttpProxyFailure::from_wire_ack(&reply).to_string(),
+        "HTTP proxy connection was refused"
+    );
+}
+
+#[test]
+fn multi_address_connect_budgets_attempts_so_a_slow_first_address_still_falls_back() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let good_addr = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (_stream, _) = listener.accept().unwrap();
+    });
+    let slow_addr: SocketAddr = "127.0.0.1:1".parse().unwrap();
+    let state = State {
+        stopped: AtomicBool::new(false),
+        streams: Mutex::new(Vec::new()),
+        failure: Mutex::new(None),
+        credentials: Mutex::new(None),
+    };
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut budgets = Vec::new();
+    let stream = connect_addresses_with(
+        &[slow_addr, good_addr],
+        deadline,
+        &state,
+        |address, budget| {
+            budgets.push((*address, budget));
+            if *address == slow_addr {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "first address timed out",
+                ))
+            } else {
+                TcpStream::connect_timeout(address, budget)
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(budgets.len(), 2);
+    assert!(
+        budgets[0].1 <= Duration::from_millis(1200),
+        "first address must not consume the full global deadline: {:?}",
+        budgets[0].1
+    );
+    assert_eq!(stream.peer_addr().unwrap(), good_addr);
+    drop(stream);
+    server.join().unwrap();
+
+    // Tight global deadline (150ms across 2 addresses): first address is capped at
+    // remaining / addresses_left (~75ms) so the second address still gets a turn.
+    let tight_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let tight_good = tight_listener.local_addr().unwrap();
+    let tight_server = std::thread::spawn(move || {
+        let (_stream, _) = tight_listener.accept().unwrap();
+    });
+    let tight_deadline = Instant::now() + Duration::from_millis(150);
+    let mut tight_budgets = Vec::new();
+    let tight_stream = connect_addresses_with(
+        &[slow_addr, tight_good],
+        tight_deadline,
+        &state,
+        |address, budget| {
+            tight_budgets.push((*address, budget));
+            if *address == slow_addr {
+                std::thread::sleep(budget);
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "first address exhausted its share",
+                ))
+            } else {
+                TcpStream::connect_timeout(address, budget)
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(tight_budgets.len(), 2);
+    assert!(
+        tight_budgets[0].1 <= Duration::from_millis(75),
+        "first address budget exceeded its equal share under 150ms deadline: {:?}",
+        tight_budgets[0].1
+    );
+    assert!(
+        !tight_budgets[1].1.is_zero(),
+        "second address must still receive remaining time"
+    );
+    assert_eq!(tight_stream.peer_addr().unwrap(), tight_good);
+    drop(tight_stream);
+    tight_server.join().unwrap();
+
+    // Empty address list surfaces Lookup, refusal surfaces Refused.
+    assert_eq!(
+        connect_addresses_with(
+            &[],
+            Instant::now() + Duration::from_secs(1),
+            &state,
+            |_, _| { unreachable!() }
+        )
+        .unwrap_err(),
+        HttpProxyFailure::Lookup
+    );
+    assert_eq!(
+        connect_addresses_with(
+            &[slow_addr],
+            Instant::now() + Duration::from_secs(1),
+            &state,
+            |_, _| Err(std::io::Error::new(
+                std::io::ErrorKind::ConnectionRefused,
+                "refused"
+            ))
+        )
+        .unwrap_err(),
+        HttpProxyFailure::Refused
+    );
 }

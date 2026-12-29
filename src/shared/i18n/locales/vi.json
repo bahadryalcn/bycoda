@@ -6442,6 +6442,7 @@
   "Variable name": "Tên biến",
   "Couldn’t review the SSH configuration.": "Không xem lại được cấu hình SSH.",
   "Enter valid group defaults and literal environment values.": "Nhập mặc định nhóm và giá trị môi trường nguyên văn hợp lệ.",
+  "Remote environment exceeds the PowerShell command budget. Shorten values or use POSIX.": "Môi trường từ xa vượt quá giới hạn lệnh PowerShell. Hãy rút ngắn giá trị hoặc dùng POSIX.",
   "Literal non-secret values apply only to new interactive SSH terminals. SFTP and port forwarding inherit connection defaults only. Do not put passwords, tokens or private keys here.": "Giá trị nguyên văn không bí mật chỉ áp dụng cho terminal SSH tương tác mới. Không đặt mật khẩu, token hay khóa riêng ở đây.",
   "Local connection values stay saved. Only checked fields inherit from the selected group.": "Giá trị kết nối cục bộ vẫn được lưu. Chỉ trường được chọn mới kế thừa từ nhóm.",
   "SSH configuration changed. Refresh and preview again.": "Cấu hình SSH đã đổi. Làm mới và xem trước lại.",

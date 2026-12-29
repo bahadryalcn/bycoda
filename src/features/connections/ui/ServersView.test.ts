@@ -409,6 +409,50 @@ it("keeps the last list and selection visible when refresh fails and allows retr
   expect(fixture.refresh).toHaveBeenCalledOnce();
 });
 
+it("keeps paired Hosts and healthy SSH usable while blocking launch for a broken inherited group", async () => {
+  terminalActions.open = vi.fn().mockResolvedValue("accepted");
+  const healthy: ServerRecord = {
+    id: "ssh:healthy",
+    name: "Healthy SSH",
+    kind: "ssh",
+    sshEndpoint: { host: "healthy.invalid", port: 22, user: "alice" },
+    effectiveSshEndpoint: { host: "healthy.invalid", port: 22, user: "alice" },
+    metadata: { tags: [], favorite: false },
+  };
+  const broken: ServerRecord = {
+    id: "ssh:broken",
+    name: "Broken Group SSH",
+    kind: "ssh",
+    sshEndpoint: { host: "broken.invalid", port: 22 },
+    configurationError: "Selected SSH group no longer exists; review inheritance before connecting",
+    metadata: {
+      tags: [],
+      favorite: false,
+      sshInheritance: { groupId: "missing-group", fields: ["user"], environment: false },
+    },
+  };
+  fixture.extraServers = [healthy, broken];
+  await render();
+  const rows = [...document.body.querySelectorAll<HTMLButtonElement>("[data-server-row]")];
+  expect(rows).toHaveLength(3);
+  const brokenRow = rows.find((row) => row.dataset.serverRow === broken.id)!;
+  const healthyRow = rows.find((row) => row.dataset.serverRow === healthy.id)!;
+  expect(brokenRow.textContent).toContain("Needs attention");
+
+  // Double-clicking or pressing Enter on the broken row must not launch a terminal.
+  await act(async () => {
+    brokenRow.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, button: 0 }));
+    brokenRow.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(terminalActions.open).not.toHaveBeenCalled();
+
+  // Healthy SSH remains launchable.
+  await act(async () => {
+    healthyRow.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, button: 0 }));
+  });
+  expect(terminalActions.open).toHaveBeenCalledExactlyOnceWith(healthy);
+});
+
 it("separates initial loading and load failure from an empty successful inventory", async () => {
   Object.assign(fixture, { machines: [], loaded: false, loading: true });
   await render();

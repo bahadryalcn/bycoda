@@ -5251,6 +5251,7 @@
   "Variable name": "Variablenname",
   "Couldn’t review the SSH configuration.": "Die SSH-Konfiguration konnte nicht geprüft werden.",
   "Enter valid group defaults and literal environment values.": "Geben Sie gültige Gruppenstandards und literale Umgebungswerte ein.",
+  "Remote environment exceeds the PowerShell command budget. Shorten values or use POSIX.": "Die entfernte Umgebung überschreitet das PowerShell-Befehlslimit. Kürzen Sie die Werte oder verwenden Sie POSIX.",
   "Literal non-secret values apply only to new interactive SSH terminals. SFTP and port forwarding inherit connection defaults only. Do not put passwords, tokens or private keys here.": "Literale Werte ohne Geheimnisse gelten nur für neue interaktive SSH-Terminals. SFTP und Portweiterleitung erben nur Verbindungsstandards. Keine Passwörter, Tokens oder privaten Schlüssel eingeben.",
   "Local connection values stay saved. Only checked fields inherit from the selected group.": "Lokale Verbindungswerte bleiben gespeichert. Nur markierte Felder werden von der gewählten Gruppe geerbt.",
   "SSH configuration changed. Refresh and preview again.": "Die SSH-Konfiguration wurde geändert. Aktualisieren und erneut prüfen.",

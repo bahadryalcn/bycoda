@@ -20,7 +20,11 @@ import { RadioGroup } from "../../../shared/ui/RadioGroup";
 import { SearchInput } from "../../../shared/ui/SearchInput";
 import { errorText } from "../../../shared/lib/errors";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { updateServerMetadata, type ServerRecord } from "../model/serverInventory";
+import {
+  updateServerMetadata,
+  usableSshEndpoint,
+  type ServerRecord,
+} from "../model/serverInventory";
 import {
   forwardRuntimeId,
   startSshForward,
@@ -203,14 +207,21 @@ export function ServerForwards({
                   <Button
                     loading={busy === rule.id || stopping}
                     loadingLabel={stopping ? t("Stopping…") : undefined}
-                    disabled={Boolean(busy) || stopping}
+                    disabled={
+                      Boolean(busy) || stopping || (!running && Boolean(server.configurationError))
+                    }
                     disabledReason={
-                      busy || stopping ? t("Wait for the current action to finish.") : undefined
+                      busy || stopping
+                        ? t("Wait for the current action to finish.")
+                        : !running
+                          ? server.configurationError
+                          : undefined
                     }
                     onClick={() =>
                       void run(rule.id, async () => {
                         if (running) return stopSshForward(runtimeId);
-                        const endpoint = server.effectiveSshEndpoint ?? server.sshEndpoint;
+                        if (server.configurationError) throw new Error(server.configurationError);
+                        const endpoint = usableSshEndpoint(server);
                         const ticket = endpoint
                           ? await proxy.request({
                               connectionId: server.id,

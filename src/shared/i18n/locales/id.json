@@ -7217,6 +7217,7 @@
   "Variable name": "Nama variabel",
   "Couldn’t review the SSH configuration.": "Tidak dapat meninjau konfigurasi SSH.",
   "Enter valid group defaults and literal environment values.": "Masukkan bawaan grup dan nilai lingkungan literal yang valid.",
+  "Remote environment exceeds the PowerShell command budget. Shorten values or use POSIX.": "Lingkungan jarak jauh melampaui batas perintah PowerShell. Persingkat nilainya atau gunakan POSIX.",
   "Literal non-secret values apply only to new interactive SSH terminals. SFTP and port forwarding inherit connection defaults only. Do not put passwords, tokens or private keys here.": "Nilai literal non-rahasia hanya berlaku untuk terminal SSH interaktif baru. SFTP dan penerusan port hanya mewarisi bawaan koneksi. Jangan masukkan kata sandi, token, atau kunci privat di sini.",
   "Local connection values stay saved. Only checked fields inherit from the selected group.": "Nilai koneksi lokal tetap tersimpan. Hanya bidang yang dicentang yang mewarisi dari grup terpilih.",
   "SSH configuration changed. Refresh and preview again.": "Konfigurasi SSH berubah. Muat ulang lalu pratinjau lagi.",

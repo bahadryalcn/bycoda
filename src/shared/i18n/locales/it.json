@@ -6453,6 +6453,7 @@
   "Variable name": "Nome della variabile",
   "Couldn’t review the SSH configuration.": "Impossibile controllare la configurazione SSH.",
   "Enter valid group defaults and literal environment values.": "Inserisci predefiniti del gruppo e valori d'ambiente letterali validi.",
+  "Remote environment exceeds the PowerShell command budget. Shorten values or use POSIX.": "L'ambiente remoto supera il limite di lunghezza dei comandi PowerShell. Accorcia i valori o usa POSIX.",
   "Literal non-secret values apply only to new interactive SSH terminals. SFTP and port forwarding inherit connection defaults only. Do not put passwords, tokens or private keys here.": "Valori letterali non segreti, solo per i nuovi terminali SSH interattivi. Mai password, token o chiavi private.",
   "Local connection values stay saved. Only checked fields inherit from the selected group.": "I valori di connessione locali restano salvati. Solo i campi selezionati ereditano dal gruppo scelto.",
   "SSH configuration changed. Refresh and preview again.": "La configurazione SSH è cambiata. Aggiorna e rifai l'anteprima.",

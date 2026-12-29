@@ -5630,6 +5630,7 @@
   "A group can hold at most 32 environment values.": "يمكن للمجموعة الاحتفاظ بـ 32 قيمة بيئة كحد أقصى.",
   "Add environment value": "إضافة قيمة بيئة",
   "Enter valid group defaults and literal environment values.": "أدخل افتراضيات مجموعة وقيم بيئة حرفية صالحة.",
+  "Remote environment exceeds the PowerShell command budget. Shorten values or use POSIX.": "تتجاوز البيئة البعيدة حد طول أوامر PowerShell. اختصر القيم أو استخدم POSIX.",
   "Apply inheritance": "تطبيق الوراثة",
   "SSH inheritance updated.": "تم تحديث وراثة SSH.",
   "No inherited group": "لا توجد مجموعة موروثة",
