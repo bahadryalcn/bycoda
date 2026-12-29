@@ -134,3 +134,46 @@ it("skips an unsupported Oxfmt file while retaining syntax errors", async () => 
   ).rejects.toThrow();
   expect(await readFile(path, "utf8")).toBe("disk content");
 });
+
+it("reports capacity diagnostics for oversized formatter output while keeping malformed JSON and stderr failures separate", async () => {
+  const { root, path } = await project();
+  await writeFile(
+    join(root, "package.json"),
+    JSON.stringify({ scripts: { format: "prettier --write ." } }),
+  );
+  const dir = join(root, "node_modules", "prettier");
+  await mkdir(dir, { recursive: true });
+  await writeFile(
+    join(dir, "package.json"),
+    JSON.stringify({ name: "prettier", main: "index.cjs" }),
+  );
+  await writeFile(
+    join(dir, "index.cjs"),
+    `exports.resolveConfig = async () => null;
+exports.getFileInfo = async () => ({ ignored: false, inferredParser: "typescript" });
+exports.formatWithCursor = async (source, { cursorOffset }) => {
+  if (source === "OVERSIZED") {
+    return { formatted: "x".repeat(4 * 1024 * 1024 + 1024), cursorOffset: 0 };
+  }
+  if (source === "BAD_JSON") {
+    process.stdout.write("not-json");
+    return { formatted: "ok", cursorOffset };
+  }
+  if (source === "STDERR_FAIL") {
+    console.error("formatter exploded");
+    process.exit(1);
+  }
+  return { formatted: source, cursorOffset };
+};`,
+  );
+
+  await expect(formatWorkspaceText(root, path, "OVERSIZED", 0)).rejects.toThrow(
+    "Project formatter output exceeds its reserved capacity",
+  );
+  await expect(formatWorkspaceText(root, path, "BAD_JSON", 0)).rejects.toThrow(
+    "Invalid project formatter response",
+  );
+  await expect(formatWorkspaceText(root, path, "STDERR_FAIL", 0)).rejects.toThrow(
+    "formatter exploded",
+  );
+});
