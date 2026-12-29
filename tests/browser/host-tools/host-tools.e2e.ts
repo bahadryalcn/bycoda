@@ -1430,6 +1430,10 @@ for (const { theme, width } of themeByWidth([800, 1280]))
 
 for (const { theme, width } of themeByWidth([800, 1280]))
   test(`native browser page and agent control ${theme} ${width}`, async ({ page }) => {
+    // Linux has no native page, and CI runs this there.
+    await page.addInitScript(() =>
+      Object.defineProperty(navigator, "platform", { get: () => "Win32" }),
+    );
     await page.setViewportSize({ width, height: 800 });
     const captured = (name: string) =>
       page.screenshot({
