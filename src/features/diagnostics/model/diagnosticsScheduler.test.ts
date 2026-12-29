@@ -135,6 +135,71 @@ describe("crash handling at start", () => {
     expect(second.scheduler.getPending()).toBeNull();
     second.stop();
   });
+
+  it("ask with shared review: prompts once with app crashOrigin, never uploads early, clears on decline, and keeps marker on failed send", async () => {
+    const kit = makeDeps({ logs: { crash: CRASH } });
+    const reviews: {
+      details: Parameters<NonNullable<typeof kit.deps.review>>[0];
+      send: () => Promise<unknown>;
+      resolve: (sent: boolean) => void;
+    }[] = [];
+    const review = vi.fn(
+      (details: Parameters<NonNullable<typeof kit.deps.review>>[0], send: () => Promise<unknown>) =>
+        new Promise<boolean>((resolve) => {
+          reviews.push({ details, send, resolve });
+        }),
+    );
+    const native = { ...kit.deps.native, gzipBase64 };
+    const scheduler = createDiagnosticsScheduler({
+      ...kit.deps,
+      native,
+      now: () => now,
+      destination: async () => "https://account.test",
+      review,
+    });
+    const stop = scheduler.start();
+    await flush();
+
+    // Single shared review path: dedicated pending state stays empty and nothing uploaded yet.
+    try {
+      expect(scheduler.getPending()).toBeNull();
+      expect(review).toHaveBeenCalledTimes(1);
+      expect(kit.sendDiagnosticReport).not.toHaveBeenCalled();
+      expect(reviews[0]!.details.kind).toBe("diagnostics");
+      expect(reviews[0]!.details.crashOrigin).toBe("app");
+      expect(JSON.stringify(reviews[0]!.details.crashOrigin)).not.toContain("boom");
+
+      // Declining clears the crash marker without uploading.
+      reviews[0]!.resolve(false);
+      await flush();
+      expect(kit.sendDiagnosticReport).not.toHaveBeenCalled();
+      expect(kit.native.clearCrash).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+    }
+
+    // Failed upload after approval keeps the crash marker for retry.
+    const retryKit = makeDeps({ logs: { crash: CRASH } });
+    retryKit.sendDiagnosticReport.mockRejectedValueOnce(new Error("offline"));
+    const retryScheduler = createDiagnosticsScheduler({
+      ...retryKit.deps,
+      native: { ...retryKit.deps.native, gzipBase64 },
+      now: () => now,
+      destination: async () => "https://account.test",
+      review: async (_details, send) => {
+        await send();
+        return true;
+      },
+    });
+    const stopRetry = retryScheduler.start();
+    try {
+      await flush();
+      expect(retryKit.sendDiagnosticReport).toHaveBeenCalledTimes(1);
+      expect(retryKit.native.clearCrash).not.toHaveBeenCalled();
+    } finally {
+      stopRetry();
+    }
+  });
 });
 
 describe("Host crash marker", () => {
@@ -165,6 +230,32 @@ describe("Host crash marker", () => {
     const { scheduler, stop } = start(kit);
     await flush();
     expect(scheduler.getPending()?.message).toContain("boom");
+    stop();
+  });
+
+  it("ask with shared review: passes host crashOrigin for Host-only crashes without raw crash text", async () => {
+    const kit = makeDeps({ logs: { hostCrash: HOST_CRASH } });
+    let capturedOrigin: string | undefined;
+    const review = vi.fn(async (details, send) => {
+      capturedOrigin = details.crashOrigin;
+      await send();
+      return true;
+    });
+    const native = { ...kit.deps.native, gzipBase64 };
+    const scheduler = createDiagnosticsScheduler({
+      ...kit.deps,
+      native,
+      now: () => now,
+      destination: async () => "https://account.test",
+      review,
+    });
+    const stop = scheduler.start();
+    await flush();
+    expect(scheduler.getPending()).toBeNull();
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(capturedOrigin).toBe("host");
+    expect(kit.sendDiagnosticReport).toHaveBeenCalledTimes(1);
+    expect(kit.native.clearCrash).toHaveBeenCalledTimes(1);
     stop();
   });
 

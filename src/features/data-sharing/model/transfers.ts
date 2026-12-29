@@ -3,12 +3,15 @@ import { createSharingHistory } from "./sharingHistory";
 
 export type SharingMode = "off" | "ask" | "auto";
 export type SharingKind = "diagnostics" | "activity" | "statistics" | "tokens";
+export type CrashOrigin = "app" | "host";
 export type SharingFile = { name: string; text: string };
 export type SharingDetails = {
   kind: SharingKind;
   destination: string;
   files: readonly SharingFile[];
   linkedToAccount: boolean;
+  /** Non-sensitive crash context for crash-triggered diagnostic reviews; never raw crash text. */
+  crashOrigin?: CrashOrigin;
 };
 /** A category's stored mode. `save` returns whether the choice was persisted. */
 export type SharingPermission = {

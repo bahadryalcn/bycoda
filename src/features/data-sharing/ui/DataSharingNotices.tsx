@@ -5,12 +5,34 @@ import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { Toast } from "../../../shared/ui/ToastRegion";
-import { dataTransfers, type SharingKind, type SharingMode } from "../model/transfers";
+import {
+  dataTransfers,
+  type CrashOrigin,
+  type SharingKind,
+  type SharingMode,
+} from "../model/transfers";
 import { SharingDetailsView, sharingTitle } from "./SharingDetailsView";
 
-function sharingPurpose(kind: SharingKind) {
+function sharingNoticeTitle(kind: SharingKind, crashOrigin?: CrashOrigin) {
+  if (kind === "diagnostics" && crashOrigin === "app") return t("Bycoda closed unexpectedly");
+  if (kind === "diagnostics" && crashOrigin === "host")
+    return t("The Bycoda background service closed unexpectedly");
+  return t("Approve data sharing");
+}
+
+function sharingPurpose(kind: SharingKind, crashOrigin?: CrashOrigin) {
   switch (kind) {
     case "diagnostics":
+      if (crashOrigin === "app") {
+        return t(
+          "Bycoda closed unexpectedly. You can inspect the redacted crash report before sending it.",
+        );
+      }
+      if (crashOrigin === "host") {
+        return t(
+          "The Bycoda background service closed unexpectedly. You can inspect the redacted crash report before sending it.",
+        );
+      }
       return t(
         "We use error logs only to understand problems and improve Bycoda. You can inspect the report before sending it.",
       );
@@ -64,8 +86,8 @@ export function DataSharingNotices() {
         <Toast
           key={`pending-${pending.id}`}
           tone="info"
-          title={t("Approve data sharing")}
-          message={sharingTitle(pending.kind)}
+          title={sharingNoticeTitle(pending.kind, pending.crashOrigin)}
+          message={sharingTitle(pending.kind, pending.crashOrigin)}
           durationMs={null}
           action={{
             label: t("Details"),
@@ -77,8 +99,8 @@ export function DataSharingNotices() {
       {openPending && (
         <Modal
           key={`details-${openPending.id}`}
-          title={sharingTitle(openPending.kind)}
-          description={sharingPurpose(openPending.kind)}
+          title={sharingTitle(openPending.kind, openPending.crashOrigin)}
+          description={sharingPurpose(openPending.kind, openPending.crashOrigin)}
           onClose={close}
           initialFocus="summary"
           size="md"

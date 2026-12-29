@@ -418,3 +418,128 @@ it("shows today's active-time grant and deferral in Settings, resets cleanly, an
     vi.unstubAllGlobals();
   }
 });
+
+it("shows native and Host crash context in the shared review while keeping manual reports generic and preview close non-destructive", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const askPermission = { load: (): SharingMode => "ask", save: () => true };
+  const send = vi.fn(async () => undefined);
+  const click = (label: string) => {
+    const button = [...document.querySelectorAll<HTMLElement>("button")].find(
+      (item) => item.textContent?.trim() === label || item.getAttribute("aria-label") === label,
+    );
+    expect(button, label).toBeDefined();
+    button!.click();
+  };
+
+  try {
+    dataTransfers.accountChanged("account-a");
+    act(() => root.render(createElement(DataSharingNotices)));
+
+    // 1. Native app crash review: shows crash context, closing preview keeps notice open, dismissing notice declines.
+    let appCrash!: Promise<boolean>;
+    act(() => {
+      appCrash = dataTransfers.run(
+        {
+          kind: "diagnostics",
+          crashOrigin: "app",
+          destination: "https://account.test/v1/diagnostics/reports",
+          files: [{ name: "report.json", text: '{"trigger":"crash"}' }],
+          linkedToAccount: true,
+        },
+        askPermission,
+        send,
+      );
+    });
+    expect(document.body.textContent).toContain("Bycoda closed unexpectedly");
+    expect(document.body.textContent).toContain("Crash report");
+    expect(send).not.toHaveBeenCalled();
+
+    act(() => click("Details"));
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Crash report");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("report.json");
+
+    // Closing the preview modal must NOT decline or send; the notice stays open.
+    const modalClose = document.querySelector<HTMLButtonElement>(
+      '[role="dialog"] header button[aria-label="Close"]',
+    )!;
+    act(() => modalClose.click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(dataTransfers.pending()).not.toBeNull();
+    expect(send).not.toHaveBeenCalled();
+
+    // Dismissing the toast declines the crash transfer.
+    const toastDismiss = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Dismiss notice"]',
+    )!;
+    await act(async () => {
+      toastDismiss.click();
+      expect(await appCrash).toBe(false);
+    });
+    expect(send).not.toHaveBeenCalled();
+
+    // 2. Host crash review: distinguishes the background service and sends only on explicit approval.
+    let hostCrash!: Promise<boolean>;
+    act(() => {
+      hostCrash = dataTransfers.run(
+        {
+          kind: "diagnostics",
+          crashOrigin: "host",
+          destination: "https://account.test/v1/diagnostics/reports",
+          files: [{ name: "report.json", text: '{"trigger":"crash"}' }],
+          linkedToAccount: true,
+        },
+        askPermission,
+        send,
+      );
+    });
+    expect(document.body.textContent).toContain(
+      "The Bycoda background service closed unexpectedly",
+    );
+    act(() => click("Details"));
+    await act(async () => {
+      click("Send once");
+      expect(await hostCrash).toBe(true);
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+
+    // 3. Generic manual diagnostic report keeps generic title and copy.
+    let manual!: Promise<boolean>;
+    act(() => {
+      manual = dataTransfers.run(
+        {
+          kind: "diagnostics",
+          destination: "https://account.test/v1/diagnostics/reports",
+          files: [{ name: "report.json", text: '{"trigger":"manual"}' }],
+          linkedToAccount: true,
+        },
+        askPermission,
+        send,
+      );
+    });
+    expect(document.body.textContent).toContain("Approve data sharing");
+    expect(document.body.textContent).toContain("Diagnostic report");
+    expect(document.body.textContent).not.toContain("Crash report");
+    act(() => click("Details"));
+    await act(async () => {
+      click("Do not send");
+      expect(await manual).toBe(false);
+    });
+  } finally {
+    act(() => root.unmount());
+    while (dataTransfers.pending()) dataTransfers.pending()?.decide(false);
+    dataTransfers.accountChanged(null);
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});

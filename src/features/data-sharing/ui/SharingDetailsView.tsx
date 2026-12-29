@@ -5,12 +5,12 @@ import { Disclosure } from "../../../shared/ui/Disclosure";
 import { FileScript } from "../../../shared/ui/icons";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 import { Text } from "../../../shared/ui/Text";
-import type { SharingKind, SharingFile } from "../model/transfers";
+import type { CrashOrigin, SharingKind, SharingFile } from "../model/transfers";
 
-export function sharingTitle(kind: SharingKind) {
+export function sharingTitle(kind: SharingKind, crashOrigin?: CrashOrigin) {
   switch (kind) {
     case "diagnostics":
-      return t("Diagnostic report");
+      return crashOrigin ? t("Crash report") : t("Diagnostic report");
     case "activity":
       return t("Active time");
     case "statistics":
