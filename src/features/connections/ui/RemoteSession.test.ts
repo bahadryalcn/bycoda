@@ -2453,7 +2453,7 @@ describe("warm session open identity", () => {
 });
 
 it("omits the branch chip when the remote folder has no repository", async () => {
-  branchFailure = "fatal: not a git repository";
+  branchFailure = "fatal: not a git repository (or any of the parent directories): .git";
   // A remote project keeps the branches it last had, so use one never looked up.
   const unlisted = rememberRemoteProject("env", {
     id: "project",
@@ -3249,7 +3249,7 @@ it("searches and creates a host branch from the composer picker", async () => {
 
 it("keeps a failed host branch action in the picker", async () => {
   devWorktree = false;
-  branchActionFailure = "Commit or stash changes on the host before switching branches";
+  branchActionFailure = "Could not lock the repository index on the host";
   await render();
   await act(async () => byLabel("Branch main")!.click());
   const dev = [...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
@@ -3259,6 +3259,21 @@ it("keeps a failed host branch action in the picker", async () => {
   await settle();
   expect(document.body.querySelector('[aria-label="Branch picker"]')).not.toBeNull();
   expect(await detailsText()).toContain(branchActionFailure);
+});
+
+it("offers to stash or commit when the host needs a clean tree before switching", async () => {
+  devWorktree = false;
+  branchActionFailure = "Commit or stash changes on the host before switching branches";
+  await render();
+  await act(async () => byLabel("Branch main")!.click());
+  const dev = [...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
+    (button) => button.textContent?.includes("dev"),
+  );
+  await act(async () => dev!.click());
+  await settle();
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+    "Commit or stash your local changes before switching to “dev”.",
+  );
 });
 
 it("locks a started remote session to its worktree like a local session", async () => {
