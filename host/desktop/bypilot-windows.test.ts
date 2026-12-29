@@ -930,7 +930,8 @@ it("shares concurrent inventory scans across queries and never caches failed or 
 it.runIf(process.platform === "win32")(
   "lists live top-level windows on Windows and shuts down the persistent worker cleanly",
   async () => {
-    const worker = createByPilotWindows({ timeoutMs: 20_000 });
+    // The first call compiles the worker, which took more than 20 s on a busy Windows runner.
+    const worker = createByPilotWindows({ timeoutMs: 60_000 });
     try {
       const windows = await worker.listWindows();
       expect(Array.isArray(windows)).toBe(true);

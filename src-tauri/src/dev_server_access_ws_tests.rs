@@ -319,7 +319,11 @@ async fn a_new_link_opens_at_the_listener_cap_by_ending_the_oldest() {
     let entries = listeners.entries();
     assert_eq!(entries.len(), MAX_LISTENERS);
     // Compare programs, not local ports: the newest link may get the port the oldest one freed.
-    let kept = |program| entries.keys().any(|(_, target)| target.port == port(program));
+    let kept = |program| {
+        entries
+            .keys()
+            .any(|(_, target)| target.port == port(program))
+    };
     assert!(!kept(&held[0]));
     assert!(kept(&held[MAX_LISTENERS]));
 }
