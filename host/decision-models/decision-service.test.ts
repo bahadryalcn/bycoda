@@ -580,6 +580,100 @@ describe("DecisionModelsService without sources", () => {
       userSource.id,
     ]);
   });
+
+  it("stops and removes every source using an uninstalled managed model file while preserving user files in its folder", async () => {
+    const { mkdirSync, existsSync } = await import("node:fs");
+    const { createLocalInstaller } = await import("./local-install");
+    const { loadCatalog } = await import("./catalog");
+    const localRoot = join(directory, "local");
+    const managedFolder = join(localRoot, "managed-shared");
+    mkdirSync(managedFolder, { recursive: true });
+    const managedModel = join(managedFolder, "clef.gguf");
+    const userModelInSameFolder = join(managedFolder, "user-extra.gguf");
+    writeFileSync(managedModel, "managed-bytes");
+    writeFileSync(userModelInSameFolder, "user-extra-bytes");
+    writeFileSync(
+      join(managedFolder, "install.json"),
+      JSON.stringify({
+        modelId: "managed-shared",
+        installedAt: Date.now(),
+        files: [{ fileName: "clef.gguf", sha256: "0".repeat(64), sizeBytes: 13 }],
+      }),
+    );
+
+    const events: string[] = [];
+    const realInstaller = createLocalInstaller({ root: localRoot, catalog: loadCatalog });
+    const trackedInstaller = {
+      ...realInstaller,
+      stop: vi.fn(async (id: string) => {
+        events.push(`stop:${id}:exists=${existsSync(managedModel)}`);
+        return realInstaller.stop(id);
+      }),
+      uninstall: vi.fn(async (source: Parameters<typeof realInstaller.uninstall>[0]) => {
+        events.push(`uninstall:${source.id}:exists=${existsSync(managedModel)}`);
+        return realInstaller.uninstall(source);
+      }),
+    };
+    const trackedService = new DecisionModelsService({
+      directory,
+      secrets,
+      localInstaller: trackedInstaller,
+    });
+
+    const primary = await trackedService.addSource({
+      name: "Managed Primary",
+      kind: "local",
+      adapter: "systemone",
+      local: { modelPath: managedModel },
+    });
+    const duplicate = await trackedService.addSource({
+      name: "Managed Duplicate",
+      kind: "local",
+      adapter: "systemone",
+      local: { modelPath: managedModel },
+    });
+    const userSameFolder = await trackedService.addSource({
+      name: "User Model In Same Folder",
+      kind: "local",
+      adapter: "systemone",
+      local: { modelPath: userModelInSameFolder },
+    });
+    await trackedService.setRouting({
+      routing: {
+        generic: { sourceIds: [primary.id, duplicate.id, userSameFolder.id], threshold: 0.85 },
+        screen_state: { sourceIds: [duplicate.id], threshold: 0.85 },
+      },
+    });
+
+    const listed = await trackedService.listSources({ includeManaged: true });
+    expect(listed.find((item) => item.id === primary.id)?.managedInstall).toBe(true);
+    expect(listed.find((item) => item.id === duplicate.id)?.managedInstall).toBe(true);
+    expect(listed.find((item) => item.id === userSameFolder.id)?.managedInstall).toBeUndefined();
+
+    await expect(trackedService.uninstallLocal(userSameFolder.id)).rejects.toThrow(
+      /installed by Bycoda/i,
+    );
+    expect(existsSync(userModelInSameFolder)).toBe(true);
+    expect(existsSync(managedModel)).toBe(true);
+
+    await trackedService.uninstallLocal(primary.id);
+
+    // Every other source pointing at the removed file is stopped before the file is deleted.
+    expect(events).toEqual([
+      `stop:${duplicate.id}:exists=true`,
+      `uninstall:${primary.id}:exists=true`,
+    ]);
+    expect(existsSync(managedModel)).toBe(false);
+    expect(existsSync(join(managedFolder, "install.json"))).toBe(false);
+    expect(existsSync(userModelInSameFolder)).toBe(true);
+
+    expect((await trackedService.listSources()).map((item) => item.id)).toEqual([
+      userSameFolder.id,
+    ]);
+    const routing = (await trackedService.getRouting()).routing;
+    expect(routing.generic?.sourceIds).toEqual([userSameFolder.id]);
+    expect(routing.screen_state?.sourceIds).toEqual([]);
+  });
 });
 
 describe("DecisionModelsService sources and keys", () => {

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import type { z } from "zod";
 import type {
   DecisionAssistParams,
@@ -134,6 +134,12 @@ function assertKeyHeader(name: string | undefined): void {
 
 function assertEndpoint(endpoint: string | undefined): void {
   if (endpoint !== undefined) assertEndpointAllowed(endpoint);
+}
+
+function sameFilePath(a: string, b: string): boolean {
+  const left = resolve(a);
+  const right = resolve(b);
+  return process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
 }
 
 function withoutSourceRouting(routing: DecisionRouting, sourceId: string): DecisionRouting {
@@ -474,7 +480,9 @@ export class DecisionModelsService implements DecisionService {
   }
 
   async uninstallLocal(sourceId: string): Promise<LocalStatus> {
-    const source = await this.requireSource(sourceId);
+    const config = await this.load();
+    const source = config.sources.find((entry) => entry.id === sourceId);
+    if (!source) throw new Error("Decision source not found.");
     const owned =
       typeof this.installer.isManagedInstall === "function" &&
       (await this.installer.isManagedInstall(source));
@@ -482,9 +490,44 @@ export class DecisionModelsService implements DecisionService {
       throw new Error(
         "Only models installed by Bycoda can be uninstalled. Remove the source instead.",
       );
+    const modelPath = source.local?.modelPath;
+    const affected = modelPath
+      ? config.sources.filter(
+          (entry) =>
+            entry.id === source.id ||
+            (entry.local?.modelPath !== undefined &&
+              sameFilePath(entry.local.modelPath, modelPath)),
+        )
+      : [source];
+    for (const other of affected) {
+      if (other.id !== source.id) await this.installer.stop(other.id);
+    }
     const status = await this.installer.uninstall(source);
-    // Reconcile saved sources and task routing once the managed installation has been deleted.
-    await this.removeSource(sourceId);
+    // Reconcile every saved source and task route referencing the deleted managed file.
+    const affectedIds = new Set(affected.map((entry) => entry.id));
+    const secretRefs = await this.mutate((current) => {
+      const removed = current.sources.filter(
+        (entry) =>
+          affectedIds.has(entry.id) ||
+          (modelPath !== undefined &&
+            entry.local?.modelPath !== undefined &&
+            sameFilePath(entry.local.modelPath, modelPath)),
+      );
+      const removedIds = new Set(removed.map((entry) => entry.id));
+      let routing = current.routing;
+      for (const id of removedIds) routing = withoutSourceRouting(routing, id);
+      return {
+        config: {
+          ...current,
+          sources: current.sources.filter((entry) => !removedIds.has(entry.id)),
+          routing,
+        },
+        result: removed
+          .map((entry) => entry.secretRef)
+          .filter((ref): ref is string => ref !== undefined),
+      };
+    });
+    for (const ref of secretRefs) await this.secrets.delete(ref).catch(() => undefined);
     return status;
   }
 

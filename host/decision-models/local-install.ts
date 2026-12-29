@@ -409,18 +409,25 @@ export function createLocalInstaller(options: LocalInstallerOptions) {
       return { state: "stopped", sourceId };
     },
 
-    /** True only when `source` points inside `root` at a folder carrying a valid install record. */
+    /** True only when `source` names a file listed in a valid install record under `root`. */
     async isManagedInstall(source: DecisionSource): Promise<boolean> {
-      const folder = source.local ? dirname(source.local.modelPath) : undefined;
-      return Boolean(folder && isInside(options.root, folder) && (await readRecord(folder)));
+      return Boolean(await managedInstallRecord(options.root, source));
     },
 
-    /** Removes only a folder under `root` that holds an install record. User-chosen files are never deleted. */
+    /** Removes only recorded files and the install record under `root`, plus the folder if empty. */
     async uninstall(source: DecisionSource): Promise<LocalStatus> {
       await runtime.stop(source.id);
-      const folder = source.local ? dirname(source.local.modelPath) : undefined;
-      if (folder && isInside(options.root, folder) && (await readRecord(folder)))
-        await rm(folder, { recursive: true, force: true });
+      const managed = await managedInstallRecord(options.root, source);
+      if (managed) {
+        for (const file of managed.record.files) {
+          if (!isSafeRecordFileName(file.fileName)) continue;
+          const target = join(managed.folder, file.fileName);
+          if (isInside(managed.folder, target)) await rm(target, { force: true });
+        }
+        await rm(join(managed.folder, RECORD_NAME), { force: true });
+        // Only remove the folder when no user-placed files remain inside it.
+        await rmdir(managed.folder).catch(() => undefined);
+      }
       return { state: "not_installed", sourceId: source.id };
     },
 
@@ -560,6 +567,40 @@ async function promoteInstall(input: {
   }
 }
 
+async function managedInstallRecord(
+  root: string,
+  source: DecisionSource,
+): Promise<{ folder: string; record: InstallRecord } | undefined> {
+  const modelPath = source.local?.modelPath;
+  if (!modelPath) return undefined;
+  const folder = dirname(modelPath);
+  if (!isInside(root, folder)) return undefined;
+  const record = await readRecord(folder);
+  if (!record) return undefined;
+  const ownsModel = record.files.some(
+    (entry) =>
+      isSafeRecordFileName(entry.fileName) && sameFilePath(join(folder, entry.fileName), modelPath),
+  );
+  return ownsModel ? { folder, record } : undefined;
+}
+
+function isSafeRecordFileName(name: string): boolean {
+  return (
+    name.length > 0 &&
+    name !== "." &&
+    name !== ".." &&
+    !name.includes("/") &&
+    !name.includes("\\") &&
+    basename(name) === name
+  );
+}
+
+function sameFilePath(a: string, b: string): boolean {
+  const left = resolve(a);
+  const right = resolve(b);
+  return process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
 async function readRecord(folder: string): Promise<InstallRecord | undefined> {
   const text = await readFile(join(folder, RECORD_NAME), "utf8").catch(() => undefined);
   if (!text || text.length > 256 * 1024) return undefined;
@@ -571,6 +612,7 @@ async function readRecord(folder: string): Promise<InstallRecord | undefined> {
         !!entry &&
         typeof entry === "object" &&
         typeof (entry as { fileName?: unknown }).fileName === "string" &&
+        isSafeRecordFileName((entry as { fileName: string }).fileName) &&
         /^[a-f0-9]{64}$/.test(String((entry as { sha256?: unknown }).sha256)),
     );
     return { files };
