@@ -22309,6 +22309,7 @@
                 "createdAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                 "from": { "type": "string" },
                 "id": { "type": "string" },
+                "previewTruncated": { "type": "boolean" },
                 "resolvedAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                 "routingWait": {
                   "additionalProperties": false,
@@ -22336,7 +22337,8 @@
                   "type": "object"
                 },
                 "taskId": { "type": "string" },
-                "text": { "type": "string" }
+                "text": { "type": "string" },
+                "truncated": { "type": "boolean" }
               },
               "required": ["id", "from", "text", "createdAt"],
               "type": "object"
@@ -23022,6 +23024,7 @@
                 "createdAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                 "from": { "type": "string" },
                 "id": { "type": "string" },
+                "previewTruncated": { "type": "boolean" },
                 "resolvedAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                 "routingWait": {
                   "additionalProperties": false,
@@ -23049,7 +23052,8 @@
                   "type": "object"
                 },
                 "taskId": { "type": "string" },
-                "text": { "type": "string" }
+                "text": { "type": "string" },
+                "truncated": { "type": "boolean" }
               },
               "required": ["id", "from", "text", "createdAt"],
               "type": "object"
@@ -27950,6 +27954,7 @@
                       "createdAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                       "from": { "type": "string" },
                       "id": { "type": "string" },
+                      "previewTruncated": { "type": "boolean" },
                       "resolvedAt": {
                         "maximum": 9007199254740991,
                         "minimum": 0,
@@ -27985,7 +27990,8 @@
                         "type": "object"
                       },
                       "taskId": { "type": "string" },
-                      "text": { "type": "string" }
+                      "text": { "type": "string" },
+                      "truncated": { "type": "boolean" }
                     },
                     "required": ["id", "from", "text", "createdAt"],
                     "type": "object"
@@ -30846,6 +30852,7 @@
                 "createdAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                 "from": { "type": "string" },
                 "id": { "type": "string" },
+                "previewTruncated": { "type": "boolean" },
                 "resolvedAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                 "routingWait": {
                   "additionalProperties": false,
@@ -30873,7 +30880,8 @@
                   "type": "object"
                 },
                 "taskId": { "type": "string" },
-                "text": { "type": "string" }
+                "text": { "type": "string" },
+                "truncated": { "type": "boolean" }
               },
               "required": ["id", "from", "text", "createdAt"],
               "type": "object"
@@ -30957,6 +30965,7 @@
           "createdAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
           "from": { "type": "string" },
           "id": { "type": "string" },
+          "previewTruncated": { "type": "boolean" },
           "resolvedAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
           "routingWait": {
             "additionalProperties": false,
@@ -30984,7 +30993,8 @@
             "type": "object"
           },
           "taskId": { "type": "string" },
-          "text": { "type": "string" }
+          "text": { "type": "string" },
+          "truncated": { "type": "boolean" }
         },
         "required": ["id", "from", "text", "createdAt"],
         "type": "object"
@@ -31018,6 +31028,7 @@
           "createdAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
           "from": { "type": "string" },
           "id": { "type": "string" },
+          "previewTruncated": { "type": "boolean" },
           "resolvedAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
           "routingWait": {
             "additionalProperties": false,
@@ -31045,7 +31056,8 @@
             "type": "object"
           },
           "taskId": { "type": "string" },
-          "text": { "type": "string" }
+          "text": { "type": "string" },
+          "truncated": { "type": "boolean" }
         },
         "required": ["id", "from", "text", "createdAt"],
         "type": "object"
@@ -32419,6 +32431,7 @@
                 "createdAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                 "from": { "type": "string" },
                 "id": { "type": "string" },
+                "previewTruncated": { "type": "boolean" },
                 "resolvedAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                 "routingWait": {
                   "additionalProperties": false,
@@ -32446,7 +32459,8 @@
                   "type": "object"
                 },
                 "taskId": { "type": "string" },
-                "text": { "type": "string" }
+                "text": { "type": "string" },
+                "truncated": { "type": "boolean" }
               },
               "required": ["id", "from", "text", "createdAt"],
               "type": "object"
@@ -35389,6 +35403,7 @@
                 "createdAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                 "from": { "type": "string" },
                 "id": { "type": "string" },
+                "previewTruncated": { "type": "boolean" },
                 "resolvedAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                 "routingWait": {
                   "additionalProperties": false,
@@ -35416,7 +35431,8 @@
                   "type": "object"
                 },
                 "taskId": { "type": "string" },
-                "text": { "type": "string" }
+                "text": { "type": "string" },
+                "truncated": { "type": "boolean" }
               },
               "required": ["id", "from", "text", "createdAt"],
               "type": "object"
@@ -36778,6 +36794,7 @@
                 "createdAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                 "from": { "type": "string" },
                 "id": { "type": "string" },
+                "previewTruncated": { "type": "boolean" },
                 "resolvedAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                 "routingWait": {
                   "additionalProperties": false,
@@ -36805,7 +36822,8 @@
                   "type": "object"
                 },
                 "taskId": { "type": "string" },
-                "text": { "type": "string" }
+                "text": { "type": "string" },
+                "truncated": { "type": "boolean" }
               },
               "required": ["id", "from", "text", "createdAt"],
               "type": "object"
@@ -137116,5 +137134,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "a009698c560f0eb28e843920a3ebc88282ec398bd6fbd445b8412550ad146540"
+  "schemaHash": "0ae2e2dccfa3f62f9fdd51d99b09e193ebd073c7b505fad420f2bda82fe5c801"
 }

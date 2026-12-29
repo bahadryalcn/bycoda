@@ -92,8 +92,9 @@ export type CrewDefinition = {
   updatedAt: number;
 };
 /**
- * `crews.list` clips each message to this many characters (host/crews/crews.ts) and omits
- * `launch`. A message at the limit may be incomplete; the run view must say so.
+ * `crews.list` clips each message preview to at most this many UTF-16 code units at a grapheme
+ * boundary (host/crews/crews.ts), setting `previewTruncated: true` on actual loss, and omits
+ * `launch`. `crews.get` returns the full stored message text.
  */
 export const CREW_LIST_MESSAGE_LIMIT = 1000;
 export type CrewMessage = {
@@ -103,6 +104,10 @@ export type CrewMessage = {
   taskId?: string;
   createdAt: number;
   resolvedAt?: number;
+  /** True when the stored message itself was shortened at its storage cap. */
+  truncated?: boolean;
+  /** True when a list view clipped this message to a preview; `crews.get` returns full stored text. */
+  previewTruncated?: boolean;
   routingWait?: {
     memberId: string;
     required: CrewCapability[];

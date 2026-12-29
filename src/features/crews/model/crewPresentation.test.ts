@@ -199,9 +199,12 @@ describe("request completeness (CR-W01)", () => {
     expect(crewRequestInfo({ launch: undefined, title: "  " })).toEqual({ kind: "unavailable" });
   });
 
-  it("flags only messages that reach the list clip limit", () => {
+  it("flags only messages that reach the list clip limit or carry explicit truncation flags", () => {
     expect(crewMessageMayBeClipped("x".repeat(CREW_LIST_MESSAGE_LIMIT - 1))).toBe(false);
     expect(crewMessageMayBeClipped("x".repeat(CREW_LIST_MESSAGE_LIMIT))).toBe(true);
+    expect(crewMessageMayBeClipped({ text: "x".repeat(CREW_LIST_MESSAGE_LIMIT) })).toBe(false);
+    expect(crewMessageMayBeClipped({ text: "short", previewTruncated: true })).toBe(true);
+    expect(crewMessageMayBeClipped({ text: "stored cap", truncated: true })).toBe(true);
   });
 });
 

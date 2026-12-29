@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Text } from "../../../shared/ui/Text";
 import { taskStopText } from "../../../shared/model/taskStopSummary";
 import { Heading } from "../../../shared/ui/Heading";
@@ -8,15 +9,19 @@ import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { Pause, Play, Square, Trash2 } from "../../../shared/ui/icons";
 import type { HostModelCatalog } from "../../connections/model/protocol";
-import type { CrewDefinition } from "../model/crew";
+import { presentRemoteError } from "../../connections/public/remoteFailure";
+import type { CrewDefinition, CrewMessage } from "../model/crew";
 import type { CrewRunView } from "../model/crewClient";
 import type { CrewActionError } from "../model/crewActionError";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
+import { InlineError } from "../../../shared/ui/InlineError";
 import {
   crewActivityKnown,
   crewAssignmentWaitText,
   crewCanStop,
   crewHasRunningWork,
+  crewMessageIsPreviewClipped,
+  crewMessageWasStoredTruncated,
   crewOpenOwnerRequests,
   crewOpenRoutingWaits,
   crewProgressLabel,
@@ -71,9 +76,30 @@ export function CrewWorkDetail({
 }) {
   useLocale();
   const { confirm, dialog } = useConfirm();
+  const [fullMessages, setFullMessages] = useState<{
+    runId: string;
+    messages: CrewMessage[];
+  } | null>(null);
+  const [expandingMessageId, setExpandingMessageId] = useState<string | null>(null);
+  const [expandError, setExpandError] = useState<string | null>(null);
   const title = crewRunTitle(run);
   const requests = crewOpenOwnerRequests(run);
   const routingWaits = run.status === "finished" ? [] : crewOpenRoutingWaits(run);
+  const expandPreviewMessage = async (messageId: string) => {
+    if (!ownerTools || expandingMessageId) return;
+    setExpandingMessageId(messageId);
+    setExpandError(null);
+    try {
+      const full = await ownerTools.call<CrewRunView>("crews.get", { runId: run.id });
+      if (Array.isArray(full?.messages)) {
+        setFullMessages({ runId: run.id, messages: full.messages });
+      }
+    } catch (reason) {
+      setExpandError(presentRemoteError(reason, { explicit: true }));
+    } finally {
+      setExpandingMessageId(null);
+    }
+  };
   const blocked = run.tasks.filter((task) => task.status === "blocked");
   const awaiting =
     run.status === "finished" ? [] : run.tasks.filter((task) => task.status === "review");
@@ -171,13 +197,59 @@ export function CrewWorkDetail({
       {/* What needs the owner comes first: decisions, acceptance and blockers lead the actions. */}
       {requests.length || routingWaits.length || blocked.length || awaiting.length ? (
         <div className="mt-3 flex flex-col gap-2">
-          {requests.map((message) => (
-            <Alert key={message.id} tone="warning" action={openCoordinator(`answer:${message.id}`)}>
-              <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                {t("Needs decision: {p0}", { p0: message.text })}
-              </p>
-            </Alert>
-          ))}
+          {requests.map((message) => {
+            const loaded =
+              fullMessages?.runId === run.id
+                ? fullMessages.messages.find((entry) => entry.id === message.id)
+                : undefined;
+            const displayed = loaded ?? message;
+            const previewClipped = crewMessageIsPreviewClipped(displayed);
+            const storedTruncated = crewMessageWasStoredTruncated(displayed);
+            return (
+              <Alert
+                key={message.id}
+                tone="warning"
+                action={openCoordinator(`answer:${message.id}`)}
+              >
+                <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                  {t("Needs decision: {p0}", { p0: displayed.text })}
+                </p>
+                {previewClipped ? (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <Text size="caption" tone="secondary">
+                      {t("Showing a preview.")}
+                    </Text>
+                    {ownerTools ? (
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        disabled={!!expandingMessageId && expandingMessageId !== message.id}
+                        disabledReason={
+                          expandingMessageId && expandingMessageId !== message.id
+                            ? t("Loading…")
+                            : undefined
+                        }
+                        loading={expandingMessageId === message.id}
+                        onClick={() => void expandPreviewMessage(message.id)}
+                      >
+                        {t("Show full message")}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : storedTruncated ? (
+                  <Text as="p" size="caption" tone="secondary" className="mt-1">
+                    {t("Long message was shortened when saved.")}
+                  </Text>
+                ) : null}
+                {expandError && previewClipped ? (
+                  <div className="mt-1">
+                    <InlineError details={expandError} />
+                  </div>
+                ) : null}
+              </Alert>
+            );
+          })}
           {routingWaits.map((message) => (
             <Alert key={message.id} tone="info">
               <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">

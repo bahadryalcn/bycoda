@@ -235,9 +235,24 @@ export function crewRequestInfo(run: Pick<CrewRunView, "launch" | "title">): Cre
   return title ? { kind: "first-line", text: title } : { kind: "unavailable" };
 }
 
-/** `crews.list` clips message text, so a message at the limit may be incomplete. */
-export function crewMessageMayBeClipped(text: string): boolean {
-  return text.length >= CREW_LIST_MESSAGE_LIMIT;
+/** Whether a list preview clipped this message; `crews.get` can load the full stored text. */
+export function crewMessageIsPreviewClipped(
+  message: Pick<CrewMessage, "previewTruncated">,
+): boolean {
+  return message.previewTruncated === true;
+}
+
+/** Whether the stored message itself was shortened at its storage cap and cannot be expanded further. */
+export function crewMessageWasStoredTruncated(message: Pick<CrewMessage, "truncated">): boolean {
+  return message.truncated === true;
+}
+
+/** Whether a message is incomplete; prefer explicit truncation flags on `CrewMessage` over a length heuristic. */
+export function crewMessageMayBeClipped(
+  message: string | Pick<CrewMessage, "text" | "previewTruncated" | "truncated">,
+): boolean {
+  if (typeof message === "string") return message.length >= CREW_LIST_MESSAGE_LIMIT;
+  return Boolean(message.previewTruncated || message.truncated);
 }
 
 /** Member of this run's immutable team snapshot (`run.definition`), not the saved crew. */

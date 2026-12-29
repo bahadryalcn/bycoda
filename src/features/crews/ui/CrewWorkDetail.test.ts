@@ -188,3 +188,44 @@ it("shows assignment model waits without raw RPC wording and keeps Answer only f
   expect(container.textContent).toContain("Developer: waiting for an eligible model.");
   expect(container.textContent).not.toContain("crews.assign");
 });
+
+it("shows a preview notice for clipped messages and expands full stored text via crews.get", async () => {
+  const fullText = `${"Long detail ".repeat(100)}FINAL_SENTENCE`;
+  const call = vi.fn().mockResolvedValue({
+    ...run("active"),
+    messages: [{ id: "m-long", from: "lead-session", text: fullText, createdAt: 1000 }],
+  });
+  await render(
+    {
+      ...run("active"),
+      messages: [
+        {
+          id: "m-exact",
+          from: "lead-session",
+          text: "x".repeat(1000),
+          createdAt: 900,
+        },
+        {
+          id: "m-long",
+          from: "lead-session",
+          text: fullText.slice(0, 1000),
+          createdAt: 1000,
+          previewTruncated: true,
+        },
+      ],
+    },
+    call,
+  );
+  // Only the flagged preview gets the notice and expansion button; exact fit does not.
+  const expandButtons = [...container.querySelectorAll("button")].filter(
+    (item) => item.textContent?.trim() === "Show full message",
+  );
+  expect(expandButtons).toHaveLength(1);
+  expect(container.textContent).toContain("Showing a preview.");
+  expect(container.textContent).not.toContain("FINAL_SENTENCE");
+
+  await act(async () => expandButtons[0]!.click());
+  expect(call).toHaveBeenCalledWith("crews.get", { runId: "run" });
+  expect(container.textContent).toContain("FINAL_SENTENCE");
+  expect(container.textContent).not.toContain("Showing a preview.");
+});

@@ -70,11 +70,13 @@ import {
   callConversationCrewRead,
   CONVERSATION_CREW_READ_TOOLS,
 } from "../conversation/conversation-crew-tools";
+import { graphemes } from "@bycoda/core/text";
 import {
   parseCrewDefinition,
   parseCrewAgent,
   parseCrewScopes,
   CREW_CAPABILITIES,
+  CREW_LIST_MESSAGE_LIMIT,
   crewWorkTitle,
   type CrewRun,
   type CrewDefinition,
@@ -98,6 +100,19 @@ const message = (value: unknown, max = 12000): string => {
     throw new Error("Provide bounded crew text");
   return value.trim();
 };
+const OWNER_DIRECTIVE_LIMIT = 10000;
+function clipGraphemesWithinUnits(
+  text: string,
+  maxUnits: number,
+): { text: string; truncated: boolean } {
+  if (text.length <= maxUnits) return { text, truncated: false };
+  let out = "";
+  for (const cluster of graphemes(text)) {
+    if (out.length + cluster.length > maxUnits) return { text: out, truncated: true };
+    out += cluster;
+  }
+  return { text: out, truncated: false };
+}
 /** The native-session port omits the transcript, so only a Host-read lead can show an owner Stop. */
 const hasTranscript = (session: object): session is Parameters<typeof isStoppedConversation>[1] =>
   Array.isArray((session as { blocks?: unknown }).blocks);
@@ -420,6 +435,48 @@ export class HostCrews {
       return true;
     });
   }
+  private async projectRun(
+    stored: CrewRun,
+    projectId: string,
+    options: { managedOnly?: boolean; clipMessages?: boolean } = {},
+  ) {
+    const managedOnly = options.managedOnly === true;
+    const clipMessages = options.clipMessages === true;
+    const status =
+      !managedOnly && stored.coordinatorSessionId
+        ? await this.coordinatorStatus(stored.coordinatorSessionId, projectId)
+        : undefined;
+    const run = managedOnly ? stored : await this.reconcileCoordinator(stored, status);
+    const { attachments: _attachments, ...visible } = run;
+    return {
+      ...visible,
+      coordinatorStatus: status,
+      title: run.title ?? crewWorkTitle(run.launch?.prompt),
+      launch: undefined,
+      pendingDelivery: undefined,
+      definition: {
+        ...run.definition,
+        agents: run.definition.agents.map((a) => ({ ...a, instructions: "" })),
+      },
+      messages: managedOnly
+        ? []
+        : run.messages.map((m) => {
+            if (!clipMessages) {
+              const { previewTruncated: _previewTruncated, ...full } = m;
+              return full;
+            }
+            const clipped = clipGraphemesWithinUnits(m.text, CREW_LIST_MESSAGE_LIMIT);
+            const { previewTruncated: _previewTruncated, ...rest } = m;
+            return {
+              ...rest,
+              text: clipped.text,
+              ...(clipped.truncated ? { previewTruncated: true as const } : {}),
+            };
+          }),
+      // Indexed per-run read: scanning the whole project once per run stalled the DB queue.
+      tasks: (await this.tasks.listCrewRun(run.id, projectId, !managedOnly)).map(redactCrewTask),
+    };
+  }
   async list(projectId: string, history?: { cursor?: string; limit: number }, managedOnly = false) {
     await this.store.project(projectId);
     const state = managedOnly
@@ -431,32 +488,7 @@ export class HostCrews {
       definitions: state.definitions.filter((d) => !d.projectId || d.projectId === projectId),
       runs: await mapAsync(
         state.runs.filter((r) => r.projectId === projectId),
-        async (stored) => {
-          const status =
-            !managedOnly && stored.coordinatorSessionId
-              ? await this.coordinatorStatus(stored.coordinatorSessionId, projectId)
-              : undefined;
-          const run = managedOnly ? stored : await this.reconcileCoordinator(stored, status);
-          const { attachments: _attachments, ...visible } = run;
-          return {
-            ...visible,
-            coordinatorStatus: status,
-            title: run.title ?? crewWorkTitle(run.launch?.prompt),
-            launch: undefined,
-            pendingDelivery: undefined,
-            definition: {
-              ...run.definition,
-              agents: run.definition.agents.map((a) => ({ ...a, instructions: "" })),
-            },
-            messages: managedOnly
-              ? []
-              : run.messages.map((m) => ({ ...m, text: m.text.slice(0, 1000) })),
-            // Indexed per-run read: scanning the whole project once per run stalled the DB queue.
-            tasks: (await this.tasks.listCrewRun(run.id, projectId, !managedOnly)).map(
-              redactCrewTask,
-            ),
-          };
-        },
+        (stored) => this.projectRun(stored, projectId, { managedOnly, clipMessages: !managedOnly }),
       ),
     };
   }
@@ -524,10 +556,11 @@ export class HostCrews {
     } else if (Object.hasOwn(CONVERSATION_CREW_READ_TOOLS, action)) {
       value = callConversationCrewRead(action, input, await this.listForAssistantThread(projectId));
     } else if (action === "crews.get") {
-      value = (await this.listForAssistantThread(projectId)).runs.find(
-        (run) => run.id === input.runId,
+      const stored = snapshot.runs.find(
+        (run) => run.id === input.runId && run.projectId === projectId,
       );
-      if (!value) throw new Error("Crew work is not available to this project.");
+      if (!stored) throw new Error("Crew work is not available to this project.");
+      value = await this.projectRun(stored, projectId, { clipMessages: false });
     } else if (action === "crews.inspect") {
       value = await this.call(action, input, projectId);
     } else throw new Error("Unknown Crew read.");
@@ -1523,11 +1556,13 @@ export class HostCrews {
     if (action === "crews.assign") return await this.assign(projectId, input, principal);
     const run = await this.run(String(input.runId), projectId);
     if (principal) await this.member(run, principal);
-    if (action === "crews.get")
+    if (action === "crews.get") {
+      const projected = await this.projectRun(run, projectId, { clipMessages: false });
+      const runTasks = await this.tasks.listCrewRun(run.id, projectId);
       return {
-        ...(await this.list(projectId)).runs.find((r) => r.id === run.id),
+        ...projected,
         pendingInputs: await flatMapAsync(
-          (await this.tasks.list(projectId)).filter((t) => t.crewRunId === run.id),
+          runTasks,
           async (t) =>
             await flatMapAsync([t.sessionId, t.reviewer?.sessionId], async (id) => {
               if (!id) return [];
@@ -1540,7 +1575,7 @@ export class HostCrews {
                     sessionId: id,
                     targetRunId: session.runId,
                     approval: b.approval,
-                    text: b.text.slice(0, 2000),
+                    text: clipGraphemesWithinUnits(b.text, 2000).text,
                   })),
                 ...(session.session.pendingQuestion
                   ? [
@@ -1556,6 +1591,7 @@ export class HostCrews {
             }),
         ),
       };
+    }
     if (action === "crews.request") {
       return this.store.db.scope(async () => {
         const run = await this.run(String(input.runId), projectId);
@@ -1815,13 +1851,12 @@ export class HostCrews {
     for (const runId of await crewMemberRunIds(this.store, String(input.sessionId))) {
       const run = await readCrewRun(this.store, runId);
       if (!run || run.status === "finished") continue;
-      const task = (await this.tasks.list(run.projectId)).find(
-        (t) =>
-          t.crewRunId === run.id &&
-          (t.sessionId === input.sessionId || t.reviewer?.sessionId === input.sessionId),
+      const task = (await this.tasks.listCrewRun(run.id, run.projectId)).find(
+        (t) => t.sessionId === input.sessionId || t.reviewer?.sessionId === input.sessionId,
       );
       if (!task) continue;
       const id = `owner:${String(input.commandId)}`;
+      const clipped = clipGraphemesWithinUnits(text, OWNER_DIRECTIVE_LIMIT);
       await this.store.db.scope(async () => {
         const current = await this.run(run.id, run.projectId);
         if (current.status === "finished" || current.messages.some((m) => m.id === id)) return;
@@ -1829,8 +1864,9 @@ export class HostCrews {
           id,
           from: "owner",
           taskId: task.id,
-          text: `Owner message in member session ${String(input.sessionId)}: ${text.slice(0, 10000)}`,
+          text: `Owner message in member session ${String(input.sessionId)}: ${clipped.text}`,
           createdAt: this.now(),
+          ...(clipped.truncated ? { truncated: true as const } : {}),
         });
         await this.update(current);
       });
