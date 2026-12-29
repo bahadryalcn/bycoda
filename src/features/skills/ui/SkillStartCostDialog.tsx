@@ -140,6 +140,11 @@ function SkillStartCostMeasurement({
         </DescriptionItem>
         <DescriptionItem term={t("Startup visibility")}>{certainty}</DescriptionItem>
       </DescriptionList>
+      {provider === "grok" || provider === "antigravity" ? (
+        <Text size="caption" tone="muted">
+          {t("Personal-folder visibility assumes the default account.")}
+        </Text>
+      ) : null}
       {cost.truncated ? (
         <InlineMessage tone="warning">
           {t("Partial estimate. Some skill metadata was omitted.")}

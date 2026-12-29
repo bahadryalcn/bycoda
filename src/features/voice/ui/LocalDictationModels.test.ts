@@ -54,18 +54,18 @@ it("lists owned models and prevents duplicate actions while starting a job", asy
   }
 });
 
-it("translates known Host job and action errors into Turkish", async () => {
+it("translates known Host job and action errors into Turkish before opening Details", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   await setLanguagePreference("tr");
   api.list.mockResolvedValue([
     { id: "small", label: "Whisper small", path: "owned/small", installed: false },
   ]);
-  api.status.mockResolvedValue({ state: "error", detail: "Downloaded model is incomplete." });
-  api.start.mockRejectedValue(new Error("Disconnect voice before managing models."));
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  try {
+  const renderWithStatus = async (detail: string) => {
+    api.status.mockResolvedValue({ state: "error", detail });
+    await act(async () => root.render(null));
     await act(async () =>
       root.render(
         createElement(LocalDictationModels, {
@@ -74,7 +74,49 @@ it("translates known Host job and action errors into Turkish", async () => {
         }),
       ),
     );
-    expect(container.textContent).toContain("İndirilen model eksik.");
+  };
+  try {
+    const cases: [string, string][] = [
+      [
+        "Not enough disk space for the model download. Free space and try again.",
+        "Model indirmesi için yeterli disk alanı yok. Yer açıp tekrar deneyin.",
+      ],
+      [
+        "The download stalled: no data arrived for several minutes. Check the connection and try again.",
+        "İndirme durakladı: birkaç dakikadır veri gelmedi. Bağlantıyı kontrol edip tekrar deneyin.",
+      ],
+      [
+        "Installing GGUF dictation models requires npm on this computer.",
+        "GGUF dikte modellerini yüklemek için bu bilgisayarda npm gerekir.",
+      ],
+      [
+        "A downloaded model file failed verification. Delete the partial model and download it again.",
+        "İndirilen bir model dosyası doğrulamadan geçemedi. Kısmi modeli silip tekrar indirin.",
+      ],
+      [
+        "A downloaded model file failed verification. Try downloading it again.",
+        "İndirilen bir model dosyası doğrulamadan geçemedi. Tekrar indirmeyi deneyin.",
+      ],
+      [
+        "Downloaded model is incomplete. Download it again to repair it.",
+        "İndirilen model eksik. Onarmak için tekrar indirin.",
+      ],
+      // Retain old wording for older Hosts.
+      ["Downloaded model is incomplete.", "İndirilen model eksik."],
+    ];
+    for (const [english, turkish] of cases) {
+      await renderWithStatus(english);
+      expect(container.textContent).toContain(turkish);
+      expect(container.textContent).not.toContain(english);
+    }
+
+    // Dynamic/unknown Host detail stays behind Details with the generic Turkish headline.
+    await renderWithStatus("Could not download the model (HTTP 503).");
+    expect(container.textContent).toContain(t("Model action failed."));
+    expect(container.textContent).not.toContain("HTTP 503");
+
+    // Rejected start action also translates known sentences.
+    api.start.mockRejectedValue(new Error("Disconnect voice before managing models."));
     const download = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === t("Download"),
     )!;

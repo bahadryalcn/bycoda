@@ -199,7 +199,14 @@ export function SkillInspector({
               {off === null && !policyInMachines ? (
                 <Badge size="sm">{t("Policy unknown")}</Badge>
               ) : null}
-              {off === false ? <SkillReachDetails reach={reach} name={previewSkill.name} /> : null}
+              {off === false ? (
+                <SkillReachDetails
+                  reach={reach}
+                  name={previewSkill.name}
+                  scope={previewSkill.scope}
+                  source={previewSkill.source}
+                />
+              ) : null}
               {previewSkill.modelInvocable === false || previewSkill.userInvocable === false ? (
                 <Badge size="sm">
                   {previewSkill.modelInvocable === false

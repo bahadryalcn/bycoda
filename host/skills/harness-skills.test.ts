@@ -91,6 +91,48 @@ it("discovers project plugin skills inside nested workspaces and excludes siblin
   expect((await searchHarnessSkills(cwd, {}, home)).skills).toEqual([]);
 });
 
+it("searches and reads synced-only generation 2 Claude plugin skills with declared namespaces", async () => {
+  const { cwd, home } = fixture();
+  mkdirSync(join(cwd, ".git"), { recursive: true });
+  const bucket = join(home, ".claude/plugins/synced/user_org");
+  const dir = join(bucket, "design~g2");
+  mkdirSync(join(dir, ".claude-plugin"), { recursive: true });
+  mkdirSync(join(dir, "skills/brand"), { recursive: true });
+  writeFileSync(join(dir, ".claude-plugin/plugin.json"), JSON.stringify({ name: "studio" }));
+  writeFileSync(
+    join(dir, "skills/brand/SKILL.md"),
+    "---\nname: brand\ndescription: Brand rules\n---\nSynced brand body",
+  );
+  writeFileSync(
+    join(bucket, "manifest.json"),
+    JSON.stringify({ plugins: [{ name: "design", generation: 2 }] }),
+  );
+
+  const found = await searchHarnessSkills(cwd, { query: "brand" }, home);
+  expect(found.skills.map((entry) => entry.name)).toEqual(["studio:brand"]);
+  const read = await readHarnessSkill(cwd, { name: "studio:brand" }, home);
+  expect(read.text).toContain("Synced brand body");
+
+  // User false with project-local true keeps it searchable; project-local false hides it.
+  writeFileSync(
+    join(home, ".claude/settings.json"),
+    JSON.stringify({ enabledPlugins: { "studio@synced": false } }),
+  );
+  mkdirSync(join(cwd, ".claude"), { recursive: true });
+  writeFileSync(
+    join(cwd, ".claude/settings.local.json"),
+    JSON.stringify({ enabledPlugins: { "studio@synced": true } }),
+  );
+  expect(
+    (await searchHarnessSkills(cwd, { query: "brand" }, home)).skills.map((s) => s.name),
+  ).toEqual(["studio:brand"]);
+  writeFileSync(
+    join(cwd, ".claude/settings.local.json"),
+    JSON.stringify({ enabledPlugins: { "studio@synced": false } }),
+  );
+  expect((await searchHarnessSkills(cwd, { query: "brand" }, home)).skills).toEqual([]);
+});
+
 it("ranks by task coverage and exposes same-name alternatives for comparison", async () => {
   const { cwd, home, skill } = fixture();
   skill(
