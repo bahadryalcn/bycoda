@@ -58,9 +58,14 @@ export function projectActionShortcutError(
 function readStore(): Record<string, ProjectAction[]> {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-    return value && typeof value === "object" && !Array.isArray(value)
-      ? (value as Record<string, ProjectAction[]>)
-      : {};
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    const out: Record<string, ProjectAction[]> = {};
+    for (const [rawKey, actions] of Object.entries(value)) {
+      if (!Array.isArray(actions)) continue;
+      const key = pathKey(rawKey);
+      if (!(key in out) || rawKey === key) out[key] = actions as ProjectAction[];
+    }
+    return out;
   } catch {
     return {};
   }

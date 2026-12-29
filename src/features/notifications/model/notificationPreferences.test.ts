@@ -314,3 +314,21 @@ it("reports corrupt stored text as unavailable with the last known choices, not 
   expect(corrupt.preferences.private.disabled).toEqual(["issues"]);
   expect(notificationPreferencesViewSnapshot()).toBe(corrupt);
 });
+
+it("normalizes legacy extended Windows drive keys in local notification preferences", () => {
+  localStorage.setItem(
+    "bycoda.projectNotifications.v1",
+    JSON.stringify({
+      "local://?/g:/only-legacy": { disabled: ["issues"] },
+      "local://?/g:/both": { disabled: ["issues"] },
+      "local:g:/both": { disabled: ["reminders"] },
+      "local:g:/both-reversed": { disabled: ["reminders"] },
+      "local://?/g:/both-reversed": { disabled: ["issues"] },
+    }),
+  );
+  expect(loadNotificationPreferences()).toEqual({
+    "local:g:/only-legacy": { disabled: ["issues"] },
+    "local:g:/both": { disabled: ["reminders"] },
+    "local:g:/both-reversed": { disabled: ["reminders"] },
+  });
+});

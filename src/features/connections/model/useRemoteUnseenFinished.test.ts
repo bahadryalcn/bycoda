@@ -3,7 +3,12 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { resetHostClocksForTests } from "./hostClock";
-import { forgetViewed, noteViewed, resetHostReadStateForTests } from "./hostReadState";
+import {
+  finishedSince,
+  forgetViewed,
+  noteViewed,
+  resetHostReadStateForTests,
+} from "./hostReadState";
 import type { HostSessionSummary } from "./protocol";
 import type { RemoteRailSession } from "./remoteRailSessions";
 import { useRemoteUnseenFinished } from "./useRemoteUnseenFinished";
@@ -146,4 +151,23 @@ it("remembers what it saw end on a remote Host without the mark", async () => {
   expect(await show(old("idle"))).toEqual(["s"]);
   await act(async () => result.dismiss("s"));
   expect([...result.unseen]).toEqual([]);
+});
+
+it("normalizes legacy extended Windows drive keys in stored finished-since state", () => {
+  localStorage.setItem(
+    "bycoda.sessions.finishedSince.v1",
+    JSON.stringify({
+      "//?/g:/only-legacy": 100,
+      "//?/g:/both": 100,
+      "g:/both": 200,
+      "g:/both-reversed": 200,
+      "//?/g:/both-reversed": 100,
+      "remote://PC//?/g:/remote": 300,
+    }),
+  );
+  resetHostReadStateForTests();
+  expect(finishedSince("G:/only-legacy")).toBe(100);
+  expect(finishedSince("G:/both")).toBe(200);
+  expect(finishedSince("G:/both-reversed")).toBe(200);
+  expect(finishedSince("remote://PC/g:/remote")).toBe(300);
 });

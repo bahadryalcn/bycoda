@@ -37,7 +37,7 @@ function read(): Record<string, StoredProjectLocation> {
       return {};
     }
     const locations: Record<string, StoredProjectLocation> = {};
-    for (const [key, value] of Object.entries(parsed)) {
+    for (const [rawKey, value] of Object.entries(parsed)) {
       if (!value || typeof value !== "object") continue;
       const candidate = value as Partial<StoredProjectLocation>;
       if (
@@ -48,10 +48,13 @@ function read(): Record<string, StoredProjectLocation> {
       ) {
         continue;
       }
-      locations[key] = {
-        path: normalizeProjectPath(candidate.path),
-        identity: candidate.identity,
-      };
+      const key = pathKey(rawKey);
+      if (!(key in locations) || rawKey === key) {
+        locations[key] = {
+          path: normalizeProjectPath(candidate.path),
+          identity: candidate.identity,
+        };
+      }
     }
     return locations;
   } catch {
