@@ -1,4 +1,4 @@
-import { pathKey } from "../../../shared/lib/paths";
+import { normalizeLegacyExtendedPathKey, pathKey } from "../../../shared/lib/paths";
 import { REMOTE_PATH_PREFIX } from "../../../shared/lib/remotePaths";
 import { pruneDelegationAccounts } from "../../../shared/model/host-contracts/delegation";
 import {
@@ -472,10 +472,12 @@ function parse(raw: string | null): Stored {
     const value: unknown = JSON.parse(raw);
     if (!value || typeof value !== "object" || Array.isArray(value)) return {};
     const out: Stored = {};
-    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    for (const [rawKey, entry] of Object.entries(value as Record<string, unknown>)) {
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
       const clean = normalize(entry as ProjectProviderSettings);
-      if (!empty(clean)) out[key] = clean;
+      if (empty(clean)) continue;
+      const key = normalizeLegacyExtendedPathKey(rawKey);
+      if (!(key in out) || rawKey === key) out[key] = clean;
     }
     return out;
   } catch {

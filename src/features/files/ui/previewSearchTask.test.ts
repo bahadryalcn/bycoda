@@ -23,7 +23,9 @@ it("terminates cancelled work and ignores a late worker response", async () => {
   ControlledWorker.instance.onmessage?.({
     data: { matches: [{ run: 0, from: 0, to: 4 }], invalid: false, capped: false },
   });
-  expect(await task.result).toMatchObject({ matches: [], timedOut: true });
+  expect(await task.result).toMatchObject({ matches: [], cancelled: true });
+  expect((await task.result).timedOut).toBeUndefined();
+  expect((await task.result).failed).toBeUndefined();
   expect(ControlledWorker.instance.terminate).toHaveBeenCalledOnce();
 });
 
@@ -39,13 +41,34 @@ it("terminates a worker that never responds at the deadline", async () => {
   );
   const task = startPreviewSearch(["text"], ".*", options);
   await vi.advanceTimersByTimeAsync(PREVIEW_REGEX_DEADLINE_MS);
-  expect(await task.result).toMatchObject({ timedOut: true });
+  const result = await task.result;
+  expect(result).toMatchObject({ timedOut: true });
+  expect(result.failed).toBeUndefined();
   expect(terminate).toHaveBeenCalledOnce();
+});
+
+it("distinguishes worker runtime errors from regex timeouts", async () => {
+  class FailingWorker {
+    static instance: FailingWorker;
+    onerror?: () => void;
+    terminate = vi.fn();
+    postMessage = vi.fn();
+    constructor() {
+      FailingWorker.instance = this;
+    }
+  }
+  vi.stubGlobal("Worker", FailingWorker);
+  const task = startPreviewSearch(["text"], ".*", options);
+  FailingWorker.instance.onerror?.();
+  const result = await task.result;
+  expect(result).toMatchObject({ matches: [], failed: true });
+  expect(result.timedOut).toBeUndefined();
+  expect(FailingWorker.instance.terminate).toHaveBeenCalledOnce();
 });
 
 it("fails closed when workers are unavailable instead of evaluating on the UI thread", async () => {
   vi.stubGlobal("Worker", undefined);
-  expect(await startPreviewSearch(["a".repeat(30) + "!"], "(a+)+$", options).result).toMatchObject({
-    timedOut: true,
-  });
+  const result = await startPreviewSearch(["a".repeat(30) + "!"], "(a+)+$", options).result;
+  expect(result).toMatchObject({ matches: [], failed: true });
+  expect(result.timedOut).toBeUndefined();
 });

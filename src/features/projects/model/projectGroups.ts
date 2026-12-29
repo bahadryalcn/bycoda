@@ -1,7 +1,13 @@
 import type { LockSnapshot } from "../../group-lock/public/lockState";
 import { withRoomPrivacyMutation } from "../../group-lock/public/roomPrivacy";
 import { t, type t as translator } from "../../../shared/i18n";
-import { parentPath, pathKey, rebasePath, slash } from "../../../shared/lib/paths";
+import {
+  normalizeLegacyExtendedPathKey,
+  parentPath,
+  pathKey,
+  rebasePath,
+  slash,
+} from "../../../shared/lib/paths";
 import { moveIdByStep, orderByIds, type MoveStep } from "../../../shared/lib/reorder";
 import { normalizeProjectMascotName } from "./projectMascots";
 import { TAB_GROUP_COLORS, tabGroupColor } from "../../workspace/model/tabGroups";
@@ -395,7 +401,11 @@ export function normalizeProjectGroup(value: unknown): ProjectGroup | null {
     ...(Array.isArray(candidate.memberOrder)
       ? {
           memberOrder: [
-            ...new Set(candidate.memberOrder.filter((key) => typeof key === "string" && key)),
+            ...new Set(
+              candidate.memberOrder
+                .filter((key) => typeof key === "string" && key)
+                .map(normalizeLegacyExtendedPathKey),
+            ),
           ],
         }
       : {}),
@@ -407,12 +417,13 @@ function normalizeElsewhere(value: unknown): Pick<ProjectGroup, "elsewhere"> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const texts = (list: unknown) =>
     Array.isArray(list) ? list.filter((item): item is string => typeof item === "string") : [];
+  const pathKeys = (list: unknown) => [...new Set(texts(list).map(pathKey))];
   const known = Object.entries(value as Record<string, Partial<KnownElsewhere> | null>).map(
     ([machineId, entry]) => [
       machineId,
       {
-        roots: texts(entry?.roots),
-        members: texts(entry?.members),
+        roots: pathKeys(entry?.roots),
+        members: pathKeys(entry?.members),
         parents: texts(entry?.parents),
       },
     ],
@@ -483,12 +494,13 @@ export function loadProjectGroupAssignments(
     const parsed: unknown = JSON.parse(localStorage.getItem(ASSIGNMENTS_KEY) ?? "{}");
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     const groupIds = new Set(groups.map((group) => group.id));
-    return Object.fromEntries(
-      Object.entries(parsed).filter(
-        (entry): entry is [string, string] =>
-          Boolean(entry[0]) && typeof entry[1] === "string" && groupIds.has(entry[1]),
-      ),
-    );
+    const out: Record<string, string> = {};
+    for (const [rawKey, groupId] of Object.entries(parsed)) {
+      if (!rawKey || typeof groupId !== "string" || !groupIds.has(groupId)) continue;
+      const key = pathKey(rawKey);
+      if (!(key in out) || rawKey === key) out[key] = groupId;
+    }
+    return out;
   } catch {
     return {};
   }
@@ -590,17 +602,39 @@ function isRecordOf(value: unknown, type: "string" | "number"): boolean {
   );
 }
 
+function normalizeFilingRecord<T>(
+  record: Record<string, T>,
+  pick: (existing: T, incoming: T, rawKey: string, key: string) => T,
+): Record<string, T> {
+  const out: Record<string, T> = {};
+  for (const [rawKey, value] of Object.entries(record)) {
+    const key = pathKey(rawKey);
+    out[key] = key in out ? pick(out[key]!, value, rawKey, key) : value;
+  }
+  return out;
+}
+
 /** Null when the saved state cannot be read. Nothing saved yet is not an error. */
 function loadFilingState(): FilingState | null {
   try {
     const raw = localStorage.getItem(FILING_STATE_KEY);
     if (raw === null) return { automatic: {}, choices: {}, lastChoice: 0 };
     const state = JSON.parse(raw) as FilingState | null;
-    return isRecordOf(state?.automatic, "string") &&
-      isRecordOf(state?.choices, "number") &&
-      Number.isSafeInteger(state?.lastChoice)
-      ? state
-      : null;
+    if (
+      !isRecordOf(state?.automatic, "string") ||
+      !isRecordOf(state?.choices, "number") ||
+      !Number.isSafeInteger(state?.lastChoice)
+    )
+      return null;
+    return {
+      automatic: normalizeFilingRecord(state!.automatic, (existing, incoming, rawKey, key) =>
+        rawKey === key ? incoming : existing,
+      ),
+      choices: normalizeFilingRecord(state!.choices, (existing, incoming) =>
+        Math.max(existing, incoming),
+      ),
+      lastChoice: state!.lastChoice,
+    };
   } catch {
     return null;
   }

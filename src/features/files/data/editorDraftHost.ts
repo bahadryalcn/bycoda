@@ -226,9 +226,10 @@ export async function hostEditorDraftInvoke<T>(
       return { ...answer, record: metadata } as T;
     }
     case "native_editor_draft_inventory": {
-      const { after, limit } = args.request as {
+      const { after, limit, hidden } = args.request as {
         after: { ownerId: string; documentId: string } | null;
         limit: number;
+        hidden?: boolean;
       };
       const { drafts } = await localHostRequest<{
         drafts: Array<{
@@ -241,7 +242,7 @@ export async function hostEditorDraftInvoke<T>(
           bytes: number;
           updatedAt: number;
         }>;
-      }>("editorDrafts.inventory");
+      }>("editorDrafts.inventory", hidden ? { hidden: true } : undefined);
       const sorted = drafts
         .filter((draft) => !after || draft.documentId > after.documentId)
         .sort((a, b) => (a.documentId < b.documentId ? -1 : 1));
@@ -295,6 +296,18 @@ export async function hostEditorDraftInvoke<T>(
         true,
       );
       if (!hidden) throw new Error(CONFLICT);
+      return { version: 1 } as T;
+    }
+    case "native_editor_draft_remove_recovery": {
+      const { documentId, revision, payloadDigest } = args.source as Receipt;
+      const { cleared } = await localHostRequest<{ cleared: boolean }>(
+        "editorDrafts.clear",
+        { documentId, revision, payloadDigest },
+        true,
+      );
+      if (!cleared) throw new Error(CONFLICT);
+      written.delete(documentId);
+      saved.delete(documentId);
       return { version: 1 } as T;
     }
     default:

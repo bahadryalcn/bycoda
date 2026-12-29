@@ -19,7 +19,8 @@ import {
   movePath,
   renamePath,
 } from "../../../platform/tauri/fs";
-import { displayPath, parentPath, rebasePath } from "../../../shared/lib/paths";
+import { displayPath, isEqualOrInside, parentPath, rebasePath } from "../../../shared/lib/paths";
+import { errorText } from "../../../shared/lib/errors";
 import { t } from "../../../shared/i18n/technical";
 import { confirmInApp } from "../../../shared/model/appConfirm";
 import { requestGitFileInspect } from "../../source-control/public/GitFileInspector";
@@ -271,9 +272,12 @@ export function useFileTreeOperations({
   const removeEntries = async (paths: string[]) => {
     const targets = topLevelTreePaths(paths.filter((path) => path !== cwd));
     if (!targets.length) return;
+    const hiddenTargets = hiddenSelectedPaths.filter((hidden) =>
+      targets.some((target) => isEqualOrInside(hidden, target)),
+    );
     const label = basename(targets[0]);
-    const warning = hiddenSelectedPaths.length
-      ? `${t("Selection includes hidden items")}:\n${targets.join("\n")}\n\n`
+    const warning = hiddenTargets.length
+      ? `${t("Selection includes hidden items")}:\n${hiddenTargets.join("\n")}\n\n`
       : "";
     const multiple = targets.length > 1;
     const folder = !multiple && isDirAt(cwd, targets[0]);
@@ -297,9 +301,39 @@ export function useFileTreeOperations({
       tone: "danger",
     });
     if (!ok) return;
-    for (const path of targets) {
+    const labelOf = (target: string) =>
+      targets.filter((item) => basename(item) === basename(target)).length > 1
+        ? displayPath(target)
+        : basename(target);
+    const deleted: string[] = [];
+    for (let index = 0; index < targets.length; index++) {
+      const path = targets[index]!;
       const isDir = isDirAt(cwd, path);
-      await deletePath(path);
+      try {
+        await deletePath(path);
+      } catch (error) {
+        if (targets.length === 1) throw error;
+        const remaining = targets.slice(index + 1);
+        const parts = [
+          deleted.length
+            ? t("Deleted ({p0}): {p1}.", {
+                p0: deleted.length,
+                p1: deleted.map(labelOf).join(", "),
+              })
+            : t("Nothing was deleted."),
+          t("Failed to delete {p0}: {p1}.", { p0: labelOf(path), p1: errorText(error) }),
+          ...(remaining.length
+            ? [
+                t("Not attempted ({p0}): {p1}.", {
+                  p0: remaining.length,
+                  p1: remaining.map(labelOf).join(", "),
+                }),
+              ]
+            : []),
+        ];
+        throw new Error(parts.join(" "));
+      }
+      deleted.push(path);
       setSelectedPaths(
         (current) =>
           new Set([...current].filter((value) => value !== path && !value.startsWith(`${path}/`))),

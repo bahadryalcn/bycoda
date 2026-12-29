@@ -173,6 +173,19 @@ describe("forgetProject", () => {
     rememberProject("c:/users/ME/code/app");
     expect(loadRecents().map((item) => item.path)).toEqual(["c:/users/ME/code/app"]);
   });
+
+  it("deduplicates extended-prefix and plain Windows drive spellings in recents", async () => {
+    await rememberProject("\\\\?\\G:\\Projects\\App");
+    await rememberProject("G:/Projects/App");
+    expect(loadRecents().map((item) => item.path)).toEqual(["G:/Projects/App"]);
+
+    await rememberProject("remote://PC//?/G:/Projects/RemoteApp");
+    await rememberProject("remote://PC/G:/Projects/RemoteApp");
+    expect(loadRecents().map((item) => item.path)).toEqual([
+      "remote://PC/G:/Projects/RemoteApp",
+      "G:/Projects/App",
+    ]);
+  });
 });
 
 describe("replaceProjectPath", () => {

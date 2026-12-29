@@ -192,14 +192,15 @@ export class EditorDrafts {
     });
   }
 
-  async inventory(): Promise<EditorDraftsInventoryResult> {
+  async inventory(options?: { hidden?: boolean }): Promise<EditorDraftsInventoryResult> {
     await this.ready;
+    const hidden = options?.hidden ? 1 : 0;
     const rows = await this.query(() =>
       this.store.db
         .prepare(
-          "SELECT document_id, path, payload_json, revision, payload_digest, bytes, updated_at FROM editor_drafts WHERE hidden=0 ORDER BY updated_at DESC",
+          "SELECT document_id, path, payload_json, revision, payload_digest, bytes, updated_at FROM editor_drafts WHERE hidden=? ORDER BY updated_at DESC",
         )
-        .all(),
+        .all(hidden),
     );
     return {
       drafts: rows.map((row) => {

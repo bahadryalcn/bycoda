@@ -46,6 +46,28 @@ describe("note library", () => {
     );
   });
 
+  it("folds Turkish and circumflex letters consistently in local filter and match location", () => {
+    const notes = [
+      {
+        ...note("tr"),
+        title: "Işıklı İstanbul",
+        body: "Şehir rehberi",
+        preview: "Şehir rehberi",
+        tags: ["gezi"],
+      },
+    ];
+    for (const query of ["istanbul", "Istanbul", "İSTANBUL", "ışıklı", "IŞIKLI", "is", "ış"]) {
+      expect(
+        filterNoteLibrary(notes, { query, project: null, tag: null, sort: "updated" }).map(
+          (item) => item.id,
+        ),
+        query,
+      ).toEqual(["tr"]);
+      expect(noteLibraryMatchLocation(notes[0]!, query), query).toBe("title");
+    }
+    expect(noteLibraryMatchLocation(notes[0]!, "sehir")).toBe("preview");
+  });
+
   it("shows the timestamp used for created or content-updated sorting", () => {
     const original = { ...note("a"), createdAt: 10, updatedAt: 900, contentUpdatedAt: 20 };
     const newerContent = { ...note("b"), createdAt: 5, updatedAt: 500, contentUpdatedAt: 30 };

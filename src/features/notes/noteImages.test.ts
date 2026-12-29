@@ -11,6 +11,8 @@ import {
   saveNoteImagesFromPaths,
   saveNoteImagesFromFiles,
   noteImageApplicationErrors,
+  noteImageFailures,
+  formatNoteImageFailures,
 } from "./noteImages";
 import {
   resolveNoteImagePath,
@@ -285,6 +287,9 @@ describe("original image display continuation", () => {
     expect(noteImageApplicationErrors(images).map((error) => error.asset)).toEqual([
       { name: "exact-1.png", markdownPath: "/note-assets/original/1.png" },
     ]);
+    expect(noteImageFailures(images)).toEqual([
+      { name: "image.png", reason: "Image saved; display preparation failed: Image unavailable" },
+    ]);
     expect(peekNoteImagePath("/note-assets/original/1.png")).toBeNull();
     expect(peekNoteImagePath("/note-assets/original/2.png")).toBeTruthy();
     const data = await captureNotesInputs("target");
@@ -375,6 +380,13 @@ describe("original image display continuation", () => {
     ];
     const assets = await saveNoteImagesFromFiles("original", files);
     expect(assets).toEqual([{ name: "one.png", markdownPath: "/note-assets/original/one.png" }]);
+    expect(noteImageApplicationErrors(assets)).toEqual([]);
+    expect(noteImageFailures(assets)).toEqual([
+      { name: "two.png", reason: "Second image save refused" },
+    ]);
+    expect(formatNoteImageFailures(noteImageFailures(assets), assets.length)).toBe(
+      "Added 1 image, but could not add 1: two.png: Second image save refused",
+    );
     expect(insertNoteImagesMarkdown("exact original", 5, 5, assets).value).toContain(
       "![one.png](/note-assets/original/one.png)",
     );
@@ -384,6 +396,51 @@ describe("original image display continuation", () => {
     ]);
     expect(calls("notes.images.read")).toHaveLength(1);
     expect(calls("notes.upsert")).toHaveLength(0);
+  });
+  it("reports oversized skipped blobs and path read refusals alongside successful images without replaying saves", async () => {
+    hostImages();
+    const valid = new File([new Uint8Array([1, 2, 3])], "good.png", { type: "image/png" });
+    const huge = new File([new Uint8Array(1)], "huge.png", { type: "image/png" });
+    Object.defineProperty(huge, "size", { value: 25 * 1024 * 1024 });
+    const blobAssets = await saveNoteImagesFromFiles("original", [valid, huge]);
+    expect(blobAssets).toEqual([
+      { name: "exact image.png", markdownPath: "/note-assets/original/image.png" },
+    ]);
+    expect(noteImageApplicationErrors(blobAssets)).toEqual([]);
+    expect(noteImageFailures(blobAssets)).toEqual([
+      { name: "huge.png", reason: "Image is too large to add." },
+    ]);
+    expect(calls("notes.images.save")).toHaveLength(1);
+
+    request.mockClear();
+    invoke.mockImplementation(
+      async (command: string, args: { paths?: string[]; path?: string }) => {
+        if (command === "inspect_paths")
+          return (args.paths ?? []).map((path) => ({
+            path,
+            name: path.split("/").pop() ?? "image.png",
+            size: 7,
+            isDir: false,
+          }));
+        if (command === "read_file_base64") {
+          if (args.path === "C:/incoming/denied.png") throw new Error("Permission denied");
+          return "aW1hZ2U=";
+        }
+        throw new Error(command);
+      },
+    );
+    const pathAssets = await saveNoteImagesFromPaths("original", [
+      "C:/incoming/ok.png",
+      "C:/incoming/denied.png",
+    ]);
+    expect(pathAssets).toEqual([
+      { name: "exact image.png", markdownPath: "/note-assets/original/image.png" },
+    ]);
+    expect(noteImageApplicationErrors(pathAssets)).toEqual([]);
+    expect(noteImageFailures(pathAssets)).toEqual([
+      { name: "denied.png", reason: "Permission denied" },
+    ]);
+    expect(calls("notes.images.save")).toHaveLength(1);
   });
   it("preserves the original save rejection when no image was saved", async () => {
     const failed = new Error("Actual image save refused");

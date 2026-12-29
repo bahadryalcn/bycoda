@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
-import { pathKey } from "../../../shared/lib/paths";
+import { normalizeLegacyExtendedPathKey, pathKey } from "../../../shared/lib/paths";
 import { loadProjectGroupAssignments, projectGroupIdForPath } from "./projectGroups";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
 import {
@@ -30,9 +30,10 @@ function parseDirsMap(text: string | null): DirsMap | null {
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   const map: DirsMap = {};
-  for (const [key, dirs] of Object.entries(parsed)) {
+  for (const [rawKey, dirs] of Object.entries(parsed)) {
     if (!Array.isArray(dirs) || !dirs.every((dir) => typeof dir === "string")) return null;
-    map[key] = dirs.filter((dir) => !!dir);
+    const key = normalizeLegacyExtendedPathKey(rawKey);
+    if (!(key in map) || rawKey === key) map[key] = dirs.filter((dir) => !!dir);
   }
   return map;
 }
@@ -245,9 +246,12 @@ const BASE_REMOTE_KEY = "bycoda.projectBaseRemote";
 function loadBaseRemoteMap(): Record<string, true> {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(BASE_REMOTE_KEY) ?? "{}");
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, true>)
-      : {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, true> = {};
+    for (const [rawKey, value] of Object.entries(parsed)) {
+      if (value === true) out[normalizeLegacyExtendedPathKey(rawKey)] = true;
+    }
+    return out;
   } catch {
     return {};
   }
@@ -396,9 +400,19 @@ type ExtraWorktrees = Record<string, Record<string, string>>;
 function loadExtraWorktrees(): ExtraWorktrees {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(WORKTREES_KEY) ?? "{}");
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as ExtraWorktrees)
-      : {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: ExtraWorktrees = {};
+    for (const [sessionId, dirs] of Object.entries(parsed)) {
+      if (!dirs || typeof dirs !== "object" || Array.isArray(dirs)) continue;
+      const mapped: Record<string, string> = {};
+      for (const [rawKey, value] of Object.entries(dirs as Record<string, unknown>)) {
+        if (typeof value !== "string") continue;
+        const key = normalizeLegacyExtendedPathKey(rawKey);
+        if (!(key in mapped) || rawKey === key) mapped[key] = value;
+      }
+      out[sessionId] = mapped;
+    }
+    return out;
   } catch {
     return {};
   }

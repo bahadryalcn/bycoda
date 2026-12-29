@@ -46,7 +46,10 @@ export const EditorDraftsClearParamsSchema = z.strictObject({
   /** Clears only this exact draft: revisions start again after a save. */
   payloadDigest: DigestSchema,
 });
-export const EditorDraftsInventoryParamsSchema = z.strictObject({});
+export const EditorDraftsInventoryParamsSchema = z.strictObject({
+  /** When true, lists hidden recovery copies instead of visible ones. */
+  hidden: z.boolean().optional(),
+});
 export const EditorDraftsHideParamsSchema = z.strictObject({
   documentId: IdentifierSchema,
   revision: SafeCounterSchema,

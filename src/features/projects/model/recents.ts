@@ -708,7 +708,7 @@ export function looksLikeProject(path: string): boolean {
   // app's remote filesystem keys, but reject other URI schemes.
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(slash(path)) && !isRemoteProjectPath(path)) return false;
   const normalized = slash(path).replace(/\/+$/, "") || "/";
-  if (/^[A-Za-z]:$/.test(normalized) || normalized === "/") return false;
+  if (/^[A-Za-z]:$/.test(pathKey(normalized)) || normalized === "/") return false;
   // Home itself arrives expanded (`/Users/me`), so the `~` check above misses
   // it. Indexing it walks `~/Library`, which trips the OS consent prompt.
   if (prettyCwd(path) === "~") return false;

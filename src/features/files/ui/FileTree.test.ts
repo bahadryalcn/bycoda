@@ -69,6 +69,8 @@ vi.mock("@tauri-apps/api/core", () => ({
     }
     if (command === "reveal_path") return;
     if (command === "delete_path") {
+      const failure = failures.get(args.path);
+      if (failure) throw new Error(failure);
       directories.set(
         args.path.slice(0, args.path.lastIndexOf("/")),
         (directories.get(args.path.slice(0, args.path.lastIndexOf("/"))) ?? []).filter(
@@ -751,9 +753,40 @@ describe("FileTree excluded files", () => {
     vi.stubGlobal("confirm", confirm);
     await press(row("first.ts"), { key: "Delete" });
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining(`${cwd}/debug.log`));
+    expect(confirm).not.toHaveBeenCalledWith(expect.stringContaining(`${cwd}/first.ts`));
     expect(
       vi.mocked(invoke).mock.calls.filter(([command]) => command === "delete_path"),
     ).toHaveLength(0);
+  });
+
+  it("lists only hidden descendants under the hidden warning when deleting a folder with a hidden selected child", async () => {
+    directories.set(cwd, [
+      { name: "src", path: `${cwd}/src`, isDir: true, ignored: false },
+      file("first.ts"),
+    ]);
+    directories.set(`${cwd}/src`, [
+      { name: "secret.log", path: `${cwd}/src/secret.log`, isDir: false, ignored: true },
+    ]);
+    await refreshDir(cwd);
+    saveShowExcludedFiles(true);
+    await act(async () => render());
+    await act(async () => row("src").click());
+    expect(row("src/secret.log")).not.toBeNull();
+    await act(async () =>
+      row("src/secret.log").dispatchEvent(
+        new MouseEvent("click", { bubbles: true, ctrlKey: true }),
+      ),
+    );
+    act(() => saveShowExcludedFiles(false));
+    expect(row("src/secret.log")).toBeNull();
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    await press(row("src"), { key: "Delete" });
+    const message = String(confirm.mock.calls[0]?.[0] ?? "");
+    const hiddenSection = message.split("\n\n")[0] ?? "";
+    expect(hiddenSection).toContain("Selection includes hidden items:");
+    expect(hiddenSection).toContain(`${cwd}/src/secret.log`);
+    expect(hiddenSection.split("\n")).not.toContain(`${cwd}/src`);
   });
 
   it("distinguishes an excluded-only folder from an empty listing", async () => {
@@ -1274,6 +1307,31 @@ describe("FileTree multiple selection", () => {
     expect(row("a.ts")).toBeNull();
     expect(row("c.ts")).toBeNull();
     expect(row("b.ts")).not.toBeNull();
+  });
+  it("reports deleted, failed, and unattempted items when a multi-item delete stops on error", async () => {
+    await click("a.ts");
+    await click("b.ts", { ctrlKey: true });
+    await click("c.ts", { ctrlKey: true });
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => true),
+    );
+    failures.set(`${cwd}/b.ts`, "permission denied");
+    await press(row("c.ts"), { key: "Delete" });
+    const deletions = vi
+      .mocked(invoke)
+      .mock.calls.filter(([command]) => command === "delete_path")
+      .map(([, args]) => (args as { path: string }).path);
+    expect(deletions).toEqual([`${cwd}/a.ts`, `${cwd}/b.ts`]);
+    expect(props.onFileDeleted).toHaveBeenCalledTimes(1);
+    expect(props.onFileDeleted).toHaveBeenCalledWith(`${cwd}/a.ts`);
+    expect(row("a.ts")).toBeNull();
+    expect(row("b.ts")).not.toBeNull();
+    expect(row("c.ts")).not.toBeNull();
+    expect(selected()).toEqual(["b.ts", "c.ts"]);
+    expect(container.textContent).toContain("Deleted (1): a.ts.");
+    expect(container.textContent).toContain("Failed to delete b.ts: permission denied.");
+    expect(container.textContent).toContain("Not attempted (1): c.ts.");
   });
   it("records a completed deletion even if refreshing the folder fails", async () => {
     await click("a.ts");

@@ -46,7 +46,9 @@ prepared target. Recovery itself never writes the file or submits a chat turn.
 Use **Hide from list** to dismiss an individual recovery copy from both list
 views. The recovery record stays saved under the usual retention rules.
 Refreshing or restarting keeps that copy hidden. A newer revision can appear
-again.
+again. To inspect or permanently delete hidden copies and reclaim recovery
+storage, open **Hidden copies** in the File drafts view and confirm **Delete
+permanently** for the exact copy you want to remove.
 
 A changed or unreadable disk file keeps the explicit reload/overwrite choice.
 Background watcher reads cannot silently clear that decision. A pending or newer
