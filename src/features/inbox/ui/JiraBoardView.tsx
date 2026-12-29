@@ -107,7 +107,7 @@ export function JiraBoardView({
   const [notice, setNotice] = useState("");
   const [reload, setReload] = useState(0);
   const [permissionsRevision, setPermissionsRevision] = useState(0);
-  const [backlogUnavailable, setBacklogUnavailable] = useState(false);
+  const [backlogUnavailableBoardId, setBacklogUnavailableBoardId] = useState<number | null>(null);
   const [pick, setPick] = useState<TransitionPick | null>(null);
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [moveKey, setMoveKey] = useState<string | null>(null);
@@ -157,7 +157,7 @@ export function JiraBoardView({
       setNotice("");
       setPick(null);
       setMoveKey(null);
-      setBacklogUnavailable(false);
+      setBacklogUnavailableBoardId(null);
       setExpanded(null);
       scopeChanged.current?.();
       issuesLoaded.current?.([]);
@@ -289,7 +289,7 @@ export function JiraBoardView({
     if (dragged.current) setGrabbing(false);
     dragged.current = null;
     setDragKey(null);
-    setBacklogUnavailable(false);
+    setBacklogUnavailableBoardId((current) => (current === boardId ? current : null));
     let committed = false;
     void (async () => {
       const key = `${boardId}:${permissionsRevision}:${reload}:${revision}`;
@@ -355,13 +355,20 @@ export function JiraBoardView({
         let refreshed: Group | null;
         try {
           refreshed = await readDepth(group, Math.max(group.pages, 1));
+          if (group.id === "backlog") {
+            setBacklogUnavailableBoardId((current) => (current === boardId ? null : current));
+          }
         } catch (reason) {
           if (request !== generation.current) return;
           if (
             group.id === "backlog" &&
             /backlogs? (?:are|is) not supported/i.test(jiraErrorMessage(reason))
           ) {
-            setBacklogUnavailable(true);
+            setBacklogUnavailableBoardId(boardId);
+            if (mode === "kanban") {
+              setScope("board");
+              return;
+            }
             refreshed = null;
             if (definitions.length === 1) {
               const fallback = {
@@ -929,6 +936,9 @@ export function JiraBoardView({
         (page.nextPageToken === group.token || group.cursors?.includes(page.nextPageToken))
       )
         throw new Error(t("Jira pagination did not advance."));
+      if (group.id === "backlog") {
+        setBacklogUnavailableBoardId((current) => (current === boardId ? null : current));
+      }
       commitGroups((old) =>
         old.map((g) => {
           if (g.id !== group.id) return g;
@@ -951,7 +961,7 @@ export function JiraBoardView({
         const backlogUnsupported =
           group.id === "backlog" &&
           /backlogs? (?:are|is) not supported/i.test(jiraErrorMessage(reason));
-        if (backlogUnsupported) setBacklogUnavailable(true);
+        if (backlogUnsupported) setBacklogUnavailableBoardId(boardId);
         commitGroups((old) =>
           old.map((g) =>
             g.id !== group.id
@@ -1078,15 +1088,18 @@ export function JiraBoardView({
         onBoardChange={(id) => {
           setBoardId(id);
           setScope("board");
+          setBacklogUnavailableBoardId(null);
           setError(null);
           setNotice("");
         }}
         onModeChange={(value) => {
           setMode(value);
+          setBacklogUnavailableBoardId(null);
           setError(null);
         }}
         onScopeChange={(value) => {
           setScope(value);
+          setBacklogUnavailableBoardId(null);
           setError(null);
           setNotice("");
         }}
@@ -1100,7 +1113,8 @@ export function JiraBoardView({
         className="sr-only"
         text={loading ? t("Loading Jira board…") : readingGroup ? t("Loading issues…") : ""}
       />
-      {backlogUnavailable && (mode === "planning" || scope === "backlog") ? (
+      {backlogUnavailableBoardId === boardId &&
+      (mode === "planning" || scope === "board" || scope === "backlog") ? (
         <InlineMessage tone="info" className="jira-board-notice">
           {t(
             "Backlog is not enabled for this Jira board. Enable it in Jira board settings to use backlog planning. Available board issues remain visible.",
