@@ -265,11 +265,8 @@ describe("crew task findings", () => {
     const harness = crewSettleContext(task, {
       ready: Promise.resolve(),
       closing: false,
-      ticking: false,
+      ticking: undefined,
       tickRequested: false,
-      passScope: {
-        runInAsyncScope: <T>(fn: () => T) => fn(),
-      } as unknown as TaskContext["passScope"],
       jobs: new Map(),
       jobControllers: new Map(),
       delivering: new Set(),
