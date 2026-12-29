@@ -85,9 +85,11 @@ async function openUnlockedUdf(path: string): Promise<HTMLElement> {
   await show(path);
   await vi.waitFor(() => expect(button("Unlock UDF")?.disabled).toBe(false));
   await click("Unlock UDF");
-  const page = container.querySelector<HTMLElement>('[role="textbox"]')!;
-  await vi.waitFor(() => expect(page.getAttribute("contenteditable")).toBe("true"));
-  return page;
+  return vi.waitFor(() => {
+    const page = container.querySelector<HTMLElement>('[role="textbox"][contenteditable="true"]');
+    if (!page) throw new Error("The UDF editor is not open yet");
+    return page;
+  });
 }
 
 async function type(page: HTMLElement, text: string) {
