@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement, useState } from "react";
+import { Activity, act, createElement, StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { invalidateNoteImagePaths } from "../notes";
@@ -331,6 +331,107 @@ it("resolves cached and deferred note asset images while preserving canonical Ma
     });
     expect(unmountedImg.getAttribute("src")).toBeNull();
   } finally {
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("displays deferred note images in StrictMode without overwriting unsaved DOM edits on effect replay", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let resolveImage!: (value: { mimeType: string; dataBase64: string }) => void;
+  hostRequest.mockImplementation((method: string) => {
+    if (method !== "notes.images.read") throw new Error(method);
+    return new Promise((resolve) => {
+      resolveImage = resolve;
+    });
+  });
+
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  document.body.append(host);
+  try {
+    await act(async () =>
+      root.render(
+        createElement(
+          StrictMode,
+          null,
+          createElement(NoteEditablePreview, {
+            value: "Draft\n\n![Shot](/note-assets/n1/strict.png)",
+            onChange: () => {},
+            onSave: () => {},
+            onEditingChange: () => {},
+            onFocus: () => {},
+          }),
+        ),
+      ),
+    );
+    const editor = host.querySelector<HTMLElement>("[data-markdown-wysiwyg]")!;
+    const img = editor.querySelector("img")!;
+    expect(img.getAttribute("src")).toBeNull();
+
+    await act(async () => {
+      resolveImage({ mimeType: "image/png", dataBase64: "AQID" });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(img.getAttribute("src")).toBe("data:image/png;base64,AQID");
+    expect(img.getAttribute("data-md-src")).toBe("/note-assets/n1/strict.png");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("preserves unsaved DOM edits when effects clean up and replay across Activity visibility toggles", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let resolveImage!: (value: { mimeType: string; dataBase64: string }) => void;
+  hostRequest.mockImplementation((method: string) => {
+    if (method !== "notes.images.read") throw new Error(method);
+    return new Promise((resolve) => {
+      resolveImage = resolve;
+    });
+  });
+
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  document.body.append(host);
+  const renderMode = (mode: "visible" | "hidden") =>
+    act(async () =>
+      root.render(
+        createElement(
+          Activity,
+          { mode },
+          createElement(NoteEditablePreview, {
+            value: "Original\n\n![Shot](/note-assets/n1/activity.png)",
+            onChange: () => {},
+            onSave: () => {},
+            onEditingChange: () => {},
+            onFocus: () => {},
+          }),
+        ),
+      ),
+    );
+  try {
+    await renderMode("visible");
+    const editor = host.querySelector<HTMLElement>("[data-markdown-wysiwyg]")!;
+    // Simulate an unsaved local DOM edit that has not updated the `value` prop.
+    editor.querySelector("p")!.textContent = "Unsaved local edit";
+    await act(async () => {
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await renderMode("hidden");
+    await renderMode("visible");
+    expect(editor.querySelector("p")!.textContent).toBe("Unsaved local edit");
+
+    await act(async () => {
+      resolveImage({ mimeType: "image/png", dataBase64: "BAUG" });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(editor.querySelector("img")!.getAttribute("src")).toBe("data:image/png;base64,BAUG");
+  } finally {
+    await act(async () => root.unmount());
     host.remove();
     vi.unstubAllGlobals();
   }
