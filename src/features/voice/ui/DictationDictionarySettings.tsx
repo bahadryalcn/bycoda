@@ -70,6 +70,7 @@ export function DictationDictionarySettings({
     useDictionaryDraft();
   const [removeError, setRemoveError] = useState(false);
   const [saveError, setSaveError] = useState(false);
+  const [staleRejection, setStaleRejection] = useState<"full" | "duplicate" | null>(null);
   const { confirm, dialog } = useConfirm();
   const entries = settings.dictationDictionary;
   const rows = rowIdentities(entries);
@@ -92,29 +93,41 @@ export function DictationDictionarySettings({
       conflict: false,
     });
     setSaveError(false);
+    setStaleRejection(null);
   };
   const save = (asNew = false) => {
     if (!term.trim() || editing === null) return;
-    if ((asNew || editing === "new") && entries.length >= DICTIONARY_LIMIT) return;
-    if (!asNew && editing !== "new" && JSON.stringify(entries) !== editingRevision) {
+    // Reread storage at save time so pending storage events from sibling writes are not overwritten.
+    const latestSettings = loadVoiceSettings();
+    const current = latestSettings.dictationDictionary;
+    const adding = editing === "new" || asNew;
+    if (!asNew && editing !== "new" && JSON.stringify(current) !== editingRevision) {
       updateDraft({ conflict: true });
+      setStaleRejection(null);
       return;
     }
-    if (hasDuplicate(entries, candidate, asNew ? null : editingIndex)) return;
+    if (adding && current.length >= DICTIONARY_LIMIT) {
+      setStaleRejection("full");
+      return;
+    }
+    if (hasDuplicate(current, candidate, adding ? null : editingIndex)) {
+      setStaleRejection("duplicate");
+      return;
+    }
     const entry = candidate;
     const patch = {
-      dictationDictionary:
-        editing === "new" || asNew
-          ? [...entries, entry]
-          : entries.map((previous, index) => (index === editing ? entry : previous)),
+      dictationDictionary: adding
+        ? [...current, entry]
+        : current.map((previous, index) => (index === editing ? entry : previous)),
     };
     try {
       change(patch);
-      const expected = normalizeVoiceSettings({ ...settings, ...patch }).dictationDictionary;
+      const expected = normalizeVoiceSettings({ ...latestSettings, ...patch }).dictationDictionary;
       if (JSON.stringify(loadVoiceSettings().dictationDictionary) !== JSON.stringify(expected))
         throw new Error("Preference not persisted");
       updateDraft({ editing: null });
       setSaveError(false);
+      setStaleRejection(null);
     } catch {
       setSaveError(true);
     }
@@ -194,7 +207,10 @@ export function DictationDictionarySettings({
               label={t("Preferred spelling")}
               value={term}
               maxLength={200}
-              onChange={(event) => updateDraft({ term: event.target.value })}
+              onChange={(event) => {
+                setStaleRejection(null);
+                updateDraft({ term: event.target.value });
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !isImeComposition(event.nativeEvent)) save();
               }}
@@ -207,13 +223,19 @@ export function DictationDictionarySettings({
               maxTags={30}
               placeholder={t("Type an alias and press Enter")}
               inputProps={{ maxLength: 200 }}
-              onValueChange={(aliases) => updateDraft({ aliases })}
+              onValueChange={(aliases) => {
+                setStaleRejection(null);
+                updateDraft({ aliases });
+              }}
             />
             <Select
               label={t("Dictionary scope")}
               value={projectId}
               options={scopeOptions}
-              onChange={(projectId) => updateDraft({ projectId })}
+              onChange={(projectId) => {
+                setStaleRejection(null);
+                updateDraft({ projectId });
+              }}
             />
             <div className="flex flex-wrap gap-2">
               <Button
@@ -248,11 +270,21 @@ export function DictationDictionarySettings({
                   {t("Add as new term")}
                 </Button>
               ) : null}
-              <Button variant="ghost" size="sm" onClick={() => updateDraft({ editing: null })}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setStaleRejection(null);
+                  updateDraft({ editing: null });
+                }}
+              >
                 {t("Cancel")}
               </Button>
             </div>
-            {duplicateError ? <InlineError>{duplicateReason}</InlineError> : null}
+            {duplicateError || staleRejection === "duplicate" ? (
+              <InlineError>{duplicateReason}</InlineError>
+            ) : null}
+            {staleRejection === "full" ? <InlineError>{fullReason}</InlineError> : null}
             {saveError ? (
               <InlineError>
                 {t("The term could not be saved. Your draft is kept. Try Save again.")}
