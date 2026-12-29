@@ -2473,6 +2473,7 @@
   "Updated reminders on {p0}, but could not confirm {p1}.": "已在 {p0} 上更新提醒，但無法確認 {p1} 上的結果。",
   "Could not confirm reminder update on {p0}.": "無法確認 {p0} 上的提醒更新。",
   "Host update required": "需要更新 Host",
+  "Could not update reminders on {p0}, and could not confirm {p1}.": "無法更新 {p0} 上的提醒，且無法確認 {p1}。",
   "Could not set up file access.": "無法設定檔案訪問。",
   "Could not open the workspace options.": "無法開啟工作區選項。",
   "Snooze": "貪睡",

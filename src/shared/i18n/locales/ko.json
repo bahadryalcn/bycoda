@@ -10215,6 +10215,7 @@
   "Updated reminders on {p0}, but could not confirm {p1}.": "{p0}의 알림은 업데이트했지만 {p1}에서는 확인할 수 없었습니다.",
   "Could not confirm reminder update on {p0}.": "{p0}에서 알림 업데이트를 확인할 수 없었습니다.",
   "Host update required": "호스트 업데이트 필요",
+  "Could not update reminders on {p0}, and could not confirm {p1}.": "{p0}에서 알림을 업데이트할 수 없었고, {p1}에서도 확인할 수 없었습니다.",
   "A turn finished.": "턴이 완료되었습니다.",
   "An approval or a question is waiting.": "승인 요청이나 질문이 대기 중입니다.",
   "A turn errored or the provider's usage limit was reached.": "턴에서 오류가 발생했거나 제공업체의 사용량 한도에 도달했습니다.",

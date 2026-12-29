@@ -3969,6 +3969,7 @@
   "Updated reminders on {p0}, but could not confirm {p1}.": "{p0} पर रिमाइंडर अपडेट हुए, लेकिन {p1} पर पुष्टि नहीं हो सकी।",
   "Could not confirm reminder update on {p0}.": "{p0} पर रिमाइंडर अपडेट की पुष्टि नहीं हो सकी।",
   "Host update required": "होस्ट अपडेट आवश्यक है",
+  "Could not update reminders on {p0}, and could not confirm {p1}.": "{p0} पर रिमाइंडर अपडेट नहीं हो सके, और {p1} पर पुष्टि नहीं हो सकी।",
   "Couldn’t load reminders.": "रिमाइंडर लोड नहीं हो सके।",
   "Finished": "पूरा हुआ",
   "{p0} finished": "{p0} पूरा हुआ",

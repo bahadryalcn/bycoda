@@ -1,3 +1,6 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import {
   clearReminders,
@@ -8,6 +11,8 @@ import {
   reminderTime,
   setReminders,
   supportsReminders,
+  useRemindersSupport,
+  type ReminderSupport,
 } from "./sessionReminders";
 
 const host = vi.hoisted(() => ({
@@ -16,6 +21,9 @@ const host = vi.hoisted(() => ({
   capabilities: vi.fn(),
   cachedCapabilities: vi.fn<(environmentId: string) => string[] | undefined>(),
   suspended: vi.fn<(environmentId: string) => boolean>(() => false),
+  capabilityListeners: new Set<() => void>(),
+  pollingListeners: new Set<() => void>(),
+  recoveredListeners: new Set<(env: string) => void>(),
 }));
 vi.mock("../../connections/public/connections", () => ({
   classifyCommandFailure: (error: unknown) =>
@@ -27,12 +35,21 @@ vi.mock("../../connections/public/connections", () => ({
   remoteRequest: host.request,
   remoteSessionFor: (id: string) => (id === "tab" ? "shared" : undefined),
   loadRemoteCapabilities: host.capabilities,
-  subscribeRemoteCapabilities: () => () => {},
+  subscribeRemoteCapabilities: (listener: () => void) => {
+    host.capabilityListeners.add(listener);
+    return () => host.capabilityListeners.delete(listener);
+  },
 }));
 vi.mock("../../connections/public/remoteHealth", () => ({
   isBackgroundPollingSuspended: host.suspended,
-  subscribeBackgroundPollingState: () => () => {},
-  subscribeRemoteRecovered: () => () => {},
+  subscribeBackgroundPollingState: (listener: () => void) => {
+    host.pollingListeners.add(listener);
+    return () => host.pollingListeners.delete(listener);
+  },
+  subscribeRemoteRecovered: (listener: (env: string) => void) => {
+    host.recoveredListeners.add(listener);
+    return () => host.recoveredListeners.delete(listener);
+  },
 }));
 vi.mock("../../connections/public/localHost", () => ({ localHostRequest: host.local }));
 
@@ -184,4 +201,53 @@ describe("reminder presets", () => {
     expect(reminderTime("reminder:cancel")).toBeNull();
     expect(reminderTime("unknown")).toBeNull();
   });
+});
+
+it("marks unreachable or missing remote machines disconnected and clears failure on recovery", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const cache = new Map<string, string[]>();
+  host.suspended.mockReturnValue(false);
+  host.cachedCapabilities.mockImplementation((env) => cache.get(env));
+  host.capabilities
+    .mockReset()
+    .mockRejectedValueOnce(new Error("SSH unreachable"))
+    .mockResolvedValueOnce(undefined)
+    .mockImplementationOnce(async (env: string) => {
+      const caps = ["sessionReminders.v1"];
+      cache.set(env, caps);
+      host.capabilityListeners.forEach((listener) => listener());
+      return caps;
+    });
+
+  let state: ReminderSupport | null = null;
+  function Probe({ cwd }: { cwd: string }) {
+    state = useRemindersSupport([{ cwd }], true);
+    return null;
+  }
+  try {
+    // Unreachable machine: rejected loadRemoteCapabilities moves state from pending to disconnected.
+    await act(async () => root.render(createElement(Probe, { cwd: "remote://unreachable/work" })));
+    await vi.waitFor(() => expect(state).toBe("disconnected"));
+    expect(reminderSupport({ cwd: "remote://unreachable/work" })).toBe("disconnected");
+
+    // Missing machine: loadRemoteCapabilities resolving undefined also becomes disconnected.
+    await act(async () => root.render(createElement(Probe, { cwd: "remote://missing/work" })));
+    await vi.waitFor(() => expect(state).toBe("disconnected"));
+    expect(reminderSupport({ cwd: "remote://missing/work" })).toBe("disconnected");
+
+    // Recovery on unreachable machine clears the failure and resolves to supported.
+    await act(async () => root.render(createElement(Probe, { cwd: "remote://unreachable/work" })));
+    await act(async () => {
+      host.recoveredListeners.forEach((listener) => listener("unreachable"));
+    });
+    await vi.waitFor(() => expect(state).toBe("supported"));
+    expect(reminderSupport({ cwd: "remote://unreachable/work" })).toBe("supported");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
 });

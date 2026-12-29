@@ -2473,6 +2473,7 @@
   "Updated reminders on {p0}, but could not confirm {p1}.": "Rappels mis à jour sur {p0}, mais impossible de confirmer sur {p1}.",
   "Could not confirm reminder update on {p0}.": "Impossible de confirmer la mise à jour du rappel sur {p0}.",
   "Host update required": "Mise à jour de l’hôte requise",
+  "Could not update reminders on {p0}, and could not confirm {p1}.": "Impossible de mettre à jour les rappels sur {p0} et impossible de confirmer sur {p1}.",
   "Could not set up file access.": "Impossible de configurer l’accès aux fichiers.",
   "Could not open the workspace options.": "Impossible d’ouvrir les options de l’espace de travail.",
   "Snooze": "Répéter",

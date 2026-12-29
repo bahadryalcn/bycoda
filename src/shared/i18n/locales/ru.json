@@ -2853,6 +2853,7 @@
   "Updated reminders on {p0}, but could not confirm {p1}.": "Напоминания обновлены на {p0}, но не удалось подтвердить на {p1}.",
   "Could not confirm reminder update on {p0}.": "Не удалось подтвердить обновление напоминания на {p0}.",
   "Host update required": "Требуется обновление хоста",
+  "Could not update reminders on {p0}, and could not confirm {p1}.": "Не удалось обновить напоминания на {p0}, и не удалось подтвердить на {p1}.",
   "Could not set up file access.": "Не удалось настроить доступ к файлам.",
   "Could not open the workspace options.": "Не удалось открыть параметры рабочего пространства.",
   "Snooze": "Отложить",

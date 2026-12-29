@@ -2473,6 +2473,7 @@
   "Updated reminders on {p0}, but could not confirm {p1}.": "{p0} のリマインダーは更新されましたが、{p1} では確認できませんでした。",
   "Could not confirm reminder update on {p0}.": "{p0} でのリマインダー更新を確認できませんでした。",
   "Host update required": "ホストの更新が必要",
+  "Could not update reminders on {p0}, and could not confirm {p1}.": "{p0} のリマインダーを更新できず、{p1} も確認できませんでした。",
   "Could not set up file access.": "ファイルアクセスを設定できませんでした。",
   "Could not open the workspace options.": "ワークスペースのオプションを開けませんでした。",
   "Snooze": "スヌーズ",

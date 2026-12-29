@@ -2667,6 +2667,7 @@
   "Updated reminders on {p0}, but could not confirm {p1}.": "{p0} üzerindeki hatırlatıcılar güncellendi, ancak {p1} üzerinde doğrulanamadı.",
   "Could not confirm reminder update on {p0}.": "{p0} üzerindeki hatırlatıcı güncellemesi doğrulanamadı.",
   "Host update required": "Host güncellemesi gerekiyor",
+  "Could not update reminders on {p0}, and could not confirm {p1}.": "{p0} üzerindeki hatırlatıcılar güncellenemedi ve {p1} doğrulanamadı.",
   "Could not set up file access.": "Dosya erişimi ayarlanamadı.",
   "Could not open the workspace options.": "Çalışma alanı seçenekleri açılamadı.",
   "Snooze": "Ertele",

@@ -3892,6 +3892,7 @@
   "Updated reminders on {p0}, but could not confirm {p1}.": "Promemoria aggiornati su {p0}, ma impossibile confermare su {p1}.",
   "Could not confirm reminder update on {p0}.": "Impossibile confermare l’aggiornamento del promemoria su {p0}.",
   "Host update required": "Aggiornamento Host richiesto",
+  "Could not update reminders on {p0}, and could not confirm {p1}.": "Impossibile aggiornare i promemoria su {p0} e impossibile confermare su {p1}.",
   "Could not set up file access.": "Impossibile configurare l'accesso ai file.",
   "Could not open the workspace options.": "Impossibile aprire le opzioni dell'ambiente di lavoro.",
   "Snooze reminder": "Posticipa promemoria",

@@ -278,6 +278,11 @@ it("reports confirmed versus failed and uncertain owners and refreshes every aff
         session: { id: "s1", title: "Office", harness: "codex" },
         fresh: true,
       },
+      {
+        project: "remote://studio/work",
+        session: { id: "s2", title: "Studio", harness: "codex" },
+        fresh: true,
+      },
     ]);
     return null;
   }
@@ -331,6 +336,36 @@ it("reports confirmed versus failed and uncertain owners and refreshes every aff
   );
   expect(api.list).toHaveBeenCalledTimes(1);
   expect(api.remote).toHaveBeenCalledWith("office");
+
+  // Mixed failed and uncertain owners with no confirmed owner must name both groups.
+  const studioId = remoteReminderId("studio", "s2");
+  api.set.mockRejectedValueOnce(
+    new ReminderEditError("Mixed failure", [
+      {
+        owner: "office",
+        ownerLabel: "Office Mac",
+        sessionIds: ["s1"],
+        status: "failed",
+        error: new Error("Host rejected request: busy"),
+      },
+      {
+        owner: "studio",
+        ownerLabel: "Studio PC",
+        sessionIds: ["s2"],
+        status: "uncertain",
+        error: new Error("RPC_WS_INTERRUPTED"),
+      },
+    ]),
+  );
+  await act(async () => current.schedule([officeId, studioId], dueAt));
+  expect(report).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      tone: "danger",
+      message: expect.stringContaining(
+        "Could not update reminders on Office Mac, and could not confirm Studio PC.",
+      ),
+    }),
+  );
 });
 
 it("shows one banner for a reminder the Host just fired, addressed to its conversation", async () => {
