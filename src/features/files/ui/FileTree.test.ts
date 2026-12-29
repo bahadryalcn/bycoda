@@ -8,6 +8,7 @@ import {
   announceDirListings,
   forgetDir,
   listCachedDir,
+  loadSelected,
   notifyDirsChanged,
   refreshDir,
   saveExpanded,
@@ -24,18 +25,29 @@ import { FileTree, NameRow } from "./FileTree";
 import { invoke } from "@tauri-apps/api/core";
 import { registerConfirmStub, unregisterConfirmStub } from "./FileTree.test-support";
 
-const { iconRender, directories, failures, pendingReads, clipboardFiles, copied, dragDrop } =
-  vi.hoisted(() => ({
-    iconRender: vi.fn(),
-    directories: new Map<string, FsEntry[]>(),
-    failures: new Map<string, string>(),
-    pendingReads: new Map<string, Promise<FsEntry[]>>(),
-    clipboardFiles: [] as string[],
-    copied: [] as { from: string; destParent: string }[],
-    dragDrop: {
-      handler: null as null | ((event: { payload: unknown }) => void),
-    },
-  }));
+const {
+  iconRender,
+  directories,
+  failures,
+  pendingReads,
+  pendingMoves,
+  moveRecovery,
+  clipboardFiles,
+  copied,
+  dragDrop,
+} = vi.hoisted(() => ({
+  iconRender: vi.fn(),
+  directories: new Map<string, FsEntry[]>(),
+  failures: new Map<string, string>(),
+  pendingReads: new Map<string, Promise<FsEntry[]>>(),
+  pendingMoves: new Map<string, Promise<void>>(),
+  moveRecovery: new Map<string, { recoveryPath: string; receiptPath: string }>(),
+  clipboardFiles: [] as string[],
+  copied: [] as { from: string; destParent: string }[],
+  dragDrop: {
+    handler: null as null | ((event: { payload: unknown }) => void),
+  },
+}));
 
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => false,
@@ -80,6 +92,8 @@ vi.mock("@tauri-apps/api/core", () => ({
       return;
     }
     if (command === "move_path") {
+      const pending = pendingMoves.get(args.from);
+      if (pending) await pending;
       const failure = failures.get(args.from);
       if (failure) throw new Error(failure);
       const parent = args.from.slice(0, args.from.lastIndexOf("/"));
@@ -95,9 +109,12 @@ vi.mock("@tauri-apps/api/core", () => ({
           { ...entry, path },
         ]);
       }
-      return path;
+      const recovery = moveRecovery.get(args.from);
+      return recovery ? { path, ...recovery } : path;
     }
     if (command === "copy_path") {
+      const failure = failures.get(args.from);
+      if (failure) throw new Error(failure);
       copied.push({ from: args.from, destParent: args.destParent });
       return `${args.destParent}/${args.from.split("/").pop()}`;
     }
@@ -909,6 +926,22 @@ describe("FileTree accepts files from outside the tree", () => {
     await nativeDrop(["/Users/me/Desktop/a.txt"]);
     expect(copied).toEqual([]);
   });
+
+  it("summarizes completed, failed, and unattempted files when a multi-file external copy fails midway", async () => {
+    clipboardFiles.push(
+      "/Users/me/Desktop/a.txt",
+      "/Users/me/Desktop/b.txt",
+      "/Users/me/Desktop/c.txt",
+    );
+    failures.set("/Users/me/Desktop/b.txt", "disk full");
+    saveSelected(cwd, `${cwd}/docs`);
+    await act(async () => render());
+    await pressPaste(row("docs"));
+    expect(copied).toEqual([{ from: "/Users/me/Desktop/a.txt", destParent: `${cwd}/docs` }]);
+    expect(container.textContent).toContain("Copied (1): a.txt.");
+    expect(container.textContent).toContain("Failed to copy b.txt: disk full.");
+    expect(container.textContent).toContain("Not attempted (1): c.txt.");
+  });
 });
 
 describe("FileTree copies paths", () => {
@@ -1402,6 +1435,104 @@ describe("FileTree multiple selection", () => {
       `${cwd}/b.ts`,
       `${cwd}/b.ts`,
     ]);
+  });
+
+  it("keeps every retained move Show action after a later failure and retries only the remaining cut entry", async () => {
+    try {
+      moveRecovery.set(`${cwd}/a.ts`, {
+        recoveryPath: "/recovery/a-copy",
+        receiptPath: "/recovery/a.json",
+      });
+      moveRecovery.set(`${cwd}/b.ts`, {
+        recoveryPath: "/recovery/b-copy",
+        receiptPath: "/recovery/b.json",
+      });
+      failures.set(`${cwd}/c.ts`, "move failed");
+
+      await click("a.ts");
+      await click("b.ts", { ctrlKey: true });
+      await click("c.ts", { ctrlKey: true });
+      await press(row("c.ts"), { key: "x", ctrlKey: true });
+      await click("dest");
+      await press(row("dest"), { key: "v", ctrlKey: true });
+
+      const showButtons = [...container.querySelectorAll<HTMLButtonElement>("button")].filter(
+        (button) => button.textContent?.trim() === "Show",
+      );
+      expect(showButtons).toHaveLength(2);
+      await act(async () => showButtons[0]!.click());
+      await act(async () => showButtons[1]!.click());
+      const reveals = vi
+        .mocked(invoke)
+        .mock.calls.filter(([command]) => command === "reveal_path")
+        .map(([, args]) => (args as { path: string }).path);
+      expect(reveals).toEqual(["/recovery/a-copy", "/recovery/b-copy"]);
+
+      // Only c.ts remains cut and moves on retry.
+      failures.delete(`${cwd}/c.ts`);
+      await press(row("dest"), { key: "v", ctrlKey: true });
+      expect(props.onFileMoved).toHaveBeenCalledTimes(3);
+      expect(props.onFileMoved).toHaveBeenLastCalledWith(`${cwd}/c.ts`, `${cwd}/dest/c.ts`);
+    } finally {
+      moveRecovery.clear();
+    }
+  });
+
+  it("guards stale local persistence when a delayed move finishes after switching keyed roots while keeping notifications and independent selections", async () => {
+    const otherCwd = "/other-repo";
+    let finishMove!: () => void;
+    const deferred = new Promise<void>((resolve) => {
+      finishMove = resolve;
+    });
+    try {
+      directories.set(otherCwd, [
+        { name: "other.ts", path: `${otherCwd}/other.ts`, isDir: false, ignored: false },
+      ]);
+      await refreshDir(otherCwd);
+      saveSelected(cwd, `${cwd}/a.ts`);
+      saveSelected(otherCwd, `${otherCwd}/other.ts`);
+      pendingMoves.set(`${cwd}/a.ts`, deferred);
+
+      await click("a.ts");
+      await press(row("a.ts"), { key: "x", ctrlKey: true });
+      await click("dest");
+      // Start paste on root A (blocked on deferred move_path).
+      act(() => {
+        row("dest").dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "v",
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      // Switch keyed FileTree to root B before root A's move finishes.
+      await act(async () => {
+        root.render(createElement(FileTree, { ...props, key: otherCwd, cwd: otherCwd }));
+      });
+      expect(loadSelected(otherCwd)).toBe(`${otherCwd}/other.ts`);
+      const persistedABeforeFinish = loadSelected(cwd);
+
+      // Complete root A's delayed move.
+      await act(async () => {
+        finishMove();
+        await deferred;
+        await Promise.resolve();
+      });
+
+      // Path notification still fires, stale persistence for root A is not clobbered, and root B stays independent.
+      expect(props.onFileMoved).toHaveBeenCalledWith(`${cwd}/a.ts`, `${cwd}/dest/a.ts`);
+      expect(loadSelected(cwd)).toBe(persistedABeforeFinish);
+      expect(loadSelected(otherCwd)).toBe(`${otherCwd}/other.ts`);
+    } finally {
+      pendingMoves.clear();
+      directories.delete(otherCwd);
+    }
   });
 
   it("moves all selected files on a pointer drop into a folder", async () => {
