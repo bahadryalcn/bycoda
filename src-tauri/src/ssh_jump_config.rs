@@ -82,8 +82,9 @@ fn literal_path(value: &str) -> Result<String, String> {
 }
 
 /// Validates and returns the unbracketed `HostName` literal for a jump hop.
-/// Bracketed URI IPv6 forms such as `[::1]` are accepted and normalized to `::1`
-/// so OpenSSH passes a resolver-valid literal alongside the separate `Port` directive.
+/// Bracketed URI IP forms such as `[::1]` and legacy `[127.0.0.1]` are accepted
+/// and normalized without brackets so OpenSSH passes a resolver-valid literal
+/// alongside the separate `Port` directive.
 fn validated_hostname(host: &str) -> Result<&str, String> {
     if host.contains([':', '[', ']']) {
         let address = if host.starts_with('[') || host.ends_with(']') {
@@ -97,7 +98,7 @@ fn validated_hostname(host: &str) -> Result<&str, String> {
             return Err("Invalid jump IP address".into());
         }
         address
-            .parse::<std::net::Ipv6Addr>()
+            .parse::<std::net::IpAddr>()
             .map_err(|_| "Invalid jump IP address")?;
         Ok(address)
     } else {
@@ -397,7 +398,6 @@ mod tests {
             "::1]",
             "[[::1]]",
             "[example.com]",
-            "[127.0.0.1]",
             "[]",
         ] {
             let mut value = hop();
@@ -409,21 +409,29 @@ mod tests {
     }
 
     #[test]
-    fn bracketed_and_bare_ipv6_jump_hops_render_identical_unbracketed_hostname_and_port() {
-        let mut bracketed = hop();
-        bracketed.host = "[::1]".into();
-        bracketed.port = 2222;
-        let mut bare = bracketed.clone();
-        bare.host = "::1".into();
+    fn bracketed_and_bare_ip_jump_hops_render_identical_unbracketed_hostname_and_port() {
+        for (bracketed_host, bare_host) in [("[::1]", "::1"), ("[127.0.0.1]", "127.0.0.1")] {
+            let mut bracketed = hop();
+            bracketed.host = bracketed_host.into();
+            bracketed.port = 2222;
+            let mut bare = bracketed.clone();
+            bare.host = bare_host.into();
 
-        let rendered_bracketed = render(std::slice::from_ref(&bracketed)).unwrap();
-        let rendered_bare = render(std::slice::from_ref(&bare)).unwrap();
-        assert_eq!(rendered_bracketed, rendered_bare);
-        assert!(rendered_bracketed.contains("HostName ::1\n  Port 2222\n"));
-        assert!(!rendered_bracketed.contains("HostName [::1]"));
+            let rendered_bracketed = render(std::slice::from_ref(&bracketed)).unwrap();
+            let rendered_bare = render(std::slice::from_ref(&bare)).unwrap();
+            assert_eq!(rendered_bracketed, rendered_bare, "{bracketed_host}");
+            assert!(
+                rendered_bracketed.contains(&format!("HostName {bare_host}\n  Port 2222\n")),
+                "{rendered_bracketed}"
+            );
+            assert!(
+                !rendered_bracketed.contains(&format!("HostName {bracketed_host}")),
+                "{rendered_bracketed}"
+            );
 
-        let guard = PreparedJumpConfig::create(std::slice::from_ref(&bracketed)).unwrap();
-        assert!(guard.matches(std::slice::from_ref(&bare)).unwrap());
+            let guard = PreparedJumpConfig::create(std::slice::from_ref(&bracketed)).unwrap();
+            assert!(guard.matches(std::slice::from_ref(&bare)).unwrap());
+        }
     }
 
     #[test]
