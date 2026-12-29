@@ -242,6 +242,52 @@ it("reports sanitized npm exit details and preserves filesystem error codes on r
     await rm(npmFail.home, { recursive: true, force: true });
   }
 
+  for (const [stderrLine, mustContain, mustNotContain] of [
+    [
+      "npm error 401 Unauthorized - GET https://alice:s3cr3t@npm.corp.internal/transcribe-cpp - E401\n",
+      ["E401"],
+      ["alice", "s3cr3t", "npm.corp.internal"],
+    ],
+    [
+      "npm error request to https://npm.corp.internal:8443/transcribe-cpp failed, reason: getaddrinfo ENOTFOUND npm.corp.internal\n",
+      ["ENOTFOUND"],
+      ["npm.corp.internal", "8443"],
+    ],
+    [
+      "npm error EACCES: open '/Users/alice/.npmrc' Bearer ghp_1234567890abcdefghij1234567890\n",
+      ["EACCES"],
+      ["alice", "ghp_1234567890"],
+    ],
+  ] as const) {
+    const redactedFail = await setup("partial");
+    spawn.mockImplementationOnce(() => {
+      const child = Object.assign(new EventEmitter(), { stderr: new EventEmitter() });
+      queueMicrotask(() => {
+        child.stderr.emit(
+          "data",
+          Buffer.from(stderrLine.replace("/Users/alice", redactedFail.home)),
+        );
+        child.emit("close", 1);
+      });
+      return child;
+    });
+    try {
+      const error = await downloadGguf(
+        redactedFail.home,
+        redactedFail.path,
+        redactedFail.model,
+        new AbortController().signal,
+      ).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(Error);
+      const message = (error as Error).message;
+      for (const token of mustContain) expect(message).toContain(token);
+      for (const secret of mustNotContain) expect(message).not.toContain(secret);
+      expect(message).not.toContain(redactedFail.home);
+    } finally {
+      await rm(redactedFail.home, { recursive: true, force: true });
+    }
+  }
+
   for (const code of ["ENOSPC", "EACCES"] as const) {
     const renameFail = await setup("partial");
     renameFailure.error = Object.assign(new Error(`rename failed: ${code}`), { code });
