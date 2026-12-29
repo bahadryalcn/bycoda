@@ -1,5 +1,5 @@
 import { Text } from "../../../shared/ui/Text";
-import { formatActiveMinutes, useActivityOverview } from "../../activity";
+import { activityStatusNote, formatActiveMinutes, useActivityOverview } from "../../activity";
 import { t, useLocale } from "../../../shared/i18n";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
@@ -9,6 +9,7 @@ export function UsageActiveTime() {
   useLocale();
   const overview = useActivityOverview();
   const summary = overview.summary;
+  const statusNote = activityStatusNote(overview);
   const value = (minutes: number | undefined) =>
     minutes == null ? "—" : formatActiveMinutes(minutes);
   const renderValue = (minutes: number | undefined) => (
@@ -30,6 +31,10 @@ export function UsageActiveTime() {
       {overview.failed && !summary ? (
         <Text as="p" size="caption" tone="muted" className="usage-active-error">
           {t("Active time is unavailable right now.")}
+        </Text>
+      ) : statusNote ? (
+        <Text as="p" size="caption" tone="muted" className="usage-active-error">
+          {statusNote}
         </Text>
       ) : null}
     </section>
