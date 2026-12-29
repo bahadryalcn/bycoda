@@ -70,6 +70,17 @@ export class ImportFailureError extends Error {
   }
 }
 
+/** Raised when a run fails outside per-session catches; carries the actual completed counts. */
+export class ImportRunError extends Error {
+  readonly summary: ImportSummary;
+
+  constructor(cause: unknown, summary: ImportSummary) {
+    super(errorText(cause), { cause });
+    this.name = "ImportRunError";
+    this.summary = summary;
+  }
+}
+
 export type ImportFailure = {
   candidate: ImportCandidate;
   /** Raw message, shown only when `reason` is absent (provider or IO errors). */
@@ -479,24 +490,34 @@ export async function runSessionImport(input: {
       path: target.cwd,
       lastUsedAt,
     }));
-    await withRoomPrivacyMutation(() => {
-      rememberImportedProjects(entries);
-      summary.projects = entries.length;
-      if (input.groupProjects) {
-        const real = [...folders.values()]
-          .filter(({ target }) => target.real)
-          .map(({ target }) => target.cwd);
-        const placeholders = [...folders.values()]
-          .filter(({ target }) => !target.real)
-          .map(({ target }) => target.cwd);
-        const { lockedGroupIds } = getGroupLockView().lock;
-        for (const group of planProjectGroups(real, placeholders)) {
-          if (fileImportedProjects(group.name, group.paths, lockedGroupIds)) {
-            summary.groups.push(group.name);
+    try {
+      await withRoomPrivacyMutation(() => {
+        rememberImportedProjects(entries);
+        summary.projects = entries.length;
+        if (input.groupProjects) {
+          const real = [...folders.values()]
+            .filter(({ target }) => target.real)
+            .map(({ target }) => target.cwd);
+          const placeholders = [...folders.values()]
+            .filter(({ target }) => !target.real)
+            .map(({ target }) => target.cwd);
+          const { lockedGroupIds } = getGroupLockView().lock;
+          for (const group of planProjectGroups(real, placeholders)) {
+            if (fileImportedProjects(group.name, group.paths, lockedGroupIds)) {
+              summary.groups.push(group.name);
+            }
           }
         }
-      }
-    });
+      });
+    } catch (error) {
+      throw new ImportRunError(error, {
+        ...summary,
+        imported: progress.imported,
+        skipped: progress.skipped,
+        failed: [...progress.failed],
+        groups: [...summary.groups],
+      });
+    }
   }
 
   summary.imported = progress.imported;

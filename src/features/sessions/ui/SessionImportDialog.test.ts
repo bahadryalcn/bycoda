@@ -7,6 +7,21 @@ import type { ImportCandidate } from "../../../platform/tauri/sessionImport";
 import { SessionImportDialog } from "./SessionImportDialog";
 import type { SessionImportContext } from "../import/importModel";
 
+const privacy = vi.hoisted(() => ({
+  fail: null as null | "before" | "after",
+}));
+vi.mock("../../group-lock/model/roomPrivacyProjection", async (original) => {
+  const actual = await original<typeof import("../../group-lock/model/roomPrivacyProjection")>();
+  return {
+    ...actual,
+    withRoomPrivacyMutation: async <T>(mutate: (token: never) => T | Promise<T>) => {
+      if (privacy.fail === "before") throw new Error("Room privacy projection unavailable");
+      const result = await actual.withRoomPrivacyMutation(mutate);
+      if (privacy.fail === "after") throw new Error("Room privacy reconciliation failed");
+      return result;
+    },
+  };
+});
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => false,
@@ -86,6 +101,7 @@ const buttonWith = (label: string) =>
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
+  privacy.fail = null;
   invoke.mockReset();
   invoke.mockImplementation(async (command: string) => {
     switch (command) {
@@ -316,4 +332,94 @@ describe("SessionImportDialog", () => {
     expect(missing?.providerSessionId).toBeUndefined();
     expect(imported.find((s) => s.id === "imp-claude-conv-a")?.providerSessionId).toBe("conv-a");
   });
+
+  it.each(["import_discover", "session_import_keys"] as const)(
+    "offers Close and Retry on %s failure and recovers candidates in place",
+    async (failingCommand) => {
+      let failedOnce = false;
+      const baseImpl = invoke.getMockImplementation()!;
+      invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+        if (command === failingCommand && !failedOnce) {
+          failedOnce = true;
+          throw new Error(`${failingCommand} failed`);
+        }
+        return baseImpl(command, args);
+      });
+      const onClose = vi.fn();
+      await act(async () => {
+        root.render(
+          createElement(SessionImportDialog, {
+            onClose,
+            onImported: vi.fn(),
+          }),
+        );
+      });
+      await act(async () => undefined);
+
+      expect(text()).toContain("Could not read this computer’s conversation history.");
+      expect(buttonWith("Close")).toBeDefined();
+      expect(buttonWith("Retry")).toBeDefined();
+
+      await act(async () => buttonWith("Retry").click());
+      await vi.waitFor(async () => {
+        await act(async () => undefined);
+        expect(text()).toContain("Fix the login bug");
+      });
+      await act(async () => buttonWith("Close").click());
+      expect(onClose).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    ["before", 0],
+    ["after", 2],
+  ] as const)(
+    "preserves read-only, truncated, and actual registered project counts when grouping fails %s registration",
+    async (phase, expectedProjects) => {
+      privacy.fail = phase;
+      const baseImpl = invoke.getMockImplementation()!;
+      invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+        if (command === "import_read_claude") {
+          return {
+            text: JSON.stringify({
+              type: "user",
+              message: { role: "user", content: "Fix the login bug" },
+            }),
+            truncated: true,
+            totalRecords: 50,
+            keptRecords: 1,
+            oversizeSkipped: 0,
+          };
+        }
+        return baseImpl(command, args);
+      });
+
+      await render();
+      await act(async () =>
+        document
+          .querySelector<HTMLInputElement>('input[aria-label="Select all missing Codex folders"]')!
+          .click(),
+      );
+      const importButton = [...document.querySelectorAll("button")].find((b) =>
+        b.textContent?.startsWith("Import 2"),
+      ) as HTMLButtonElement;
+      await act(async () => importButton.click());
+      await vi.waitFor(async () => {
+        await act(async () => undefined);
+        expect(text()).toContain("Import finished");
+      });
+
+      expect(text()).toContain("Imported conversations: 2.");
+      expect(text()).toContain("Read-only conversations: 1.");
+      expect(text()).toContain("Large conversations: 1.");
+      if (expectedProjects > 0) {
+        expect(text()).toContain(`Folders added to the sidebar: ${expectedProjects}`);
+      } else {
+        expect(text()).not.toContain("Folders added to the sidebar:");
+      }
+      expect(text()).toContain(
+        "Imported conversations were stored, but their folders could not be added to the sidebar.",
+      );
+    },
+  );
 });

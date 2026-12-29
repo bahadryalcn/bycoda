@@ -17,6 +17,7 @@ import type { SessionSummary } from "../data/sessionStore";
 import type { Block, Session } from "../model/session";
 import { candidateKey, importedSessionId } from "./importModel";
 import {
+  ImportRunError,
   fitBlocks,
   previewProjectGroups,
   runSessionImport,
@@ -25,6 +26,19 @@ import {
 } from "./importRunner";
 
 const locked = vi.hoisted(() => ({ groupIds: new Set<string>() }));
+const privacy = vi.hoisted(() => ({ fail: null as null | "before" | "after" }));
+vi.mock("../../group-lock/model/roomPrivacyProjection", async (original) => {
+  const actual = await original<typeof import("../../group-lock/model/roomPrivacyProjection")>();
+  return {
+    ...actual,
+    withRoomPrivacyMutation: async <T>(mutate: (token: never) => T | Promise<T>) => {
+      if (privacy.fail === "before") throw new Error("Privacy projection blocked");
+      const result = await actual.withRoomPrivacyMutation(mutate);
+      if (privacy.fail === "after") throw new Error("Privacy projection failed after save");
+      return result;
+    },
+  };
+});
 vi.mock("../../group-lock/public/projectLock", async (original) => ({
   ...(await original<typeof import("../../group-lock/public/projectLock")>()),
   getGroupLockView: () => ({
@@ -35,6 +49,7 @@ vi.mock("../../group-lock/public/projectLock", async (original) => ({
 beforeEach(() => {
   localStorage.clear();
   locked.groupIds.clear();
+  privacy.fail = null;
 });
 
 afterEach(async () => {
@@ -587,4 +602,46 @@ describe("import notes and failure reasons", () => {
     expect(summary.failed).toHaveLength(1);
     expect(summary.failed[0]).toMatchObject({ reason: "noMessages" });
   });
+
+  it.each([
+    ["before", 0, []],
+    ["after", 2, ["Acme"]],
+  ] as const)(
+    "attaches accurate completed summary counts when privacy mutation rejects %s registration",
+    async (phase, expectedProjects, expectedGroups) => {
+      privacy.fail = phase;
+      const h = harness({
+        readClaude: async () => ({
+          text: claudeText,
+          truncated: true,
+          totalRecords: 99,
+          keptRecords: 2,
+          oversizeSkipped: 0,
+        }),
+      });
+      let thrown: unknown;
+      try {
+        await run(h, [
+          candidate({ providerSessionId: "1", cwd: "G:\\Projects\\Acme\\alpha" }),
+          candidate({
+            provider: "codex",
+            providerSessionId: "2",
+            cwd: "G:\\Projects\\Acme\\beta",
+            resumable: false,
+          }),
+        ]);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(ImportRunError);
+      expect((thrown as ImportRunError).summary).toMatchObject({
+        imported: 2,
+        skipped: 0,
+        readOnly: 1,
+        truncated: 1,
+        projects: expectedProjects,
+        groups: expectedGroups,
+      });
+    },
+  );
 });
