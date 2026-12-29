@@ -150,9 +150,7 @@ export interface ShortcutRecorderProps {
   bindings?: ShortcutBinding[];
   /** Also warn about combinations the browser or system keeps, such as ⌘W and ⌘C. On by default. */
   warnReserved?: boolean;
-  /** Require ⌘, Ctrl, or ⌥. On by default. */
-  requireModifier?: boolean;
-  /** Allow function keys (F1–F24) without a modifier when `requireModifier` is on. On by default. */
+  /** Allow function keys (F1–F24) without ⌘, Ctrl, or ⌥, which other keys need. On by default. */
   allowBareFunctionKeys?: boolean;
   platform?: Platform;
   placeholder?: string;
@@ -254,7 +252,6 @@ export function ShortcutRecorder({
   resetValue,
   bindings = [],
   warnReserved = true,
-  requireModifier = true,
   allowBareFunctionKeys = true,
   platform: platformProp,
   placeholder: placeholderProp,
@@ -395,7 +392,7 @@ export function ShortcutRecorder({
     const { mods, key } = splitShortcut(shortcut);
     const strong = mods.has("mod") || mods.has("ctrl") || mods.has("alt") || mods.has("meta");
     const bareFunctionKey = allowBareFunctionKeys && /^f\d+$/.test(key);
-    if (requireModifier && !strong && !bareFunctionKey) {
+    if (!strong && !bareFunctionKey) {
       const hint = allowBareFunctionKeys
         ? t("Include Ctrl, Alt, or Command with another key, or press a function key.")
         : t("Include Ctrl, Alt or Command with another key.");
