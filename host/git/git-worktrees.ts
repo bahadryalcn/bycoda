@@ -155,7 +155,7 @@ export async function materializeManagedWorkspace(
   // creating, the marker above proves this workspace owns the path, so clear it and add again.
   if (creating && registered && !registered.isMain && registered.branch === branch) {
     if (registered.locked) {
-      await clearBrokenCheckout(cwd, path);
+      await clearBrokenCheckout(cwd, path, branch);
       return materializeManagedWorkspace(cwd, workspace, creating, observer);
     }
   }
@@ -1246,10 +1246,10 @@ async function siblingIntact(repository: string, tree: HostWorktree, branch: str
   }
 }
 
-/** Removes an earlier attempt's worktree even when a killed add left it locked, then its branch. */
+/** Removes an earlier attempt's worktree only when proven unfinished, then its branch. */
 async function removeBrokenSibling(repository: string, path: string, branch: string, base: string) {
   try {
-    await clearBrokenCheckout(repository, path);
+    await clearBrokenCheckout(repository, path, branch);
     // A branch that moved off its creation commit holds someone's work: keep it, the add then refuses.
     if ((await creationRevision(repository, `refs/heads/${branch}`)) === base)
       await creationGit(repository, ["branch", "-D", "--", branch]);
@@ -1258,15 +1258,21 @@ async function removeBrokenSibling(repository: string, path: string, branch: str
   }
 }
 
-/** `worktree remove -f -f` overrides the lock a killed `worktree add` leaves; prune drops dangling rows. */
-async function clearBrokenCheckout(repository: string, path: string) {
+/**
+ * Clears an unfinished checkout left by a killed `worktree add` using the same lock and content
+ * checks as rollback, then prunes any dangling registrations.
+ */
+async function clearBrokenCheckout(repository: string, path: string, expectedBranch?: string) {
   try {
-    await creationGit(repository, ["worktree", "prune"]).catch(() => undefined);
-    const listed = parse((await creationGit(repository, LIST_ARGS)).stdout);
-    if (
-      listed.some((tree) => !tree.isMain && workspacePathKey(tree.path) === workspacePathKey(path))
-    )
-      await creationGit(repository, ["worktree", "remove", "-f", "-f", "--", path]);
+    const listed = await registrations(repository);
+    const registered = listed.find(
+      (tree) => !tree.isMain && workspacePathKey(tree.path) === workspacePathKey(path),
+    );
+    if (registered) {
+      if (expectedBranch !== undefined && registered.branch !== expectedBranch)
+        throw new Error(`Worktree is not a clean checkout of ${expectedBranch}: ${path}`);
+      await removeOwnedWorktree(repository, registered);
+    }
     await creationGit(repository, ["worktree", "prune"]).catch(() => undefined);
   } finally {
     invalidateHostWorktrees(repository);
@@ -1274,8 +1280,19 @@ async function clearBrokenCheckout(repository: string, path: string) {
 }
 
 /**
+ * Whether `git status --porcelain=v1 -z -uall` shows only missing tracked files (what a cancelled
+ * `git worktree add` leaves before checkout finishes), with no modified, staged or untracked files.
+ */
+function onlyMissingTrackedFiles(porcelainZ: string): boolean {
+  if (!porcelainZ) return true;
+  const entries = porcelainZ.split("\0").filter((entry) => entry.length > 0);
+  return entries.every((entry) => entry.startsWith(" D ") || entry.startsWith("D  "));
+}
+
+/**
  * Forced removal is only for a checkout a killed `worktree add` left locked (`initializing`) and
- * still clean; user-locked or dirty checkouts are never destroyed by a rollback.
+ * holding no files the checkout did not write (missing tracked files are fine; modified, staged
+ * or untracked files are not). User-locked or dirty checkouts are never destroyed.
  */
 async function removeOwnedWorktree(
   repository: string,
@@ -1289,17 +1306,31 @@ async function removeOwnedWorktree(
     }
     return;
   }
-  const status = await creationGit(registered.path, ["status", "--porcelain"]).then(
-    ({ stdout }) => stdout.trim(),
-    () => "unreadable",
+  const status = await creationGit(registered.path, [
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "-uall",
+  ]).then(
+    ({ stdout }) => ({ ok: true as const, stdout }),
+    () => ({ ok: false as const, stdout: "" }),
   );
-  if (status) throw new Error(`Worktree has uncommitted changes and was kept: ${registered.path}`);
   if (registered.locked) {
     if (registered.lockReason !== "initializing")
       throw new Error(`Worktree is locked and was kept: ${registered.path}`);
+    if (status.ok) {
+      if (!onlyMissingTrackedFiles(status.stdout))
+        throw new Error(`Worktree has uncommitted changes and was kept: ${registered.path}`);
+    } else {
+      const entries = await readdir(registered.path).catch(() => null);
+      if (!entries || entries.length > 0)
+        throw new Error(`Worktree has uncommitted changes and was kept: ${registered.path}`);
+    }
     await creationGit(repository, ["worktree", "remove", "-f", "-f", "--", registered.path]);
     return;
   }
+  if (!status.ok || status.stdout.length > 0)
+    throw new Error(`Worktree has uncommitted changes and was kept: ${registered.path}`);
   await creationGit(repository, ["worktree", "remove", "--", registered.path]);
 }
 

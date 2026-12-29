@@ -24,6 +24,7 @@ import {
   invalidateHostWorktrees,
   removeSiblingWorktree,
   rollbackExtraWorktree,
+  rollbackManagedWorkspaceGit,
   siblingBlocker,
 } from "../git/git-worktrees";
 
@@ -701,13 +702,16 @@ it("boot recovery after EIO keeps a sibling worktree and its row when the user a
   const extra = makeRepo(f.parent, "extra-user-locked");
   const realExtra = realpathSync(extra);
   const save = f.store.saveWorkspaceReceipt.bind(f.store);
-  vi.spyOn(f.store, "saveWorkspaceReceipt").mockImplementation(async (scope, ...rest) => {
-    if (scope === "workspace.prepare.result") throw new Error("host crashed");
-    return save(scope, ...rest);
-  });
+  const saveSpy = vi
+    .spyOn(f.store, "saveWorkspaceReceipt")
+    .mockImplementation(async (scope, ...rest) => {
+      if (scope === "workspace.prepare.result") throw new Error("host crashed");
+      return save(scope, ...rest);
+    });
   await expect(f.registry.prepare({ ...f.request, repositories: [extra] })).rejects.toThrow(
     "host crashed",
   );
+  saveSpy.mockRestore();
   const [operationId] = await f.store.uncommittedSiblingOperations();
   const [sibling] = await f.store.workspaceSiblings({ operationId });
 
@@ -743,6 +747,12 @@ it("boot recovery after EIO keeps a sibling worktree and its row when the user a
   expect(readFileSync(userFile, "utf8")).toBe("important work\n");
   expect(await f.store.uncommittedSiblingOperations()).toEqual([operationId]);
 
+  // Repeating prepare on the same request must also keep the user's file, lock and row.
+  await expect(f.registry.prepare({ ...f.request, repositories: [extra] })).rejects.toThrow();
+  expect(existsSync(userFile)).toBe(true);
+  expect(readFileSync(userFile, "utf8")).toBe("important work\n");
+  expect(await f.store.uncommittedSiblingOperations()).toEqual([operationId]);
+
   // Even a clean worktree with a user lock must be kept (not force-removed as half-finished).
   rmSync(userFile, { force: true });
   const warn3 = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -754,6 +764,65 @@ it("boot recovery after EIO keeps a sibling worktree and its row when the user a
   }
   expect(existsSync(sibling.path)).toBe(true);
   expect(await f.store.uncommittedSiblingOperations()).toEqual([operationId]);
+  await expect(f.registry.prepare({ ...f.request, repositories: [extra] })).rejects.toThrow(
+    "locked",
+  );
+  expect(existsSync(sibling.path)).toBe(true);
+});
+
+it("rollback cleans an initializing checkout with missing tracked files but preserves added user files", async () => {
+  const f = await fixture();
+  const extra = makeRepo(f.parent, "extra-partial");
+  const base = gitAt(extra, "rev-parse", "HEAD");
+  const siblingPath = join(f.parent, "wt-partial-sibling");
+  const siblingRecord = { repository: extra, path: siblingPath, branch: "by/partial1", base };
+  gitAt(extra, "worktree", "add", "-b", siblingRecord.branch, siblingPath);
+  gitAt(extra, "worktree", "lock", "--reason", "initializing", siblingPath);
+  // Simulate cancellation mid-checkout: a tracked file was never written.
+  rmSync(join(siblingPath, "source.txt"));
+  await rollbackExtraWorktree(siblingRecord);
+  expect(existsSync(siblingPath)).toBe(false);
+  expect(branches(extra)).toBe("");
+
+  // Primary workspace rollback also cleans an initializing checkout with missing tracked files.
+  const primaryBase = gitAt(f.cwd, "rev-parse", "HEAD");
+  const primaryPath = join(f.parent, "wt-partial-primary");
+  const primaryBranch = "by/partial-main";
+  const primaryId = "ws-partial-primary";
+  gitAt(f.cwd, "update-ref", `refs/bycoda/workspaces/${primaryId}`, primaryBase);
+  gitAt(f.cwd, "worktree", "add", "-b", primaryBranch, primaryPath);
+  gitAt(f.cwd, "worktree", "lock", "--reason", "initializing", primaryPath);
+  rmSync(join(primaryPath, "source.txt"));
+  await rollbackManagedWorkspaceGit(f.cwd, {
+    id: primaryId,
+    projectId: f.project.id,
+    environmentId: "local",
+    repositoryId: "repo",
+    owner: f.request.owner,
+    path: primaryPath,
+    branchRef: `refs/heads/${primaryBranch}`,
+    baseCommit: primaryBase,
+    mode: "worktree",
+    state: "creating",
+    directoryState: "present",
+    revision: 0,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  });
+  expect(existsSync(primaryPath)).toBe(false);
+  expect(branches(f.cwd)).toBe("");
+
+  // An initializing checkout that holds a user file must survive rollback.
+  const userSiblingPath = join(f.parent, "wt-partial-user");
+  const userRecord = { repository: extra, path: userSiblingPath, branch: "by/partial2", base };
+  gitAt(extra, "worktree", "add", "-b", userRecord.branch, userSiblingPath);
+  gitAt(extra, "worktree", "lock", "--reason", "initializing", userSiblingPath);
+  rmSync(join(userSiblingPath, "source.txt"));
+  const addedFile = join(userSiblingPath, "user-added.txt");
+  writeFileSync(addedFile, "keep me\n");
+  await expect(rollbackExtraWorktree(userRecord)).rejects.toThrow("uncommitted");
+  expect(existsSync(addedFile)).toBe(true);
+  expect(readFileSync(addedFile, "utf8")).toBe("keep me\n");
 });
 
 it("rename follows into the sibling rows so the workspace stays removable", async () => {
