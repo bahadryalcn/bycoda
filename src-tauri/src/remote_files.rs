@@ -45,6 +45,7 @@ struct CopyTransfer {
     path: PathBuf,
     expected: u64,
     received: u64,
+    synced: bool,
     complete: bool,
     source: String,
     touched: Instant,
@@ -515,6 +516,7 @@ fn begin(base: &Path, name: &str, size: u64, key: &str) -> Result<String, String
         path,
         expected: size,
         received: 0,
+        synced: false,
         complete: false,
         source,
         touched: Instant::now(),
@@ -642,56 +644,104 @@ pub async fn append_remote_file_copy(id: String, offset: u64, data: String) -> R
         .map_err(|error| error.to_string())?
 }
 
+fn publish_manifest_atomic(directory: &Path, bytes: &[u8]) -> Result<(), String> {
+    let temp = directory.join(format!(".bycoda-copy-{}.tmp", uuid::Uuid::new_v4()));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let written = options.open(&temp).and_then(|mut file| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    });
+    if let Err(error) = written {
+        let _ = std::fs::remove_file(&temp);
+        return Err(error.to_string());
+    }
+    if let Err(error) = std::fs::rename(&temp, directory.join(MANIFEST)) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(error.to_string());
+    }
+    Ok(())
+}
+
+fn finish_with(
+    id: &str,
+    authorize: impl FnOnce(&Path, &Path) -> Result<(), String>,
+    publish_manifest: impl FnOnce(&Path, &[u8]) -> Result<(), String>,
+) -> Result<String, String> {
+    let transfer_arc = transfers()
+        .lock()
+        .map_err(|_| "File transfers are unavailable")?
+        .get(id)
+        .cloned()
+        .ok_or("File download is no longer active")?;
+    let mut transfer = transfer_arc
+        .lock()
+        .map_err(|_| "File transfers are unavailable")?;
+    transfer.touched = Instant::now();
+    if transfer.received != transfer.expected {
+        return Err("File download is incomplete".into());
+    }
+    if !transfer.synced {
+        let file = transfer.file.as_ref().ok_or("File download is closed")?;
+        file.sync_all().map_err(|error| error.to_string())?;
+        transfer.synced = true;
+    }
+    // Close the write handle once synced so the file modification time settles
+    // before reading it and before external apps open the committed copy.
+    transfer.file.take();
+    authorize(&transfer.path, &transfer.base)?;
+    let manifest = CopyManifest {
+        source: transfer.source.clone(),
+        name: transfer
+            .path
+            .file_name()
+            .ok_or("Missing file name")?
+            .to_string_lossy()
+            .into_owned(),
+        size: transfer.expected,
+        modified: modified(&transfer.path).ok_or("Could not read the file modification time")?,
+    };
+    let bytes = serde_json::to_vec(&manifest).map_err(|error| error.to_string())?;
+    publish_manifest(&transfer.directory, &bytes)?;
+    transfer.complete = true;
+    // Take the map lock while holding the transfer lock, matching `expire_idle`.
+    let removed = {
+        let mut map = transfers()
+            .lock()
+            .map_err(|_| "File transfers are unavailable")?;
+        if map
+            .get(id)
+            .is_some_and(|current| Arc::ptr_eq(current, &transfer_arc))
+        {
+            map.remove(id)
+        } else {
+            None
+        }
+    };
+    let path = transfer.path.to_string_lossy().into_owned();
+    drop(transfer);
+    drop(removed);
+    Ok(path)
+}
+
 #[tauri::command]
 pub async fn finish_remote_file_copy(app: AppHandle, id: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let transfer = transfers()
-            .lock()
-            .map_err(|_| "File transfers are unavailable")?
-            .remove(&id)
-            .ok_or("File download is no longer active")?;
-        let mut transfer = transfer
-            .lock()
-            .map_err(|_| "File transfers are unavailable")?;
-        if transfer.received != transfer.expected {
-            return Err("File download is incomplete".into());
-        }
-        transfer
-            .file
-            .take()
-            .ok_or("File download is closed")?
-            .sync_all()
-            .map_err(|error| error.to_string())?;
-        crate::file_access::grant_produced_file(&app, &transfer.path, &transfer.base, STORAGE)?;
-        app.asset_protocol_scope()
-            .allow_file(&transfer.path)
-            .map_err(|error| error.to_string())?;
-        let manifest = CopyManifest {
-            source: transfer.source.clone(),
-            name: transfer
-                .path
-                .file_name()
-                .ok_or("Missing file name")?
-                .to_string_lossy()
-                .into_owned(),
-            size: transfer.expected,
-            modified: modified(&transfer.path)
-                .ok_or("Could not read the file modification time")?,
-        };
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let bytes = serde_json::to_vec(&manifest).map_err(|error| error.to_string())?;
-        options
-            .open(transfer.directory.join(MANIFEST))
-            .and_then(|mut file| file.write_all(&bytes))
-            .map_err(|error| error.to_string())?;
-        transfer.complete = true;
-        Ok(transfer.path.to_string_lossy().into_owned())
+        finish_with(
+            &id,
+            |path, base| {
+                crate::file_access::grant_produced_file(&app, path, base, STORAGE)?;
+                app.asset_protocol_scope()
+                    .allow_file(path)
+                    .map_err(|error| error.to_string())
+            },
+            publish_manifest_atomic,
+        )
     })
     .await
     .map_err(|error| error.to_string())?
@@ -920,6 +970,47 @@ mod tests {
         assert!(!stale.exists());
         assert!(kept.exists());
         assert!(fresh.exists());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn finish_retains_transfer_for_same_id_retry_and_early_finish_allows_remaining_append() {
+        let base = std::env::temp_dir().join(format!("bycoda-copy-retry-{}", uuid::Uuid::new_v4()));
+        let key = "remote://mac/archive.bin:v1";
+        let id = begin(&base, "archive.bin", 6, key).unwrap();
+
+        // Append only the first half, then attempt finish early: must fail without dropping state.
+        append(&id, 0, "YWJj").unwrap();
+        assert_eq!(
+            finish_with(&id, |_, _| Ok(()), publish_manifest_atomic).unwrap_err(),
+            "File download is incomplete"
+        );
+        // Append the remaining bytes on the same ID.
+        append(&id, 3, "ZGVm").unwrap();
+
+        // Inject a one-shot manifest failure: transfer stays registered and synced for retry.
+        let mut failed_once = false;
+        let first = finish_with(
+            &id,
+            |_, _| Ok(()),
+            |_dir, _bytes| {
+                failed_once = true;
+                Err("transient disk busy".into())
+            },
+        );
+        assert!(failed_once);
+        assert_eq!(first.unwrap_err(), "transient disk busy");
+        assert!(transfers().lock().unwrap().contains_key(&id));
+
+        // Retry finish on the exact same ID without appending again: commits cleanly and removes entry.
+        let committed = finish_with(&id, |_, _| Ok(()), publish_manifest_atomic).unwrap();
+        assert_eq!(std::fs::read(&committed).unwrap(), b"abcdef");
+        assert!(!transfers().lock().unwrap().contains_key(&id));
+        assert_eq!(
+            cached(&base, key).unwrap().as_deref(),
+            Some(Path::new(&committed))
+        );
+
         std::fs::remove_dir_all(base).unwrap();
     }
 }

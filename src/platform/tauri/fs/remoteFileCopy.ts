@@ -51,6 +51,27 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return abortable(new Promise<void>((resolve) => setTimeout(resolve, ms)), signal);
 }
 
+/**
+ * Whether a `finish_remote_file_copy` rejection may succeed on a bounded same-ID retry.
+ * Explicit cancellation, incomplete/closed transfers, and policy refusals are never retried.
+ */
+export function isTransientFinishError(error: unknown): boolean {
+  if (error instanceof DOMException && error.name === "AbortError") return false;
+  const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
+  return ![
+    "no longer active",
+    "incomplete",
+    "closed",
+    "missing file name",
+    "not allowed",
+    "permission",
+    "denied",
+    "outside",
+    "unsupported",
+    "changed while downloading",
+  ].some((permanent) => message.includes(permanent));
+}
+
 export type RetryOptions = {
   signal?: AbortSignal;
   /** Only a failure that proves nothing about the request itself (a dropped or busy link). */
