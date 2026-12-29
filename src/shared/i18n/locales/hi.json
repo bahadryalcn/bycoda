@@ -3915,7 +3915,7 @@
   "Downloading {p0}…": "{p0} डाउनलोड हो रहा है…",
   "{p0} is downloaded. Select it above.": "{p0} डाउनलोड हो गया है। ऊपर से इसे चुनें।",
   "Download of {p0} was cancelled.": "{p0} का डाउनलोड रद्द किया गया।",
-  "Could not download {p0}: {p1}": "{p0} डाउनलोड नहीं हो सका: {p1}",
+  "Could not download {p0}.": "{p0} डाउनलोड नहीं हो सका।",
   "Unknown error": "अज्ञात त्रुटि",
   "Enter an account name": "खाता नाम लिखें",
   "An account with this name already exists": "इस नाम से एक खाता पहले से मौजूद है",

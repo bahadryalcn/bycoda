@@ -12471,7 +12471,7 @@
   "This system does not report this permission.": "此系统不报告此权限。",
   "Browse models with tools": "浏览支持工具的模型",
   "Checking Ollama…": "正在检查 Ollama…",
-  "Could not download {p0}: {p1}": "无法下载 {p0}：{p1}",
+  "Could not download {p0}.": "无法下载 {p0}。",
   "Download Ollama": "下载 Ollama",
   "Download a model": "下载模型",
   "Download of {p0} was cancelled.": "已取消下载 {p0}。",

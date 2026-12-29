@@ -11591,7 +11591,7 @@
   "Stop installation": "설치 중지",
   "Browse models with tools": "도구 지원 모델 찾아보기",
   "Checking Ollama…": "Ollama 확인 중…",
-  "Could not download {p0}: {p1}": "{p0}을(를) 다운로드하지 못했습니다: {p1}",
+  "Could not download {p0}.": "{p0}을(를) 다운로드하지 못했습니다.",
   "Download Ollama": "Ollama 다운로드",
   "Download a model": "모델 다운로드",
   "Download of {p0} was cancelled.": "{p0} 다운로드가 취소되었습니다.",

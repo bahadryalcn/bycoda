@@ -12412,7 +12412,7 @@
   "This system does not report this permission.": "Система не сообщает об этом разрешении.",
   "Browse models with tools": "Просмотреть модели с инструментами",
   "Checking Ollama…": "Проверка Ollama…",
-  "Could not download {p0}: {p1}": "Не удалось скачать {p0}: {p1}",
+  "Could not download {p0}.": "Не удалось скачать {p0}.",
   "Download Ollama": "Скачать Ollama",
   "Download a model": "Скачать модель",
   "Download of {p0} was cancelled.": "Загрузка {p0} отменена.",

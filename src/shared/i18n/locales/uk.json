@@ -12476,7 +12476,7 @@
   "This system does not report this permission.": "Ця система не повідомляє про цей дозвіл.",
   "Browse models with tools": "Переглянути моделі з інструментами",
   "Checking Ollama…": "Перевірка Ollama…",
-  "Could not download {p0}: {p1}": "Не вдалося завантажити {p0}: {p1}",
+  "Could not download {p0}.": "Не вдалося завантажити {p0}.",
   "Download Ollama": "Завантажити Ollama",
   "Download a model": "Завантажити модель",
   "Download of {p0} was cancelled.": "Завантаження {p0} скасовано.",

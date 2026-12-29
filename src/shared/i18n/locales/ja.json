@@ -12471,7 +12471,7 @@
   "This system does not report this permission.": "このシステムはこの権限の状態を報告しません。",
   "Browse models with tools": "ツール対応モデルを探す",
   "Checking Ollama…": "Ollama を確認しています…",
-  "Could not download {p0}: {p1}": "{p0} をダウンロードできませんでした: {p1}",
+  "Could not download {p0}.": "{p0} をダウンロードできませんでした。",
   "Download Ollama": "Ollama をダウンロード",
   "Download a model": "モデルをダウンロード",
   "Download of {p0} was cancelled.": "{p0} のダウンロードをキャンセルしました。",

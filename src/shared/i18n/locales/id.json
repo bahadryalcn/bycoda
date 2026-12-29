@@ -2323,7 +2323,7 @@
   "Could not create session.": "Tidak dapat membuat sesi.",
   "Could not create the account folder on the host computer.": "Tidak dapat membuat folder akun di komputer itu.",
   "Could not download the model.": "Tidak dapat mengunduh model.",
-  "Could not download {p0}: {p1}": "Tidak dapat mengunduh {p0}: {p1}",
+  "Could not download {p0}.": "Tidak dapat mengunduh {p0}.",
   "Could not fetch {p0}": "Tidak dapat mengambil {p0}",
   "Could not insert the command.": "Tidak dapat menyisipkan perintah.",
   "Could not install the ACP agent.": "Tidak dapat memasang agen ACP.",

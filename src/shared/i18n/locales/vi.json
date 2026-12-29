@@ -12616,7 +12616,7 @@
   "This system does not report this permission.": "Hệ thống này không báo quyền đó.",
   "Browse models with tools": "Duyệt mô hình có công cụ",
   "Checking Ollama…": "Đang kiểm tra Ollama…",
-  "Could not download {p0}: {p1}": "Không tải được {p0}: {p1}",
+  "Could not download {p0}.": "Không tải được {p0}.",
   "Download Ollama": "Tải Ollama",
   "Download a model": "Tải một mô hình",
   "Download of {p0} was cancelled.": "Đã hủy tải {p0}.",

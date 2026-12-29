@@ -7809,7 +7809,7 @@
   "Downloading {p0}…": "جارٍ تنزيل {p0}…",
   "{p0} is downloaded. Select it above.": "تم تنزيل {p0}. اختره أعلاه.",
   "Download of {p0} was cancelled.": "أُلغي تنزيل {p0}.",
-  "Could not download {p0}: {p1}": "تعذّر تنزيل {p0}: {p1}",
+  "Could not download {p0}.": "تعذّر تنزيل {p0}.",
   "Unknown error": "خطأ غير معروف",
   "Enter an account name": "أدخل اسمًا للحساب",
   "An account with this name already exists": "يوجد حساب بهذا الاسم بالفعل",

@@ -12618,7 +12618,7 @@
   "This system does not report this permission.": "Questo sistema non riporta questo permesso.",
   "Browse models with tools": "Sfoglia modelli con strumenti",
   "Checking Ollama…": "Controllo di Ollama…",
-  "Could not download {p0}: {p1}": "Impossibile scaricare {p0}: {p1}",
+  "Could not download {p0}.": "Impossibile scaricare {p0}.",
   "Download Ollama": "Scarica Ollama",
   "Download a model": "Scarica un modello",
   "Download of {p0} was cancelled.": "Download di {p0} annullato.",

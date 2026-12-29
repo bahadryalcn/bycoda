@@ -12476,7 +12476,7 @@
   "This system does not report this permission.": "Dit systeem rapporteert deze toestemming niet.",
   "Browse models with tools": "Modellen met tools bekijken",
   "Checking Ollama…": "Ollama controleren…",
-  "Could not download {p0}: {p1}": "Kon {p0} niet downloaden: {p1}",
+  "Could not download {p0}.": "Kon {p0} niet downloaden.",
   "Download Ollama": "Ollama downloaden",
   "Download a model": "Model downloaden",
   "Download of {p0} was cancelled.": "Download van {p0} is geannuleerd.",
