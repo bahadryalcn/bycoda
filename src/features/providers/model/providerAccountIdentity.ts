@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import {
   editProviderAccount,
   providerAccounts,
+  providerAccountsChangeVersion,
+  providerAccountsStorageRevision,
   subscribeProviderAccounts,
   type ProviderAccount,
   type ProviderAccountProvider,
@@ -24,14 +26,18 @@ export async function readProviderAccountIdentity(
 ): Promise<ProviderAccountIdentity | null> {
   try {
     if (provider === "antigravity")
-      return await runProviderOperation<ProviderAccountIdentity | null>({
-        name: "antigravity.identity",
+      return (
+        (await runProviderOperation<ProviderAccountIdentity | null>({
+          name: "antigravity.identity",
+          accountId,
+        })) ?? null
+      );
+    return (
+      (await invoke<ProviderAccountIdentity | null>("provider_account_identity", {
+        provider,
         accountId,
-      });
-    return await invoke<ProviderAccountIdentity | null>("provider_account_identity", {
-      provider,
-      accountId,
-    });
+      })) ?? null
+    );
   } catch {
     return null;
   }
@@ -68,6 +74,9 @@ export function identityKey(account: ProviderAccount): string {
 const cachedIdentities = new Map<string, ProviderAccountIdentity | null>();
 const pendingIdentities = new Map<string, Promise<ProviderAccountIdentity | null>>();
 let identityRevision = 0;
+let cachedAccountsStorage: Storage | undefined;
+let cachedAccountsChangeVersion: number | undefined;
+let cachedAccountsStorageRevision: string | undefined;
 
 /** Clears cached and in-flight account identity probes so the next read queries live state. */
 export function invalidateProviderAccountIdentities(): void {
@@ -76,13 +85,33 @@ export function invalidateProviderAccountIdentities(): void {
   pendingIdentities.clear();
 }
 
-subscribeProviderAccounts(() => {
-  invalidateProviderAccountIdentities();
-});
+function syncAccountsState(): void {
+  const storage = typeof localStorage === "object" ? localStorage : undefined;
+  const changeVersion =
+    typeof providerAccountsChangeVersion === "function"
+      ? providerAccountsChangeVersion()
+      : undefined;
+  const storageRevision =
+    storage && typeof providerAccountsStorageRevision === "function"
+      ? providerAccountsStorageRevision()
+      : undefined;
+  if (
+    (cachedAccountsStorage !== undefined && cachedAccountsStorage !== storage) ||
+    (cachedAccountsChangeVersion !== undefined && cachedAccountsChangeVersion !== changeVersion) ||
+    (cachedAccountsStorageRevision !== undefined &&
+      cachedAccountsStorageRevision !== storageRevision)
+  ) {
+    invalidateProviderAccountIdentities();
+  }
+  cachedAccountsStorage = storage;
+  cachedAccountsChangeVersion = changeVersion;
+  cachedAccountsStorageRevision = storageRevision;
+}
 
 function cachedIdentitySnapshot(
   accounts: readonly ProviderAccount[],
 ): Record<string, ProviderAccountIdentity | null> {
+  syncAccountsState();
   const entries: [string, ProviderAccountIdentity | null][] = [];
   for (const account of accounts) {
     const k = identityKey(account);
@@ -95,12 +124,14 @@ function loadCoalescedIdentity(
   account: ProviderAccount,
   force: boolean,
 ): Promise<ProviderAccountIdentity | null> {
+  syncAccountsState();
   const k = identityKey(account);
   if (!force && cachedIdentities.has(k)) return Promise.resolve(cachedIdentities.get(k) ?? null);
   const revision = identityRevision;
   const inflightKey = `${revision}:${k}`;
   return coalesceRead(pendingIdentities, inflightKey, async () => {
     const value = await refreshProviderAccountIdentity(account.provider, account.id);
+    syncAccountsState();
     if (identityRevision === revision) cachedIdentities.set(k, value);
     return value;
   });
@@ -122,11 +153,19 @@ export function useProviderAccountIdentities(
   const key = accounts.map(identityKey).join("|");
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- re-read identities when saved provider accounts change
-  useEffect(() => subscribeProviderAccounts(() => setAccountVersion((v) => v + 1)), []);
+  useEffect(
+    () =>
+      subscribeProviderAccounts(() => {
+        invalidateProviderAccountIdentities();
+        setAccountVersion((v) => v + 1);
+      }),
+    [],
+  );
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- load provider account identities with remount reuse and refresh invalidation
   useEffect(() => {
     let cancelled = false;
+    syncAccountsState();
     const force = lastRefreshKey.current !== refreshKey;
     if (force) {
       lastRefreshKey.current = refreshKey;

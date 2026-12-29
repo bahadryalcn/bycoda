@@ -12,6 +12,7 @@ import {
 import {
   editProviderAccount,
   providerAccounts,
+  refreshProviderAccountChoices,
   saveProviderAccount,
   type ProviderAccount,
 } from "./providerAccounts";
@@ -128,6 +129,55 @@ it("clears cached identities for accounts hidden by a filter when refreshing", a
     );
     await vi.waitFor(() => {
       expect(latest["claude:hidden"]?.email).toBe("hidden-v2@example.com");
+    });
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+    invalidateProviderAccountIdentities();
+  }
+});
+
+it("invalidates cached identities when saved accounts change while unmounted and never flashes stale data", async () => {
+  invalidateProviderAccountIdentities();
+  const host = document.createElement("div");
+  let root = createRoot(host);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let resolveNext: ((identity: { email: string }) => void) | undefined;
+  let generation = 1;
+  vi.mocked(invoke).mockImplementation(async () => {
+    if (generation === 1) return { email: "old@example.com" };
+    return new Promise((resolve) => {
+      resolveNext = resolve;
+    });
+  });
+  const observed: Array<string | null | undefined> = [];
+  function Harness({ accounts }: { accounts: ProviderAccount[] }) {
+    const identities = useProviderAccountIdentities(accounts, 0);
+    observed.push(identities["claude:first"]?.email);
+    return null;
+  }
+  const first = account("first");
+  try {
+    await act(async () => root.render(createElement(Harness, { accounts: [first] })));
+    await vi.waitFor(() => {
+      expect(observed.at(-1)).toBe("old@example.com");
+    });
+
+    await act(async () => root.unmount());
+    generation = 2;
+    observed.length = 0;
+    refreshProviderAccountChoices();
+
+    root = createRoot(host);
+    await act(async () => root.render(createElement(Harness, { accounts: [first] })));
+    // Initial render after unmounted account change must not expose the stale cached email.
+    expect(observed).not.toContain("old@example.com");
+
+    await act(async () => {
+      resolveNext?.({ email: "fresh@example.com" });
+    });
+    await vi.waitFor(() => {
+      expect(observed.at(-1)).toBe("fresh@example.com");
     });
   } finally {
     await act(async () => root.unmount());

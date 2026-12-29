@@ -613,6 +613,14 @@ function writeJson(key: string, value: unknown): void {
   }
 }
 
+let accountChangeVersion = 0;
+
+/** Monotonic version incremented on every local provider-account write or sign-in refresh. */
+export function providerAccountsChangeVersion(): number {
+  return accountChangeVersion;
+}
+
 function announceChange(): void {
-  window.dispatchEvent(new Event(CHANGE_EVENT));
+  accountChangeVersion += 1;
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(CHANGE_EVENT));
 }

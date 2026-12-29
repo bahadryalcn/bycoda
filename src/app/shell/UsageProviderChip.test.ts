@@ -16,6 +16,7 @@ import {
   clearCachedRateLimits,
   setCachedRateLimits,
 } from "../../features/providers/model/rateLimitsCache";
+import { invalidateProviderAccountIdentities } from "../../features/providers/model/providerAccountIdentity";
 import { tooltipText } from "../../shared/ui/testing/tooltipText.test-support";
 
 vi.mock("../../platform/tauri/openExternal", () => ({ openExternal: vi.fn(async () => {}) }));
@@ -77,6 +78,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.mocked(invoke).mockReset().mockResolvedValue(null);
   clearCachedRateLimits();
+  invalidateProviderAccountIdentities();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -87,6 +89,7 @@ afterEach(async () => {
   container.remove();
   localStorage.clear();
   clearCachedRateLimits();
+  invalidateProviderAccountIdentities();
   vi.unstubAllGlobals();
 });
 
