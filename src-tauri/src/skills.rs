@@ -524,28 +524,52 @@ fn claude_plugin_enabled(home: &Path, project: &Path, plugin_id: &str) -> bool {
     if let Some(enabled) = managed_plugin_setting(plugin_id) {
         return enabled;
     }
-    let project_root = claude_settings_project_root(project);
-    for settings in [
-        project_root.join(".claude/settings.local.json"),
-        project_root.join(".claude/settings.json"),
-        home.join(".claude/settings.json"),
-    ] {
-        if let Some(enabled) = plugin_setting(&settings, plugin_id) {
-            return enabled;
+    if let Some(project_root) = claude_settings_project_root(project, home) {
+        for settings in [
+            project_root.join(".claude/settings.local.json"),
+            project_root.join(".claude/settings.json"),
+        ] {
+            if let Some(enabled) = plugin_setting(&settings, plugin_id) {
+                return enabled;
+            }
         }
+    }
+    if let Some(enabled) = plugin_setting(&home.join(".claude/settings.json"), plugin_id) {
+        return enabled;
     }
     // Claude loads an installed plugin only once a settings file enables it.
     false
 }
 
-fn claude_settings_project_root(project: &Path) -> PathBuf {
-    for candidate in project.ancestors() {
+fn same_dir(candidate: &Path, home: &Path, canonical_home: Option<&Path>) -> bool {
+    if candidate == home {
+        return true;
+    }
+    match (canonical_home, std::fs::canonicalize(candidate).ok()) {
+        (Some(home_canon), Some(candidate_canon)) => candidate_canon == home_canon,
+        _ => false,
+    }
+}
+
+fn claude_settings_project_root(project: &Path, home: &Path) -> Option<PathBuf> {
+    if project.as_os_str().is_empty() {
+        return None;
+    }
+    let canonical_home = std::fs::canonicalize(home).ok();
+    let start = std::fs::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
+    for candidate in start.ancestors() {
+        if same_dir(candidate, home, canonical_home.as_deref()) {
+            return None;
+        }
         let claude = candidate.join(".claude");
         if claude.join("settings.local.json").is_file() || claude.join("settings.json").is_file() {
-            return candidate.to_path_buf();
+            return Some(candidate.to_path_buf());
+        }
+        if candidate.join(".git").exists() {
+            return None;
         }
     }
-    project.to_path_buf()
+    None
 }
 
 fn plugin_setting(path: &Path, plugin_id: &str) -> Option<bool> {
@@ -1979,6 +2003,46 @@ mod tests {
             &nested,
             "workflow-kit@community"
         ));
+    }
+
+    #[test]
+    fn claude_plugin_settings_stop_at_git_and_home_boundaries() {
+        let home = tmp("home-claude-boundary");
+        let parent = home.0.join("workspace");
+        let repo = parent.join("repo");
+        let nested = repo.join("packages/app");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+
+        let id = "workflow-kit@community";
+        write_plugin_setting(&home.0, "settings.json", id, true);
+        write_plugin_setting(&home.0, "settings.local.json", id, false);
+        write_plugin_setting(&parent, "settings.json", id, false);
+
+        // Nested repo must not inherit parent settings above `.git` or home-local settings.
+        assert!(claude_plugin_enabled(&home.0, &nested, id));
+
+        // In-repo settings at the `.git` root still override profile settings.
+        write_plugin_setting(&repo, "settings.json", id, false);
+        assert!(!claude_plugin_enabled(&home.0, &nested, id));
+
+        // A `.git` file (worktree/submodule) also stops parent lookup.
+        let worktree = parent.join("wt");
+        let wt_nested = worktree.join("src");
+        std::fs::create_dir_all(&wt_nested).unwrap();
+        std::fs::write(worktree.join(".git"), "gitdir: ../repo/.git/worktrees/wt\n").unwrap();
+        assert!(claude_plugin_enabled(&home.0, &wt_nested, id));
+        write_plugin_setting(&worktree, "settings.local.json", id, false);
+        assert!(!claude_plugin_enabled(&home.0, &wt_nested, id));
+
+        // Unversioned folder under home stops before home so home-local never overrides profile.
+        let loose = home.0.join("scratch/notes");
+        std::fs::create_dir_all(&loose).unwrap();
+        assert!(claude_plugin_enabled(&home.0, &loose, id));
+
+        // Home itself and empty cwd (no project) skip project files and use profile settings.
+        assert!(claude_plugin_enabled(&home.0, &home.0, id));
+        assert!(claude_plugin_enabled(&home.0, Path::new(""), id));
     }
 
     #[test]
