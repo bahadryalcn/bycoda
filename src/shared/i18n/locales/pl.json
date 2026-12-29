@@ -11125,7 +11125,7 @@
   "Applies to all providers and total caps.": "Dotyczy wszystkich dostawców i limitów łącznych.",
   "Cost limits (all providers)": "Limity kosztów (wszyscy dostawcy)",
   "Clear all cost limits?": "Wyczyścić wszystkie limity kosztów?",
-  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "Wyłączenie limitów kosztów usuwa dzienne, tygodniowe i miesięczne limity USD dla {p0} w tym szkicu. Limity tokenów i rezerwy wolnego limitu pozostają bez zmian. Nic się nie zmieni, dopóki nie wybierzesz Zapisz zmiany, a ten szkic możesz odrzucić przed zapisaniem.",
+  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "Wyłączenie limitów kosztów usuwa dzienne, tygodniowe i miesięczne limity USD dla {p0} w tym szkicu. Limity tokenów i rezerwy Zachowaj wolne pozostają bez zmian. Nic się nie zmieni, dopóki nie wybierzesz Zapisz zmiany, a ten szkic możesz odrzucić przed zapisaniem.",
   "Clear cost limits": "Wyczyść limity kosztów",
   "Keep free (%)": "Zachowaj wolne (%)",
   "Finish with findings": "Zakończ z ustaleniami",

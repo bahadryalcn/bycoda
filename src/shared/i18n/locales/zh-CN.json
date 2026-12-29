@@ -11122,7 +11122,7 @@
   "Applies to all providers and total caps.": "适用于所有提供商和总限额。",
   "Cost limits (all providers)": "费用限额（所有提供商）",
   "Clear all cost limits?": "清除所有费用限额？",
-  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "关闭费用限额会清除此草稿中 {p0} 的每日、每周和每月美元限额。令牌限额和保留额度会保持不变。选择“保存更改”之前不会生效，您可以在保存前放弃此草稿。",
+  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "关闭费用限额会清除此草稿中 {p0} 的每日、每周和每月美元限额。令牌限额和“保留空闲”预留会保持不变。选择“保存更改”之前不会生效，您可以在保存前放弃此草稿。",
   "Clear cost limits": "清除费用限额",
   "Keep free (%)": "保留空闲 (%)",
   "Finish with findings": "保留发现并完成",

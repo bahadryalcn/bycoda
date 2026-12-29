@@ -11667,7 +11667,7 @@
   "Applies to all providers and total caps.": "Berlaku untuk semua penyedia dan batas total.",
   "Cost limits (all providers)": "Batas biaya (semua penyedia)",
   "Clear all cost limits?": "Hapus semua batas biaya?",
-  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "Mematikan Batas biaya akan menghapus batas harian, mingguan, dan bulanan dalam USD untuk {p0} pada draf ini. Batas token dan cadangan Sisakan tetap utuh. Tidak ada yang berubah sampai Anda memilih Simpan perubahan, dan Anda dapat membuang draf ini sebelum menyimpan.",
+  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "Mematikan Batas biaya akan menghapus batas harian, mingguan, dan bulanan dalam USD untuk {p0} pada draf ini. Batas token dan cadangan Sisakan bebas tetap utuh. Tidak ada yang berubah sampai Anda memilih Simpan perubahan, dan Anda dapat membuang draf ini sebelum menyimpan.",
   "Clear cost limits": "Hapus batas biaya",
   "Keep free (%)": "Sisakan bebas (%)",
   "Finish with findings": "Selesaikan dengan temuan",

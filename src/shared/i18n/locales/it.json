@@ -11377,7 +11377,7 @@
   "Applies to all providers and total caps.": "Si applica a tutti i provider e ai limiti totali.",
   "Cost limits (all providers)": "Limiti di costo (tutti i provider)",
   "Clear all cost limits?": "Cancellare tutti i limiti di costo?",
-  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "Disattivare i limiti di costo cancella i tetti giornalieri, settimanali e mensili in USD per {p0} in questa bozza. I limiti di token e le riserve da mantenere libere restano invariati. Nulla cambia finché non scegli Salva modifiche e puoi scartare questa bozza prima di salvare.",
+  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "Disattivare i limiti di costo cancella i tetti giornalieri, settimanali e mensili in USD per {p0} in questa bozza. I limiti di token e le riserve da tenere libere restano invariati. Nulla cambia finché non scegli Salva modifiche e puoi scartare questa bozza prima di salvare.",
   "Clear cost limits": "Cancella limiti di costo",
   "Keep free (%)": "Da tenere libero (%)",
   "A crew epic must use one project and a valid crew.": "Un epic con crew deve usare un solo progetto e una crew valida.",

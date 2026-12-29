@@ -7881,7 +7881,7 @@
   "Applies to all providers and total caps.": "ينطبق على جميع المزودين والحدود الإجمالية.",
   "Cost limits (all providers)": "حدود التكلفة (جميع المزودين)",
   "Clear all cost limits?": "مسح جميع حدود التكلفة؟",
-  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "يؤدي إيقاف حدود التكلفة إلى مسح الحدود اليومية والأسبوعية والشهرية بالدولار لـ {p0} في هذه المسودة. تبقى حدود الرموز واحتياطيات الحفظ الحر كما هي. لا يتغير شيء حتى تختار حفظ التغييرات، ويمكنك تجاهل هذه المسودة قبل الحفظ.",
+  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "يؤدي إيقاف حدود التكلفة إلى مسح الحدود اليومية والأسبوعية والشهرية بالدولار لـ {p0} في هذه المسودة. تبقى حدود الرموز واحتياطيات إبقاء متاح كما هي. لا يتغير شيء حتى تختار حفظ التغييرات، ويمكنك تجاهل هذه المسودة قبل الحفظ.",
   "Clear cost limits": "مسح حدود التكلفة",
   "Plan share by job": "حصة الخطة حسب المهمة",
   "An estimate of how much of each account's plan window the biggest jobs used. Providers report only a total, so every value is approximate.": "تقدير لما استهلكته أكبر المهام من نافذة خطة كل حساب. يُبلغ المزوّدون بإجمالي فقط، لذا فكل قيمة تقريبية.",
