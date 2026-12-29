@@ -1166,4 +1166,121 @@ describe("MCP hub describe budget and warm-up", () => {
     );
     expect(vault.has(secretKey)).toBe(false);
   });
+
+  it("reconciles vault set() throwing AtomicWritePublishedError and persists failed deletes for retry on a new instance", async () => {
+    const dir = tempDir();
+    const vault = new Map<string, string>();
+    let throwAfterSet = false;
+    let failDeletes = false;
+    const secretStore = {
+      get: async (ref: string) => vault.get(ref),
+      set: async (ref: string, value: string) => {
+        vault.set(ref, value);
+        if (throwAfterSet) {
+          throwAfterSet = false;
+          throw new AtomicWritePublishedError(new Error("vault dir sync failed"));
+        }
+      },
+      delete: async (ref: string) => {
+        if (failDeletes) throw new Error("persistent vault delete failure");
+        vault.delete(ref);
+      },
+    };
+    const makeHub = () =>
+      new McpHub({
+        dataDir: dir,
+        files: noUserFiles(dir),
+        accountDirs: noAccounts,
+        adoptedValues: secretStore,
+        projectCredentialValues: secretStore,
+      });
+    const hub = makeHub();
+    const registryFile = join(dir, "mcp-hub", "servers", "global.json");
+
+    // 1. Add where vault set() publishes then throws AtomicWritePublishedError: secret is deleted.
+    throwAfterSet = true;
+    await expect(
+      hub.manageServer(
+        {
+          action: "add",
+          name: "linear",
+          config: {
+            type: "http",
+            url: "https://mcp.linear.app/mcp",
+            oauth: { clientId: "client-1" },
+          },
+          oauthClientSecret: "secret-new-published",
+        },
+        undefined,
+        async () => {},
+      ),
+    ).rejects.toBeInstanceOf(AtomicWritePublishedError);
+    expect(vault.size).toBe(0);
+    expect(existsSync(registryFile)).toBe(false);
+
+    // Succeed add with secret-v1.
+    const added = (await hub.manageServer(
+      {
+        action: "add",
+        name: "linear",
+        config: {
+          type: "http",
+          url: "https://mcp.linear.app/mcp",
+          oauth: { clientId: "client-1" },
+        },
+        oauthClientSecret: "secret-v1",
+      },
+      undefined,
+      async () => {},
+    )) as { id: string; revision: string };
+    const secretKey = `managed-oauth-secret:${added.id}`;
+
+    // 2. Replacement where vault set() publishes then throws AtomicWritePublishedError: prior secret-v1 restored.
+    throwAfterSet = true;
+    await expect(
+      hub.manageServer(
+        {
+          action: "update",
+          name: "linear",
+          revision: added.revision,
+          config: {
+            type: "http",
+            url: "https://mcp.linear.app/mcp",
+            oauth: { clientId: "client-1" },
+          },
+          oauthClientSecret: "secret-v2-published",
+        },
+        undefined,
+        async () => {},
+      ),
+    ).rejects.toBeInstanceOf(AtomicWritePublishedError);
+    expect(vault.get(secretKey)).toBe("secret-v1");
+
+    // 3. Delete keeps failing across the first instance; persistent cleanup record holds no secret value
+    //    and a brand-new McpHub instance retries and deletes the orphaned secret on startup.
+    failDeletes = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await hub.manageServer(
+        { action: "remove", name: "linear", revision: added.revision },
+        undefined,
+        async () => {},
+      );
+    } finally {
+      warn.mockRestore();
+    }
+    expect(vault.get(secretKey)).toBe("secret-v1");
+    const cleanupFile = join(dir, "mcp-hub", "servers", "pending-secret-cleanup.json");
+    expect(existsSync(cleanupFile)).toBe(true);
+    const cleanupJson = readFileSync(cleanupFile, "utf8");
+    expect(cleanupJson).toContain(secretKey);
+    expect(cleanupJson).not.toContain("secret-v1");
+
+    // Restart with a fresh McpHub instance once vault deletes recover.
+    failDeletes = false;
+    const restarted = makeHub();
+    await restarted.inventory(undefined, true);
+    expect(vault.has(secretKey)).toBe(false);
+    expect(existsSync(cleanupFile)).toBe(false);
+  });
 });

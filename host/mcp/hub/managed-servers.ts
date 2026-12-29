@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { mkdir, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import type { SecretValueStore } from "../../secrets/secret-store";
@@ -159,21 +159,88 @@ function normalizeOAuth(
   };
 }
 
+type PendingSecretCleanup = {
+  version: 1;
+  deletes: string[];
+  restoreFailed?: string[];
+};
+
+function parsePendingCleanup(text: string): PendingSecretCleanup {
+  const value = JSON.parse(text) as Partial<PendingSecretCleanup>;
+  if (value?.version !== 1 || !Array.isArray(value.deletes))
+    throw new Error("Invalid pending secret cleanup record.");
+  return {
+    version: 1,
+    deletes: value.deletes.filter((item): item is string => typeof item === "string" && !!item),
+    ...(Array.isArray(value.restoreFailed)
+      ? {
+          restoreFailed: value.restoreFailed.filter(
+            (item): item is string => typeof item === "string" && !!item,
+          ),
+        }
+      : {}),
+  };
+}
+
 export class ManagedMcpServers {
   private writes = Promise.resolve();
+  private readonly cleanupFile: string;
+  private pendingLoaded = false;
   private readonly pendingDeletes = new Set<string>();
+  private readonly restoreFailed = new Set<string>();
   constructor(
     private readonly directory: string,
     private readonly secrets?: SecretValueStore,
-  ) {}
+  ) {
+    this.cleanupFile = join(this.directory, "pending-secret-cleanup.json");
+  }
+
+  private async loadPendingCleanup(): Promise<void> {
+    if (this.pendingLoaded) return;
+    this.pendingLoaded = true;
+    const result = await readStateFile(this.cleanupFile, parsePendingCleanup, {
+      quarantine: false,
+    }).catch(() => undefined);
+    if (result?.status === "ok") {
+      for (const ref of result.value.deletes) this.pendingDeletes.add(ref);
+      for (const ref of result.value.restoreFailed ?? []) this.restoreFailed.add(ref);
+    }
+  }
+
+  private async savePendingCleanup(): Promise<void> {
+    if (!this.pendingDeletes.size && !this.restoreFailed.size) {
+      await unlink(this.cleanupFile).catch(() => undefined);
+      return;
+    }
+    const payload: PendingSecretCleanup = {
+      version: 1,
+      deletes: [...this.pendingDeletes],
+      ...(this.restoreFailed.size ? { restoreFailed: [...this.restoreFailed] } : {}),
+    };
+    try {
+      await mkdir(dirname(this.cleanupFile), { recursive: true, mode: 0o700 });
+      await writeFileAtomic(this.cleanupFile, JSON.stringify(payload), { mode: 0o600 });
+    } catch {
+      // Keep the in-memory set; next successful write persists or clears it.
+    }
+  }
+
+  private async clearPendingRef(ref: string): Promise<void> {
+    await this.loadPendingCleanup();
+    const changed = this.pendingDeletes.delete(ref) || this.restoreFailed.delete(ref);
+    if (changed) await this.savePendingCleanup();
+  }
 
   private async deleteSecretRecoverable(ref: string, id: string): Promise<void> {
     if (!this.secrets) return;
+    await this.loadPendingCleanup();
     try {
       await this.secrets.delete(ref);
-      this.pendingDeletes.delete(ref);
+      const changed = this.pendingDeletes.delete(ref) || this.restoreFailed.delete(ref);
+      if (changed) await this.savePendingCleanup();
     } catch (error) {
       this.pendingDeletes.add(ref);
+      await this.savePendingCleanup();
       console.warn(
         `Deferred MCP OAuth client secret cleanup failed for ${id}; will retry on next change:`,
         error instanceof Error ? error.message : String(error),
@@ -181,16 +248,49 @@ export class ManagedMcpServers {
     }
   }
 
+  private async restoreSecretRecoverable(
+    ref: string,
+    id: string,
+    priorSecret: string,
+  ): Promise<void> {
+    if (!this.secrets) return;
+    await this.loadPendingCleanup();
+    try {
+      await this.secrets.set(ref, priorSecret);
+      if (this.restoreFailed.delete(ref)) await this.savePendingCleanup();
+    } catch (error) {
+      const restored =
+        error instanceof AtomicWritePublishedError ||
+        (await this.secrets.get(ref).catch(() => undefined)) === priorSecret;
+      if (restored) {
+        if (this.restoreFailed.delete(ref)) await this.savePendingCleanup();
+        return;
+      }
+      this.restoreFailed.add(ref);
+      await this.savePendingCleanup();
+      console.warn(
+        `Failed to restore prior MCP OAuth client secret for ${id} after unpublished change:`,
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
   private async drainPendingDeletes(): Promise<void> {
-    if (!this.secrets || !this.pendingDeletes.size) return;
+    if (!this.secrets) return;
+    await this.loadPendingCleanup();
+    if (!this.pendingDeletes.size) return;
+    let changed = false;
     for (const ref of [...this.pendingDeletes]) {
       try {
         await this.secrets.delete(ref);
         this.pendingDeletes.delete(ref);
+        this.restoreFailed.delete(ref);
+        changed = true;
       } catch {
-        // Keep queued for the next operation.
+        // Keep queued on disk for the next operation or restart.
       }
     }
+    if (changed) await this.savePendingCleanup();
   }
 
   async clientSecret(id: string): Promise<string | undefined> {
@@ -204,7 +304,7 @@ export class ManagedMcpServers {
     );
   }
 
-  async list(cwd?: string) {
+  private async readScope(cwd?: string) {
     const result = await readStateFile(this.path(cwd), (text) => entries.parse(JSON.parse(text)), {
       quarantine: false,
     });
@@ -213,12 +313,25 @@ export class ManagedMcpServers {
     throw new Error("The Hub server registry is unreadable.");
   }
 
+  async list(cwd?: string) {
+    if (this.secrets && (!this.pendingLoaded || this.pendingDeletes.size > 0)) {
+      const drain = this.writes.then(() => this.drainPendingDeletes());
+      this.writes = drain.then(
+        () => undefined,
+        () => undefined,
+      );
+      await drain;
+    }
+    return await this.readScope(cwd);
+  }
+
   async call(input: unknown, cwd: string | undefined, authorize: () => Promise<void>) {
     const parsed = operation.safeParse(input);
     if (!parsed.success) throw new Error("Invalid Hub server configuration.");
     const change = parsed.data;
     const execute = async () => {
-      const current = await this.list(cwd);
+      await this.drainPendingDeletes();
+      const current = await this.readScope(cwd);
       const item = current.find((server) => server.name === change.name);
       if (change.action === "get") {
         if (!item) throw new Error("Hub server not found.");
@@ -265,8 +378,20 @@ export class ManagedMcpServers {
       if (typeof secretAction === "object") {
         if (!this.secrets) throw new Error("OAuth client secret storage is unavailable.");
         priorSecret = await this.secrets.get(ref);
-        this.pendingDeletes.delete(ref);
-        await this.secrets.set(ref, secretAction.set);
+        await this.clearPendingRef(ref);
+        try {
+          await this.secrets.set(ref, secretAction.set);
+        } catch (setError) {
+          // The vault writes atomically too: set() may throw after publishing the new value.
+          const vaultPublished =
+            setError instanceof AtomicWritePublishedError ||
+            (await this.secrets.get(ref).catch(() => undefined)) === secretAction.set;
+          if (vaultPublished) {
+            if (priorSecret === undefined) await this.deleteSecretRecoverable(ref, id);
+            else await this.restoreSecretRecoverable(ref, id, priorSecret);
+          }
+          throw setError;
+        }
       }
       try {
         await writeFileAtomic(path, JSON.stringify(data.data, null, 2), { mode: 0o600 });
@@ -303,7 +428,7 @@ export class ManagedMcpServers {
               );
           if (provenNonPublished) {
             if (priorSecret === undefined) await this.deleteSecretRecoverable(ref, id);
-            else await this.secrets!.set(ref, priorSecret).catch(() => undefined);
+            else await this.restoreSecretRecoverable(ref, id, priorSecret);
           }
         }
         throw error;

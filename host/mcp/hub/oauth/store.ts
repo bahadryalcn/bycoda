@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { mkdir, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { SecretValueStore } from "../../../secrets/secret-store";
 import {
@@ -87,24 +87,87 @@ type DiskIndexState =
   | { status: "missing" }
   | { status: "unreadable" };
 
+type PendingVaultCleanup = {
+  version: 1;
+  deletes: string[];
+  restoreFailed?: string[];
+};
+
+function parsePendingCleanup(text: string): PendingVaultCleanup {
+  const value = JSON.parse(text) as Partial<PendingVaultCleanup>;
+  if (value?.version !== 1 || !Array.isArray(value.deletes))
+    throw new Error("Invalid pending OAuth cleanup record.");
+  return {
+    version: 1,
+    deletes: value.deletes.filter((item): item is string => typeof item === "string" && !!item),
+    ...(Array.isArray(value.restoreFailed)
+      ? {
+          restoreFailed: value.restoreFailed.filter(
+            (item): item is string => typeof item === "string" && !!item,
+          ),
+        }
+      : {}),
+  };
+}
+
 /** Index in `<dataDir>/mcp-hub/oauth/index.json`; credentials in the OS-backed secrets vault. */
 export class OAuthStore {
   private readonly file: string;
+  private readonly cleanupFile: string;
   private queue: Promise<unknown> = Promise.resolve();
   private cache?: OAuthIndexEntry[];
+  private pendingLoaded = false;
   private readonly pendingDeletes = new Set<string>();
+  private readonly restoreFailed = new Set<string>();
 
   constructor(
     dataDir: string,
     private readonly values: SecretValueStore,
   ) {
     this.file = join(dataDir, "mcp-hub", "oauth", "index.json");
+    this.cleanupFile = join(dataDir, "mcp-hub", "oauth", "pending-cleanup.json");
   }
 
   private locked<T>(task: () => Promise<T>): Promise<T> {
     const run = this.queue.catch(() => undefined).then(task);
     this.queue = run;
     return run;
+  }
+
+  private async loadPendingCleanup(): Promise<void> {
+    if (this.pendingLoaded) return;
+    this.pendingLoaded = true;
+    const result = await readStateFile(this.cleanupFile, parsePendingCleanup, {
+      quarantine: false,
+    }).catch(() => undefined);
+    if (result?.status === "ok") {
+      for (const ref of result.value.deletes) this.pendingDeletes.add(ref);
+      for (const ref of result.value.restoreFailed ?? []) this.restoreFailed.add(ref);
+    }
+  }
+
+  private async savePendingCleanup(): Promise<void> {
+    if (!this.pendingDeletes.size && !this.restoreFailed.size) {
+      await unlink(this.cleanupFile).catch(() => undefined);
+      return;
+    }
+    const payload: PendingVaultCleanup = {
+      version: 1,
+      deletes: [...this.pendingDeletes],
+      ...(this.restoreFailed.size ? { restoreFailed: [...this.restoreFailed] } : {}),
+    };
+    try {
+      await mkdir(dirname(this.cleanupFile), { recursive: true, mode: 0o700 });
+      await writeFileAtomic(this.cleanupFile, JSON.stringify(payload), { mode: 0o600 });
+    } catch {
+      // Keep the in-memory set; next successful write persists or clears it.
+    }
+  }
+
+  private async clearPendingRef(ref: string): Promise<void> {
+    await this.loadPendingCleanup();
+    const changed = this.pendingDeletes.delete(ref) || this.restoreFailed.delete(ref);
+    if (changed) await this.savePendingCleanup();
   }
 
   private async readDiskEntries(): Promise<DiskIndexState> {
@@ -119,11 +182,14 @@ export class OAuthStore {
   }
 
   private async deleteVaultRecoverable(ref: string): Promise<void> {
+    await this.loadPendingCleanup();
     try {
       await this.values.delete(ref);
-      this.pendingDeletes.delete(ref);
+      const changed = this.pendingDeletes.delete(ref) || this.restoreFailed.delete(ref);
+      if (changed) await this.savePendingCleanup();
     } catch (error) {
       this.pendingDeletes.add(ref);
+      await this.savePendingCleanup();
       console.warn(
         "Deferred MCP OAuth credential cleanup failed; will retry on next change:",
         error instanceof Error ? error.message : String(error),
@@ -131,19 +197,47 @@ export class OAuthStore {
     }
   }
 
+  private async restoreVaultRecoverable(ref: string, priorRaw: string): Promise<void> {
+    await this.loadPendingCleanup();
+    try {
+      await this.values.set(ref, priorRaw);
+      if (this.restoreFailed.delete(ref)) await this.savePendingCleanup();
+    } catch (error) {
+      const restored =
+        error instanceof AtomicWritePublishedError ||
+        (await this.values.get(ref).catch(() => undefined)) === priorRaw;
+      if (restored) {
+        if (this.restoreFailed.delete(ref)) await this.savePendingCleanup();
+        return;
+      }
+      this.restoreFailed.add(ref);
+      await this.savePendingCleanup();
+      console.warn(
+        "Failed to restore prior MCP OAuth credential after unpublished change:",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
   private async drainPendingDeletes(): Promise<void> {
+    await this.loadPendingCleanup();
     if (!this.pendingDeletes.size) return;
+    let changed = false;
     for (const ref of [...this.pendingDeletes]) {
       try {
         await this.values.delete(ref);
         this.pendingDeletes.delete(ref);
+        this.restoreFailed.delete(ref);
+        changed = true;
       } catch {
-        // Keep queued for the next operation.
+        // Keep queued on disk for the next operation or restart.
       }
     }
+    if (changed) await this.savePendingCleanup();
   }
 
   private async load(): Promise<OAuthIndexEntry[]> {
+    await this.drainPendingDeletes();
     if (this.cache) return this.cache;
     const result = await readStateFile(this.file, parseIndex);
     // A corrupt index reads as signed out; the evidence copy stays beside it.
@@ -199,8 +293,23 @@ export class OAuthStore {
     const priorEntry = current.find((item) => item.id === entry.id);
     const ref = vaultRef(entry.id);
     const priorVaultRaw = options.preserveOnFailure ? undefined : await this.values.get(ref);
-    this.pendingDeletes.delete(ref);
-    await this.values.set(ref, JSON.stringify(credential));
+    const serialized = JSON.stringify(credential);
+    await this.clearPendingRef(ref);
+    try {
+      await this.values.set(ref, serialized);
+    } catch (setError) {
+      // The vault writes atomically too: set() may throw after publishing the new value.
+      if (!options.preserveOnFailure) {
+        const vaultPublished =
+          setError instanceof AtomicWritePublishedError ||
+          (await this.values.get(ref).catch(() => undefined)) === serialized;
+        if (vaultPublished) {
+          if (priorVaultRaw === undefined) await this.deleteVaultRecoverable(ref);
+          else await this.restoreVaultRecoverable(ref, priorVaultRaw);
+        }
+      }
+      throw setError;
+    }
     try {
       await this.save([...others, entry]);
       await this.drainPendingDeletes();
@@ -218,7 +327,7 @@ export class OAuthStore {
             : disk.status === "ok" && disk.value.some((item) => sameEntry(item, priorEntry));
           if (provenNonPublished) {
             if (priorVaultRaw === undefined) await this.deleteVaultRecoverable(ref);
-            else await this.values.set(ref, priorVaultRaw).catch(() => undefined);
+            else await this.restoreVaultRecoverable(ref, priorVaultRaw);
           }
         }
       }
@@ -283,8 +392,18 @@ export class OAuthStore {
           const credential = await this.credential(previous);
           if (!credential)
             throw new Error("MCP sign-in credential unavailable during profile adoption.");
-          this.pendingDeletes.delete(vaultRef(id));
-          await this.values.set(vaultRef(id), JSON.stringify(credential));
+          const targetRef = vaultRef(id);
+          const serialized = JSON.stringify(credential);
+          await this.clearPendingRef(targetRef);
+          try {
+            await this.values.set(targetRef, serialized);
+          } catch (setError) {
+            const vaultPublished =
+              setError instanceof AtomicWritePublishedError ||
+              (await this.values.get(targetRef).catch(() => undefined)) === serialized;
+            if (vaultPublished) await this.deleteVaultRecoverable(targetRef);
+            throw setError;
+          }
           copiedTarget = true;
         }
         remaining.push({ ...old, id });

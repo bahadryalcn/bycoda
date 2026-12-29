@@ -1201,4 +1201,67 @@ describe("OAuthStore publication consistency and capacity", () => {
     expect(setSpy).toHaveBeenCalledTimes(1);
     expect(JSON.parse(indexText(dir)).entries).toHaveLength(256);
   });
+
+  it("reconciles vault set() throwing AtomicWritePublishedError and persists failed deletes across restarts", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bycoda-oauth-vault-reconcile-"));
+    dirs.push(dir);
+    const vault = new Map<string, string>();
+    let throwAfterSet = false;
+    let failDeletes = false;
+    const values = {
+      get: async (ref: string) => vault.get(ref),
+      set: async (ref: string, value: string) => {
+        vault.set(ref, value);
+        if (throwAfterSet) {
+          throwAfterSet = false;
+          throw new AtomicWritePublishedError(new Error("vault dir sync failed"));
+        }
+      },
+      delete: async (ref: string) => {
+        if (failDeletes) throw new Error("persistent vault delete failure");
+        vault.delete(ref);
+      },
+    };
+    const store = new OAuthStore(dir, values);
+    const id = credentialId("linear", "https://mcp.example/mcp");
+    const vaultKey = `mcp-oauth:${id}`;
+
+    // 1. Add where vault set() publishes then throws AtomicWritePublishedError: vault entry is deleted.
+    throwAfterSet = true;
+    await expect(
+      store.put(sampleEntry(id), sampleCred("acc-new", "ref-new")),
+    ).rejects.toBeInstanceOf(AtomicWritePublishedError);
+    expect(vault.has(vaultKey)).toBe(false);
+    expect(await store.entries()).toEqual([]);
+
+    // Commit initial credential.
+    await store.put(sampleEntry(id, { expiresAt: 2_000_000 }), sampleCred("acc-1", "ref-1"));
+
+    // 2. Replacement where vault set() publishes then throws AtomicWritePublishedError: prior credential restored.
+    throwAfterSet = true;
+    await expect(
+      store.put(sampleEntry(id, { expiresAt: 3_000_000 }), sampleCred("acc-2", "ref-2")),
+    ).rejects.toBeInstanceOf(AtomicWritePublishedError);
+    expect(JSON.parse(vault.get(vaultKey)!).tokens.accessToken).toBe("acc-1");
+
+    // 3. Delete keeps failing; persistent non-secret cleanup file survives restart and retries on a new OAuthStore.
+    failDeletes = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await store.remove(id);
+    } finally {
+      warn.mockRestore();
+    }
+    expect(vault.has(vaultKey)).toBe(true);
+    const cleanupFile = join(dir, "mcp-hub", "oauth", "pending-cleanup.json");
+    const cleanupJson = readFileSync(cleanupFile, "utf8");
+    expect(cleanupJson).toContain(vaultKey);
+    expect(cleanupJson).not.toContain("acc-1");
+    expect(cleanupJson).not.toContain("ref-1");
+
+    failDeletes = false;
+    const restarted = new OAuthStore(dir, values);
+    expect(await restarted.entries()).toEqual([]);
+    expect(vault.has(vaultKey)).toBe(false);
+  });
 });
