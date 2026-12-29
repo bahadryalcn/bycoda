@@ -130,6 +130,18 @@ export function useSessionReminders(
         });
         return;
       }
+      if (failed.length > 0 && uncertain.length > 0) {
+        const summary = t("Could not update reminders on {p0}, and could not confirm {p1}.", {
+          p0: failed.map(labelOf).join(", "),
+          p1: uncertain.map(labelOf).join(", "),
+        });
+        toast.show({
+          tone: "danger",
+          title: t("Reminder"),
+          message: firstProblem?.error ? describeLocalError(firstProblem.error, summary) : summary,
+        });
+        return;
+      }
       toast.show({
         tone: "danger",
         title: t("Reminder"),

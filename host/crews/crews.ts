@@ -882,7 +882,7 @@ export class HostCrews {
   }
   private launchCoordinator(
     run: CrewRun,
-    options?: { scheduled?: boolean; routingRevision?: string },
+    options?: { scheduled?: boolean; getRoutingRevision?: () => Promise<string> },
   ): Promise<CrewRun> {
     const existing = this.coordinatorLaunches.get(run.id);
     if (existing) return existing;
@@ -919,12 +919,16 @@ export class HostCrews {
   }
   private async launchCoordinatorOwned(
     run: CrewRun,
-    options?: { scheduled?: boolean; routingRevision?: string },
+    options?: { scheduled?: boolean; getRoutingRevision?: () => Promise<string> },
   ) {
     if (!run.launch) throw new Error("No retained coordinator launch");
     if (run.routingWait && !run.coordinatorSessionId) {
       const key = this.coordinatorWaitKey(run.id);
-      const revision = options?.routingRevision ?? (await this.routingRevision());
+      const revision = await (options?.getRoutingRevision
+        ? options.getRoutingRevision()
+        : this.routingRevision());
+      const bypassWaitWindow =
+        !options?.scheduled || this.routingRetryGate.shouldBypassWaitWindow(key, revision);
       if (
         options?.scheduled &&
         !this.routingRetryGate.canAttempt(key, this.now(), run.routingWait.nextResetAt, revision)
@@ -937,7 +941,7 @@ export class HostCrews {
         (memberId) => this.candidate(run.projectId, run.definition, memberId),
         (current) => this.update(current),
         {
-          ignoreWaitWindow: !options?.scheduled,
+          ignoreWaitWindow: bypassWaitWindow,
           onWait: (wait) =>
             this.routingRetryGate.recordWait(key, this.now(), wait.nextResetAt, revision),
         },
@@ -1954,12 +1958,16 @@ export class HostCrews {
         }
       }
       this.routingRetryGate.prune(activeWaitKeys);
-      const routingRevision = activeWaitKeys.size ? await this.routingRevision() : undefined;
+      let routingRevisionPromise: Promise<string> | undefined;
+      const getRoutingRevision = () => {
+        routingRevisionPromise ??= this.routingRevision();
+        return routingRevisionPromise;
+      };
       const failures: Array<{ runId: string; error: unknown }> = [];
       for (const run of active) {
         if (this.closing) return;
         try {
-          await this.tickRun(run, routingRevision);
+          await this.tickRun(run, getRoutingRevision);
         } catch (error) {
           if (error instanceof RequestAuthorizationError) throw error;
           failures.push({ runId: run.id, error });
@@ -1987,7 +1995,7 @@ export class HostCrews {
       this.busy = false;
     }
   }
-  private async tickRun(run: CrewRun, routingRevision?: string) {
+  private async tickRun(run: CrewRun, getRoutingRevision?: () => Promise<string>) {
     if (run.routingWait && !run.coordinatorSessionId) {
       if (run.sourceTaskId) {
         // Point read of the one source task; the project's task history is never listed per tick.
@@ -1998,7 +2006,7 @@ export class HostCrews {
         )
           return;
       }
-      await this.launchCoordinator(run, { scheduled: true, routingRevision });
+      await this.launchCoordinator(run, { scheduled: true, getRoutingRevision });
       return;
     }
     let lead;
@@ -2052,7 +2060,8 @@ export class HostCrews {
     )) {
       if (request.routingWait) {
         const key = this.assignmentWaitKey(run.id, request.id);
-        const revision = routingRevision ?? (await this.routingRevision());
+        const revision = await (getRoutingRevision ? getRoutingRevision() : this.routingRevision());
+        const bypassWaitWindow = this.routingRetryGate.shouldBypassWaitWindow(key, revision);
         if (
           !this.routingRetryGate.canAttempt(
             key,
@@ -2074,10 +2083,13 @@ export class HostCrews {
           if (error instanceof CrewRoutingWait) {
             const now = this.now();
             this.routingRetryGate.recordWait(key, now, error.nextResetAt, revision);
+            const nextResetAt =
+              error.nextResetAt !== undefined && error.nextResetAt > now
+                ? error.nextResetAt
+                : undefined;
             if (
-              error.nextResetAt !== undefined &&
-              error.nextResetAt > now &&
-              error.nextResetAt !== request.routingWait.nextResetAt
+              nextResetAt !== request.routingWait.nextResetAt &&
+              (nextResetAt !== undefined || bypassWaitWindow)
             ) {
               await this.store.transaction(async () => {
                 const current = await readCrewRun(this.store, run.id);
@@ -2085,7 +2097,10 @@ export class HostCrews {
                   return;
                 const entry = current.messages.find((m) => m.id === request.id);
                 if (!entry?.routingWait || entry.resolvedAt) return;
-                entry.routingWait = { ...entry.routingWait, nextResetAt: error.nextResetAt };
+                const updated = { ...entry.routingWait };
+                if (nextResetAt === undefined) delete updated.nextResetAt;
+                else updated.nextResetAt = nextResetAt;
+                entry.routingWait = updated;
                 await this.update(current);
               });
             }

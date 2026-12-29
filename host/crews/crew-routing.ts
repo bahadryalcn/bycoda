@@ -165,6 +165,11 @@ export class CrewRoutingRetryGate {
     { nextAttemptAt: number; attempts: number; revision: string }
   >();
 
+  shouldBypassWaitWindow(key: string, revision: string): boolean {
+    const entry = this.entries.get(key);
+    return !entry || entry.revision !== revision;
+  }
+
   canAttempt(
     key: string,
     now: number,
@@ -172,12 +177,10 @@ export class CrewRoutingRetryGate {
     revision: string,
   ): boolean {
     const entry = this.entries.get(key);
-    if (entry && entry.revision !== revision) {
-      this.entries.delete(key);
-      return storedNextResetAt === undefined || now >= storedNextResetAt;
-    }
+    // Allow one attempt when no in-memory wait has been recorded yet (e.g. after a Host
+    // restart) or when the routing revision changed, bypassing a stale stored reset.
+    if (!entry || entry.revision !== revision) return true;
     if (storedNextResetAt !== undefined && now < storedNextResetAt) return false;
-    if (!entry) return true;
     return now >= entry.nextAttemptAt;
   }
 
@@ -229,10 +232,11 @@ export async function retryCrewCoordinatorRouting(
   } catch (error) {
     if (!(error instanceof CrewRoutingWait)) throw error;
     options?.onWait?.(error);
+    const nextResetAt =
+      error.nextResetAt !== undefined && error.nextResetAt > now() ? error.nextResetAt : undefined;
     if (
-      error.nextResetAt !== undefined &&
-      error.nextResetAt > now() &&
-      error.nextResetAt !== run.routingWait.nextResetAt
+      nextResetAt !== run.routingWait.nextResetAt &&
+      (nextResetAt !== undefined || options?.ignoreWaitWindow)
     ) {
       return await store.transaction(async () => {
         const current = await readCrewRun(store, run.id);
@@ -244,7 +248,7 @@ export async function retryCrewCoordinatorRouting(
           current.status !== "active"
         )
           return current ?? run;
-        current.routingWait = { nextResetAt: error.nextResetAt };
+        current.routingWait = nextResetAt === undefined ? {} : { nextResetAt };
         await update(current);
         return current;
       });

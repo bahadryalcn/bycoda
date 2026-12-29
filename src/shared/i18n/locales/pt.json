@@ -2477,6 +2477,7 @@
   "Updated reminders on {p0}, but failed on {p1}.": "Lembretes atualizados em {p0}, mas falhou em {p1}.",
   "Updated reminders on {p0}, but could not confirm {p1}.": "Lembretes atualizados em {p0}, mas não foi possível confirmar em {p1}.",
   "Could not confirm reminder update on {p0}.": "Não foi possível confirmar a atualização do lembrete em {p0}.",
+  "Could not update reminders on {p0}, and could not confirm {p1}.": "Não foi possível atualizar os lembretes em {p0} e não foi possível confirmar em {p1}.",
   "Could not set up file access.": "Não foi possível configurar o acesso a arquivos.",
   "Could not open the workspace options.": "Não foi possível abrir as opções do espaço de trabalho.",
   "Snooze": "Soneca",

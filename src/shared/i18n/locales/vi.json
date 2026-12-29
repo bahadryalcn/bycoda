@@ -3881,6 +3881,7 @@
   "Updated reminders on {p0}, but failed on {p1}.": "Đã cập nhật nhắc nhở trên {p0}, nhưng thất bại trên {p1}.",
   "Updated reminders on {p0}, but could not confirm {p1}.": "Đã cập nhật nhắc nhở trên {p0}, nhưng không thể xác nhận trên {p1}.",
   "Could not confirm reminder update on {p0}.": "Không thể xác nhận cập nhật nhắc nhở trên {p0}.",
+  "Could not update reminders on {p0}, and could not confirm {p1}.": "Không thể cập nhật nhắc nhở trên {p0} và không thể xác nhận trên {p1}.",
   "Could not set up file access.": "Không thiết lập được quyền truy cập tệp.",
   "Could not open the workspace options.": "Không mở được tùy chọn không gian làm việc.",
   "Snooze reminder": "Hoãn nhắc nhở",

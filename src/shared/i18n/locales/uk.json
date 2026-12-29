@@ -2875,6 +2875,7 @@
   "Updated reminders on {p0}, but failed on {p1}.": "Нагадування оновлено на {p0}, але не вдалося на {p1}.",
   "Updated reminders on {p0}, but could not confirm {p1}.": "Нагадування оновлено на {p0}, але не вдалося підтвердити на {p1}.",
   "Could not confirm reminder update on {p0}.": "Не вдалося підтвердити оновлення нагадування на {p0}.",
+  "Could not update reminders on {p0}, and could not confirm {p1}.": "Не вдалося оновити нагадування на {p0} і не вдалося підтвердити на {p1}.",
   "Could not set up file access.": "Не вдалося налаштувати доступ до файлів.",
   "Could not open the workspace options.": "Не вдалося відкрити параметри робочого простору.",
   "Snooze": "Відкласти",

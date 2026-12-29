@@ -2477,6 +2477,7 @@
   "Updated reminders on {p0}, but failed on {p1}.": "Erinnerungen auf {p0} aktualisiert, aber auf {p1} fehlgeschlagen.",
   "Updated reminders on {p0}, but could not confirm {p1}.": "Erinnerungen auf {p0} aktualisiert, aber auf {p1} nicht bestätigt.",
   "Could not confirm reminder update on {p0}.": "Erinnerungsaktualisierung auf {p0} konnte nicht bestätigt werden.",
+  "Could not update reminders on {p0}, and could not confirm {p1}.": "Erinnerungen auf {p0} konnten nicht aktualisiert werden, und {p1} konnte nicht bestätigt werden.",
   "Could not set up file access.": "Dateizugriff konnte nicht eingerichtet werden.",
   "Could not open the workspace options.": "Die Optionen des Arbeitsbereichs konnten nicht geöffnet werden.",
   "Snooze": "Schlummern",
