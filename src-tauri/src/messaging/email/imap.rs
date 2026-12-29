@@ -358,7 +358,7 @@ impl Imap {
             Credential::OAuth { user, token } => {
                 if !self.has_capability("AUTH=XOAUTH2") {
                     return Err(format!(
-                        "{} does not support Microsoft sign-in (XOAUTH2).",
+                        "{} does not support OAuth sign-in (XOAUTH2).",
                         self.host
                     ));
                 }
