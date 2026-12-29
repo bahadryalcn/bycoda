@@ -10,14 +10,15 @@ import { WandSparkles, X } from "../../../shared/ui/icons";
 import { useEffect, useRef, useState } from "react";
 import { generateCommitMessage } from "../model/gitTextGeneration";
 
-type Busy = "stash" | "commit" | "switch" | null;
+type Busy = "stash" | "commit" | "switch" | "check" | null;
 
 type Props = {
   cwd: string;
   branch: string;
   creating?: boolean;
   reason?: "overwrite" | "clean-tree";
-  prepared?: "stash" | "commit" | null;
+  prepared?: "stash" | "commit" | "clean" | "uncertain" | null;
+  disabled?: boolean;
   busy: Busy;
   error?: string | null;
   /** Files git says the switch would overwrite; empty when it named none. */
@@ -25,6 +26,7 @@ type Props = {
   onStash: () => void;
   onCommit: (message: string) => void;
   onRetrySwitch?: () => void;
+  onCheckStatus?: () => void;
   onCancel: () => void;
 };
 
@@ -34,12 +36,14 @@ export function SwitchBranchDialog({
   creating = false,
   reason = "overwrite",
   prepared = null,
+  disabled = false,
   busy,
   error,
   files = [],
   onStash,
   onCommit,
   onRetrySwitch,
+  onCheckStatus,
   onCancel,
 }: Props) {
   useLocale();
@@ -49,7 +53,8 @@ export function SwitchBranchDialog({
   const generateAbortRef = useRef<AbortController | null>(null);
   const messageRef = useRef<HTMLTextAreaElement>(null);
   const trimmed = message.trim();
-  const canCommit = trimmed.length > 0 && !busy && !generating && !prepared;
+  const locked = Boolean(busy) || generating || disabled;
+  const canCommit = trimmed.length > 0 && !locked && !prepared;
 
   useEffect(() => {
     if (!prepared) messageRef.current?.focus();
@@ -67,7 +72,7 @@ export function SwitchBranchDialog({
   );
 
   const generate = async () => {
-    if (busy || generating || generateAbortRef.current || prepared) return;
+    if (locked || generateAbortRef.current || prepared) return;
     const controller = new AbortController();
     generateAbortRef.current = controller;
     setGenerating(true);
@@ -95,27 +100,36 @@ export function SwitchBranchDialog({
     messageRef.current?.focus();
   };
 
-  const description = prepared
-    ? prepared === "stash"
-      ? t("Your changes were stashed, but switching to “{p0}” failed. Try switching again.", {
-          p0: branch,
-        })
-      : t("Your changes were committed, but switching to “{p0}” failed. Try switching again.", {
-          p0: branch,
-        })
-    : reason === "clean-tree"
-      ? creating
-        ? t("Commit or stash your local changes before creating “{p0}”.", { p0: branch })
-        : t("Commit or stash your local changes before switching to “{p0}”.", { p0: branch })
-      : creating
-        ? t(
-            "Creating “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.",
-            { p0: branch },
-          )
-        : t(
-            "Switching to “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.",
-            { p0: branch },
-          );
+  const description =
+    prepared === "uncertain"
+      ? t(
+          "We couldn’t confirm whether your changes were saved. Refresh Git status before switching to “{p0}”.",
+          { p0: branch },
+        )
+      : prepared === "clean"
+        ? t("Your working tree is now clean. Try switching to “{p0}” again.", { p0: branch })
+        : prepared
+          ? prepared === "stash"
+            ? t("Your changes were stashed, but switching to “{p0}” failed. Try switching again.", {
+                p0: branch,
+              })
+            : t(
+                "Your changes were committed, but switching to “{p0}” failed. Try switching again.",
+                { p0: branch },
+              )
+          : reason === "clean-tree"
+            ? creating
+              ? t("Commit or stash your local changes before creating “{p0}”.", { p0: branch })
+              : t("Commit or stash your local changes before switching to “{p0}”.", { p0: branch })
+            : creating
+              ? t(
+                  "Creating “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.",
+                  { p0: branch },
+                )
+              : t(
+                  "Switching to “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.",
+                  { p0: branch },
+                );
 
   return (
     <Modal
@@ -143,14 +157,30 @@ export function SwitchBranchDialog({
           >
             {t("Cancel")}
           </Button>
-          {prepared ? (
+          {prepared === "uncertain" ? (
+            <Button
+              variant="primary"
+              motion="none"
+              type="button"
+              loading={busy === "check"}
+              disabled={Boolean(busy) || disabled || !onCheckStatus}
+              disabledReason={
+                busy || disabled ? t("Wait for the current operation to finish") : undefined
+              }
+              onClick={() => onCheckStatus?.()}
+            >
+              {t("Refresh")}
+            </Button>
+          ) : prepared ? (
             <Button
               variant="primary"
               motion="none"
               type="button"
               loading={busy === "switch"}
-              disabled={Boolean(busy) || !onRetrySwitch}
-              disabledReason={busy ? t("Wait for the current operation to finish") : undefined}
+              disabled={Boolean(busy) || disabled || !onRetrySwitch}
+              disabledReason={
+                busy || disabled ? t("Wait for the current operation to finish") : undefined
+              }
               onClick={() => onRetrySwitch?.()}
             >
               {t("Try again")}
@@ -166,9 +196,11 @@ export function SwitchBranchDialog({
                 shortcut="Mod+Enter"
                 disabled={!canCommit}
                 disabledReason={
-                  !trimmed && !busy && !generating
-                    ? t("Write a commit message to commit and switch")
-                    : undefined
+                  disabled
+                    ? t("Wait for the current operation to finish")
+                    : !trimmed && !busy && !generating
+                      ? t("Write a commit message to commit and switch")
+                      : undefined
                 }
                 onClick={() => onCommit(trimmed)}
               >
@@ -179,9 +211,9 @@ export function SwitchBranchDialog({
                 motion="none"
                 type="button"
                 loading={busy === "stash"}
-                disabled={Boolean(busy) || generating}
+                disabled={locked}
                 disabledReason={
-                  busy
+                  busy || disabled
                     ? t("Wait for the current operation to finish")
                     : generating
                       ? t("Generating message…")
@@ -225,7 +257,7 @@ export function SwitchBranchDialog({
               maxRows={8}
               value={message}
               placeholder={t("Commit message")}
-              disabled={Boolean(busy) || generating}
+              disabled={locked}
               aria-label={t("Commit message")}
               className="w-full"
               onChange={(event) => setMessage(event.target.value)}
@@ -247,8 +279,10 @@ export function SwitchBranchDialog({
                 label={
                   generating ? t("Stop commit message generation") : t("Generate commit message")
                 }
-                disabled={Boolean(busy)}
-                disabledReason={busy ? t("Wait for the current operation to finish") : undefined}
+                disabled={Boolean(busy) || disabled}
+                disabledReason={
+                  busy || disabled ? t("Wait for the current operation to finish") : undefined
+                }
                 onClick={() => (generating ? cancelGenerate() : void generate())}
                 className="self-end"
               >

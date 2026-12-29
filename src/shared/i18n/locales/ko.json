@@ -5181,6 +5181,8 @@
   "Commit or stash your local changes before switching to “{p0}”.": "“{p0}” 브랜치로 전환하기 전에 로컬 변경 사항을 커밋하거나 스태시하세요.",
   "Your changes were stashed, but switching to “{p0}” failed. Try switching again.": "변경 사항이 스태시되었지만 “{p0}” 브랜치로 전환하지 못했습니다. 다시 전환해 보세요.",
   "Your changes were committed, but switching to “{p0}” failed. Try switching again.": "변경 사항이 커밋되었지만 “{p0}” 브랜치로 전환하지 못했습니다. 다시 전환해 보세요.",
+  "We couldn’t confirm whether your changes were saved. Refresh Git status before switching to “{p0}”.": "변경 사항이 저장되었는지 확인할 수 없습니다. “{p0}” 브랜치로 전환하기 전에 Git 상태를 새로고침하세요.",
+  "Your working tree is now clean. Try switching to “{p0}” again.": "작업 트리가 이제 깨끗합니다. “{p0}” 브랜치로 다시 전환해 보세요.",
   "Creating “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "\"{p0}\"을(를) 만들면 로컬 변경 사항을 덮어쓰게 됩니다. 나중에 쓰기 위해 스태시하거나 이 브랜치에서 먼저 커밋하세요.",
   "Switching to “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "\"{p0}\"(으)로 전환하면 로컬 변경 사항을 덮어쓰게 됩니다. 나중에 쓰기 위해 스태시하거나 이 브랜치에서 먼저 커밋하세요.",
   "Commit & switch": "커밋 후 전환",

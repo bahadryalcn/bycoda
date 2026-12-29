@@ -3250,6 +3250,8 @@
   "Commit or stash your local changes before switching to “{p0}”.": "Validez ou remisez vos modifications locales avant de passer à « {p0} ».",
   "Your changes were stashed, but switching to “{p0}” failed. Try switching again.": "Vos modifications ont été remisées, mais le passage à « {p0} » a échoué. Réessayez de changer de branche.",
   "Your changes were committed, but switching to “{p0}” failed. Try switching again.": "Vos modifications ont été validées, mais le passage à « {p0} » a échoué. Réessayez de changer de branche.",
+  "We couldn’t confirm whether your changes were saved. Refresh Git status before switching to “{p0}”.": "Impossible de confirmer si vos modifications ont été enregistrées. Actualisez l’état Git avant de passer à « {p0} ».",
+  "Your working tree is now clean. Try switching to “{p0}” again.": "Votre arbre de travail est maintenant propre. Réessayez de passer à « {p0} ».",
   "Creating “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "La création de « {p0} » écraserait vos modifications locales. Rangez-les pour plus tard ou validez-les d'abord sur cette branche.",
   "Switching to “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "Passer à « {p0} » écraserait vos modifications locales. Rangez-les pour plus tard ou validez-les d'abord sur cette branche.",
   "Commit message": "Message de validation",

@@ -3250,6 +3250,8 @@
   "Commit or stash your local changes before switching to “{p0}”.": "「{p0}」に切り替える前に、ローカルの変更をコミットまたはスタッシュしてください。",
   "Your changes were stashed, but switching to “{p0}” failed. Try switching again.": "変更はスタッシュされましたが、「{p0}」への切り替えに失敗しました。もう一度切り替えてみてください。",
   "Your changes were committed, but switching to “{p0}” failed. Try switching again.": "変更はコミットされましたが、「{p0}」への切り替えに失敗しました。もう一度切り替えてみてください。",
+  "We couldn’t confirm whether your changes were saved. Refresh Git status before switching to “{p0}”.": "変更が保存されたか確認できませんでした。「{p0}」へ切り替える前に Git の状態を更新してください。",
+  "Your working tree is now clean. Try switching to “{p0}” again.": "作業ツリーはクリーンになりました。もう一度「{p0}」への切り替えを試してください。",
   "Creating “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "「{p0}」を作成すると、ローカルの変更が上書きされます。後で使用するためにそれらを隠しておくか、最初にこのブランチにコミットします。",
   "Switching to “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "「{p0}」に切り替えると、ローカルの変更が上書きされます。後で使用するためにそれらを隠しておくか、最初にこのブランチにコミットします。",
   "Commit message": "コミットメッセージ",

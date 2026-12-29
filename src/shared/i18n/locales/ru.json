@@ -3629,6 +3629,8 @@
   "Commit or stash your local changes before switching to “{p0}”.": "Зафиксируйте или отложите локальные изменения перед переключением на «{p0}».",
   "Your changes were stashed, but switching to “{p0}” failed. Try switching again.": "Изменения сохранены в stash, но переключиться на «{p0}» не удалось. Попробуйте переключиться снова.",
   "Your changes were committed, but switching to “{p0}” failed. Try switching again.": "Изменения зафиксированы, но переключиться на «{p0}» не удалось. Попробуйте переключиться снова.",
+  "We couldn’t confirm whether your changes were saved. Refresh Git status before switching to “{p0}”.": "Не удалось подтвердить, сохранены ли изменения. Обновите состояние Git перед переключением на «{p0}».",
+  "Your working tree is now clean. Try switching to “{p0}” again.": "Рабочее дерево теперь чистое. Попробуйте снова переключиться на «{p0}».",
   "Creating “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "Создание «{p0}» перезапишет ваши локальные изменения. Отложите их в stash или сначала закоммитьте в этой ветке.",
   "Switching to “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "Переключение на «{p0}» перезапишет ваши локальные изменения. Отложите их в stash или сначала закоммитьте в этой ветке.",
   "Commit message": "Сообщение коммита",

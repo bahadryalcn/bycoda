@@ -3250,6 +3250,8 @@
   "Commit or stash your local changes before switching to “{p0}”.": "Committen oder stashen Sie Ihre lokalen Änderungen, bevor Sie zu „{p0}“ wechseln.",
   "Your changes were stashed, but switching to “{p0}” failed. Try switching again.": "Ihre Änderungen wurden gestasht, aber der Wechsel zu „{p0}“ ist fehlgeschlagen. Versuchen Sie den Wechsel erneut.",
   "Your changes were committed, but switching to “{p0}” failed. Try switching again.": "Ihre Änderungen wurden committet, aber der Wechsel zu „{p0}“ ist fehlgeschlagen. Versuchen Sie den Wechsel erneut.",
+  "We couldn’t confirm whether your changes were saved. Refresh Git status before switching to “{p0}”.": "Wir konnten nicht bestätigen, ob Ihre Änderungen gespeichert wurden. Aktualisieren Sie den Git-Status, bevor Sie zu „{p0}“ wechseln.",
+  "Your working tree is now clean. Try switching to “{p0}” again.": "Ihr Arbeitsverzeichnis ist jetzt sauber. Versuchen Sie erneut, zu „{p0}“ zu wechseln.",
   "Creating “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "Das Erstellen von „{p0}“ würde Ihre lokalen Änderungen überschreiben. Bewahren Sie sie für später auf oder übergeben Sie sie zuerst in diesem Zweig.",
   "Switching to “{p0}” would overwrite your local changes. Stash them for later, or commit them on this branch first.": "Der Wechsel zu „{p0}“ würde Ihre lokalen Änderungen überschreiben. Bewahren Sie sie für später auf oder übergeben Sie sie zuerst in diesem Zweig.",
   "Commit message": "Commit-Nachricht",

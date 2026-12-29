@@ -7008,6 +7008,8 @@
   "Commit or stash your local changes before switching to “{p0}”.": "“{p0}” पर स्विच करने से पहले अपने स्थानीय बदलाव कमिट या स्टैश करें।",
   "Your changes were stashed, but switching to “{p0}” failed. Try switching again.": "आपके बदलाव स्टैश हो गए, लेकिन “{p0}” पर स्विच करना विफल रहा। फिर से स्विच करने का प्रयास करें।",
   "Your changes were committed, but switching to “{p0}” failed. Try switching again.": "आपके बदलाव कमिट हो गए, लेकिन “{p0}” पर स्विच करना विफल रहा। फिर से स्विच करने का प्रयास करें।",
+  "We couldn’t confirm whether your changes were saved. Refresh Git status before switching to “{p0}”.": "हम यह पुष्टि नहीं कर सके कि आपके बदलाव सहेजे गए या नहीं। “{p0}” पर स्विच करने से पहले Git स्थिति रीफ़्रेश करें।",
+  "Your working tree is now clean. Try switching to “{p0}” again.": "आपका वर्किंग ट्री अब साफ़ है। “{p0}” पर फिर से स्विच करने का प्रयास करें।",
   "Close the files and terminals open in this worktree first.": "पहले इस वर्कट्री में खुली फ़ाइलें और टर्मिनल बंद करें।",
   "Deleting worktrees runs on this computer, so it is unavailable for a project on a connected machine.": "इस कंप्यूटर पर worktrees रन को हटाया जा रहा है, इसलिए यह कनेक्टेड कंप्यूटर पर किसी प्रोजेक्ट के लिए अनुपलब्ध है।",
   "Updating branches…": "ब्रांच अपडेट हो रही हैं…",

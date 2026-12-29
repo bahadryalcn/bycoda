@@ -1,4 +1,6 @@
 import { presentRemoteError } from "../../connections/public/remoteFailure";
+import { classifyCommandFailure } from "../../connections/public/connections";
+import { parseRemotePath } from "../../connections/public/remoteProjects";
 import { errorText } from "../../../shared/lib/errors";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
@@ -9,6 +11,7 @@ import { Button } from "../../../shared/ui/Button";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   gitCheckout,
+  gitDiffIndex,
   gitFetch,
   gitCommit,
   gitCreateBranch,
@@ -144,9 +147,13 @@ export function BranchPicker({
   const [creatingFrom, setCreatingFrom] = useState(false);
   const [blocked, setBlocked] = useState<PendingSwitch | null>(null);
   const [blockedReason, setBlockedReason] = useState<"overwrite" | "clean-tree">("overwrite");
-  const [blockedPrepared, setBlockedPrepared] = useState<"stash" | "commit" | null>(null);
+  const [blockedPrepared, setBlockedPrepared] = useState<
+    "stash" | "commit" | "clean" | "uncertain" | null
+  >(null);
   const [blockedError, setBlockedError] = useState<string | null>(null);
-  const [blockedBusy, setBlockedBusy] = useState<"stash" | "commit" | "switch" | null>(null);
+  const [blockedBusy, setBlockedBusy] = useState<"stash" | "commit" | "switch" | "check" | null>(
+    null,
+  );
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const onCloseRef = useRef(onClose);
@@ -283,18 +290,51 @@ export function BranchPicker({
     }
   };
 
+  const isUncertainPreparationError = (err: unknown): boolean => {
+    if (typeof err === "object" && err !== null) {
+      if ("uncertain" in err && err.uncertain === true) return true;
+      if ("delivery" in err && (err.delivery === "unknown" || err.delivery === "accepted"))
+        return true;
+    }
+    return Boolean(parseRemotePath(cwd)) && classifyCommandFailure(err) === "uncertain";
+  };
+
   const resolveBlocked = async (kind: "stash" | "commit", work: () => Promise<unknown>) => {
-    if (!blocked || blockedBusy || blockedPrepared) return;
+    if (!enabled || !blocked || blockedBusy || blockedPrepared) return;
     setBlockedBusy(kind);
     setBlockedError(null);
+    let preparedKind = false;
     try {
       await withGitOperation(cwd, t("Preparing branch switch…"), async () => {
         await work();
+        preparedKind = true;
         setBlockedPrepared(kind);
         notifyGitChanged(cwd, "refs");
         await applySwitch(blocked);
       });
       finishSwitch();
+    } catch (err) {
+      if (!preparedKind && isUncertainPreparationError(err)) {
+        setBlockedPrepared("uncertain");
+        notifyGitChanged(cwd, "refs");
+      }
+      setBlockedError(failMessage(err));
+      setBlockedBusy(null);
+    }
+  };
+
+  const recheckBlockedStatus = async () => {
+    if (!enabled || !blocked || blockedBusy || blockedPrepared !== "uncertain") return;
+    setBlockedBusy("check");
+    setBlockedError(null);
+    try {
+      const snapshot = await withGitOperation(cwd, t("Refreshing…"), () => gitDiffIndex(cwd));
+      notifyGitChanged(cwd, "refs");
+      void refreshBranches();
+      setBlockedPrepared(snapshot.files.length === 0 ? "clean" : null);
+      if (snapshot.files.length === 0) setBlockedFiles([]);
+      setBlockedError(null);
+      setBlockedBusy(null);
     } catch (err) {
       setBlockedError(failMessage(err));
       setBlockedBusy(null);
@@ -302,7 +342,8 @@ export function BranchPicker({
   };
 
   const retryBlockedSwitch = async () => {
-    if (!blocked || blockedBusy || !blockedPrepared) return;
+    if (!enabled || !blocked || blockedBusy || !blockedPrepared || blockedPrepared === "uncertain")
+      return;
     setBlockedBusy("switch");
     setBlockedError(null);
     try {
@@ -447,6 +488,7 @@ export function BranchPicker({
           creating={blocked.kind === "create"}
           reason={blockedReason}
           prepared={blockedPrepared}
+          disabled={!enabled}
           busy={blockedBusy}
           error={blockedError}
           files={blockedFiles}
@@ -463,6 +505,9 @@ export function BranchPicker({
           }}
           onRetrySwitch={() => {
             void retryBlockedSwitch();
+          }}
+          onCheckStatus={() => {
+            void recheckBlockedStatus();
           }}
           onCancel={() => {
             if (blockedBusy) return;
