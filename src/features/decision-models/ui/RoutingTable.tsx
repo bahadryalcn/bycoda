@@ -30,7 +30,12 @@ import { DECISION_TASK_TYPES } from "../../../shared/model/host-contracts/decisi
 import { formatNumber, t } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { SourceOrderPicker } from "./SourceOrderPicker";
-import { mergeRoutingDraft, parseThreshold, resetRoute } from "../model/routingEditor";
+import {
+  mergeRoutingDraft,
+  parseThreshold,
+  pruneRemovedSourcesFromDraft,
+  resetRoute,
+} from "../model/routingEditor";
 import type { DecisionRouting, DecisionSource, DecisionTaskType } from "../model/decisionTypes";
 import {
   DEFAULT_ROUTE_THRESHOLD,
@@ -83,22 +88,47 @@ export function RoutingTable({
     `decision:${identity}:routing:observed`,
     routing,
   );
-  if (routingChanges(observed, routing) > 0 && !retainedPending) {
-    setObserved(routing);
-    setDraftSource(routing);
-    setDraft(mergeRoutingDraft(draftSource, draft, routing));
-    setThresholdText((current) => {
-      const next = { ...current };
-      for (const task of DECISION_TASK_TYPES) {
-        if (
-          current[task] !== undefined &&
-          parseThreshold(current[task]) ===
-            (draftSource[task]?.threshold ?? DEFAULT_ROUTE_THRESHOLD)
-        )
-          delete next[task];
+  const [observedSourceIds, setObservedSourceIds] = useRetainedTransaction<string[] | null>(
+    `decision:${identity}:routing:sources`,
+    sources ? sources.map((source) => source.id) : null,
+  );
+  const currentSourceIds = sources ? sources.map((source) => source.id) : null;
+  const removedSourceIds =
+    observedSourceIds && currentSourceIds
+      ? observedSourceIds.filter((id) => !currentSourceIds.includes(id))
+      : [];
+  const sourcesChanged =
+    currentSourceIds !== null &&
+    (observedSourceIds === null ||
+      observedSourceIds.length !== currentSourceIds.length ||
+      observedSourceIds.some((id, index) => id !== currentSourceIds[index]));
+  const routingChanged = routingChanges(observed, routing) > 0;
+  if ((routingChanged || sourcesChanged) && !retainedPending) {
+    let nextDraft = draft;
+    if (routingChanged) {
+      setObserved(routing);
+      setDraftSource(routing);
+      nextDraft = mergeRoutingDraft(draftSource, nextDraft, routing);
+      setThresholdText((current) => {
+        const next = { ...current };
+        for (const task of DECISION_TASK_TYPES) {
+          if (
+            current[task] !== undefined &&
+            parseThreshold(current[task]) ===
+              (draftSource[task]?.threshold ?? DEFAULT_ROUTE_THRESHOLD)
+          )
+            delete next[task];
+        }
+        return next;
+      });
+    }
+    if (sourcesChanged) {
+      setObservedSourceIds(currentSourceIds);
+      if (removedSourceIds.length > 0) {
+        nextDraft = pruneRemovedSourcesFromDraft(nextDraft, new Set(removedSourceIds));
       }
-      return next;
-    });
+    }
+    if (nextDraft !== draft) setDraft(nextDraft);
   }
   const invalid = DECISION_TASK_TYPES.some(
     (task) => thresholdText[task] !== undefined && parseThreshold(thresholdText[task]) === null,
@@ -223,7 +253,8 @@ export function RoutingTable({
             const thresholdInvalid =
               thresholdText[task] !== undefined && parseThreshold(text) === null;
             const orderedNames = (route?.sourceIds ?? []).map(
-              (id) => (sources ?? []).find((source) => source.id === id)?.name ?? id,
+              (id) =>
+                (sources ?? []).find((source) => source.id === id)?.name ?? t("Unavailable source"),
             );
             return (
               <div key={task} className="decision-routing-row">
