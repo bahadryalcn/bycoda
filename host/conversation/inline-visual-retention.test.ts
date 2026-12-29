@@ -8,6 +8,7 @@ import {
   inlineVisualIds,
   reclaimDeletedInlineVisuals,
   retireDeletedSessionVisuals,
+  sweepOrphanInlineVisuals,
 } from "./inline-visual-retention";
 
 const roots: string[] = [];
@@ -110,4 +111,84 @@ it("skips the remaining-session scan entirely when the deleted session had no vi
   );
   expect(result).toEqual({ removed: [], retained: [] });
   expect(exists(dataDir, "untouched")).toBe(true);
+});
+
+it("reclaims visuals deleted within grace and crash orphans on a later restart sweep while keeping referenced and newly rewritten files", async () => {
+  const dataDir = store(
+    ["deleted-fresh", "crash-orphan", "live-ref", "archived-ref", "rewritten"],
+    true,
+  );
+  // Ignore unrelated non-v2 files (e.g., staging temp files).
+  writeFileSync(join(dataDir, "inline-visuals", "not-a-v2-file.tmp"), "temp");
+  const t0 = Date.now();
+
+  // Delete happens inside the grace window: immediate retire retains the fresh file.
+  const liveSession = { session: { blocks: [ref("live-ref")] } };
+  const archivedSession = { session: { archived: true, blocks: [ref("archived-ref")] } };
+  const firstRetire = await retireDeletedSessionVisuals(
+    { sessions: async () => [liveSession, archivedSession] },
+    dataDir,
+    [id("deleted-fresh")],
+    { now: t0 },
+  );
+  expect(firstRetire).toEqual({ removed: [], retained: [id("deleted-fresh")] });
+  expect(exists(dataDir, "deleted-fresh")).toBe(true);
+
+  // Advance clock past grace window and simulate a Host restart running a maintenance sweep.
+  const afterGrace = t0 + INLINE_VISUAL_RECLAIM_GRACE_MS + 60_000;
+  let sweptOnce = false;
+  const result = await sweepOrphanInlineVisuals(
+    {
+      sessions: async () => {
+        if (!sweptOnce) {
+          sweptOnce = true;
+          // Simulate a concurrent write refreshing "rewritten" while the session scan runs.
+          const rewrittenPath = join(dataDir, "inline-visuals", `${id("rewritten")}.json`);
+          const freshTime = new Date(afterGrace);
+          utimesSync(rewrittenPath, freshTime, freshTime);
+        }
+        return [liveSession, archivedSession];
+      },
+    },
+    dataDir,
+    { now: () => afterGrace },
+  );
+
+  expect(result.skipped).toBe(false);
+  expect(result.removed.sort()).toEqual([id("crash-orphan"), id("deleted-fresh")].sort());
+  expect(exists(dataDir, "deleted-fresh")).toBe(false);
+  expect(exists(dataDir, "crash-orphan")).toBe(false);
+  expect(exists(dataDir, "live-ref")).toBe(true);
+  expect(exists(dataDir, "archived-ref")).toBe(true);
+  expect(exists(dataDir, "rewritten")).toBe(true);
+  expect(existsSync(join(dataDir, "inline-visuals", "not-a-v2-file.tmp"))).toBe(true);
+});
+
+it("skips removal during maintenance sweep when session scan fails or returns incomplete records", async () => {
+  const dataDir = store(["orphan-a"]);
+  await expect(
+    sweepOrphanInlineVisuals({ sessions: () => Promise.reject(new Error("db busy")) }, dataDir),
+  ).rejects.toThrow("db busy");
+  expect(exists(dataDir, "orphan-a")).toBe(true);
+
+  const incomplete = await sweepOrphanInlineVisuals(
+    {
+      sessions: async () => [{ session: null as never }],
+    },
+    dataDir,
+  );
+  expect(incomplete.skipped).toBe(true);
+  expect(incomplete.removed).toEqual([]);
+  expect(exists(dataDir, "orphan-a")).toBe(true);
+});
+
+it("retains a visual that becomes referenced by a new session before the sweep runs", async () => {
+  const dataDir = store(["reused-visual"]);
+  const result = await sweepOrphanInlineVisuals(
+    { sessions: async () => [{ session: { blocks: [ref("reused-visual")] } }] },
+    dataDir,
+  );
+  expect(result.removed).toEqual([]);
+  expect(result.retained).toContain(id("reused-visual"));
+  expect(exists(dataDir, "reused-visual")).toBe(true);
 });
