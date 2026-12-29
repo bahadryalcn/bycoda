@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { exportHostContractManifest } from "./index";
-import { POST_AUTOMATION_EVENTS } from "./automations";
+import { AUTOMATION_NO_ELIGIBLE_MODEL_REASON, POST_AUTOMATION_EVENTS } from "./automations";
 import released from "./generated/released-results.json";
 
 /**
@@ -120,6 +120,63 @@ function matchesLegacyTerminalState(method: string, result: unknown, hash: strin
   return sha256(legacy) === hash;
 }
 
+// Phones that do not announce `crewMessageTruncation` never receive `truncated` or
+// `previewTruncated` on `CrewMessage` (host/transport/ws/server.test.ts).
+const CREW_MESSAGE_METHODS = new Set([
+  "crews.finish",
+  "crews.get",
+  "crews.list",
+  "crews.pause",
+  "crews.request",
+  "crews.resolve",
+  "crews.resume",
+  "crews.start",
+  "crews.stop",
+]);
+function matchesCrewsWithoutMessageTruncation(method: string, result: unknown, hash: string) {
+  if (!CREW_MESSAGE_METHODS.has(method)) return false;
+  const legacy = JSON.parse(
+    JSON.stringify(result, (key, value: unknown) => {
+      if (
+        (key === "truncated" || key === "previewTruncated") &&
+        value &&
+        typeof value === "object" &&
+        !Array.isArray(value) &&
+        Object.keys(value).length === 1 &&
+        (value as { type?: unknown }).type === "boolean"
+      ) {
+        return undefined;
+      }
+      return value;
+    }),
+  ) as unknown;
+  return sha256(legacy) === hash || matchesLegacyWorkResult(method, legacy, hash);
+}
+
+// Phones that do not announce `automationNoEligibleModelReason` never receive
+// `reason: "no_eligible_model"`: WS omits `reason` and supplies a readable `error`
+// (host/transport/ws/server.test.ts).
+function matchesAutomationsWithoutNoEligibleModelReason(
+  method: string,
+  result: unknown,
+  hash: string,
+) {
+  if (
+    method !== "automations.decide" &&
+    method !== "automations.runNow" &&
+    method !== "automations.runs"
+  )
+    return false;
+  const legacy = JSON.parse(
+    JSON.stringify(result, (key, value: unknown) =>
+      key === "enum" && Array.isArray(value) && value.includes(AUTOMATION_NO_ELIGIBLE_MODEL_REASON)
+        ? value.filter((reason) => reason !== AUTOMATION_NO_ELIGIBLE_MODEL_REASON)
+        : value,
+    ),
+  ) as unknown;
+  return sha256(legacy) === hash || matchesLegacyWorkResult(method, legacy, hash);
+}
+
 function drift() {
   const manifest = exportHostContractManifest() as Manifest;
   const changed: string[] = [];
@@ -132,6 +189,8 @@ function drift() {
       !matchesMobileRoutingResult(method, current.result, hash) &&
       !matchesLegacyWorkResult(method, current.result, hash) &&
       !matchesAutomationsWithoutPostEvents(method, current.result, hash) &&
+      !matchesCrewsWithoutMessageTruncation(method, current.result, hash) &&
+      !matchesAutomationsWithoutNoEligibleModelReason(method, current.result, hash) &&
       !matchesLegacyTerminalState(method, current.result, hash)
     )
       changed.push(`${method}: result changed`);

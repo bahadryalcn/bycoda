@@ -28,6 +28,13 @@ export const LEGACY_AUTOMATION_EVENTS = [
  */
 export const POST_AUTOMATION_EVENTS = ["social.post_published", "social.post_failed"] as const;
 export const AUTOMATION_POST_EVENTS_CAPABILITY = "automations.post-events.v1";
+/**
+ * Added after phones shipped whose strict parser rejects unknown `HostAutomationRun.reason` values.
+ * A phone says in `connection.hello` that it reads it (`automationNoEligibleModelReason`); the
+ * others receive the run without `reason: "no_eligible_model"` and with a readable `error`.
+ */
+export const AUTOMATION_NO_ELIGIBLE_MODEL_REASON = "no_eligible_model" as const;
+export const AUTOMATION_NO_ELIGIBLE_MODEL_CAPABILITY = "automations.no-eligible-model-reason.v1";
 /** Every event an automation can run on; the added ones need `automations.events.v1`. */
 export const AUTOMATION_EVENTS = [
   ...LEGACY_AUTOMATION_EVENTS,

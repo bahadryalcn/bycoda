@@ -1,7 +1,7 @@
 import { t } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
-import { sanitizeConnectionError } from "../../connections/model/remoteConnection";
-import { localizeSyncError } from "../../connections/model/syncSummary";
+import { sanitizeConnectionError } from "../../connections/public/remoteFailure";
+import { localizeSyncError } from "../../connections/public/localSync";
 
 /** Refusals that clear once another window lets go of a sync cycle. */
 function isOwnerBusy(error: unknown): boolean {

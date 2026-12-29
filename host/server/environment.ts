@@ -8,7 +8,11 @@ import {
   HOST_ORCHESTRATE_CAPABILITY,
 } from "../../src/features/sessions/model/hostWorkModes";
 import { STREAM_REWIND_KEPT_CAPABILITY } from "../../src/features/connections/model/sessionStreamDelta";
-import { AUTOMATION_POST_EVENTS_CAPABILITY } from "../../src/shared/model/host-contracts/automations";
+import {
+  AUTOMATION_NO_ELIGIBLE_MODEL_CAPABILITY,
+  AUTOMATION_POST_EVENTS_CAPABILITY,
+} from "../../src/shared/model/host-contracts/automations";
+import { CREW_MESSAGE_TRUNCATION_CAPABILITY } from "../../src/shared/model/host-contracts/crews";
 import {
   HOST_PROTOCOL_VERSION,
   providerSteerCapability,
@@ -319,6 +323,7 @@ export function createEnvironmentRuntime(
         "crews.managed-list.v1",
         "crews.member.ask.v1",
         "crews.tools.v1",
+        CREW_MESSAGE_TRUNCATION_CAPABILITY,
         "approvals",
         "secrets.remoteAnswer.v1",
         "questions",
@@ -378,6 +383,7 @@ export function createEnvironmentRuntime(
         "automations.triggers.v1",
         "automations.events.v1",
         AUTOMATION_POST_EVENTS_CAPABILITY,
+        AUTOMATION_NO_ELIGIBLE_MODEL_CAPABILITY,
         "tasks",
         "tasks.todo",
         "tasks.history.v1",

@@ -180,14 +180,6 @@ export function TermiusImportDialog({
             >
               {t("Import selected ({p0})", { p0: selected.size })}
             </Button>
-          ) : !outcome && importMessage ? (
-            <Button
-              variant="secondary"
-              disabled={busy}
-              onClick={() => void scan(profilePath.trim() ? "path" : "automatic")}
-            >
-              {profilePath.trim() ? t("Scan profile folder") : t("Scan this computer")}
-            </Button>
           ) : null}
         </ModalActions>
       }

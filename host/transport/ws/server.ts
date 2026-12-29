@@ -9,7 +9,10 @@ import {
 } from "../normalized-wire";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { DesktopControlResponseSchema } from "../../../src/shared/model/host-contracts/desktop-control";
-import { POST_AUTOMATION_EVENTS } from "../../../src/shared/model/host-contracts/automations";
+import {
+  AUTOMATION_NO_ELIGIBLE_MODEL_REASON,
+  POST_AUTOMATION_EVENTS,
+} from "../../../src/shared/model/host-contracts/automations";
 import { legacyWorkResult } from "../../attachments/work-attachments";
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
@@ -145,6 +148,10 @@ type Peer = {
   legacyMobileWork?: boolean;
   /** A phone whose parser rejects a list holding an automation that runs on a post event. */
   withoutPostEvents?: boolean;
+  /** A phone whose strict `CrewMessage` parser rejects `truncated` / `previewTruncated`. */
+  withoutCrewMessageTruncation?: boolean;
+  /** A phone whose strict `AutomationRunReason` parser rejects `no_eligible_model`. */
+  withoutNoEligibleModelReason?: boolean;
   socket: WebSocket;
   principal: HostWsPrincipal;
   id: string;
@@ -250,6 +257,94 @@ function withoutUnknownTerminals(wire: unknown): unknown {
     (entry: { state?: unknown } | null) => entry?.state !== "unknown",
   );
   return readable.length === list.terminals.length ? wire : { ...list, terminals: readable };
+}
+
+const CREW_MESSAGE_METHODS = new Set([
+  "crews.list",
+  "crews.get",
+  "crews.start",
+  "crews.pause",
+  "crews.resume",
+  "crews.stop",
+  "crews.finish",
+  "crews.request",
+  "crews.resolve",
+]);
+
+function stripCrewMessageTruncation(message: unknown): unknown {
+  if (!message || typeof message !== "object" || Array.isArray(message)) return message;
+  const record = message as Record<string, unknown>;
+  if (!("truncated" in record) && !("previewTruncated" in record)) return message;
+  const { truncated: _truncated, previewTruncated: _previewTruncated, ...rest } = record;
+  return rest;
+}
+
+function stripCrewRunMessageTruncation(run: unknown): unknown {
+  if (!run || typeof run !== "object" || Array.isArray(run)) return run;
+  const record = run as Record<string, unknown>;
+  const messages = record.messages;
+  if (!Array.isArray(messages)) return run;
+  let copy: unknown[] | undefined;
+  messages.forEach((entry, index) => {
+    const next = stripCrewMessageTruncation(entry);
+    if (next !== entry) (copy ??= messages.slice())[index] = next;
+  });
+  return copy ? { ...record, messages: copy } : run;
+}
+
+/** Older mobile builds strictly parse `CrewMessage` without `truncated` or `previewTruncated`. */
+function withoutCrewMessageTruncation(method: string, wire: unknown): unknown {
+  if (method === "crews.request" || method === "crews.resolve")
+    return stripCrewMessageTruncation(wire);
+  if (method === "crews.list") {
+    if (!wire || typeof wire !== "object" || Array.isArray(wire)) return wire;
+    const directory = wire as Record<string, unknown>;
+    const runs = directory.runs;
+    if (!Array.isArray(runs)) return wire;
+    let copy: unknown[] | undefined;
+    runs.forEach((run, index) => {
+      const next = stripCrewRunMessageTruncation(run);
+      if (next !== run) (copy ??= runs.slice())[index] = next;
+    });
+    return copy ? { ...directory, runs: copy } : wire;
+  }
+  return stripCrewRunMessageTruncation(wire);
+}
+
+const AUTOMATION_RUN_METHODS = new Set([
+  "automations.runs",
+  "automations.runNow",
+  "automations.decide",
+  "automations.stopRun",
+]);
+
+const LEGACY_NO_ELIGIBLE_MODEL_MESSAGE =
+  "No eligible model was available. Check your model limits and connected accounts in Settings.";
+
+function legacyAutomationRun(run: unknown): unknown {
+  if (!run || typeof run !== "object" || Array.isArray(run)) return run;
+  const record = run as Record<string, unknown>;
+  if (record.reason !== AUTOMATION_NO_ELIGIBLE_MODEL_REASON) return run;
+  const { reason: _removed, ...rest } = record;
+  const existingError = typeof record.error === "string" ? record.error.trim() : "";
+  const readableError =
+    !existingError || existingError.startsWith("Skipped: no eligible automation model")
+      ? LEGACY_NO_ELIGIBLE_MODEL_MESSAGE
+      : existingError;
+  return { ...rest, error: readableError };
+}
+
+/** Older mobile builds strictly parse `HostAutomationRun.reason` without `no_eligible_model`. */
+function withoutNoEligibleModelReason(wire: unknown): unknown {
+  if (Array.isArray(wire)) {
+    let copy: unknown[] | undefined;
+    wire.forEach((entry, index) => {
+      const next = legacyAutomationRun(entry);
+      if (next !== entry) (copy ??= wire.slice())[index] = next;
+    });
+    return copy ?? wire;
+  }
+  return legacyAutomationRun(wire);
 }
 
 function requestOutcome(error: unknown, signal: AbortSignal, closed: boolean): RequestOutcome {
@@ -491,6 +586,9 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
       peer.mobileClient = hello.clientKind === "mobile";
       peer.legacyMobileWork = peer.mobileClient && !hello.workAttachments;
       peer.withoutPostEvents = peer.mobileClient && !hello.postEvents;
+      peer.withoutCrewMessageTruncation = peer.mobileClient && !hello.crewMessageTruncation;
+      peer.withoutNoEligibleModelReason =
+        peer.mobileClient && !hello.automationNoEligibleModelReason;
       if (hello.environmentId !== options.environmentId) {
         failure(
           peer,
@@ -741,6 +839,16 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
           if (peer.withoutPostEvents && request.method === "automations.list") {
             const wire = readNormalizedJsonWire(capture).wire;
             const readable = withoutPostEventAutomations(wire);
+            if (readable !== wire) capture = normalizeJsonField(readable, "result");
+          }
+          if (peer.withoutCrewMessageTruncation && CREW_MESSAGE_METHODS.has(request.method)) {
+            const wire = readNormalizedJsonWire(capture).wire;
+            const readable = withoutCrewMessageTruncation(request.method, wire);
+            if (readable !== wire) capture = normalizeJsonField(readable, "result");
+          }
+          if (peer.withoutNoEligibleModelReason && AUTOMATION_RUN_METHODS.has(request.method)) {
+            const wire = readNormalizedJsonWire(capture).wire;
+            const readable = withoutNoEligibleModelReason(wire);
             if (readable !== wire) capture = normalizeJsonField(readable, "result");
           }
           // Installed mobile builds parse terminal state strictly as `running | exited`.
