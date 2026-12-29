@@ -776,7 +776,17 @@ function menuItemByText(text: string): HTMLElement | undefined {
 
 describe("DecisionModelsSettings source row actions", () => {
   it("keeps only the connection test on the row and moves the rest into the overflow menu", async () => {
-    await renderSettings({ sources: [source()] });
+    await renderSettings({
+      sources: [
+        source({
+          local: {
+            modelPath: "C:\\Models\\clef.gguf",
+            runtimePath: "C:\\Models\\llama-server.exe",
+          },
+          managedInstall: true,
+        }),
+      ],
+    });
 
     expect(buttonByText("Test")).toBeDefined();
 
@@ -1073,7 +1083,13 @@ it("reloads Host routing after removing a routed source while another remains co
 });
 
 it("keeps local runtime Stop available after a failed connection test", async () => {
-  const { mocks } = await renderSettings({ sources: [source()] });
+  const { mocks } = await renderSettings({
+    sources: [
+      source({
+        local: { modelPath: "C:\\Models\\clef.gguf", runtimePath: "C:\\Models\\llama-server.exe" },
+      }),
+    ],
+  });
 
   mocks.test.mockResolvedValueOnce({ sourceId: "s1", ok: false, durationMs: 42 });
 
@@ -1156,7 +1172,10 @@ describe("decision source test freshness", () => {
   }
 
   it("retains a successful test on equivalent refresh and clears it after Stop", async () => {
-    const current = source({ status: "ready" });
+    const current = source({
+      status: "ready",
+      local: { modelPath: "C:\\Models\\clef.gguf", runtimePath: "C:\\Models\\llama-server.exe" },
+    });
 
     const { client, mocks } = createClient({ sources: [current] });
 
@@ -1328,7 +1347,14 @@ it("retries a failed catalog read from the API dialog and recovers", async () =>
 });
 
 it("shows pending measurement and prevents conflicting actions until failure", async () => {
-  const { client, mocks } = createClient({ sources: [source()] });
+  const { client, mocks } = createClient({
+    sources: [
+      source({
+        local: { modelPath: "C:\\Models\\clef.gguf", runtimePath: "C:\\Models\\llama-server.exe" },
+        managedInstall: true,
+      }),
+    ],
+  });
 
   let fail!: (error: Error) => void;
 
@@ -1373,7 +1399,14 @@ it("shows pending measurement and prevents conflicting actions until failure", a
 });
 
 it("names the selected remote Host in uninstall confirmation without uninstalling", async () => {
-  const { client } = createClient({ sources: [source()] });
+  const { client } = createClient({
+    sources: [
+      source({
+        local: { modelPath: "C:\\Models\\clef.gguf", runtimePath: "C:\\Models\\llama-server.exe" },
+        managedInstall: true,
+      }),
+    ],
+  });
 
   mounted = mountDecisionUi(
     createElement(DecisionModelsSettings, { client, hostName: "Remote A", remote: true }),
@@ -1401,7 +1434,13 @@ it.each([
   { status: "unknown" as const, action: "Start", label: "Starting…", method: "start" as const },
 ])("locks only the source during $action", async ({ status, action, label, method }) => {
   const { client } = createClient({
-    sources: [source({ status }), source({ id: "s2", name: "Second" })],
+    sources: [
+      source({
+        status,
+        local: { modelPath: "C:\\Models\\clef.gguf", runtimePath: "C:\\Models\\llama-server.exe" },
+      }),
+      source({ id: "s2", name: "Second" }),
+    ],
   });
 
   let settle!: (value: never) => void;
@@ -1463,7 +1502,18 @@ it.each([
 ])(
   "locks pending $action and restores after rejection",
   async ({ action, confirm, label, method }) => {
-    const { client } = createClient({ sources: [source(), source({ id: "s2", name: "Second" })] });
+    const { client } = createClient({
+      sources: [
+        source({
+          local: {
+            modelPath: "C:\\Models\\clef.gguf",
+            runtimePath: "C:\\Models\\llama-server.exe",
+          },
+          managedInstall: true,
+        }),
+        source({ id: "s2", name: "Second" }),
+      ],
+    });
 
     const operation = method === "remove" ? client.sources.remove : client.local.uninstall;
 

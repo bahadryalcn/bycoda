@@ -107,4 +107,64 @@ describe("SourceRow test failure feedback", () => {
     await settleDecisionUi();
     expect(toggle()?.textContent).toContain("Hide details");
   });
+
+  it("gates Start/Stop on a local runtime and Uninstall on verified installer ownership", async () => {
+    const openLabels = async (source: DecisionSource) => {
+      if (mounted) unmountDecisionUi(mounted);
+      renderRow(source);
+      act(() =>
+        document.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!.click(),
+      );
+      await settleDecisionUi();
+      return Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).map((node) =>
+        node.textContent?.trim(),
+      );
+    };
+
+    // External loopback service: neither Start/Stop nor Uninstall, only Remove source.
+    const loopbackLabels = await openLabels(
+      fakeSource({
+        kind: "local",
+        endpoint: "http://127.0.0.1:11434/api/systemone",
+        local: undefined,
+      }),
+    );
+    expect(loopbackLabels).not.toContain("Start");
+    expect(loopbackLabels).not.toContain("Stop");
+    expect(loopbackLabels).not.toContain("Uninstall local model");
+    expect(loopbackLabels).toContain("Remove source");
+
+    // User-selected folder with a runtime: Start/Stop allowed, Uninstall hidden, Remove source kept.
+    const folderLabels = await openLabels(
+      fakeSource({
+        kind: "local",
+        endpoint: undefined,
+        status: "stopped",
+        local: {
+          modelPath: "C:\\UserModels\\clef.gguf",
+          runtimePath: "C:\\UserModels\\llama-server.exe",
+        },
+      }),
+    );
+    expect(folderLabels).toContain("Start");
+    expect(folderLabels).not.toContain("Uninstall local model");
+    expect(folderLabels).toContain("Remove source");
+
+    // Managed installation: Uninstall shown, Start/Stop only when runtimePath is present.
+    const managedLabels = await openLabels({
+      ...fakeSource({
+        kind: "local",
+        endpoint: undefined,
+        status: "ready",
+        local: {
+          modelPath: "C:\\AppData\\local\\clef\\clef.gguf",
+          runtimePath: "C:\\AppData\\local\\clef\\llama-server.exe",
+        },
+      }),
+      managedInstall: true,
+    } as DecisionSource);
+    expect(managedLabels).toContain("Stop");
+    expect(managedLabels).toContain("Uninstall local model");
+    expect(managedLabels).toContain("Remove source");
+  });
 });

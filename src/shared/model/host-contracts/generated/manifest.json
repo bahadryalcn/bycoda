@@ -38670,7 +38670,7 @@
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "properties": {},
+        "properties": { "includeManaged": { "type": "boolean" } },
         "type": "object"
       },
       "requiredCapability": "decisionModels.v1",
@@ -38719,6 +38719,7 @@
                   "required": ["modelPath"],
                   "type": "object"
                 },
+                "managedInstall": { "type": "boolean" },
                 "model": { "maxLength": 200, "minLength": 1, "type": "string" },
                 "name": { "maxLength": 100, "minLength": 1, "type": "string" },
                 "secretRef": {
@@ -106416,7 +106417,11 @@
             },
             "jsonrpc": { "const": "2.0", "type": "string" },
             "method": { "const": "decisionModels.sources.list", "type": "string" },
-            "params": { "additionalProperties": false, "properties": {}, "type": "object" }
+            "params": {
+              "additionalProperties": false,
+              "properties": { "includeManaged": { "type": "boolean" } },
+              "type": "object"
+            }
           },
           "required": ["jsonrpc", "id", "method", "params"],
           "type": "object"
@@ -137142,5 +137147,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "891053184ee50d9220c589149de72b8ba0f1bfe1bffe6d4fcfed655720a17b98"
+  "schemaHash": "f80278d0686bb3b29c39d3b2da9da98df87edb9b7cb177448dd6af08968620d7"
 }

@@ -461,6 +461,82 @@ describe("DecisionModelsService without sources", () => {
     await expect(service.localStatus("src-missing")).rejects.toThrow("Decision source not found.");
     await expect(service.startLocal("src-missing")).rejects.toThrow("Decision source not found.");
   });
+
+  it("refuses uninstall for external or user-folder sources and reconciles config and routing after managed uninstall", async () => {
+    const localRoot = join(directory, "local");
+    const managedFolder = join(localRoot, "managed-model");
+    const userFolder = join(directory, "user-models");
+    const { mkdirSync, existsSync } = await import("node:fs");
+    mkdirSync(managedFolder, { recursive: true });
+    mkdirSync(userFolder, { recursive: true });
+    const managedModel = join(managedFolder, "clef.gguf");
+    const userModel = join(userFolder, "user.gguf");
+    writeFileSync(managedModel, "managed-bytes");
+    writeFileSync(
+      join(managedFolder, "install.json"),
+      JSON.stringify({
+        modelId: "managed-model",
+        installedAt: Date.now(),
+        files: [{ fileName: "clef.gguf", sha256: "0".repeat(64), sizeBytes: 13 }],
+      }),
+    );
+    writeFileSync(userModel, "user-bytes");
+
+    const loopback = await service.addSource({
+      name: "Loopback Ollama",
+      kind: "local",
+      adapter: "ollama-systemone",
+      endpoint: "http://127.0.0.1:11434/api/systemone",
+    });
+    const userSource = await service.addSource({
+      name: "User folder",
+      kind: "local",
+      adapter: "systemone",
+      local: { modelPath: userModel },
+    });
+    const managedSource = await service.addSource({
+      name: "Managed Clef",
+      kind: "local",
+      adapter: "systemone",
+      local: { modelPath: managedModel },
+    });
+    await service.setRouting({
+      routing: {
+        generic: { sourceIds: [managedSource.id, userSource.id], threshold: 0.85 },
+      },
+    });
+
+    // Strict older callers (no includeManaged) never receive managedInstall.
+    const legacyList = await service.listSources();
+    expect(legacyList.every((item) => !("managedInstall" in item))).toBe(true);
+
+    // Capable callers receive managedInstall only for verified managed installations.
+    const ownedList = await service.listSources({ includeManaged: true } as never);
+    expect(ownedList.find((item) => item.id === loopback.id)?.managedInstall).toBeUndefined();
+    expect(ownedList.find((item) => item.id === userSource.id)?.managedInstall).toBeUndefined();
+    expect(ownedList.find((item) => item.id === managedSource.id)?.managedInstall).toBe(true);
+
+    // Refuses uninstall for loopback and user-selected sources, leaving files and config untouched.
+    await expect(service.uninstallLocal(loopback.id)).rejects.toThrow(/installed by Bycoda/i);
+    await expect(service.uninstallLocal(userSource.id)).rejects.toThrow(/installed by Bycoda/i);
+    expect(existsSync(userModel)).toBe(true);
+    expect((await service.listSources()).map((item) => item.id)).toContain(userSource.id);
+
+    // Managed uninstall deletes the folder and reconciles sources and routing.
+    await expect(service.uninstallLocal(managedSource.id)).resolves.toEqual({
+      state: "not_installed",
+      sourceId: managedSource.id,
+    });
+    expect(existsSync(managedFolder)).toBe(false);
+    expect((await service.listSources()).map((item) => item.id)).not.toContain(managedSource.id);
+    expect((await service.getRouting()).routing.generic?.sourceIds).toEqual([userSource.id]);
+    // Unrelated sources and user files remain intact.
+    expect(existsSync(userModel)).toBe(true);
+    expect((await service.listSources()).map((item) => item.id)).toEqual([
+      loopback.id,
+      userSource.id,
+    ]);
+  });
 });
 
 describe("DecisionModelsService sources and keys", () => {

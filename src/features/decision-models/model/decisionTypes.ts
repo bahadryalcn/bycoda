@@ -3,11 +3,11 @@ import {
   DecisionCatalogEntrySchema,
   DecisionDiscoverySettingsSchema,
   DecisionInstallStateSchema,
+  DecisionListedSourceSchema,
   DecisionLocalPlanSchema,
   DecisionRoutingSchema,
   DecisionSourceInputSchema,
   DecisionSourceKindSchema,
-  DecisionSourceSchema,
   DecisionSourceTestSchema,
   DecisionEvaluationSchema,
   DiscoveryCandidateSchema,
@@ -18,7 +18,7 @@ import {
 } from "../../../shared/model/host-contracts/decision-models";
 
 /** Wire shapes come from the shared Host contract; the UI names them here once. */
-export type DecisionSource = z.output<typeof DecisionSourceSchema>;
+export type DecisionSource = z.output<typeof DecisionListedSourceSchema>;
 export type DecisionSourceInput = z.output<typeof DecisionSourceInputSchema>;
 export type DecisionSourceKind = z.output<typeof DecisionSourceKindSchema>;
 export type DecisionRouting = z.output<typeof DecisionRoutingSchema>;

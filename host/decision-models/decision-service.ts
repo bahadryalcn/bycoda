@@ -191,30 +191,40 @@ export class DecisionModelsService implements DecisionService {
     return runDecisionAssist(this.gateway, params);
   }
 
-  async listSources(): Promise<DecisionSource[]> {
+  async listSources(options?: { includeManaged?: boolean }): Promise<DecisionSource[]> {
     const sources = (await this.load()).sources;
-    return Promise.all(sources.map((source) => this.projectLocalSource(source)));
+    const includeManaged = options?.includeManaged === true;
+    return Promise.all(sources.map((source) => this.projectLocalSource(source, includeManaged)));
   }
 
   /**
-   * Projects live installer liveness onto copies of runtime-backed local sources without
-   * writing runtime state to config.json. External services and stored error/missing states keep
-   * their persisted semantics.
+   * Projects live installer liveness (and, when opted in, verified installer ownership) onto copies
+   * of local sources without writing runtime state to config.json. External services and stored
+   * error/missing states keep their persisted semantics.
    */
-  private async projectLocalSource(source: DecisionSource): Promise<DecisionSource> {
-    if (
-      source.kind !== "local" ||
-      !source.local?.runtimePath ||
-      typeof this.installer.status !== "function"
-    )
-      return source;
-    const live = await this.installer.status(source);
-    if (live.state === "running") return { ...source, status: "ready" };
-    if (live.state === "stopped") {
-      return source.status === "error" ? source : { ...source, status: "stopped" };
+  private async projectLocalSource(
+    source: DecisionSource,
+    includeManaged: boolean,
+  ): Promise<DecisionSource> {
+    if (source.kind !== "local") return source;
+    let next = source;
+    if (source.local?.runtimePath && typeof this.installer.status === "function") {
+      const live = await this.installer.status(source);
+      if (live.state === "running") next = { ...next, status: "ready" };
+      else if (live.state === "stopped") {
+        if (source.status !== "error") next = { ...next, status: "stopped" };
+      } else if (live.state === "error") next = { ...next, status: "error" };
+      else if (source.status === "ready") next = { ...next, status: "stopped" };
     }
-    if (live.state === "error") return { ...source, status: "error" };
-    return source.status === "ready" ? { ...source, status: "stopped" } : source;
+    if (
+      includeManaged &&
+      source.local?.modelPath &&
+      typeof this.installer.isManagedInstall === "function" &&
+      (await this.installer.isManagedInstall(source))
+    ) {
+      next = { ...next, managedInstall: true };
+    }
+    return next;
   }
 
   async addSource(input: DecisionSourceInput, apiKey?: string): Promise<DecisionSource> {
@@ -450,7 +460,18 @@ export class DecisionModelsService implements DecisionService {
   }
 
   async uninstallLocal(sourceId: string): Promise<LocalStatus> {
-    return this.installer.uninstall(await this.requireSource(sourceId));
+    const source = await this.requireSource(sourceId);
+    const owned =
+      typeof this.installer.isManagedInstall === "function" &&
+      (await this.installer.isManagedInstall(source));
+    if (!owned)
+      throw new Error(
+        "Only models installed by Bycoda can be uninstalled. Remove the source instead.",
+      );
+    const status = await this.installer.uninstall(source);
+    // Reconcile saved sources and task routing once the managed installation has been deleted.
+    await this.removeSource(sourceId);
+    return status;
   }
 
   /** Host shutdown: stops the model servers this Host started. Servers the owner runs are untouched. */

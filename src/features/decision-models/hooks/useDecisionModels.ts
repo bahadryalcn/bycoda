@@ -31,6 +31,9 @@ export function useDecisionModels(client: DecisionModelsClient) {
   const alive = useRef(true);
   const scanFlight = useRef<Promise<void> | null>(null);
   const scanGeneration = useRef(0);
+  const ownershipCheck = useRef<{ client: DecisionModelsClient; promise: Promise<boolean> } | null>(
+    null,
+  );
 
   useEffect(() => {
     alive.current = true;
@@ -54,21 +57,27 @@ export function useDecisionModels(client: DecisionModelsClient) {
     }
   }, []);
 
-  const reloadSources = useCallback(
-    () =>
-      client.sources.list({}).then(
-        (result) => {
-          if (alive.current) {
-            setSources(result.sources);
-            setSourcesError(null);
-          }
-        },
-        (error: unknown) => {
-          if (alive.current) setSourcesError(error);
-        },
-      ),
-    [client],
-  );
+  const reloadSources = useCallback(async () => {
+    try {
+      let includeManaged = false;
+      if (typeof client.sources.ownershipSupported === "function") {
+        if (ownershipCheck.current?.client !== client) {
+          ownershipCheck.current = {
+            client,
+            promise: client.sources.ownershipSupported().catch(() => false),
+          };
+        }
+        includeManaged = await ownershipCheck.current.promise;
+      }
+      const result = await client.sources.list(includeManaged ? { includeManaged: true } : {});
+      if (alive.current) {
+        setSources(result.sources);
+        setSourcesError(null);
+      }
+    } catch (error: unknown) {
+      if (alive.current) setSourcesError(error);
+    }
+  }, [client]);
 
   const reloadRouting = useCallback(async () => {
     setRoutingError(null);

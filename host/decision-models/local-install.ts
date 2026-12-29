@@ -409,6 +409,12 @@ export function createLocalInstaller(options: LocalInstallerOptions) {
       return { state: "stopped", sourceId };
     },
 
+    /** True only when `source` points inside `root` at a folder carrying a valid install record. */
+    async isManagedInstall(source: DecisionSource): Promise<boolean> {
+      const folder = source.local ? dirname(source.local.modelPath) : undefined;
+      return Boolean(folder && isInside(options.root, folder) && (await readRecord(folder)));
+    },
+
     /** Removes only a folder under `root` that holds an install record. User-chosen files are never deleted. */
     async uninstall(source: DecisionSource): Promise<LocalStatus> {
       await runtime.stop(source.id);
