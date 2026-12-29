@@ -176,10 +176,13 @@ pub struct ServerRecord {
     pub metadata: ServerMetadata,
 }
 
+fn parse_ssh_record(record: &Value) -> Result<SshRecord, String> {
+    serde_json::from_value(record.clone()).map_err(|_| "Invalid saved SSH record".into())
+}
+
 pub(crate) fn project(record: &Value) -> Result<ServerRecord, String> {
     if record.get("kind").and_then(Value::as_str) == Some("ssh") {
-        let record: SshRecord =
-            serde_json::from_value(record.clone()).map_err(|_| "Invalid saved SSH record")?;
+        let record = parse_ssh_record(record)?;
         ssh_security::validate_endpoint(&record.ssh_endpoint)?;
         Ok(ServerRecord {
             id: record.id,
@@ -237,8 +240,24 @@ fn project_for_inventory_with(
     value: &Value,
     resolve: impl FnOnce(&Value) -> Result<SshEndpoint, String>,
 ) -> Result<ServerRecord, String> {
-    let mut record = project(value)?;
-    if record.ssh_endpoint.is_some() {
+    if value.get("kind").and_then(Value::as_str) == Some("ssh") {
+        let ssh = parse_ssh_record(value)?;
+        let mut record = ServerRecord {
+            id: ssh.id,
+            name: ssh.name,
+            kind: "ssh".into(),
+            machine: None,
+            ssh_endpoint: Some(ssh.ssh_endpoint),
+            effective_ssh_endpoint: None,
+            configuration_error: None,
+            metadata: ssh.metadata,
+        };
+        if let Err(error) =
+            ssh_security::validate_endpoint(record.ssh_endpoint.as_ref().unwrap())
+        {
+            record.configuration_error = Some(sanitize_configuration_error(&error));
+            return Ok(record);
+        }
         match resolve(value) {
             Ok(effective) => record.effective_ssh_endpoint = Some(effective),
             Err(error) => {
@@ -246,8 +265,9 @@ fn project_for_inventory_with(
                 record.configuration_error = Some(sanitize_configuration_error(&error));
             }
         }
+        return Ok(record);
     }
-    Ok(record)
+    project(value)
 }
 
 fn inventory_list_with(
@@ -378,9 +398,9 @@ fn save_ssh_reviewed_with(
         {
             let saved = match resolve(record) {
                 Ok(saved) => saved,
-                Err(_) => match project(record)?.ssh_endpoint {
-                    Some(base) => base,
-                    None => continue,
+                Err(_) => match parse_ssh_record(record) {
+                    Ok(base) => base.ssh_endpoint,
+                    Err(_) => continue,
                 },
             };
             if same_endpoint(&saved, &endpoint) {
@@ -407,7 +427,7 @@ fn save_ssh_reviewed_with(
         if old.get("kind").and_then(Value::as_str) != Some("ssh") {
             return Err("Host-backed machines must use their existing editor".into());
         }
-        project(old)?.metadata
+        parse_ssh_record(old)?.metadata
     } else {
         ServerMetadata::default()
     };
@@ -1524,6 +1544,111 @@ mod tests {
         .unwrap();
         assert_eq!(notifications, 3);
         assert!(remote::read_store_values(&path).unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn legacy_braced_certificate_path_loads_as_editable_error_row_beside_healthy_servers() {
+        let root = std::env::temp_dir().join(format!(
+            "bycoda-legacy-cert-inventory-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let store_path = root.join("connections.json");
+        let groups_path = root.join("ssh-groups.json");
+
+        let legacy_cert = serde_json::json!({
+            "id": "legacy-cert-row",
+            "name": "Legacy Cert Server",
+            "kind": "ssh",
+            "sshEndpoint": {
+                "host": "legacy.invalid",
+                "port": 22,
+                "certificateFile": "${HOME}/cert.pub"
+            },
+            "metadata": { "tags": ["legacy"], "favorite": true }
+        });
+        let healthy = serde_json::json!({
+            "id": "healthy-row",
+            "name": "Healthy Server",
+            "kind": "ssh",
+            "sshEndpoint": {
+                "host": "healthy.invalid",
+                "port": 22,
+                "user": "alice"
+            },
+            "metadata": { "tags": [], "favorite": false }
+        });
+        let raw = vec![legacy_cert.clone(), healthy.clone()];
+        remote::write_store_values(&store_path, &raw).unwrap();
+
+        // Inventory list keeps both rows: healthy resolves, legacy loads editable with an error.
+        let listed = inventory_list_with(&raw, |record| {
+            crate::ssh_configuration::resolve_record_with(&groups_path, record)
+        })
+        .unwrap();
+        assert_eq!(listed.len(), 2);
+        let legacy_row = listed.iter().find(|r| r.id == "legacy-cert-row").unwrap();
+        assert_eq!(
+            legacy_row
+                .ssh_endpoint
+                .as_ref()
+                .and_then(|e| e.certificate_file.as_deref()),
+            Some("${HOME}/cert.pub")
+        );
+        assert!(legacy_row.effective_ssh_endpoint.is_none());
+        assert!(
+            legacy_row
+                .configuration_error
+                .as_deref()
+                .is_some_and(|e| e.contains("variable expansion")),
+            "{:?}",
+            legacy_row.configuration_error
+        );
+        let healthy_row = listed.iter().find(|r| r.id == "healthy-row").unwrap();
+        assert!(healthy_row.configuration_error.is_none());
+        assert_eq!(
+            healthy_row
+                .effective_ssh_endpoint
+                .as_ref()
+                .map(|e| e.host.as_str()),
+            Some("healthy.invalid")
+        );
+
+        // Strict use/resolution and new saves still reject the braced variable path.
+        assert!(project(&legacy_cert).is_err());
+        assert!(crate::ssh_configuration::resolve_record_with(&groups_path, &legacy_cert).is_err());
+
+        // Editing the legacy row to replace the certificate path succeeds and preserves metadata.
+        let store = std::sync::Mutex::new(());
+        let fixed = save_ssh_reviewed_with(
+            &store,
+            &store_path,
+            Some("legacy-cert-row".into()),
+            "Legacy Cert Server".into(),
+            SshEndpoint {
+                host: "legacy.invalid".into(),
+                port: 22,
+                certificate_file: Some("~/cert.pub".into()),
+                ..Default::default()
+            },
+            None,
+            None,
+            |record| crate::ssh_configuration::resolve_record_with(&groups_path, record),
+            remote::write_store_values,
+            || {},
+        )
+        .unwrap();
+        assert!(fixed.configuration_error.is_none());
+        assert_eq!(
+            fixed
+                .effective_ssh_endpoint
+                .as_ref()
+                .and_then(|e| e.certificate_file.as_deref()),
+            Some("~/cert.pub")
+        );
+        assert!(fixed.metadata.favorite);
 
         let _ = std::fs::remove_dir_all(&root);
     }
