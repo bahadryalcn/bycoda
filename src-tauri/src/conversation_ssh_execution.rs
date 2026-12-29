@@ -1669,10 +1669,8 @@ mod tests {
     }
     #[test]
     fn missing_user_command_keeps_cache_and_missing_shell_invalidates_without_replaying() {
-        let root = std::env::temp_dir().join(format!(
-            "bycoda-ssh-exec-cache-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("bycoda-ssh-exec-cache-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
 
         let spawn_tracked = |mode: &str, run_log: &std::path::Path| -> OwnedChild {

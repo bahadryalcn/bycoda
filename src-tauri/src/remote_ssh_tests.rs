@@ -1583,8 +1583,17 @@ fn bootstrap_tracks_prior_service_removal_and_defers_unix_publication() {
     assert!(windows.contains("-not $sameRuntimeRegistered"));
     assert!(windows.contains("Invoke-BycodaRecovery"));
     assert!(windows.contains("Host recovery failed:"));
-    let try_pos = windows.find("try {\r\n    if (-not $noService -and -not $appMode -and $existed -and $repair)").or_else(|| windows.find("try {\n    if (-not $noService -and -not $appMode -and $existed -and $repair)"));
-    assert!(try_pos.is_some(), "Windows repair uninstall must run inside try/catch");
+    let try_pos = windows
+        .find("try {\r\n    if (-not $noService -and -not $appMode -and $existed -and $repair)")
+        .or_else(|| {
+            windows.find(
+                "try {\n    if (-not $noService -and -not $appMode -and $existed -and $repair)",
+            )
+        });
+    assert!(
+        try_pos.is_some(),
+        "Windows repair uninstall must run inside try/catch"
+    );
 }
 
 #[cfg(unix)]

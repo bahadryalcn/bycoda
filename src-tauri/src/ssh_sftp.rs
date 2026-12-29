@@ -1005,8 +1005,7 @@ fn run_spawned_command(
                 diagnostic,
             }
         } else {
-            let Some(results) =
-                retire_process(None, input, output, diagnostic, process_guard, job)
+            let Some(results) = retire_process(None, input, output, diagnostic, process_guard, job)
             else {
                 return Err("SFTP process retirement is unknown".into());
             };

@@ -476,7 +476,7 @@ fn is_missing_shell_evidence(flavor: RemoteFlavor, exit_code: Option<i32>, stder
             if let Some(prefix) = line.strip_suffix(suffix) {
                 let mut parts = prefix.split(':').map(str::trim);
                 let first = parts.next().unwrap_or("");
-                let last = parts.last();
+                let last = parts.next_back();
                 match last {
                     None => {
                         if is_target_shell_name(flavor, first) {

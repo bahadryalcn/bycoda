@@ -252,9 +252,7 @@ fn project_for_inventory_with(
             configuration_error: None,
             metadata: ssh.metadata,
         };
-        if let Err(error) =
-            ssh_security::validate_endpoint(record.ssh_endpoint.as_ref().unwrap())
-        {
+        if let Err(error) = ssh_security::validate_endpoint(record.ssh_endpoint.as_ref().unwrap()) {
             record.configuration_error = Some(sanitize_configuration_error(&error));
             return Ok(record);
         }
