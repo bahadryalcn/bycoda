@@ -39,6 +39,14 @@ const documentFormats = new Set([
 const maxBytes = 32 * 1024 * 1024;
 const extension = (path: string) => extname(path).toLowerCase();
 
+function normalizeParentForCompare(path: string): string {
+  const normalized = normalize(path);
+  if (process.platform === "win32" && /^[a-z]:\\/.test(normalized)) {
+    return normalized[0].toUpperCase() + normalized.slice(1);
+  }
+  return normalized;
+}
+
 function checkPath(raw: string) {
   // Accept both native Windows paths and paths returned with forward slashes.
   // Keep dot segments and repeated separators visible to validation.
@@ -87,7 +95,9 @@ export function fileDetails(input: Command) {
     destination &&
     (destination === path ||
       extension(destination) !== extension(path) ||
-      (action === "rename" && normalize(dirname(destination)) !== normalize(dirname(path))))
+      (action === "rename" &&
+        normalizeParentForCompare(dirname(destination)) !==
+          normalizeParentForCompare(dirname(path))))
   )
     throw new Error(
       "Use a different destination with the same extension. Rename stays in one folder.",
@@ -106,8 +116,8 @@ export function fileDetails(input: Command) {
 }
 
 async function plainParent(path: string) {
-  const parent = normalize(dirname(path));
-  if ((await realpath(parent)) !== parent)
+  const parent = normalizeParentForCompare(dirname(path));
+  if (normalizeParentForCompare(await realpath(parent)) !== parent)
     throw new Error("Use the actual folder without redirected components.");
 }
 
@@ -250,10 +260,18 @@ async function relocate(source: string, destination: string, check: Check, effec
       throw new Error("Source changed and was kept.");
     await unlink(source);
   } catch (error) {
-    // Drop the new name only while the file still also exists under the old one.
-    if (linked && sameFile(await lstat(destination), await lstat(source))) {
-      await unlink(destination);
-      effect.made = false;
+    // Drop the new name only while the original file still also exists under the old one.
+    // Protect the primary error and keep effect.made true unless rollback succeeds.
+    if (linked) {
+      try {
+        const [destInfo, sourceInfo] = await Promise.all([lstat(destination), lstat(source)]);
+        if (sameFile(destInfo, info) && sameFile(sourceInfo, info)) {
+          await unlink(destination);
+          effect.made = false;
+        }
+      } catch {
+        // Rollback could not be completed; leave effect.made true and surface the original error.
+      }
     }
     throw error;
   }

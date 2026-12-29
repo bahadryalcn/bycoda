@@ -7,6 +7,7 @@ import {
   realpath,
   rm,
   stat,
+  symlink,
   utimes,
   writeFile,
 } from "node:fs/promises";
@@ -19,6 +20,7 @@ import { ConversationDesktopControlTools } from "../conversation/conversation-de
 import { validateConversationTool } from "../conversation/conversation-tools";
 import { HostStore } from "../store";
 import { HostDesktopControl } from "./desktop-control-host";
+import { DesktopNotDelivered } from "./desktop-not-delivered";
 import { manageByPilotFile } from "./bypilot-files";
 
 let dir: string;
@@ -85,7 +87,64 @@ it("never overwrites on rename and keeps the source when stopped after linking",
   ).rejects.toThrow("stopped");
   expect(await readFile(source, "utf8")).toBe("source");
   await expect(access(destination)).rejects.toThrow();
+
+  // If either link disappears before rollback while stopping, keep the original error,
+  // preserve surviving contents, and report uncertain delivery (not DesktopNotDelivered).
+  for (const removeTarget of ["source", "destination"] as const) {
+    const src = file(`src-${removeTarget}.txt`);
+    const dst = file(`dst-${removeTarget}.txt`);
+    await writeFile(src, `data-${removeTarget}`);
+    let count = 0;
+    let caught: unknown;
+    try {
+      await manageByPilotFile(
+        { ...base, action: "rename", path: src, destination: dst },
+        async () => {
+          if (++count === 3) {
+            await rm(removeTarget === "source" ? src : dst);
+            throw new Error("stopped");
+          }
+        },
+      );
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught).not.toBeInstanceOf(DesktopNotDelivered);
+    expect((caught as Error).message).toBe("stopped");
+    const survivor = removeTarget === "source" ? dst : src;
+    expect(await readFile(survivor, "utf8")).toBe(`data-${removeTarget}`);
+  }
 });
+
+it.runIf(process.platform === "win32")(
+  "normalizes only the Windows drive letter for reads and renames while rejecting redirected parents",
+  async () => {
+    const note = file("drive-case.txt");
+    await writeFile(note, "hello drive");
+    const lowerNote = note[0].toLowerCase() + note.slice(1);
+    const upperDest = file("drive-case-renamed.txt");
+    const normalizedUpperDest = upperDest[0].toUpperCase() + upperDest.slice(1);
+
+    const readRes = await manageByPilotFile({ ...base, action: "read", path: lowerNote }, check);
+    expect(JSON.parse(readRes.dataJson)).toMatchObject({ text: "hello drive" });
+
+    await manageByPilotFile(
+      { ...base, action: "rename", path: lowerNote, destination: normalizedUpperDest },
+      check,
+    );
+    expect(await readFile(normalizedUpperDest, "utf8")).toBe("hello drive");
+
+    const realTarget = file("real-folder");
+    const junction = file("linked-folder");
+    await mkdir(realTarget);
+    await writeFile(join(realTarget, "inside.txt"), "secret");
+    await symlink(realTarget, junction, "junction");
+    await expect(
+      manageByPilotFile({ ...base, action: "read", path: join(junction, "inside.txt") }, check),
+    ).rejects.toThrow("redirected");
+  },
+);
 
 it("checks three invoice amounts in the saved workbook and keeps formula-like strings as text", async () => {
   const path = file("Rapor.xlsx");
