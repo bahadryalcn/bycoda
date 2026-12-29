@@ -117,14 +117,23 @@ describe("Sidebar session references", () => {
     },
   );
 
-  it("shows clipboard failure at the copy action and permits retry", async () => {
-    vi.mocked(copyText).mockRejectedValueOnce(new Error("Clipboard unavailable"));
-    await act(async () => action("Copy session link").click());
-    expect(action("Copy session link").textContent).toContain("Clipboard unavailable");
-    await act(async () => action("Copy session link").click());
-    expect(copyText).toHaveBeenCalledTimes(2);
-    expect(action("Copy session link").textContent).toContain("Copied");
-  });
+  it.each(["Copy session link", "Copy Markdown reference"])(
+    "shows localized copy failure for %s without raw exception text and permits retry",
+    async (label) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        vi.mocked(copyText).mockRejectedValueOnce(new Error("Clipboard unavailable"));
+        await act(async () => action(label).click());
+        expect(action(label).textContent).toContain("Could not copy. Try again.");
+        expect(action(label).textContent).not.toContain("Clipboard unavailable");
+        await act(async () => action(label).click());
+        expect(copyText).toHaveBeenCalledTimes(2);
+        expect(action(label).textContent).toContain("Copied");
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
 
   it("blocks duplicate copy while identity resolution is pending", async () => {
     let resolve!: (value: typeof locator) => void;

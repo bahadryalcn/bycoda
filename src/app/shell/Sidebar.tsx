@@ -3102,11 +3102,12 @@ function SidebarComponent({
             setReferenceCopy({ id, pending: false, copied: true });
         })
         .catch((error) => {
+          console.warn("Session reference copy failed", error);
           if (request === referenceCopyRequest.current)
             setReferenceCopy({
               id,
               pending: false,
-              error: String(error instanceof Error ? error.message : error),
+              error: t("Could not copy. Try again."),
             });
         });
       return;

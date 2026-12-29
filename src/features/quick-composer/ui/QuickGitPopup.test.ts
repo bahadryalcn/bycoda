@@ -2,11 +2,19 @@
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
 import { gitCheckout, gitCreateBranch } from "../../../platform/tauri/fs";
-import { QuickGitPopupPicker } from "./QuickGitPopup";
+import { QuickGitPopup, QuickGitPopupPicker } from "./QuickGitPopup";
 import { NativePopupHost } from "../../../shared/ui/NativePopupHost";
 import type { QuickGitRequest } from "../model/quickGitPopup";
 import type { QuickWorkspace } from "../model/quickWorkspace";
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(async () => null),
+}));
+vi.mock("../../../platform/tauri/listenWindow", () => ({
+  listenWindowAsync: vi.fn(async () => () => {}),
+}));
 
 const git = vi.hoisted(() => ({ available: true, settled: true }));
 vi.mock("../../source-control/hooks/useProjectBranches", () => ({
@@ -199,4 +207,31 @@ it("shows inherited worktree policy and returns an explicit current override", a
   expect(button("New worktree").getAttribute("aria-selected")).toBe("true");
   await act(async () => button("Current checkout").click());
   expect(selection).toMatchObject({ cwd: "/repo", mode: "current" });
+});
+
+it("formats completion rejection at QuickGitPopup without raw Error prefix or duplicate notices", async () => {
+  const popupRequest: QuickGitRequest = {
+    id: "req-fail",
+    kind: "workspace",
+    choice: { cwd: "/repo", mode: "current" },
+    anchor: { x: 0, y: 0, width: 24, height: 24 },
+  };
+  vi.mocked(invoke).mockImplementation(async (command: string) => {
+    if (command === "quick_git_state") return popupRequest;
+    if (command === "quick_git_complete") {
+      throw new Error("Host rejected request: [RPC_TIMEOUT] Host did not answer within 15 s");
+    }
+    return null;
+  });
+
+  await act(async () => root.render(createElement(QuickGitPopup, { onShown: vi.fn() })));
+  await act(async () => {});
+  await act(async () => button("New worktree").click());
+  await act(async () => {});
+
+  const alerts = document.querySelectorAll('[role="alert"]');
+  expect(alerts).toHaveLength(1);
+  expect(alerts[0]!.textContent).toContain("Could not apply the workspace choice.");
+  expect(alerts[0]!.textContent).toContain("This computer didn’t answer in time.");
+  expect(alerts[0]!.textContent).not.toContain("Error: Host rejected request:");
 });

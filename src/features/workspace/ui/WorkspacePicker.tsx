@@ -29,6 +29,7 @@ import {
   type ReactNode,
 } from "react";
 import { useProjectBranchesState } from "../../source-control/public/useProjectBranches";
+import { describeRemoteError } from "../../connections/public/remoteFailure";
 import { useProjectWorktrees } from "../../source-control/public/useProjectWorktrees";
 import type { Worktree } from "../../source-control/model/worktrees";
 import { MOD, SHIFT } from "../../../platform/tauri/platform";
@@ -334,7 +335,7 @@ function WorkspaceModePicker({
   useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
   const [worktreeMenu, setWorktreeMenu] = useState(false);
   const [busyPath, setBusyPath] = useState<string>();
-  const [pickError, setPickError] = useState<string>();
+  const [pickError, setPickError] = useState<{ presented: string; details: string }>();
   const anchor = useRef<HTMLDivElement>(null);
   const worktreeAnchor = useRef<HTMLElement | null>(null);
   const listId = useId();
@@ -388,7 +389,8 @@ function WorkspaceModePicker({
       await select(tree);
       dismiss();
     } catch (error) {
-      setPickError(String(error));
+      const described = describeRemoteError(error);
+      setPickError({ presented: described.message, details: described.details });
       setBusyPath(undefined);
     }
   };
@@ -566,8 +568,10 @@ function WorkspaceModePicker({
           />
           {pickError && !worktreeMenu ? (
             <div className="px-2 py-1">
-              <InlineError live="off" details={pickError}>
-                {t("Could not use the previous worktree.")}
+              <InlineError live="off" details={pickError.details}>
+                {pickError.presented && pickError.presented !== pickError.details
+                  ? `${t("Could not use the previous worktree.")} ${pickError.presented}`
+                  : t("Could not use the previous worktree.")}
               </InlineError>
             </div>
           ) : null}
@@ -613,7 +617,7 @@ function WorkspaceModePicker({
             disabled={!!busyPath}
             loading={!data && !loadError}
             loadingLabel={t("Loading worktrees…")}
-            error={pickError || loadError}
+            error={pickError?.presented || loadError}
             emptyLabel={t("No existing worktrees")}
           />
         </div>
