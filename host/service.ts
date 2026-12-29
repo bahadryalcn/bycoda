@@ -110,19 +110,43 @@ const xml = (value: string) =>
       })[char]!,
   );
 
+/**
+ * Rotates an oversized LaunchAgent host.log (> 10 MiB) when macos-launch.sh is absent and reopens
+ * inherited stdout/stderr onto the fresh file before exec'ing Node.
+ */
+export const MACOS_DIRECT_LOG_ROTATE =
+  'log="$1"; shift; if [ -f "$log" ] && [ ! -L "$log" ]; then size=$(stat -f%z "$log" 2>/dev/null || stat -c%s "$log" 2>/dev/null || wc -c < "$log" 2>/dev/null | tr -d "[:space:]"); case "$size" in ""|*[!0-9]*) ;; *) if [ "$size" -gt 10485760 ] && mv -f "$log" "$log.old" 2>/dev/null; then umask 077; exec >>"$log" 2>&1; fi ;; esac; fi; exec "$@"';
+
 /** `launcher` is the package's macos-launch.sh, which gives the Host the app's privacy access.
  * Without `ProcessType` launchd throttles the CPU and disk of the Host and every agent it runs. */
 export function launchAgent(options: ServiceOptions, path: string, launcher?: string): string {
-  const args = [
-    ...(launcher ? ["/bin/sh", launcher] : []),
-    options.executable,
-    options.entry,
-    "serve",
-    "--data-dir",
-    options.directory,
-    "--port",
-    String(options.port),
-  ];
+  const hostLog = join(options.directory, "host.log");
+  const args = launcher
+    ? [
+        "/bin/sh",
+        launcher,
+        options.executable,
+        options.entry,
+        "serve",
+        "--data-dir",
+        options.directory,
+        "--port",
+        String(options.port),
+      ]
+    : [
+        "/bin/sh",
+        "-c",
+        MACOS_DIRECT_LOG_ROTATE,
+        "bycoda-host-launch",
+        hostLog,
+        options.executable,
+        options.entry,
+        "serve",
+        "--data-dir",
+        options.directory,
+        "--port",
+        String(options.port),
+      ];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -133,8 +157,8 @@ export function launchAgent(options: ServiceOptions, path: string, launcher?: st
 <key>ThrottleInterval</key><integer>10</integer>
 <key>ProcessType</key><string>Interactive</string>
 <key>EnvironmentVariables</key><dict><key>PATH</key><string>${xml(path)}</string></dict>
-<key>StandardOutPath</key><string>${xml(join(options.directory, "host.log"))}</string>
-<key>StandardErrorPath</key><string>${xml(join(options.directory, "host.log"))}</string>
+<key>StandardOutPath</key><string>${xml(hostLog)}</string>
+<key>StandardErrorPath</key><string>${xml(hostLog)}</string>
 </dict></plist>\n`;
 }
 
