@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { Popover } from "./Popover";
-import { Tooltip } from "./Tooltip";
+import { useTooltip } from "./Tooltip";
 import styles from "./arc/context-menu/context-menu.module.css";
 export const menuRowClassName = styles.item;
 export type MenuRowProps = ComponentProps<"button"> & {
@@ -29,8 +29,10 @@ export function MenuRow({
   onPointerEnter,
   onPointerMove,
   onPointerLeave,
+  onPointerDown,
   onMouseEnter,
   onMouseLeave,
+  onKeyDown,
   "aria-describedby": ariaDescribedBy,
   ...props
 }: MenuRowProps) {
@@ -45,6 +47,7 @@ export function MenuRow({
     (props as Record<string, unknown>)["data-highlighted"] === "true" ||
     (props as Record<string, unknown>)["data-highlighted"] === true;
   const showReason = Boolean(reason) && (inspecting || highlighted);
+  const hint = useTooltip({ label: reason ? undefined : title, describe: false });
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps submenu direction in step with popup DOM placement and viewport resize listeners
   useLayoutEffect(() => {
@@ -73,80 +76,83 @@ export function MenuRow({
     if (showReason && row.current && reasonAnchor !== row.current) setReasonAnchor(row.current);
   }, [showReason, reasonAnchor]);
 
-  const describedBy = showReason
-    ? [ariaDescribedBy, reasonId].filter(Boolean).join(" ")
-    : ariaDescribedBy;
+  const describedBy =
+    [ariaDescribedBy, showReason ? reasonId : undefined, !reason && hint.open ? hint.id : undefined]
+      .filter(Boolean)
+      .join(" ") || undefined;
 
-  const button = (
-    <button
-      {...props}
-      aria-describedby={describedBy}
-      onFocus={(event) => {
-        if (reason) setInspecting(true);
-        onFocus?.(event);
-      }}
-      onBlur={(event) => {
-        if (inspecting) setInspecting(false);
-        onBlur?.(event);
-      }}
-      onPointerEnter={(event) => {
-        if (reason && event.pointerType !== "touch") setInspecting(true);
-        onPointerEnter?.(event);
-      }}
-      onPointerMove={(event) => {
-        if (reason && !inspecting && event.pointerType !== "touch") setInspecting(true);
-        onPointerMove?.(event);
-      }}
-      onPointerLeave={(event) => {
-        if (inspecting) setInspecting(false);
-        onPointerLeave?.(event);
-      }}
-      onMouseEnter={(event) => {
-        if (reason) setInspecting(true);
-        onMouseEnter?.(event);
-      }}
-      onMouseLeave={(event) => {
-        if (inspecting) setInspecting(false);
-        onMouseLeave?.(event);
-      }}
-      ref={(element) => {
-        row.current = element;
-        if (typeof ref === "function") return ref(element);
-        if (ref) ref.current = element;
-      }}
-      data-branch-side={hasBranch ? branchSide : undefined}
-      className={`bycoda-arc ${styles.item} ${destructive ? styles.destructive : ""} ${className ?? ""}`}
-    />
-  );
-  if (reason) {
-    return (
-      <>
-        {button}
-        {showReason && reasonAnchor ? (
-          <Popover
-            anchor={reasonAnchor}
-            role="tooltip"
-            id={reasonId}
-            side={branchSide}
-            align="center"
-            gap={6}
-            passive
-            variant="compact"
-            restoreFocus={false}
-            motion="none"
-            className="pointer-events-none max-w-60 break-words text-(length:--ui-font-caption) text-content"
-          >
-            {reason}
-          </Popover>
-        ) : null}
-      </>
-    );
-  }
-  return title ? (
-    <Tooltip asChild label={title}>
-      {button}
-    </Tooltip>
-  ) : (
-    button
+  return (
+    <>
+      <button
+        {...props}
+        data-tooltip-owner={hint.trigger["data-tooltip-owner"]}
+        aria-describedby={describedBy}
+        onFocus={(event) => {
+          if (reason) setInspecting(true);
+          onFocus?.(event);
+          if (!reason) hint.trigger.onFocus(event);
+        }}
+        onBlur={(event) => {
+          if (inspecting) setInspecting(false);
+          onBlur?.(event);
+          hint.trigger.onBlur();
+        }}
+        onPointerEnter={(event) => {
+          if (reason && event.pointerType !== "touch") setInspecting(true);
+          onPointerEnter?.(event);
+          if (!reason) hint.trigger.onPointerEnter(event);
+        }}
+        onPointerMove={(event) => {
+          if (reason && !inspecting && event.pointerType !== "touch") setInspecting(true);
+          onPointerMove?.(event);
+        }}
+        onPointerLeave={(event) => {
+          if (inspecting) setInspecting(false);
+          onPointerLeave?.(event);
+          hint.trigger.onPointerLeave();
+        }}
+        onPointerDown={(event) => {
+          onPointerDown?.(event);
+          hint.trigger.onPointerDown();
+        }}
+        onMouseEnter={(event) => {
+          if (reason) setInspecting(true);
+          onMouseEnter?.(event);
+        }}
+        onMouseLeave={(event) => {
+          if (inspecting) setInspecting(false);
+          onMouseLeave?.(event);
+        }}
+        onKeyDown={(event) => {
+          onKeyDown?.(event);
+          hint.trigger.onKeyDown(event);
+        }}
+        ref={(element) => {
+          row.current = element;
+          if (typeof ref === "function") return ref(element);
+          if (ref) ref.current = element;
+        }}
+        data-branch-side={hasBranch ? branchSide : undefined}
+        className={`bycoda-arc ${styles.item} ${destructive ? styles.destructive : ""} ${className ?? ""}`}
+      />
+      {showReason && reasonAnchor ? (
+        <Popover
+          anchor={reasonAnchor}
+          role="tooltip"
+          id={reasonId}
+          side={branchSide}
+          align="center"
+          gap={6}
+          passive
+          variant="compact"
+          restoreFocus={false}
+          motion="none"
+          className="pointer-events-none max-w-60 break-words text-(length:--ui-font-caption) text-content"
+        >
+          {reason}
+        </Popover>
+      ) : null}
+      {!reason ? hint.tooltip : null}
+    </>
   );
 }

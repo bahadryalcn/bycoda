@@ -176,6 +176,16 @@ it("searches a long submenu while preserving text editing, keyboard picks and Es
     const input = submenu.querySelector<HTMLInputElement>('input[aria-label="Search folders"]')!;
     expect(submenu.querySelectorAll('[role="menuitemcheckbox"]')).toHaveLength(50);
     expect(document.activeElement).toBe(input);
+    expect(input.getAttribute("role")).toBe("combobox");
+    expect(input.getAttribute("aria-expanded")).toBe("true");
+    const listId = input.getAttribute("aria-controls");
+    expect(listId).toBeTruthy();
+    const listEl = document.getElementById(listId!);
+    expect(listEl).not.toBeNull();
+    expect(listEl?.contains(submenu.querySelector('[role="menuitemcheckbox"]'))).toBe(true);
+    expect(input.getAttribute("aria-activedescendant")).toBe(
+      submenu.querySelector<HTMLElement>('[role="menuitemcheckbox"]')?.id,
+    );
 
     for (const value of [" ", "ArrowLeft", "ArrowRight", "Home", "End"]) {
       expect((await key(input, value)).defaultPrevented).toBe(false);
@@ -186,7 +196,9 @@ it("searches a long submenu while preserving text editing, keyboard picks and Es
     expect(submenu.querySelectorAll('[role="menuitemcheckbox"]')).toHaveLength(1);
     expect(result.textContent).toBe("Project group 49");
     expect(result.getAttribute("aria-checked")).toBe("true");
+    expect(input.getAttribute("aria-activedescendant")).toBeNull();
     await key(input, "ArrowDown");
+    expect(input.getAttribute("aria-activedescendant")).toBe(result.id);
     await key(input, "Enter");
     expect(pick).toHaveBeenCalledExactlyOnceWith("folder-49");
 

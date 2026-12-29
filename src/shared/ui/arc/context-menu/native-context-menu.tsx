@@ -479,6 +479,8 @@ export function NativeContextMenu({
                 label={submenuSearch.placeholder}
                 value={submenuQuery}
                 placeholder={submenuSearch.placeholder}
+                listId={`${menuId}-submenu-list`}
+                activeOptionId={submenuActive >= 0 ? `${menuId}-sub-${submenuActive}` : undefined}
                 onValueChange={(value) => {
                   setSubmenuQuery(value);
                   setSubmenuActive(-1);
@@ -486,7 +488,10 @@ export function NativeContextMenu({
               />
             </div>
           ) : null}
-          <div className={submenuSearch ? slot.list : undefined}>
+          <div
+            id={submenuSearch ? `${menuId}-submenu-list` : undefined}
+            className={submenuSearch ? slot.list : undefined}
+          >
             {submenuItems.length === 0 && submenuSearch ? (
               <ComboboxStatus empty>{submenuSearch.emptyLabel}</ComboboxStatus>
             ) : null}

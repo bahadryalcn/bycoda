@@ -731,3 +731,50 @@ it("navigates explained disabled rows in searchable menus without activating the
   });
   expect(pick).not.toHaveBeenCalled();
 });
+
+it("keeps the same MenuRow DOM node and focus when an explained disabled row with a title becomes ready", async () => {
+  const pick = vi.fn();
+  const renderMenu = (ready: boolean) =>
+    act(async () =>
+      root.render(
+        createElement(DropdownMenu, {
+          anchor,
+          label: "Terminal actions",
+          onPick: pick,
+          onClose: vi.fn(),
+          items: [
+            { kind: "item", id: "find", label: "Find" },
+            {
+              kind: "item",
+              id: "bash",
+              label: "Bash",
+              title: "Review startup scripts",
+              disabled: !ready,
+              disabledReason: ready ? undefined : "Wait for the terminal to finish starting.",
+            },
+            { kind: "item", id: "clear", label: "Clear" },
+          ],
+        }),
+      ),
+    );
+
+  await renderMenu(false);
+  expect(focused()).toBe("Find");
+  await key("ArrowDown");
+  expect(focused()).toBe("Bash");
+  const bashNode = document.activeElement as HTMLButtonElement;
+  expect(bashNode.getAttribute("aria-disabled")).toBe("true");
+  expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
+    "Wait for the terminal to finish starting.",
+  );
+
+  // Becoming ready transitions from disabledReason to title without remounting the button or losing focus.
+  await renderMenu(true);
+  expect(document.activeElement).toBe(bashNode);
+  expect(bashNode.getAttribute("aria-disabled")).toBeNull();
+  expect(document.querySelector('[role="tooltip"]')).toBeNull();
+
+  // Arrow keys continue navigating directly from the kept focused row.
+  await key("ArrowDown");
+  expect(focused()).toBe("Clear");
+});
