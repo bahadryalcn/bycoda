@@ -130,12 +130,7 @@ export function useProviderAccountIdentities(
     const force = lastRefreshKey.current !== refreshKey;
     if (force) {
       lastRefreshKey.current = refreshKey;
-      identityRevision += 1;
-      for (const account of accounts) {
-        const k = identityKey(account);
-        cachedIdentities.delete(k);
-      }
-      pendingIdentities.clear();
+      invalidateProviderAccountIdentities();
     }
     void Promise.all(
       accounts.map(
