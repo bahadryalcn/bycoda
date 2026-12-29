@@ -313,7 +313,7 @@ export class OAuthStore {
       return;
     }
     let changed = false;
-    for (const ref of [...this.pendingDeletes]) {
+    for (const ref of this.pendingDeletes) {
       try {
         await this.values.delete(ref);
         this.pendingDeletes.delete(ref);

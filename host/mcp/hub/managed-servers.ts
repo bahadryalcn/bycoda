@@ -370,7 +370,7 @@ export class ManagedMcpServers {
       return;
     }
     let changed = false;
-    for (const ref of [...this.pendingDeletes]) {
+    for (const ref of this.pendingDeletes) {
       try {
         await this.secrets.delete(ref);
         this.pendingDeletes.delete(ref);
