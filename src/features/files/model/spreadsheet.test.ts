@@ -102,6 +102,39 @@ describe("applySpreadsheetEdits", () => {
     );
     expect(new TextDecoder().decode(tsvUpdated)).toContain("\t=SUM(B2:B2)");
   });
+
+  it("keeps valid empty-string XLSX formula results empty instead of showing the formula text", () => {
+    const wb = utils.book_new();
+    utils.book_append_sheet(
+      wb,
+      {
+        "!ref": "A1:B1",
+        A1: { t: "n", v: 0 },
+        B1: { t: "s", v: "", f: 'IF(A1=0,"",A1)' },
+      },
+      "Sheet1",
+    );
+    const xlsxBytes = new Uint8Array(write(wb, { type: "array", bookType: "xlsx" }));
+    const parsed = parseSpreadsheet(xlsxBytes);
+    expect(parsed.sheets[0].cells["0:1"]).toBe("");
+    expect(parsed.sheets[0].cells["0:1"]).not.toContain("IF(");
+  });
+
+  it("refuses to silently turn edited formulas in legacy .xls workbooks into plain text", () => {
+    const wb = utils.book_new();
+    utils.book_append_sheet(
+      wb,
+      utils.aoa_to_sheet([
+        ["Item", "Price"],
+        ["Apple", 10],
+      ]),
+      "Sheet1",
+    );
+    const xlsInitial = new Uint8Array(write(wb, { type: "array", bookType: "biff8" }));
+    expect(() =>
+      applySpreadsheetEdits(xlsInitial, { 0: { "2:1": "=SUM(B2:B2)" } }, { path: "legacy.xls" }),
+    ).toThrow(/\.xls.*formula/i);
+  });
 });
 
 describe("bounded sparse spreadsheet preview", () => {

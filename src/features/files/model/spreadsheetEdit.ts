@@ -26,7 +26,11 @@ function cellObjectFromInput(value: string, bookType: BookType): CellObject {
       return { t: "s", f: formula };
     }
     if (bookType === "biff8") {
-      return { t: "s", f: formula, v: trimmed };
+      // SheetJS CE cannot compile formula strings to BIFF8 RPN (`cell.bf`); writing a string
+      // cell would silently turn the formula into plain text, and omitting `v` would blank it.
+      throw new Error(
+        "Legacy .xls files cannot save formula edits without losing formula semantics; convert to .xlsx to edit formulas.",
+      );
     }
     // XLSX: emit <f> without a bogus cached <v> or numeric #NUM! error cache.
     return { t: "z", f: formula };
