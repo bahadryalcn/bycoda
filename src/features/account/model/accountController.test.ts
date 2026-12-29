@@ -306,6 +306,65 @@ describe("account controller", () => {
     t.advance(60_000);
     await t.controller.revalidate();
     expect(t.controller.getState()).toMatchObject({ phase: "signed-in", stale: false });
+    expect(t.native.status).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-reads native status on revalidate after a startup status error and recovers a signed-in Supabase session", async () => {
+    const scope = "supabase:bycoda:staging:https://api.test:https://auth.test/auth/v1";
+    const t = setup({ signedIn: true, authProvider: "supabase", storageScope: scope });
+    t.native.status.mockRejectedValueOnce(new AccountNativeError("keychain", "store busy"));
+    await t.controller.start();
+    expect(t.controller.getState()).toMatchObject({ phase: "signed-out", notice: null });
+    expect(t.controller.getAuthProvider()).toBe("clerk");
+
+    t.advance(60_000);
+    await t.controller.revalidate();
+    expect(t.native.status).toHaveBeenCalledTimes(2);
+    expect(t.controller.getAuthProvider()).toBe("supabase");
+    const state = t.controller.getState();
+    expect(state).toMatchObject({ phase: "signed-in", stale: false });
+    if (state.phase !== "signed-in") throw new Error("expected signed in");
+    expect(state.deviceId).toBeTruthy();
+    expect(readDeviceId(state.context.user.id, t.storage, scope)).toBe(state.deviceId);
+    expect(readDeviceId(state.context.user.id, t.storage, null)).toBeNull();
+  });
+
+  it("stops retrying after a startup status error recovers as signed-out or unconfigured", async () => {
+    const signedOut = setup({ signedIn: false });
+    signedOut.native.status.mockRejectedValueOnce(new AccountNativeError("keychain", "store busy"));
+    await signedOut.controller.start();
+    expect(signedOut.controller.getState()).toMatchObject({ phase: "signed-out", notice: null });
+
+    signedOut.advance(60_000);
+    await signedOut.controller.revalidate();
+    expect(signedOut.controller.getState()).toMatchObject({ phase: "signed-out", notice: null });
+    expect(signedOut.native.status).toHaveBeenCalledTimes(2);
+
+    signedOut.advance(60_000);
+    await signedOut.controller.revalidate();
+    expect(signedOut.native.status).toHaveBeenCalledTimes(2);
+    expect(signedOut.requests).toHaveLength(0);
+
+    const unconfigured = setup({ signedIn: false });
+    unconfigured.native.status
+      .mockRejectedValueOnce(new AccountNativeError("keychain", "store busy"))
+      .mockResolvedValueOnce({
+        configured: false,
+        signedIn: false,
+        apiBaseUrl: null,
+        environment: null,
+      });
+    await unconfigured.controller.start();
+    expect(unconfigured.controller.getState()).toMatchObject({ phase: "signed-out", notice: null });
+
+    unconfigured.advance(60_000);
+    await unconfigured.controller.revalidate();
+    expect(unconfigured.controller.getState().phase).toBe("unavailable");
+    expect(unconfigured.native.status).toHaveBeenCalledTimes(2);
+
+    unconfigured.advance(60_000);
+    await unconfigured.controller.revalidate();
+    expect(unconfigured.native.status).toHaveBeenCalledTimes(2);
   });
 
   it("ignores a cache older than seven days", async () => {

@@ -391,6 +391,38 @@ export function createAccountController(deps: AccountControllerDeps) {
     }
   }
 
+  /**
+   * Reads native configuration and session state, updates provider/scope/API URL and hydrates any
+   * scoped cache. Returns true when a stored session should be verified with the service.
+   */
+  async function initializeFromStatus(epoch: number): Promise<boolean> {
+    const status = await deps.native.status();
+    if (epoch !== sessionEpoch) return false;
+    if (!status.configured) {
+      unverifiedSession = false;
+      dispatch({ type: "unavailable" });
+      return false;
+    }
+    authProvider = status.authProvider ?? "clerk";
+    storageScope = status.storageScope ?? null;
+    if (baseUrl !== status.apiBaseUrl) {
+      baseUrl = status.apiBaseUrl;
+      api = null;
+    }
+    if (!status.signedIn) {
+      unverifiedSession = false;
+      clearAccountCache(storage, storageScope);
+      dispatch({ type: "no-session" });
+      return false;
+    }
+    const cached = readAccountCache(now(), storage, storageScope);
+    if (cached) {
+      deviceId = cached.deviceId;
+      dispatch({ type: "cached", ...cached });
+    }
+    return true;
+  }
+
   return {
     getState: (): AccountState => state,
     getAuthProvider: (): NativeAuthProvider => authProvider,
@@ -404,31 +436,18 @@ export function createAccountController(deps: AccountControllerDeps) {
 
     /** Reads the native session and the cache, then confirms with the service when it can. */
     async start(): Promise<void> {
+      const epoch = sessionEpoch;
       try {
-        const status = await deps.native.status();
-        if (!status.configured) {
-          dispatch({ type: "unavailable" });
-          return;
-        }
-        authProvider = status.authProvider ?? "clerk";
-        storageScope = status.storageScope ?? null;
-        baseUrl = status.apiBaseUrl;
-        if (!status.signedIn) {
-          clearAccountCache(storage, storageScope);
-          dispatch({ type: "no-session" });
-          return;
-        }
-        const cached = readAccountCache(now(), storage, storageScope);
-        if (cached) {
-          deviceId = cached.deviceId;
-          dispatch({ type: "cached", ...cached });
-        }
+        const shouldVerify = await initializeFromStatus(epoch);
+        if (!shouldVerify || epoch !== sessionEpoch) return;
         await verify(false);
+        if (epoch === sessionEpoch) unverifiedSession = false;
       } catch (error) {
         await handleFailure(error);
+        if (epoch !== sessionEpoch) return;
         // Offline with no cached view: stay usable signed out; `revalidate` retries the
         // stored session when the window is focused or the network returns.
-        if (state.phase === "starting") {
+        if (getPhase() === "starting") {
           unverifiedSession = true;
           dispatch({ type: "no-session" });
         }
@@ -541,6 +560,8 @@ export function createAccountController(deps: AccountControllerDeps) {
         const epoch = sessionEpoch;
         dispatch({ type: "restore-requested" });
         try {
+          const shouldVerify = baseUrl ? true : await initializeFromStatus(epoch);
+          if (!shouldVerify || epoch !== sessionEpoch) return;
           await verify(false);
         } catch (error) {
           await handleFailure(error);
