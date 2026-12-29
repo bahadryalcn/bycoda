@@ -2011,6 +2011,178 @@ describe("natural close resource cleanup (#2227)", () => {
     expect(await b.service.portLeases.list("workspace-unguarded-child")).toHaveLength(1);
     expect(releaseB).not.toHaveBeenCalled();
   });
+
+  it("never adopts children of a reused root PID during unguarded close verification", async () => {
+    const release = vi.fn(async () => {});
+    const terminateTree = vi.fn(async () => ({ alive: [], stopped: [] }));
+    const f = fixture({ startActivity: async () => release });
+    f.discovery.terminateTree = terminateTree;
+    f.spawnProcess.mockImplementation(() => {
+      f.discovery.live.set(361, { ...root, pid: 361, startedAt: "old-root-361" });
+      const child = Object.assign(new EventEmitter(), {
+        pid: 361,
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        exitCode: null as number | null,
+        signalCode: null as NodeJS.Signals | null,
+      });
+      f.children.push(child as unknown as ChildProcess);
+      return child as unknown as ChildProcess;
+    });
+    const started = await f.service.startWorkspace(
+      {
+        workspaceId: "workspace-reused-root",
+        runId: "r-reused",
+        kinds: ["vite"],
+        command: "node server.js",
+        cwd: process.cwd(),
+        projectId: "project",
+      },
+      projects,
+    );
+    const id = started.result.server!.id;
+    // Root exits and PID 361 is immediately reused by an unrelated process with its own child 362.
+    f.discovery.live.set(361, { pid: 361, startedAt: "unrelated-new-361", name: "other" });
+    f.discovery.live.set(362, {
+      pid: 362,
+      startedAt: "unrelated-child-362",
+      parentPid: 361,
+      name: "other-child",
+    });
+    f.children[0].emit("exit", 0, null);
+    f.children[0].emit("close", 0, null);
+
+    await vi.waitFor(async () => {
+      expect(await f.service.portLeases.list("workspace-reused-root")).toEqual([]);
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+    const record = (
+      f.service as unknown as { managed: Map<string, { identities: Map<number, unknown> }> }
+    ).managed.get(id)!;
+    expect(record.identities.has(362)).toBe(false);
+    expect(terminateTree).not.toHaveBeenCalled();
+  });
+
+  it("keeps a running tree uncertain when a known child arrives with unreadable startedAt", async () => {
+    const release = vi.fn(async () => {});
+    const f = fixture({ startActivity: async () => release });
+    f.spawnProcess.mockImplementation(() => {
+      f.discovery.live.set(371, { ...root, pid: 371, startedAt: "root-371" });
+      f.discovery.live.set(372, {
+        pid: 372,
+        startedAt: "child-372",
+        parentPid: 371,
+        name: "node",
+      });
+      const child = Object.assign(new EventEmitter(), {
+        pid: 371,
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        exitCode: null as number | null,
+        signalCode: null as NodeJS.Signals | null,
+      });
+      f.children.push(child as unknown as ChildProcess);
+      return child as unknown as ChildProcess;
+    });
+    await f.service.startWorkspace(
+      {
+        workspaceId: "workspace-unreadable-child",
+        runId: "r-unreadable",
+        kinds: ["vite"],
+        command: "node server.js",
+        cwd: process.cwd(),
+        projectId: "project",
+      },
+      projects,
+    );
+    await f.service.list(projects, true);
+    // Root exits while known child 372 is still alive, but its birth identity cannot be read.
+    f.discovery.live.delete(371);
+    f.discovery.live.set(372, { pid: 372, startedAt: "", parentPid: 371, name: "node" });
+    f.children[0].emit("exit", 0, null);
+    f.children[0].emit("close", 0, null);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    await f.service.list(projects, true);
+    expect(await f.service.portLeases.list("workspace-unreadable-child")).toHaveLength(1);
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it("bounds close() behind a hanging natural cleanup and observes cleanup rejections without unhandledRejection", async () => {
+    // Subcase C: hanging natural cleanup must be bounded by closeTimeoutMs.
+    const f = fixture();
+    const releaseStarted = Promise.withResolvers<void>();
+    const hangingRelease = vi.fn(async () => {
+      releaseStarted.resolve();
+      await new Promise<void>(() => {});
+    });
+    const child = guardedChild(381);
+    f.discovery.live.set(381, { ...root, pid: 381, startedAt: "guarded-381" });
+    const service = new DevServersService({
+      discovery: f.discovery,
+      spawnProcess: f.spawnProcess as unknown as typeof spawn,
+      shellProfile: { id: "test", name: "Test", kind: "powershell", path: process.execPath },
+      startActivity: async () => hangingRelease,
+      prepareGuardian: async () => ({ spawn: () => child, dispose: async () => {} }) as never,
+      closeTimeoutMs: 60,
+    });
+    await service.startWorkspace(
+      {
+        workspaceId: "workspace-hang",
+        runId: "r-hang",
+        kinds: ["vite"],
+        command: "node server.js",
+        cwd: process.cwd(),
+        projectId: "project",
+      },
+      projects,
+    );
+    f.discovery.live.delete(381);
+    child.retirementVerified = true;
+    child.exitCode = 0;
+    child.emit("exit", 0, null);
+    child.emit("close", 0, null);
+    await releaseStarted.promise;
+    await expect(service.close()).rejects.toThrow("not fully verified");
+
+    // Subcase D: rejecting releaseRetiredResources must not leave run.finally() unhandled.
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const f2 = fixture();
+      const child2 = guardedChild(382);
+      f2.discovery.live.set(382, { ...root, pid: 382, startedAt: "guarded-382" });
+      const service2 = new DevServersService({
+        discovery: f2.discovery,
+        spawnProcess: f2.spawnProcess as unknown as typeof spawn,
+        shellProfile: { id: "test", name: "Test", kind: "powershell", path: process.execPath },
+        startActivity: async () => async () => {
+          throw new Error("activity release exploded");
+        },
+        prepareGuardian: async () => ({ spawn: () => child2, dispose: async () => {} }) as never,
+      });
+      const started = await service2.startWorkspace(
+        {
+          workspaceId: "workspace-reject",
+          runId: "r-reject",
+          kinds: ["vite"],
+          command: "node server.js",
+          cwd: process.cwd(),
+          projectId: "project",
+        },
+        projects,
+      );
+      await expect(
+        service2.handle("devServers.stop", { id: started.result.server!.id }, projects),
+      ).rejects.toThrow("activity release exploded");
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
 });
 
 it("answers a plain list from the last good scan while a fresh scan runs", async () => {

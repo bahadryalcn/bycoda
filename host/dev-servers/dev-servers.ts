@@ -620,11 +620,15 @@ export class DevServersService {
         }
         if (firstError !== undefined && options.throwOnFailure) throw firstError;
       });
-    const tracked = run.finally(() => {
-      if (this.resourceCleanups.get(id) === tracked) this.resourceCleanups.delete(id);
+    const tracked = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    const cleanup = tracked.finally(() => {
+      if (this.resourceCleanups.get(id) === cleanup) this.resourceCleanups.delete(id);
     });
-    this.resourceCleanups.set(id, tracked);
-    return run;
+    this.resourceCleanups.set(id, cleanup);
+    return options.bound ? options.bound(run) : run;
   }
 
   private scheduleUnguardedCloseVerification(record: ManagedServer): void {
@@ -647,12 +651,25 @@ export class DevServersService {
         "Dev server close verification",
       );
       if (record.shutdownUnverified) return;
-      const children = devServerDescendants(root, processes);
-      for (const child of children) record.identities.set(child.pid, child);
+      const samePidAsRoot = processes.find((process) => process.pid === root.pid);
+      const liveRoot = samePidAsRoot && same(root, samePidAsRoot) ? samePidAsRoot : undefined;
+      // An unreadable root identity cannot prove retirement; keep fenced.
+      if (samePidAsRoot && !samePidAsRoot.startedAt) return;
+      const rootPidReused = !!samePidAsRoot && !liveRoot;
+      if (liveRoot) {
+        for (const child of devServerDescendants(liveRoot, processes)) {
+          if (child.startedAt) record.identities.set(child.pid, child);
+        }
+      }
+      const hasUncertainKnown = processes.some(
+        (process) => !process.startedAt && record.identities.has(process.pid),
+      );
       const owned = processes.filter((process) =>
         same(record.identities.get(process.pid), process),
       );
-      if (owned.length > 0) return;
+      // Never adopt children of a reused root PID; only inspect orphans while root.pid is free or live.
+      const unrecordedOrphans = rootPidReused ? [] : devServerDescendants(root, processes);
+      if (hasUncertainKnown || owned.length > 0 || unrecordedOrphans.length > 0) return;
       record.treeRetired = true;
       await this.releaseRetiredResources(record);
     })()
@@ -862,12 +879,21 @@ export class DevServersService {
         // A quick identity lookup may know only the birth; the scan adds name and command.
         if (liveRoot) record.server.process = liveRoot;
         const children = liveRoot ? devServerDescendants(liveRoot, processes) : [];
-        for (const child of children) record.identities.set(child.pid, child);
+        for (const child of children) {
+          if (child.startedAt) record.identities.set(child.pid, child);
+        }
+        const hasUncertainProcess = processes.some(
+          (process) => !process.startedAt && record.identities.has(process.pid),
+        );
         const owned = processes.filter((process) =>
           same(record.identities.get(process.pid), process),
         );
         for (const [pid, identity] of record.identities) {
-          if (pid !== root?.pid && !owned.some((process) => same(identity, process)))
+          if (
+            pid !== root?.pid &&
+            !owned.some((process) => same(identity, process)) &&
+            !processes.some((process) => process.pid === pid && !process.startedAt)
+          )
             record.identities.delete(pid);
         }
         const endpoints: DevServerEndpoint[] = [];
@@ -900,12 +926,13 @@ export class DevServersService {
           record.server.state !== "error"
         ) {
           record.server.state = "starting";
-        } else if (root && record.server.state !== "error") {
+        } else if (root && !hasUncertainProcess && record.server.state !== "error") {
           record.server.state =
             record.exitCode === undefined || record.exitCode === 0 ? "stopped" : "error";
         }
         const scanVerifiedRetired =
           !owned.length &&
+          !hasUncertainProcess &&
           !record.shutdownUnverified &&
           (record.guardian
             ? record.guardian.retirementVerified
