@@ -1,33 +1,29 @@
-import { useState } from "react";
 import { Text } from "../../../shared/ui/Text";
 import { taskStopText } from "../../../shared/model/taskStopSummary";
 import { Heading } from "../../../shared/ui/Heading";
 import { LiveText } from "../../../shared/ui/LiveText";
-import { t, useLocale } from "../../../shared/i18n";
+import { useT } from "../../../shared/i18n";
 import { Alert } from "../../../shared/ui/Alert";
 import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { Pause, Play, Square, Trash2 } from "../../../shared/ui/icons";
 import type { HostModelCatalog } from "../../connections/model/protocol";
-import { presentRemoteError } from "../../connections/public/remoteFailure";
-import type { CrewDefinition, CrewMessage } from "../model/crew";
+import type { CrewDefinition } from "../model/crew";
 import type { CrewRunView } from "../model/crewClient";
 import type { CrewActionError } from "../model/crewActionError";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
-import { InlineError } from "../../../shared/ui/InlineError";
 import {
   crewActivityKnown,
   crewAssignmentWaitText,
   crewCanStop,
   crewHasRunningWork,
-  crewMessageIsPreviewClipped,
-  crewMessageWasStoredTruncated,
   crewOpenOwnerRequests,
   crewOpenRoutingWaits,
   crewProgressLabel,
   crewRequestInfo,
 } from "../model/crewPresentation";
 import { crewRunTitle } from "../model/crewRoster";
+import { CrewMessagePreviewNotice, useCrewFullMessages } from "./CrewMessagePreview";
 import { CrewWorkOwnerActions, type CrewOwnerTools } from "./CrewWorkOwnerActions";
 import { CrewWorkSessions } from "./CrewWorkSessions";
 import { CrewWorkSummary } from "./CrewWorkSummary";
@@ -74,32 +70,12 @@ export function CrewWorkDetail({
   onStop: () => void;
   onDelete: () => void;
 }) {
-  useLocale();
+  const t = useT();
   const { confirm, dialog } = useConfirm();
-  const [fullMessages, setFullMessages] = useState<{
-    runId: string;
-    messages: CrewMessage[];
-  } | null>(null);
-  const [expandingMessageId, setExpandingMessageId] = useState<string | null>(null);
-  const [expandError, setExpandError] = useState<string | null>(null);
+  const fullMessages = useCrewFullMessages(run.id, ownerTools);
   const title = crewRunTitle(run);
   const requests = crewOpenOwnerRequests(run);
   const routingWaits = run.status === "finished" ? [] : crewOpenRoutingWaits(run);
-  const expandPreviewMessage = async (messageId: string) => {
-    if (!ownerTools || expandingMessageId) return;
-    setExpandingMessageId(messageId);
-    setExpandError(null);
-    try {
-      const full = await ownerTools.call<CrewRunView>("crews.get", { runId: run.id });
-      if (Array.isArray(full?.messages)) {
-        setFullMessages({ runId: run.id, messages: full.messages });
-      }
-    } catch (reason) {
-      setExpandError(presentRemoteError(reason, { explicit: true }));
-    } finally {
-      setExpandingMessageId(null);
-    }
-  };
   const blocked = run.tasks.filter((task) => task.status === "blocked");
   const awaiting =
     run.status === "finished" ? [] : run.tasks.filter((task) => task.status === "review");
@@ -198,13 +174,7 @@ export function CrewWorkDetail({
       {requests.length || routingWaits.length || blocked.length || awaiting.length ? (
         <div className="mt-3 flex flex-col gap-2">
           {requests.map((message) => {
-            const loaded =
-              fullMessages?.runId === run.id
-                ? fullMessages.messages.find((entry) => entry.id === message.id)
-                : undefined;
-            const displayed = loaded ?? message;
-            const previewClipped = crewMessageIsPreviewClipped(displayed);
-            const storedTruncated = crewMessageWasStoredTruncated(displayed);
+            const { message: displayed } = fullMessages.resolve(message);
             return (
               <Alert
                 key={message.id}
@@ -214,39 +184,7 @@ export function CrewWorkDetail({
                 <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                   {t("Needs decision: {p0}", { p0: displayed.text })}
                 </p>
-                {previewClipped ? (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                    <Text size="caption" tone="secondary">
-                      {t("Showing a preview.")}
-                    </Text>
-                    {ownerTools ? (
-                      <Button
-                        type="button"
-                        variant="link"
-                        size="sm"
-                        disabled={!!expandingMessageId && expandingMessageId !== message.id}
-                        disabledReason={
-                          expandingMessageId && expandingMessageId !== message.id
-                            ? t("Loading…")
-                            : undefined
-                        }
-                        loading={expandingMessageId === message.id}
-                        onClick={() => void expandPreviewMessage(message.id)}
-                      >
-                        {t("Show full message")}
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : storedTruncated ? (
-                  <Text as="p" size="caption" tone="secondary" className="mt-1">
-                    {t("Long message was shortened when saved.")}
-                  </Text>
-                ) : null}
-                {expandError && previewClipped ? (
-                  <div className="mt-1">
-                    <InlineError details={expandError} />
-                  </div>
-                ) : null}
+                <CrewMessagePreviewNotice message={displayed} fullMessages={fullMessages} />
               </Alert>
             );
           })}
@@ -294,7 +232,7 @@ export function CrewWorkDetail({
       />
       <CrewWorkTeam run={run} savedCrew={savedCrew} />
       {ownerTools ? <CrewWorkOwnerActions run={run} tools={ownerTools} /> : null}
-      <CrewWorkTimeline run={run} />
+      <CrewWorkTimeline run={run} fullMessages={fullMessages} />
       {canDelete ? (
         <div className="mt-5">
           <Button
