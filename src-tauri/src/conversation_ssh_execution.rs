@@ -1113,14 +1113,11 @@ pub(super) fn call(
         }
         check(request, issuer, taken)?;
         check_room()?;
+        // Without a declared shell type, sh is used when present, else PowerShell (Windows OpenSSH).
+        // Each shell probe starts its own one-shot proxy lease so the command's lease below stays unused.
+        let flavor = crate::ssh_remote_shell::resolve_declared(&endpoint, declared, None)?;
         // Anonymous proxy only. No credentials are read, imported, or borrowed from a terminal.
         let proxy = crate::ssh_security::start_http_proxy_authorized(&endpoint, None)?;
-        // Without a declared shell type, sh is used when present, else PowerShell (Windows OpenSSH).
-        let flavor = crate::ssh_remote_shell::resolve_declared(
-            &endpoint,
-            declared,
-            &crate::ssh_remote_shell::proxy_environment(proxy.as_ref()),
-        )?;
         let (mut command, stdin) = prepare(&endpoint, &script, flavor)?;
         if let Some(proxy) = &proxy {
             command.envs(proxy.environment());
@@ -1460,6 +1457,32 @@ mod tests {
                 println!("owned-output");
                 eprintln!("owned-error");
             }
+            Some("missing-user-cmd") => {
+                if let Ok(path) = std::env::var("BYCODA_SSH_EXEC_TEST_RUNS") {
+                    use std::io::Write;
+                    let mut file = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(path)
+                        .unwrap();
+                    writeln!(file, "ran").unwrap();
+                }
+                eprintln!("sh: 1: git: not found");
+                std::process::exit(127);
+            }
+            Some("missing-shell-cmd") => {
+                if let Ok(path) = std::env::var("BYCODA_SSH_EXEC_TEST_RUNS") {
+                    use std::io::Write;
+                    let mut file = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(path)
+                        .unwrap();
+                    writeln!(file, "ran").unwrap();
+                }
+                eprintln!("bash: pwsh: command not found");
+                std::process::exit(127);
+            }
             _ => {}
         }
     }
@@ -1643,5 +1666,89 @@ mod tests {
                 provenance: Default::default(),
             }));
         assert_ne!(initial, endpoint_digest(&endpoint).unwrap());
+    }
+    #[test]
+    fn missing_user_command_keeps_cache_and_missing_shell_invalidates_without_replaying() {
+        let root = std::env::temp_dir().join(format!(
+            "bycoda-ssh-exec-cache-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+
+        let spawn_tracked = |mode: &str, run_log: &std::path::Path| -> OwnedChild {
+            let mut command = Command::new(std::env::current_exe().unwrap());
+            command
+                .args([
+                    "--exact",
+                    "conversation_tools_bridge::ssh_execution::tests::owned_child",
+                    "--nocapture",
+                ])
+                .env("BYCODA_SSH_EXEC_TEST_CHILD", mode)
+                .env("BYCODA_SSH_EXEC_TEST_RUNS", run_log)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            crate::hide_window_console(&mut command);
+            OwnedChild(command.spawn().unwrap())
+        };
+
+        // 1. Missing user command (`sh: 1: git: not found`) keeps the cached POSIX shell and runs once.
+        let posix_endpoint = SshEndpoint {
+            host: format!("keep-cache-{}.invalid", uuid::Uuid::new_v4()),
+            port: 22,
+            ..Default::default()
+        };
+        crate::ssh_remote_shell::seed_cache_for_test(&posix_endpoint, false, RemoteFlavor::Posix);
+        let user_log = root.join("user-runs.txt");
+        let job = Arc::new(Mutex::new(fixture_job()));
+        supervise_owned(
+            spawn_tracked("missing-user-cmd", &user_log),
+            job.clone(),
+            vec![],
+            Duration::from_secs(5),
+            || true,
+            None,
+            Some((posix_endpoint.clone(), RemoteFlavor::Posix)),
+        );
+        assert_eq!(job.lock().unwrap().exit_code, Some(127));
+        assert_eq!(
+            std::fs::read_to_string(&user_log).unwrap().lines().count(),
+            1
+        );
+        assert_eq!(
+            crate::ssh_remote_shell::cache_entry_for_test(&posix_endpoint, false),
+            Some(RemoteFlavor::Posix)
+        );
+
+        // 2. Missing shell executable (`bash: pwsh: command not found`) invalidates cache and runs once.
+        let pwsh_endpoint = SshEndpoint {
+            host: format!("drop-cache-{}.invalid", uuid::Uuid::new_v4()),
+            port: 22,
+            ..Default::default()
+        };
+        let pwsh_flavor = RemoteFlavor::PowerShell(PowerShellProgram::Pwsh);
+        crate::ssh_remote_shell::seed_cache_for_test(&pwsh_endpoint, true, pwsh_flavor);
+        let shell_log = root.join("shell-runs.txt");
+        let job = Arc::new(Mutex::new(fixture_job()));
+        supervise_owned(
+            spawn_tracked("missing-shell-cmd", &shell_log),
+            job.clone(),
+            vec![],
+            Duration::from_secs(5),
+            || true,
+            None,
+            Some((pwsh_endpoint.clone(), pwsh_flavor)),
+        );
+        assert_eq!(job.lock().unwrap().exit_code, Some(127));
+        assert_eq!(
+            std::fs::read_to_string(&shell_log).unwrap().lines().count(),
+            1
+        );
+        assert_eq!(
+            crate::ssh_remote_shell::cache_entry_for_test(&pwsh_endpoint, true),
+            None
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

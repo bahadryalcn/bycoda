@@ -1064,16 +1064,17 @@ fn prepare_process_with_options(
         }
     }
     let endpoint = ssh_security::prepare_endpoint(target.endpoint.clone())?;
-    let proxy =
-        ssh_security::start_http_proxy_authorized(&endpoint, target.proxy_grant.as_deref())?;
     let mut args = ssh_security::connection_args(&endpoint)?;
     // PowerShell runs as pwsh when present, else Windows PowerShell 5.1 (stock Windows OpenSSH).
+    // Shell probing starts its own one-shot proxy lease(s) so the runbook's lease stays unused.
     let remote_shell = crate::ssh_remote_shell::resolve_declared(
         &endpoint,
         Some(book.shell),
-        &crate::ssh_remote_shell::proxy_environment(proxy.as_ref()),
+        target.proxy_grant.as_deref(),
     )?
     .stdin_command();
+    let proxy =
+        ssh_security::start_http_proxy_authorized(&endpoint, target.proxy_grant.as_deref())?;
     args.extend([
         "-o".into(),
         "BatchMode=yes".into(),

@@ -202,10 +202,19 @@ fn cache_key(endpoint: &SshEndpoint, mode: ProbeMode) -> CacheKey {
     }
 }
 
-/// Runs one fixed probe command. `Some(true)` exit 0, `Some(false)` the remote
-/// command failed (not found), `None` the probe itself could not be answered.
-fn probe(endpoint: &SshEndpoint, envs: &[(String, String)], remote: &str) -> Option<bool> {
-    let mut args = crate::ssh_security::connection_args(endpoint).ok()?;
+/// Runs one fixed probe command. `Ok(Some(true))` exit 0, `Ok(Some(false))` the remote
+/// command failed (not found), `Ok(None)` the probe itself could not be answered.
+/// Each probe starts its own one-shot HTTP proxy lease when configured so probing never
+/// consumes the caller's command lease or another probe's lease.
+fn probe(
+    endpoint: &SshEndpoint,
+    proxy_grant: Option<&crate::ssh_http_proxy_credentials::HttpProxyGrant>,
+    remote: &str,
+) -> Result<Option<bool>, String> {
+    let proxy = crate::ssh_security::start_http_proxy_authorized(endpoint, proxy_grant)?;
+    let Ok(mut args) = crate::ssh_security::connection_args(endpoint) else {
+        return Ok(None);
+    };
     args.extend([
         "-o".into(),
         "BatchMode=yes".into(),
@@ -221,26 +230,30 @@ fn probe(endpoint: &SshEndpoint, envs: &[(String, String)], remote: &str) -> Opt
         .args(args)
         .env("SSH_ASKPASS_REQUIRE", "never")
         .env("PATH", crate::harness::gui_search_path());
-    command.envs(envs.iter().map(|(k, v)| (k, v)));
+    if let Some(proxy) = &proxy {
+        command.envs(proxy.environment());
+    }
     crate::hide_window_console(&mut command);
-    let output = crate::fs::output_with_timeout(&mut command, PROBE_DEADLINE).ok()?;
-    match output.status.code() {
+    let Ok(output) = crate::fs::output_with_timeout(&mut command, PROBE_DEADLINE) else {
+        return Ok(None);
+    };
+    Ok(match output.status.code() {
         Some(0) => Some(true),
         // 255 is an ssh-level failure, not an answer from the remote shell.
         Some(255) | None => None,
         Some(_) => Some(false),
-    }
+    })
 }
 
 fn probe_powershell_with(
-    mut run_probe: impl FnMut(&str) -> Option<bool>,
+    mut run_probe: impl FnMut(&str) -> Result<Option<bool>, String>,
 ) -> Result<Option<PowerShellProgram>, String> {
-    match run_probe(PROBE_PWSH) {
+    match run_probe(PROBE_PWSH)? {
         Some(true) => return Ok(Some(PowerShellProgram::Pwsh)),
         None => return Ok(None),
         Some(false) => {}
     }
-    match run_probe(PROBE_WINDOWS_POWERSHELL) {
+    match run_probe(PROBE_WINDOWS_POWERSHELL)? {
         Some(true) => Ok(Some(PowerShellProgram::WindowsPowerShell)),
         None => Ok(None),
         Some(false) => Err(
@@ -252,13 +265,13 @@ fn probe_powershell_with(
 
 fn probe_for_mode(
     mode: ProbeMode,
-    mut run_probe: impl FnMut(&str) -> Option<bool>,
+    mut run_probe: impl FnMut(&str) -> Result<Option<bool>, String>,
 ) -> Result<Option<RemoteFlavor>, String> {
     match mode {
         ProbeMode::ExplicitPowerShell => {
             probe_powershell_with(run_probe).map(|program| program.map(RemoteFlavor::PowerShell))
         }
-        ProbeMode::Auto => match run_probe(PROBE_POSIX) {
+        ProbeMode::Auto => match run_probe(PROBE_POSIX)? {
             Some(true) => Ok(Some(RemoteFlavor::Posix)),
             None => Ok(None),
             Some(false) => match probe_powershell_with(run_probe) {
@@ -279,13 +292,13 @@ fn detect_with_cache(
     endpoint: &SshEndpoint,
     mode: ProbeMode,
     now: Instant,
-    run_probe: impl FnMut(&str) -> Option<bool>,
+    mut run_probe: impl FnMut(&str) -> Option<bool>,
 ) -> Result<Option<RemoteFlavor>, String> {
     let key = cache_key(endpoint, mode);
     if let Some(flavor) = store.get(&key, now) {
         return Ok(Some(flavor));
     }
-    let detected = probe_for_mode(mode, run_probe)?;
+    let detected = probe_for_mode(mode, |remote| Ok(run_probe(remote)))?;
     if let Some(flavor) = detected {
         store.insert(key, flavor, now);
     }
@@ -295,56 +308,41 @@ fn detect_with_cache(
 /// Tries `pwsh`, then `powershell.exe`. `Ok(None)`: the probe was inconclusive.
 fn probe_powershell(
     endpoint: &SshEndpoint,
-    envs: &[(String, String)],
+    proxy_grant: Option<&crate::ssh_http_proxy_credentials::HttpProxyGrant>,
 ) -> Result<Option<PowerShellProgram>, String> {
-    probe_powershell_with(|remote| probe(endpoint, envs, remote))
+    probe_powershell_with(|remote| probe(endpoint, proxy_grant, remote))
 }
 
 /// PowerShell program for a runbook or tool that declares PowerShell.
 /// Inconclusive probes fall back to `pwsh` (the historical choice) without caching.
 pub(crate) fn resolve_powershell(
     endpoint: &SshEndpoint,
-    envs: &[(String, String)],
+    proxy_grant: Option<&crate::ssh_http_proxy_credentials::HttpProxyGrant>,
 ) -> Result<PowerShellProgram, String> {
     let key = cache_key(endpoint, ProbeMode::ExplicitPowerShell);
     if let Some(RemoteFlavor::PowerShell(program)) = cached(&key) {
         return Ok(program);
     }
-    let program = probe_powershell(endpoint, envs)?;
+    let program = probe_powershell(endpoint, proxy_grant)?;
     if let Some(program) = program {
         remember(key, RemoteFlavor::PowerShell(program));
     }
     Ok(program.unwrap_or(PowerShellProgram::Pwsh))
 }
 
-/// Environment a probe needs to reach the server through the same HTTP proxy.
-pub(crate) fn proxy_environment(
-    proxy: Option<&std::sync::Arc<crate::ssh_http_proxy::HttpProxyLease>>,
-) -> Vec<(String, String)> {
-    proxy
-        .map(|proxy| {
-            proxy
-                .environment()
-                .into_iter()
-                .map(|(key, value)| (key.to_owned(), value))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 /// The declared shell kind, or detection on the server when none is declared.
 pub(crate) fn resolve_declared(
     endpoint: &SshEndpoint,
     declared: Option<crate::ssh_group_defaults::RemoteShellKind>,
-    envs: &[(String, String)],
+    proxy_grant: Option<&crate::ssh_http_proxy_credentials::HttpProxyGrant>,
 ) -> Result<RemoteFlavor, String> {
     use crate::ssh_group_defaults::RemoteShellKind;
     match declared {
         Some(RemoteShellKind::Posix) => Ok(RemoteFlavor::Posix),
         Some(RemoteShellKind::Powershell) => {
-            resolve_powershell(endpoint, envs).map(RemoteFlavor::PowerShell)
+            resolve_powershell(endpoint, proxy_grant).map(RemoteFlavor::PowerShell)
         }
-        None => resolve_undeclared(endpoint, envs),
+        None => resolve_undeclared(endpoint, proxy_grant),
     }
 }
 
@@ -368,21 +366,23 @@ impl RemoteFlavor {
 /// otherwise PowerShell. Inconclusive probes fall back to POSIX without caching.
 pub(crate) fn resolve_undeclared(
     endpoint: &SshEndpoint,
-    envs: &[(String, String)],
+    proxy_grant: Option<&crate::ssh_http_proxy_credentials::HttpProxyGrant>,
 ) -> Result<RemoteFlavor, String> {
-    Ok(detect_undeclared(endpoint, envs)?.unwrap_or(RemoteFlavor::Posix))
+    Ok(detect_undeclared(endpoint, proxy_grant)?.unwrap_or(RemoteFlavor::Posix))
 }
 
 /// `Ok(None)`: the probe was inconclusive.
 fn detect_undeclared(
     endpoint: &SshEndpoint,
-    envs: &[(String, String)],
+    proxy_grant: Option<&crate::ssh_http_proxy_credentials::HttpProxyGrant>,
 ) -> Result<Option<RemoteFlavor>, String> {
     let key = cache_key(endpoint, ProbeMode::Auto);
     if let Some(flavor) = cached(&key) {
         return Ok(Some(flavor));
     }
-    let flavor = probe_for_mode(ProbeMode::Auto, |remote| probe(endpoint, envs, remote))?;
+    let flavor = probe_for_mode(ProbeMode::Auto, |remote| {
+        probe(endpoint, proxy_grant, remote)
+    })?;
     if let Some(flavor) = flavor {
         remember(key, flavor);
     }
@@ -397,7 +397,7 @@ pub(crate) fn detect_terminal_platform(endpoint: &SshEndpoint) -> TerminalPlatfo
         // cannot route through it; upgrade when the lease can be shared.
         return TerminalPlatform::Unknown;
     }
-    match detect_undeclared(endpoint, &[]) {
+    match detect_undeclared(endpoint, None) {
         Ok(Some(RemoteFlavor::Posix)) => TerminalPlatform::Posix,
         Ok(Some(RemoteFlavor::PowerShell(program))) => TerminalPlatform::PowerShell(program),
         Ok(None) => TerminalPlatform::Unknown,
@@ -424,31 +424,105 @@ pub(crate) fn invalidate_if_missing_shell(
     true
 }
 
+fn strip_shell_quotes(token: &str) -> &str {
+    token.trim().trim_matches(|c| matches!(c, '\'' | '"' | '`'))
+}
+
+fn is_target_shell_name(flavor: RemoteFlavor, token: &str) -> bool {
+    let name = strip_shell_quotes(token);
+    match flavor {
+        RemoteFlavor::Posix => matches!(name, "sh" | "/bin/sh" | "/usr/bin/sh"),
+        RemoteFlavor::PowerShell(PowerShellProgram::Pwsh) => {
+            matches!(name, "pwsh" | "pwsh.exe")
+        }
+        RemoteFlavor::PowerShell(PowerShellProgram::WindowsPowerShell) => {
+            matches!(name, "powershell" | "powershell.exe")
+        }
+    }
+}
+
 fn is_missing_shell_evidence(flavor: RemoteFlavor, exit_code: Option<i32>, stderr: &str) -> bool {
     if !matches!(exit_code, Some(127) | Some(9009)) {
         return false;
     }
-    let lower = stderr.to_ascii_lowercase();
-    let missing_marker = [
-        "not found",
-        "not recognized",
-        "no such file",
-        "commandnotfoundexception",
-    ]
-    .iter()
-    .any(|marker| lower.contains(marker));
-    if !missing_marker {
-        return false;
-    }
-    match flavor {
-        RemoteFlavor::Posix => {
-            lower.contains("sh:") || lower.contains("'sh'") || lower.contains("\"sh\"")
+    for raw_line in stderr.lines() {
+        let line = raw_line.trim().to_ascii_lowercase();
+        if line.is_empty() {
+            continue;
         }
-        RemoteFlavor::PowerShell(PowerShellProgram::Pwsh) => lower.contains("pwsh"),
-        RemoteFlavor::PowerShell(PowerShellProgram::WindowsPowerShell) => {
-            lower.contains("powershell")
+        if let Some(before) = line
+            .split(" is not recognized")
+            .next()
+            .filter(|_| line.contains(" is not recognized"))
+        {
+            let candidate = before
+                .rsplit_once("the term ")
+                .map(|(_, after)| after)
+                .unwrap_or(before);
+            if is_target_shell_name(flavor, candidate) {
+                return true;
+            }
+        }
+        if let Some((_, after)) = line.rsplit_once("command not found:") {
+            if is_target_shell_name(flavor, after) {
+                return true;
+            }
+        }
+        for suffix in [
+            ": command not found",
+            ": not found",
+            ": no such file or directory",
+        ] {
+            if let Some(prefix) = line.strip_suffix(suffix) {
+                let mut parts = prefix.split(':').map(str::trim);
+                let first = parts.next().unwrap_or("");
+                let last = parts.last();
+                match last {
+                    None => {
+                        if is_target_shell_name(flavor, first) {
+                            return true;
+                        }
+                    }
+                    Some(cmd) => {
+                        if flavor == RemoteFlavor::Posix && is_target_shell_name(flavor, first) {
+                            continue;
+                        }
+                        if is_target_shell_name(flavor, cmd) {
+                            return true;
+                        }
+                    }
+                }
+            }
         }
     }
+    false
+}
+
+#[cfg(test)]
+pub(crate) fn cache_entry_for_test(
+    endpoint: &SshEndpoint,
+    explicit_powershell: bool,
+) -> Option<RemoteFlavor> {
+    let mode = if explicit_powershell {
+        ProbeMode::ExplicitPowerShell
+    } else {
+        ProbeMode::Auto
+    };
+    cached(&cache_key(endpoint, mode))
+}
+
+#[cfg(test)]
+pub(crate) fn seed_cache_for_test(
+    endpoint: &SshEndpoint,
+    explicit_powershell: bool,
+    flavor: RemoteFlavor,
+) {
+    let mode = if explicit_powershell {
+        ProbeMode::ExplicitPowerShell
+    } else {
+        ProbeMode::Auto
+    };
+    remember(cache_key(endpoint, mode), flavor);
 }
 
 fn cached(key: &CacheKey) -> Option<RemoteFlavor> {
@@ -505,11 +579,11 @@ mod tests {
             RemoteFlavor::PowerShell(PowerShellProgram::WindowsPowerShell),
         );
         assert_eq!(
-            resolve_powershell(&endpoint, &[]).unwrap(),
+            resolve_powershell(&endpoint, None).unwrap(),
             PowerShellProgram::WindowsPowerShell
         );
         assert_eq!(
-            resolve_undeclared(&endpoint, &[]).unwrap(),
+            resolve_undeclared(&endpoint, None).unwrap(),
             RemoteFlavor::PowerShell(PowerShellProgram::WindowsPowerShell)
         );
         assert_eq!(
@@ -671,7 +745,7 @@ mod tests {
         );
 
         // Reliable missing-executable evidence invalidates the cache so the next request probes freshly,
-        // while ordinary non-zero command failures do not invalidate.
+        // while missing user commands inside an active shell never invalidate it.
         assert!(!is_missing_shell_evidence(
             RemoteFlavor::PowerShell(PowerShellProgram::Pwsh),
             Some(1),
@@ -680,12 +754,47 @@ mod tests {
         assert!(!is_missing_shell_evidence(
             RemoteFlavor::Posix,
             Some(127),
-            "git: not found"
+            "sh: 1: git: not found"
+        ));
+        assert!(!is_missing_shell_evidence(
+            RemoteFlavor::Posix,
+            Some(127),
+            "sh: git: not found"
+        ));
+        assert!(!is_missing_shell_evidence(
+            RemoteFlavor::Posix,
+            Some(127),
+            "sh: 1: sh: not found"
+        ));
+        assert!(!is_missing_shell_evidence(
+            RemoteFlavor::PowerShell(PowerShellProgram::Pwsh),
+            Some(127),
+            "bash: line 1: my-pwsh-tool: command not found"
+        ));
+        assert!(!is_missing_shell_evidence(
+            RemoteFlavor::PowerShell(PowerShellProgram::Pwsh),
+            Some(127),
+            "pwsh : The term 'git' is not recognized as the name of a cmdlet"
         ));
         assert!(is_missing_shell_evidence(
             RemoteFlavor::PowerShell(PowerShellProgram::Pwsh),
             Some(127),
             "bash: pwsh: command not found"
+        ));
+        assert!(is_missing_shell_evidence(
+            RemoteFlavor::PowerShell(PowerShellProgram::Pwsh),
+            Some(127),
+            "sh: 1: pwsh: not found"
+        ));
+        assert!(is_missing_shell_evidence(
+            RemoteFlavor::Posix,
+            Some(127),
+            "bash: line 1: sh: command not found"
+        ));
+        assert!(is_missing_shell_evidence(
+            RemoteFlavor::Posix,
+            Some(127),
+            "zsh:1: command not found: sh"
         ));
         assert!(is_missing_shell_evidence(
             RemoteFlavor::Posix,
@@ -713,5 +822,129 @@ mod tests {
             redetected,
             Some(RemoteFlavor::PowerShell(PowerShellProgram::Pwsh))
         );
+    }
+
+    #[test]
+    fn expired_cache_probe_and_real_command_use_separate_one_shot_proxy_leases() {
+        use std::io::{Read, Write};
+        use std::net::{TcpListener, TcpStream};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        let target = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target_port = target.local_addr().unwrap().port();
+        let target_thread = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = target.accept().unwrap();
+                let mut buf = [0u8; 4];
+                stream.read_exact(&mut buf).unwrap();
+                stream.write_all(&buf).unwrap();
+            }
+        });
+
+        let connects = Arc::new(AtomicUsize::new(0));
+        let proxy_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let proxy_port = proxy_listener.local_addr().unwrap().port();
+        let proxy_connects = connects.clone();
+        let proxy_thread = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut client, _) = proxy_listener.accept().unwrap();
+                let mut req = Vec::new();
+                let mut byte = [0u8; 1];
+                while !req.ends_with(b"\r\n\r\n") {
+                    client.read_exact(&mut byte).unwrap();
+                    req.push(byte[0]);
+                }
+                proxy_connects.fetch_add(1, Ordering::SeqCst);
+                let mut upstream = TcpStream::connect(("127.0.0.1", target_port)).unwrap();
+                client
+                    .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                    .unwrap();
+                let mut c_read = client.try_clone().unwrap();
+                let mut u_write = upstream.try_clone().unwrap();
+                let a = std::thread::spawn(move || {
+                    let _ = std::io::copy(&mut c_read, &mut u_write);
+                });
+                let _ = std::io::copy(&mut upstream, &mut client);
+                let _ = a.join();
+            }
+        });
+
+        let use_lease = |lease: &crate::ssh_http_proxy::HttpProxyLease, tag: &[u8; 4]| {
+            let env = lease.environment();
+            let addr = &env
+                .iter()
+                .find(|(k, _)| *k == "BYCODA_SSH_HTTP_PROXY_ADDRESS")
+                .unwrap()
+                .1;
+            let cap = &env
+                .iter()
+                .find(|(k, _)| *k == "BYCODA_SSH_HTTP_PROXY_CAPABILITY")
+                .unwrap()
+                .1;
+            let mut stream = TcpStream::connect(addr).unwrap();
+            stream
+                .write_all(format!("BYCODA_HTTP_PROXY_V1 {cap}\n").as_bytes())
+                .unwrap();
+            let mut ack = [0u8; 3];
+            stream.read_exact(&mut ack).unwrap();
+            assert_eq!(&ack, b"OK\n");
+            stream.write_all(tag).unwrap();
+            let mut echoed = [0u8; 4];
+            stream.read_exact(&mut echoed).unwrap();
+            assert_eq!(&echoed, tag);
+            addr.clone()
+        };
+
+        let endpoint = SshEndpoint {
+            host: "127.0.0.1".into(),
+            port: target_port,
+            http_proxy: Some(crate::ssh_http_proxy::HttpProxyEndpoint {
+                scheme: crate::ssh_http_proxy::HttpProxyScheme::Http,
+                host: "127.0.0.1".into(),
+                port: proxy_port,
+            }),
+            ..Default::default()
+        };
+
+        let start = Instant::now();
+        let mut store = ShellCache::new(8, Duration::from_secs(60));
+        store.insert(
+            cache_key(&endpoint, ProbeMode::Auto),
+            RemoteFlavor::Posix,
+            start,
+        );
+
+        // After TTL expiry, probing allocates its own one-shot proxy lease (which closes after
+        // the probe connection); the real command then allocates a fresh one-shot lease and succeeds.
+        let mut probe_addr = String::new();
+        let flavor = detect_with_cache(
+            &mut store,
+            &endpoint,
+            ProbeMode::Auto,
+            start + Duration::from_secs(61),
+            |_| {
+                let probe_lease = crate::ssh_security::start_http_proxy_authorized(&endpoint, None)
+                    .unwrap()
+                    .unwrap();
+                probe_addr = use_lease(&probe_lease, b"PRB1");
+                // Confirm the one-shot probe lease is exhausted and refuses a second connection.
+                assert!(TcpStream::connect(&probe_addr).is_err());
+                Some(true)
+            },
+        )
+        .unwrap();
+        assert_eq!(flavor, Some(RemoteFlavor::Posix));
+
+        let command_lease = crate::ssh_security::start_http_proxy_authorized(&endpoint, None)
+            .unwrap()
+            .unwrap();
+        let command_addr = use_lease(&command_lease, b"CMD1");
+        assert_ne!(probe_addr, command_addr);
+        drop(command_lease);
+
+        proxy_thread.join().unwrap();
+        target_thread.join().unwrap();
+        assert_eq!(connects.load(Ordering::SeqCst), 2);
     }
 }

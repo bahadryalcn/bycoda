@@ -80,7 +80,7 @@ pub(crate) fn terminal_launch<'a>(
     }
     match mode {
         Some("powershell") => {
-            if let Ok(program) = ssh_remote_shell::resolve_powershell(endpoint, &[]) {
+            if let Ok(program) = ssh_remote_shell::resolve_powershell(endpoint, None) {
                 launch.powershell = program;
             }
         }
