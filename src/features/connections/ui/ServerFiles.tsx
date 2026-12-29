@@ -94,14 +94,17 @@ export function ServerFiles({
     });
   };
 
-  const act = async (callback: (operationId: string) => Promise<void>) => {
+  const act = async (
+    callback: (operationId: string) => Promise<void>,
+    options?: { preserveStatus?: boolean },
+  ) => {
     if (operation.current) return;
     const id = crypto.randomUUID();
     operation.current = id;
     cancelledOperation.current = null;
     setBusy(true);
     setError("");
-    setStatus("");
+    if (!options?.preserveStatus) setStatus("");
     setProgress(undefined);
     try {
       await callback(id);
@@ -118,7 +121,7 @@ export function ServerFiles({
           .catch(() => undefined);
     }
   };
-  const load = (next: string) =>
+  const load = (next: string, options?: { preserveStatus?: boolean }) =>
     act(async (id) => {
       const ticket = await approve({ kind: "sftpList", operationId: id, path: next });
       if (ticket === null || !canContinue(id)) return;
@@ -129,7 +132,7 @@ export function ServerFiles({
       setQuery(next);
       setLoaded(true);
       setFileSearch("");
-    });
+    }, options);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the SFTP progress listener and the pending native operation in step with this page while mounted; opening the page for a server is also the request to list its home directory once
   useEffect(() => {
@@ -159,8 +162,6 @@ export function ServerFiles({
     cancel();
     onClose();
   };
-  // The listing already says whether the chosen remote filename would replace something.
-  const collides = !!upload && entries.some((entry) => entry.name === upload.name);
   const waitReason = busy
     ? t("Wait for the current action to finish.")
     : !loaded
@@ -294,54 +295,59 @@ export function ServerFiles({
                   setUpload({ ...upload, name: event.target.value });
                 }}
               />
-              {/* Consent is asked only when the name is already in this directory. */}
-              {collides ? (
-                <Checkbox
-                  checked={overwrite}
-                  disabled={busy}
-                  onChange={(event) => setOverwrite(event.target.checked)}
-                  label={t("I allow replacement if this remote filename already exists.")}
-                  size="caption"
-                  className="flex items-start gap-2"
-                />
-              ) : null}
+              <Checkbox
+                checked={overwrite}
+                disabled={busy}
+                onChange={(event) => setOverwrite(event.target.checked)}
+                label={t("I allow replacement if this remote filename already exists.")}
+                size="caption"
+                className="flex items-start gap-2"
+              />
               <div className="flex gap-2">
                 <Button
-                  disabled={(collides && !overwrite) || busy || !upload.name}
+                  disabled={!overwrite || busy || !upload.name}
                   disabledReason={
                     busy
                       ? t("Wait for the current action to finish.")
                       : !upload.name
                         ? t("Enter a remote filename first.")
-                        : collides && !overwrite
-                          ? t("Allow replacement first, or choose another remote filename.")
+                        : !overwrite
+                          ? t("Allow replacement first.")
                           : undefined
                   }
                   onClick={() =>
-                    void act(async (id) => {
-                      const remotePath = sftpPath(path, upload.name);
-                      const ticket = await approve({
-                        kind: "sftpUpload",
-                        operationId: id,
-                        localPath: upload.localPath,
-                        remotePath,
-                        overwriteConfirmed: collides && overwrite,
+                    void (async () => {
+                      let uploaded = false;
+                      const targetPath = path;
+                      const confirmed = overwrite;
+                      await act(async (id) => {
+                        const remotePath = sftpPath(targetPath, upload.name);
+                        const ticket = await approve({
+                          kind: "sftpUpload",
+                          operationId: id,
+                          localPath: upload.localPath,
+                          remotePath,
+                          overwriteConfirmed: confirmed,
+                        });
+                        if (ticket === null || !canContinue(id)) return;
+                        const bytes = await uploadSftp(
+                          connectionId,
+                          upload.localPath,
+                          remotePath,
+                          confirmed,
+                          id,
+                          ticket,
+                        );
+                        if (mounted.current) {
+                          setUpload(undefined);
+                          setOverwrite(false);
+                          setStatus(`${t("Uploaded")}: ${formatBytes(bytes)}`);
+                          uploaded = true;
+                        }
                       });
-                      if (ticket === null || !canContinue(id)) return;
-                      const bytes = await uploadSftp(
-                        connectionId,
-                        upload.localPath,
-                        remotePath,
-                        collides && overwrite,
-                        id,
-                        ticket,
-                      );
-                      if (mounted.current) {
-                        setUpload(undefined);
-                        setOverwrite(false);
-                        setStatus(`${t("Uploaded")}: ${formatBytes(bytes)}`);
-                      }
-                    })
+                      if (uploaded && mounted.current)
+                        await load(targetPath, { preserveStatus: true });
+                    })()
                   }
                 >
                   {t("Upload file")}

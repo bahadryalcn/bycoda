@@ -10,7 +10,8 @@ import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { t } from "../../../shared/i18n";
 import { Badge, StatusBadge } from "../../../shared/ui/Badge";
 import { EmptyState } from "../../../shared/ui/EmptyState";
-import { InlineError } from "../../../shared/ui/InlineError";
+import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
+import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { ConfirmMorph } from "../../../shared/ui/ConfirmMorph";
 import { Button } from "../../../shared/ui/Button";
 import { NumberField } from "../../../shared/ui/NumberField";
@@ -174,7 +175,27 @@ export function ServerForwards({
                   : `127.0.0.1:${rule.localPort} → ${rule.targetHost}:${rule.targetPort}`}
               </Text>
               {status?.error ? (
-                <InlineError details={status.error}>{t("Port forwarding failed")}</InlineError>
+                reconnecting ? (
+                  <InlineMessage
+                    tone="neutral"
+                    extra={
+                      <ErrorDetails
+                        title={t("Connection dropped. Reconnecting automatically.")}
+                        detail={status.error}
+                      />
+                    }
+                  >
+                    {t("Connection dropped. Reconnecting automatically.")}
+                  </InlineMessage>
+                ) : unknown ? (
+                  <InlineError details={status.error}>
+                    {t(
+                      "Could not confirm that port forwarding stopped. Retry stop before starting again.",
+                    )}
+                  </InlineError>
+                ) : (
+                  <InlineError details={status.error}>{t("Port forwarding failed")}</InlineError>
+                )
               ) : null}
               <div className="flex flex-wrap gap-2">
                 {/* Until the status is verified the badge says so; no second "unknown" control. */}

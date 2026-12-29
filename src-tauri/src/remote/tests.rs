@@ -3089,3 +3089,79 @@ fn retrying_ws_and_http_fallback_share_one_deadline_and_skip_local_refusal_resta
     assert_eq!(result.unwrap(), json!({"ok": true}));
     assert_eq!(observed_http_deadline.get(), Some(shared_deadline));
 }
+
+#[test]
+fn classify_discovery_failure_preserves_allowlisted_causes_without_leaking_secrets() {
+    let cases = [
+        (
+            "Host rejected request [RPC_AUTHORIZATION] Bearer super-secret-token",
+            "RPC_WS_IDENTITY",
+            "[RPC_AUTHORIZATION]",
+        ),
+        (
+            "Host rejected request [RPC_PROOF_REQUIRED] token=secret123",
+            "RPC_WS_IDENTITY",
+            "[RPC_PROOF_REQUIRED]",
+        ),
+        (
+            "Host identity changed. Add this machine again before continuing.",
+            "RPC_WS_IDENTITY",
+            "Saved Host identity changed",
+        ),
+        (
+            "Host rejected request [RPC_ROUTE_REJECTED] password=hunter2",
+            "RPC_WS_BLOCKED",
+            "[RPC_ROUTE_REJECTED]",
+        ),
+        (
+            "Machine connection is disabled",
+            "RPC_WS_DISABLED",
+            "Machine connection is disabled",
+        ),
+        (
+            "Host is not running on the machine (Bearer secret)",
+            "RPC_WS_UNAVAILABLE",
+            "Host is not running on the machine",
+        ),
+        (
+            "SSH connection failed: ssh -i /secret/key user@host: Host key verification failed.",
+            "RPC_WS_SSH",
+            "Host key verification failed",
+        ),
+        (
+            "SSH connection failed: user@host: Permission denied (publickey). token=xyz",
+            "RPC_WS_SSH",
+            "Permission denied",
+        ),
+        (
+            "Machine is unreachable. [RPC_DNS] host.internal",
+            "RPC_WS_UNAVAILABLE",
+            "[RPC_DNS]",
+        ),
+        (
+            "[RPC_TIMEOUT] timed out contacting Bearer abc",
+            "RPC_WS_DEADLINE",
+            "[RPC_TIMEOUT]",
+        ),
+        (
+            "Unexpected native error containing Bearer top-secret-value and password=hunter2",
+            "RPC_WS_DISCOVERY",
+            "Authenticated Host discovery failed",
+        ),
+    ];
+    for (raw, expected_code, expected_fragment) in cases {
+        let failure = super::classify_discovery_failure(raw);
+        assert_eq!(failure.code, expected_code, "raw={raw}");
+        assert!(
+            failure.message.contains(expected_fragment),
+            "raw={raw}, message={}",
+            failure.message
+        );
+        assert!(!failure.message.contains("super-secret-token"));
+        assert!(!failure.message.contains("secret123"));
+        assert!(!failure.message.contains("hunter2"));
+        assert!(!failure.message.contains("top-secret-value"));
+        assert!(!failure.message.contains("/secret/key"));
+        assert!(!failure.uncertain);
+    }
+}

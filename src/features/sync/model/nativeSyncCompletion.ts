@@ -1,5 +1,7 @@
 import { t } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
+import { sanitizeConnectionError } from "../../connections/model/remoteConnection";
+import { localizeSyncError } from "../../connections/model/syncSummary";
 
 /** Refusals that clear once another window lets go of a sync cycle. */
 function isOwnerBusy(error: unknown): boolean {
@@ -8,7 +10,7 @@ function isOwnerBusy(error: unknown): boolean {
 }
 
 /** What a refused cycle begin or completion means for the person; owner codes are for
- * programs. Any other failure keeps its own message after `outcome`. */
+ * programs. Any other failure localizes known app-owned causes before embedding them. */
 export function syncOwnerFailureText(error: unknown, outcome = t("Sync could not start")): string {
   const message = errorText(error);
   if (isOwnerBusy(message)) return t("Another window is still finishing a sync. It will retry.");
@@ -18,5 +20,8 @@ export function syncOwnerFailureText(error: unknown, outcome = t("Sync could not
     );
   if (/SYNC_OWNER_[A-Z_]+/.test(message))
     return t("Sync could not start in this window. It will retry.");
-  return t("{p0}: {p1}", { p0: outcome, p1: message });
+  return t("{p0}: {p1}", {
+    p0: outcome,
+    p1: localizeSyncError(sanitizeConnectionError(message)),
+  });
 }

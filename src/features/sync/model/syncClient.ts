@@ -283,6 +283,7 @@ export async function runSyncCycle(
   current: () => boolean = () => true,
   enqueuedAt = monotonicNow(),
   cycleTimeout?: AbortSignal,
+  onUncertainEffect?: () => void,
 ): Promise<void> {
   requireCurrent(current);
   recordSyncStatus(machineId, { state: "syncing" });
@@ -378,7 +379,7 @@ export async function runSyncCycle(
       await settleHeldRoomPrivacyProjection();
       requireCurrent(current);
     }
-    holding = await runSyncCycleInner(machineId, tracked, current);
+    holding = await runSyncCycleInner(machineId, tracked, current, onUncertainEffect);
   } catch (caught) {
     const pendingOps = pendingCount(machineId);
     releasePeer?.();
@@ -609,6 +610,7 @@ async function runSyncCycleInner(
   machineId: string,
   request: SyncRequest,
   current: () => boolean,
+  onUncertainEffect?: () => void,
 ): Promise<boolean> {
   retryInvalidOpsOnce(machineId);
   // The Host may offer tables this computer has not read yet. What is set here now counts as older
@@ -650,14 +652,31 @@ async function runSyncCycleInner(
       requireCurrent(current);
     }
     for (const batch of batches) {
-      const pushResult = parsePushResult(await request("sync.push", { ops: batch }));
-      requireCurrent(current);
-      applyPushResult(machineId, pushResult, batch);
-      if (pushResult.invalid?.length) quarantine(pushResult.invalid, batch);
-      await commitPeerState(machineId);
-      requireCurrent(current);
-      refused.rejected.push(...pushResult.rejected);
-      refused.sent.push(...batch);
+      let pushRaw: unknown;
+      try {
+        pushRaw = await request("sync.push", { ops: batch });
+      } catch (error) {
+        const provenLocal =
+          error !== null &&
+          typeof error === "object" &&
+          "uncertain" in error &&
+          (error as { uncertain?: unknown }).uncertain === false;
+        if (!provenLocal) onUncertainEffect?.();
+        throw error;
+      }
+      try {
+        const pushResult = parsePushResult(pushRaw);
+        requireCurrent(current);
+        applyPushResult(machineId, pushResult, batch);
+        if (pushResult.invalid?.length) quarantine(pushResult.invalid, batch);
+        await commitPeerState(machineId);
+        requireCurrent(current);
+        refused.rejected.push(...pushResult.rejected);
+        refused.sent.push(...batch);
+      } catch (error) {
+        if (!(error instanceof Error && error.message === "SYNC_STOPPED")) onUncertainEffect?.();
+        throw error;
+      }
     }
   };
   // Each accepted change may be the protection that others wait for. Every record goes once a cycle.
@@ -877,6 +896,9 @@ export function startSyncLoop(
           () => !stopped && !abandoned && shouldRunAutomatically(),
           job.enqueuedAt,
           cycleTimeout.signal,
+          () => {
+            if (!cycleId) uncertain = true;
+          },
         );
     })();
     try {
@@ -910,10 +932,8 @@ export function startSyncLoop(
           pendingOps: pendingCount(slot.id),
         });
       } else {
-        // Cancellation guards run only after awaited work settled. A stopped local
-        // continuation is not an unknown transport outcome and may release Web Lock.
-        if (!cycleId && !(error instanceof Error && error.message === "SYNC_STOPPED"))
-          uncertain = true;
+        // Proven local/read failures leave no remote effect in doubt; uncertain sync.push
+        // outcomes are marked directly by `onUncertainEffect` above.
         if (!began)
           recordSyncStatus(slot.id, {
             state: "error",

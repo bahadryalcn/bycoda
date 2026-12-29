@@ -631,6 +631,7 @@ pub fn run() {
             termius_import::termius_import_preview,
             termius_import::termius_import_apply,
             termius_import::termius_import_forget,
+            window::desktop_lifetime_id,
             server_inventory::server_ssh_save,
             server_inventory::server_ssh_identity_set,
             server_inventory::server_metadata_update,

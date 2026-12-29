@@ -18,7 +18,7 @@ import type { DesktopInboxReply } from "../../inbox/model/remoteInbox";
 import { readRemoteInboxList } from "./desktopInboxOperation";
 import { loadRemoteCapabilities, remoteRequest } from "./connections";
 import { isLocalSyncMachine } from "./localSync";
-import { desktopInstanceId } from "./desktopInstance";
+import { desktopInstanceId, desktopLifetimeId } from "./desktopInstance";
 import type { RemoteMachine } from "./protocol";
 import { buildMobileProjectDirectory } from "../../projects/public/mobileProjectDirectory";
 import { withMobileProjectLogos } from "../../projects/public/mobileProjectLogos";
@@ -53,6 +53,8 @@ export function useDesktopLive(
     let machineId: string | undefined;
     let checkedAt = 0;
     let lastFailure: string | undefined;
+    let lifetimeId: string | undefined;
+    let lifetimeResolved = false;
     const { beat, inboxResults, inboxRunning } = state.current;
 
     let directoryInputs: { id: string; cwd: string }[] = [];
@@ -88,6 +90,11 @@ export function useDesktopLive(
           if (!supportsDesktopLive(capabilities) || stopped) return;
           machineId = machine.id;
         }
+        if (!lifetimeResolved) {
+          lifetimeId = await desktopLifetimeId();
+          lifetimeResolved = true;
+          if (stopped) return;
+        }
         const id = machineId;
         await runDesktopLiveTick({
           clientId: desktopClientId,
@@ -103,7 +110,8 @@ export function useDesktopLive(
           groupLock: {
             results: state.current.groupLockResults,
             running: state.current.groupLockRunning,
-            epoch: getRemoteGrantEpoch,
+            epoch: () => getRemoteGrantEpoch(lifetimeId),
+            lifetimeId: () => lifetimeId,
             run: runRemoteGroupLockJob,
           },
           inbox: {

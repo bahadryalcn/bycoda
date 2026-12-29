@@ -288,15 +288,55 @@ describe("presentRemoteError", () => {
     expect(presentRemoteError("Permission denied", { explicit: true })).toBe("Permission denied");
   });
 
-  it.each([
-    "Not a Git repository",
-    "RPC_WS_BLOCKED: Owner sign-in is required",
-    "RPC_WS_TLS: refused",
-    "RPC_WS_IDENTITY: changed",
-    "Unsupported host method",
-  ])("keeps real failure %s visible", (text) => {
-    expect(isTransientTransportError(text)).toBe(false);
-    expect(presentRemoteError(text)).toBe(text);
+  it.each(["Not a Git repository", "Unsupported host method"])(
+    "keeps real failure %s visible",
+    (text) => {
+      expect(isTransientTransportError(text)).toBe(false);
+      expect(presentRemoteError(text)).toBe(text);
+    },
+  );
+
+  it("maps all eight native WS failure codes to friendly messages with sanitized details for both typed errors and stored prefixes", () => {
+    const hardCases: Array<[string, string, RegExp]> = [
+      ["RPC_WS_BLOCKED", "Owner sign-in is required Bearer secret-token", /blocked/i],
+      ["RPC_WS_SCHEMA", "Protocol mismatch token=secret", /protocol/i],
+      ["RPC_WS_TLS", "Certificate refused password=secret", /TLS/i],
+      ["RPC_WS_IDENTITY", "Saved Host identity changed Bearer abc", /identity changed/i],
+    ];
+    for (const [code, detail, expected] of hardCases) {
+      const stored = `${code}: ${detail}`;
+      const typed = Object.assign(new Error(stored), { code, uncertain: false });
+      for (const sample of [stored, typed]) {
+        expect(isTransientTransportError(sample)).toBe(false);
+        const presented = presentRemoteError(sample);
+        expect(presented).toMatch(expected);
+        expect(presented).not.toContain(code);
+        const view = describeRemoteError(sample);
+        expect(view.message).toBe(presented);
+        expect(view.details).not.toContain("secret");
+      }
+    }
+
+    const transientCases: Array<[string, string, RegExp]> = [
+      ["RPC_WS_DISCOVERY", "Authenticated Host discovery failed Bearer secret", /verify/i],
+      ["RPC_WS_STORE", "Native connection store is unavailable", /connection settings/i],
+      ["RPC_WS_ROUTE_CHANGED", "Native connection changed before admission", /changed/i],
+      ["RPC_WS_TASK", "host_connection_attach task failed: join error", /task ended/i],
+    ];
+    for (const [code, detail, expected] of transientCases) {
+      const stored = `${code}: ${detail}`;
+      const typed = Object.assign(new Error(stored), { code, uncertain: false });
+      for (const sample of [stored, typed]) {
+        expect(isTransientTransportError(sample)).toBe(true);
+        expect(presentRemoteError(sample)).toBeUndefined();
+        const presented = presentRemoteError(sample, { explicit: true });
+        expect(presented).toMatch(expected);
+        expect(presented).not.toContain(code);
+        const view = describeRemoteError(sample);
+        expect(view.message).toBe(presented);
+        expect(view.details).not.toContain("secret");
+      }
+    }
   });
 
   it("strips the host prefix", () => {

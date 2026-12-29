@@ -13,6 +13,7 @@ import {
   switchPhoneAccess,
 } from "../model/phoneAccess";
 import { phonePairingApi } from "../model/phonePairingApi";
+import { localizeMobileAccessText } from "../model/phonePairingContract";
 import type { PhoneAccess } from "../model/phonePairingTypes";
 import type { RemoteMachine } from "../model/protocol";
 
@@ -89,19 +90,22 @@ export function PhoneAccessRow({
       {t("Status unavailable")}
     </InlineError>
   ) : on && access?.lan?.networkHint ? (
-    <InlineMessage tone="warning">{access.lan.networkHint}</InlineMessage>
+    <InlineMessage tone="warning">{localizeMobileAccessText(access.lan.networkHint)}</InlineMessage>
   ) : on && access?.tailscale && canTurnOn(access.tailscale) ? (
     <InlineMessage
       tone="neutral"
       live="off"
       action={{ label: t("Use Tailscale too"), onClick: () => void change(true) }}
     >
-      {access.tailscale.reason ??
-        t("Phones can connect over Tailscale as well, so they work away from home.")}
+      {access.tailscale.reason
+        ? localizeMobileAccessText(access.tailscale.reason)
+        : t("Phones can connect over Tailscale as well, so they work away from home.")}
     </InlineMessage>
   ) : access && !possible ? (
     <InlineMessage tone="neutral" live="off">
-      {access.lan?.reason ?? t("This computer is not on a network.")}
+      {access.lan?.reason
+        ? localizeMobileAccessText(access.lan.reason)
+        : t("This computer is not on a network.")}
     </InlineMessage>
   ) : undefined;
 

@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { classifySshFailure, parseSshStartFailure, type SshFailureKind } from "./sshFailure";
+import { afterEach, describe, expect, it } from "vitest";
+import { setLanguagePreference } from "../../../shared/i18n";
+import {
+  classifySshFailure,
+  localizeSshFailureHint,
+  parseSshStartFailure,
+  type SshFailureKind,
+} from "./sshFailure";
 
 /** Real OpenSSH wording, untranslated (the desktop runs ssh with LC_ALL=C).
  * Windows OpenSSH and macOS differ in a few places; both are covered. */
@@ -206,6 +212,27 @@ describe("classifySshFailure", () => {
     expect(hint("REMOTE HOST IDENTIFICATION HAS CHANGED")).toMatch(/known_hosts/);
     expect(hint("Host key verification failed.")).toMatch(/review/);
     expect(hint("Connection timed out")).toMatch(/off, asleep or offline/);
+  });
+
+  it("localizes host-key and sign-in hints for non-English locales while keeping classification stable", async () => {
+    try {
+      await setLanguagePreference("de");
+      const changed = classifySshFailure({ stderr: "REMOTE HOST IDENTIFICATION HAS CHANGED" });
+      expect(changed.kind).toBe("host-key");
+      const localizedChanged = localizeSshFailureHint(changed.hint);
+      expect(localizedChanged).not.toBe(changed.hint);
+      expect(localizedChanged).toContain("known_hosts");
+
+      const unknown = classifySshFailure({ stderr: "Host key verification failed." });
+      expect(unknown.kind).toBe("host-key");
+      expect(localizeSshFailureHint(unknown.hint)).not.toBe(unknown.hint);
+
+      const auth = classifySshFailure({ stderr: "Permission denied (publickey)." });
+      expect(auth.kind).toBe("needs-auth");
+      expect(localizeSshFailureHint(auth.hint)).not.toBe(auth.hint);
+    } finally {
+      await setLanguagePreference("en");
+    }
   });
 });
 

@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setLanguagePreference } from "../../../shared/i18n";
 import { copyText } from "../../../platform/tauri/clipboard";
 import { PhonePairingFlow } from "./PhonePairingFlow";
 import type { MobileAccessStatus } from "../../../integrations/mobile-access";
@@ -110,6 +111,57 @@ it("says where the code works and the one thing that widens it", async () => {
   expect(button("Get Tailscale")).toBeDefined();
   await shown({ tailscale });
   expect(container.textContent).toContain("Turn on Tailscale on your phone first.");
+  expect(container.querySelector('[role="alert"], [role="status"]')).toBeNull();
+  await shown({
+    lan: {
+      mode: "lan",
+      state: "unavailable",
+      reason: "The saved mobile port (63888) is in use. Free port 63888 and retry.",
+    },
+    tailscale,
+  });
+  expect(container.textContent).toContain("Turn on Tailscale on your phone first.");
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "The saved mobile port (63888) is in use. Free port 63888 and retry.",
+  );
+  await shown({
+    lan: { mode: "lan", state: "unavailable", addresses: [] },
+    tailscale,
+  });
+  expect(container.querySelector('[role="alert"], [role="status"]')).toBeNull();
+
+  try {
+    await act(async () => {
+      await setLanguagePreference("de");
+    });
+    await shown({
+      lan: {
+        ...lan,
+        networkHint:
+          "Windows treats this network as Public, which can block your phone. Set it to Private in Windows network settings.",
+      },
+      tailscale,
+    });
+    expect(container.textContent).not.toContain("Windows treats this network as Public");
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      "Windows stuft dieses Netzwerk als öffentlich ein",
+    );
+
+    await shown({
+      lan: {
+        mode: "lan",
+        state: "unavailable",
+        reason: "The saved mobile port (63888) is in use. Free port 63888 and retry.",
+      },
+      tailscale,
+    });
+    expect(container.textContent).not.toContain("The saved mobile port");
+    expect(container.querySelector('[role="status"]')?.textContent).toContain("63888");
+  } finally {
+    await act(async () => {
+      await setLanguagePreference("en");
+    });
+  }
 });
 
 it("copies the same pairing code the QR shows, for the phone's Paste pairing code", async () => {
