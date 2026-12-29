@@ -100,6 +100,31 @@ pub fn move_with_recovery(
     receipt: &[u8],
     check_admission: &impl Fn() -> io::Result<()>,
 ) -> Result<(), MoveFailure> {
+    move_with_recovery_inner(
+        source,
+        source_name,
+        destination,
+        destination_name,
+        recovery,
+        stage,
+        receipt,
+        check_admission,
+        &mut || Ok(()),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn move_with_recovery_inner(
+    source: &Dir,
+    source_name: &OsStr,
+    destination: &Dir,
+    destination_name: &OsStr,
+    recovery: &Dir,
+    stage: &Dir,
+    receipt: &[u8],
+    check_admission: &impl Fn() -> io::Result<()>,
+    after_quarantine: &mut impl FnMut() -> io::Result<()>,
+) -> Result<(), MoveFailure> {
     let mut quarantined = false;
     let mut published = false;
     let mut restored = false;
@@ -152,6 +177,10 @@ pub fn move_with_recovery(
         check_admission()?;
         rename_no_replace_at(source, source_name, recovery, OsStr::new("source"))?;
         quarantined = true;
+        // Seed expected identity immediately from the validated snapshot root so any
+        // post-rename journal, sync, or metadata failure can still prove and restore it.
+        recovery_identity = Some((root.device, root.inode));
+        after_quarantine()?;
         if let Some(log) = journal.as_mut() {
             log.write_all(b"{\"phase\":\"quarantined\"}\n")?;
             log.sync_all()?;
@@ -162,7 +191,6 @@ pub fn move_with_recovery(
             sync_dir(source)?;
         }
         let captured = child_metadata(recovery, OsStr::new("source"))?;
-        recovery_identity = Some((captured.dev(), captured.ino()));
         if root.device != captured.dev() || root.inode != captured.ino() {
             return Err(io::Error::other(
                 "Source identity changed before quarantine",
@@ -226,13 +254,32 @@ pub fn move_with_recovery(
 
 #[cfg(test)]
 mod tests {
-    use super::same_modified;
-    use std::time::{Duration, UNIX_EPOCH};
+    use super::{move_with_recovery_inner, same_modified};
+    use cap_std::{ambient_authority, fs::Dir};
+    use std::{
+        ffi::OsStr,
+        io,
+        path::PathBuf,
+        time::{Duration, SystemTime, UNIX_EPOCH},
+    };
 
     fn at(seconds: u64, nanos: u32) -> Option<cap_std::time::SystemTime> {
         Some(cap_std::time::SystemTime::from_std(
             UNIX_EPOCH + Duration::new(seconds, nanos),
         ))
+    }
+
+    fn temp_root(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "bycoda-guarded-move-{label}-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        root
     }
 
     #[test]
@@ -243,5 +290,103 @@ mod tests {
         assert!(!same_modified(&at(103, 0), &at(100, 0)));
         assert!(same_modified(&None, &None));
         assert!(!same_modified(&at(1, 0), &None));
+    }
+
+    #[test]
+    fn post_rename_io_failure_restores_original_and_leaves_destination_absent() {
+        let root = temp_root("restore");
+        let src_path = root.join("src");
+        let dst_path = root.join("dst");
+        let rec_path = root.join("rec");
+        let stg_path = root.join("stg");
+        for dir in [&src_path, &dst_path, &rec_path, &stg_path] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(src_path.join("report.txt"), b"important").unwrap();
+
+        let src_dir = Dir::open_ambient_dir(&src_path, ambient_authority()).unwrap();
+        let dst_dir = Dir::open_ambient_dir(&dst_path, ambient_authority()).unwrap();
+        let rec_dir = Dir::open_ambient_dir(&rec_path, ambient_authority()).unwrap();
+        let stg_dir = Dir::open_ambient_dir(&stg_path, ambient_authority()).unwrap();
+
+        let mut fired = false;
+        let failure = move_with_recovery_inner(
+            &src_dir,
+            OsStr::new("report.txt"),
+            &dst_dir,
+            OsStr::new("report.txt"),
+            &rec_dir,
+            &stg_dir,
+            b"{\"test\":true}",
+            &|| Ok(()),
+            &mut || {
+                assert!(!fired);
+                fired = true;
+                Err(io::Error::other("injected post-rename journal failure"))
+            },
+        )
+        .unwrap_err();
+
+        assert!(failure.quarantined);
+        assert!(failure.source_restored);
+        assert!(!failure.published);
+        assert_eq!(
+            std::fs::read(src_path.join("report.txt")).unwrap(),
+            b"important"
+        );
+        assert!(!dst_path.join("report.txt").exists());
+        assert!(!rec_path.join("source").exists());
+        drop((src_dir, dst_dir, rec_dir, stg_dir));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn post_rename_failure_retains_recovery_when_identity_cannot_be_verified() {
+        let root = temp_root("mismatch");
+        let src_path = root.join("src");
+        let dst_path = root.join("dst");
+        let rec_path = root.join("rec");
+        let stg_path = root.join("stg");
+        for dir in [&src_path, &dst_path, &rec_path, &stg_path] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(src_path.join("report.txt"), b"important").unwrap();
+
+        let src_dir = Dir::open_ambient_dir(&src_path, ambient_authority()).unwrap();
+        let dst_dir = Dir::open_ambient_dir(&dst_path, ambient_authority()).unwrap();
+        let rec_dir = Dir::open_ambient_dir(&rec_path, ambient_authority()).unwrap();
+        let stg_dir = Dir::open_ambient_dir(&stg_path, ambient_authority()).unwrap();
+
+        let failure = move_with_recovery_inner(
+            &src_dir,
+            OsStr::new("report.txt"),
+            &dst_dir,
+            OsStr::new("report.txt"),
+            &rec_dir,
+            &stg_dir,
+            b"{\"test\":true}",
+            &|| Ok(()),
+            &mut || {
+                // Swap recovery/source with a distinct file so its identity no longer matches root.
+                // ast-grep-ignore: rust-rename-without-fsync -- test simulates concurrent external swap of recovery/source
+                std::fs::rename(rec_path.join("source"), rec_path.join("moved-aside"))?;
+                std::fs::write(rec_path.join("source"), b"impostor")?;
+                Err(io::Error::other("injected post-rename failure"))
+            },
+        )
+        .unwrap_err();
+
+        assert!(failure.quarantined);
+        assert!(!failure.source_restored);
+        assert!(!failure.published);
+        assert!(!src_path.join("report.txt").exists());
+        assert!(!dst_path.join("report.txt").exists());
+        assert_eq!(std::fs::read(rec_path.join("source")).unwrap(), b"impostor");
+        assert_eq!(
+            std::fs::read(rec_path.join("moved-aside")).unwrap(),
+            b"important"
+        );
+        drop((src_dir, dst_dir, rec_dir, stg_dir));
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -96,6 +96,8 @@ export type PreparedEditorDraftRestore = Readonly<{
     Pick<NativeEditorDraftRecord["payload"], "text" | "eol" | "serializedText" | "diskBaseline">
   >;
 }>;
+export type EditorDraftRecoveryCapacityKind = "busy" | "memory" | "tabs";
+
 export class EditorDraftRecoveryError extends Error {
   constructor(
     readonly code:
@@ -106,6 +108,7 @@ export class EditorDraftRecoveryError extends Error {
       | "capacity"
       | "target-conflict"
       | "stale-owner",
+    readonly capacityKind?: EditorDraftRecoveryCapacityKind,
   ) {
     super(code);
     this.name = "EditorDraftRecoveryError";
@@ -242,7 +245,8 @@ function implement(options: Options, state: Runtime) {
   }
   function job<T>(operation: () => Promise<T>): Promise<T> {
     supported();
-    if (state.active >= 8 || state.waiters >= 32) throw new EditorDraftRecoveryError("capacity");
+    if (state.active >= 8 || state.waiters >= 32)
+      throw new EditorDraftRecoveryError("capacity", "busy");
     state.active++;
     const pending = Promise.resolve()
       .then(operation)
@@ -253,7 +257,7 @@ function implement(options: Options, state: Runtime) {
     return pending;
   }
   async function wait<T>(pending: Promise<T>): Promise<T> {
-    if (state.waiters >= 32) throw new EditorDraftRecoveryError("capacity");
+    if (state.waiters >= 32) throw new EditorDraftRecoveryError("capacity", "busy");
     state.waiters++;
     // Promise reactions cannot be detached. A timeout ends only the caller's
     // wait; retain its subscription charge through actual job settlement.
@@ -397,7 +401,7 @@ function implement(options: Options, state: Runtime) {
         1024;
       evictSettled(() => state.retainedBytes + charge <= MAX_PREPARED_BYTES, entry);
       if (state.retainedBytes + charge > MAX_PREPARED_BYTES)
-        throw new EditorDraftRecoveryError("capacity");
+        throw new EditorDraftRecoveryError("capacity", "memory");
       state.retainedBytes += charge;
       entry.charge = charge;
       entry.record = record;
@@ -516,13 +520,14 @@ function implement(options: Options, state: Runtime) {
     supported();
     const source = Object.freeze(parse(sourceSchema, input, true));
     const { documentId } = parse(z.strictObject({ documentId: uuid }), target, true);
-    if (state.waiters >= 32) throw new EditorDraftRecoveryError("capacity");
+    if (state.waiters >= 32) throw new EditorDraftRecoveryError("capacity", "busy");
     let entry = state.entries.get(documentId);
     if (entry && JSON.stringify(entry.source) !== JSON.stringify(source))
       throw new EditorDraftRecoveryError("target-conflict");
     if (!entry) {
+      if (state.active >= 8) throw new EditorDraftRecoveryError("capacity", "busy");
       evictSettled(() => state.entries.size < 64);
-      if (state.entries.size >= 64) throw new EditorDraftRecoveryError("capacity");
+      if (state.entries.size >= 64) throw new EditorDraftRecoveryError("capacity", "tabs");
       entry = { source, documentId, accepted: false };
       state.entries.set(documentId, entry);
     }

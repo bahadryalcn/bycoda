@@ -309,12 +309,12 @@ function FileTreeInner({
   const commitExpanded = (next: Set<string>) => {
     expandedRef.current = next;
     setExpanded(next);
-    saveExpanded(cwd, next);
+    if (activeRoot.current === cwd) saveExpanded(cwd, next);
   };
   const commitSelectedPath = (next: string | null) => {
     selectedPathRef.current = next;
     setSelectedPath(next);
-    saveSelected(cwd, next);
+    if (activeRoot.current === cwd) saveSelected(cwd, next);
   };
   const [selectedPaths, setSelectedPaths, selectionAnchor, setSelectionAnchor] =
     useTreeSelection(selectedPath);

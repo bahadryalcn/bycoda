@@ -152,4 +152,101 @@ describe("file recovery pane summaries", () => {
     await act(async () => confirmDelete.click());
     expect(remove).toHaveBeenCalledWith(hiddenCopy);
   });
+
+  it("renders translated capacity, preparation, and inventory error guidance with accessible manual retry", async () => {
+    const capRow = row("cap.ts", true, 3);
+    const timeoutRow = row("timeout.ts", true, 2);
+    const refresh = vi.fn(async () => {});
+    const restore = vi.fn(async () => {});
+    const capKey = JSON.stringify([
+      capRow.ownerId,
+      capRow.documentId,
+      capRow.revision,
+      capRow.payloadDigest,
+    ]);
+    const timeoutKey = JSON.stringify([
+      timeoutRow.ownerId,
+      timeoutRow.documentId,
+      timeoutRow.revision,
+      timeoutRow.payloadDigest,
+    ]);
+    const typedRecovery = {
+      ...recovery,
+      error: "invalid-response",
+      errors: new Set([capKey, timeoutKey]),
+      errorReasons: new Map([
+        [capKey, "capacity"],
+        [timeoutKey, "deadline"],
+      ]),
+      refresh,
+      restore,
+    } as unknown as ReturnType<typeof useEditorDraftRecovery>;
+
+    await act(async () =>
+      root.render(
+        createElement(EditorDraftRecoverySection, {
+          recovery: typedRecovery,
+          records: [capRow, timeoutRow],
+        }),
+      ),
+    );
+
+    expect(container.textContent).toContain("The recovery list response could not be read.");
+    expect(container.textContent).toContain("Too many recovered drafts are open.");
+    expect(container.textContent).toContain("Opening this copy timed out.");
+    expect(container.textContent).not.toContain("invalid-response");
+
+    const retryRowButtons = container.querySelectorAll<HTMLButtonElement>(
+      'button[aria-label="Retry opening copy"]',
+    );
+    expect(retryRowButtons).toHaveLength(2);
+    await act(async () => retryRowButtons[0]!.click());
+    expect(restore).toHaveBeenCalledWith(capRow);
+
+    const refreshButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Refresh copies"]',
+    )!;
+    await act(async () => refreshButton.click());
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("shows distinct guidance for busy-queue and memory limits without telling the user to close tabs when busy", async () => {
+    const busyRow = row("busy.ts", true, 3);
+    const memRow = row("mem.ts", true, 2);
+    const busyKey = JSON.stringify([
+      busyRow.ownerId,
+      busyRow.documentId,
+      busyRow.revision,
+      busyRow.payloadDigest,
+    ]);
+    const memKey = JSON.stringify([
+      memRow.ownerId,
+      memRow.documentId,
+      memRow.revision,
+      memRow.payloadDigest,
+    ]);
+    const typedRecovery = {
+      ...recovery,
+      errors: new Set([busyKey, memKey]),
+      errorReasons: new Map([
+        [busyKey, "busy-queue"],
+        [memKey, "memory"],
+      ]),
+    } as unknown as ReturnType<typeof useEditorDraftRecovery>;
+
+    await act(async () =>
+      root.render(
+        createElement(EditorDraftRecoverySection, {
+          recovery: typedRecovery,
+          records: [busyRow, memRow],
+        }),
+      ),
+    );
+
+    expect(container.textContent).toContain(
+      "Too many recovery operations are running at once. Wait a moment and try again.",
+    );
+    expect(container.textContent).toContain("Not enough recovery memory is available right now.");
+    expect(container.textContent).not.toContain("Too many recovered drafts are open.");
+  });
 });

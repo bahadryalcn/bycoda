@@ -15,6 +15,8 @@ import { formatRelative } from "../../../features/sessions/model/recentSessions"
 import { basename } from "../../../platform/tauri/fs";
 import {
   editorDraftRecoveryKey,
+  type EditorDraftRecoveryInventoryError,
+  type EditorDraftRecoveryRowError,
   type useEditorDraftRecovery,
 } from "../files/useEditorDraftRecovery";
 import type { EditorDraftRecoveryMetadata } from "../../../features/files/data/editorDraftRecovery";
@@ -22,6 +24,49 @@ import { HOST_WINDOW_LABEL } from "../../../features/files/model/editorDraftReco
 import { errorText } from "../../../shared/lib/errors";
 import { useMinuteNow } from "../../../shared/hooks/useMinuteNow";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
+
+function inventoryErrorMessage(
+  reason: EditorDraftRecoveryInventoryError | string,
+  t: ReturnType<typeof useT>,
+): string {
+  switch (reason) {
+    case "transient":
+      return t("Bycoda could not reach the recovery service yet. Try refreshing in a moment.");
+    case "invalid-response":
+      return t("The recovery list response could not be read. Refresh to try again.");
+    case "unsupported":
+      return t("File draft recovery is not available in this session.");
+    case "inventory-changed":
+      return t("The recovery list changed while loading. Refresh to try again.");
+    default:
+      return t("Bycoda could not reach the recovery service yet. Try refreshing in a moment.");
+  }
+}
+
+function rowErrorMessage(reason: EditorDraftRecoveryRowError, t: ReturnType<typeof useT>): string {
+  switch (reason) {
+    case "capacity":
+      return t("Too many recovered drafts are open. Close a recovered tab and try again.");
+    case "memory":
+      return t(
+        "Not enough recovery memory is available right now. Wait for other copies to finish or close unused recovered tabs and try again.",
+      );
+    case "busy-queue":
+      return t("Too many recovery operations are running at once. Wait a moment and try again.");
+    case "busy":
+      return t(
+        "Another action is in progress for this copy. Wait for it to finish, then try again.",
+      );
+    case "stale":
+      return t("This copy changed or is no longer available. Refresh the list and try again.");
+    case "deadline":
+      return t("Opening this copy timed out. Retry uses the same prepared copy.");
+    case "failed":
+      return t(
+        "The copy could not be opened. Retry uses the same prepared copy; refresh if the source changed.",
+      );
+  }
+}
 
 export type EditorDraftRecoverySectionProps = {
   recovery: ReturnType<typeof useEditorDraftRecovery>;
@@ -170,7 +215,6 @@ export function EditorDraftRecoverySection({ recovery, records }: EditorDraftRec
       </div>
       {activeError ? (
         <InlineError
-          details={activeError}
           retry={{
             pending: activeLoading,
             onRetry: () => void (showHidden ? recovery.refreshHidden?.() : recovery.refresh()),
@@ -179,6 +223,8 @@ export function EditorDraftRecoverySection({ recovery, records }: EditorDraftRec
           {showHidden
             ? t("Couldn’t load hidden recovery copies")
             : t("Couldn’t load file recovery copies")}
+          {". "}
+          {inventoryErrorMessage(activeError, t)}
         </InlineError>
       ) : null}
       {announcement ? <LiveText text={announcement} className="sr-only" /> : null}
@@ -188,7 +234,10 @@ export function EditorDraftRecoverySection({ recovery, records }: EditorDraftRec
             {rows.map((row) => {
               const key = editorDraftRecoveryKey(row);
               const pending = recovery.pendingKeys.has(key);
-              const failed = recovery.errors.has(key);
+              const rowError =
+                recovery.errorReasons?.get(key) ??
+                (recovery.errors.has(key) ? "failed" : undefined);
+              const failed = rowError !== undefined;
               const fileName = basename(row.path);
               const directory = row.path.slice(0, -fileName.length).replace(/[\\/]$/, "");
               return (
@@ -218,13 +267,7 @@ export function EditorDraftRecoverySection({ recovery, records }: EditorDraftRec
                         {row.windowLabel === HOST_WINDOW_LABEL ? null : `${row.windowLabel} · `}
                         {formatRelative(row.updatedAt, now)}
                       </Text>
-                      {failed ? (
-                        <InlineError>
-                          {t(
-                            "The copy could not be opened. Retry uses the same prepared copy; refresh if the source changed.",
-                          )}
-                        </InlineError>
-                      ) : null}
+                      {rowError ? <InlineError>{rowErrorMessage(rowError, t)}</InlineError> : null}
                     </div>
                   </div>
                   <div className="file-recovery-actions">

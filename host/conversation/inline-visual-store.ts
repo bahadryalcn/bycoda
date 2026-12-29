@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { stat } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { readStateFile, writeFileAtomic } from "../storage/atomic-write";
 import {
   INLINE_VISUAL_ID,
@@ -12,11 +12,44 @@ import {
 /** Desktop reads the same folder by id (src-tauri/src/inline_visual.rs). */
 export const INLINE_VISUAL_DIRECTORY = "inline-visuals";
 
+const visualLocks = new Map<string, Promise<void>>();
+
+function visualLockKey(dataDir: string, id: string): string {
+  const fullPath = join(resolve(dataDir), INLINE_VISUAL_DIRECTORY, `${id}.json`);
+  return process.platform === "win32" ? fullPath.toLowerCase() : fullPath;
+}
+
+/**
+ * Serializes store writes and retention removals for the same `(dataDir, id)` file so a
+ * concurrent rewrite can never be deleted between a retention stat check and `rm()`.
+ */
+export async function withInlineVisualLock<T>(
+  dataDir: string,
+  id: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const key = visualLockKey(dataDir, id);
+  const previous = visualLocks.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((resolveGate) => {
+    release = resolveGate;
+  });
+  const tail = previous.catch(() => undefined).then(() => gate);
+  visualLocks.set(key, tail);
+  await previous.catch(() => undefined);
+  try {
+    return await work();
+  } finally {
+    release();
+    if (visualLocks.get(key) === tail) {
+      visualLocks.delete(key);
+    }
+  }
+}
+
 /**
  * Content-addressed and immutable: the same source maps to the same file, so a
  * rewrite never changes what an earlier transcript shows.
- * shortcut: a file is reclaimed only when its session is permanently deleted
- * (inline-visual-retention.ts); orphans from crashed writes are never pruned.
  */
 export async function storeInlineVisual(
   dataDir: string,
@@ -24,7 +57,9 @@ export async function storeInlineVisual(
 ): Promise<InlineVisualRef> {
   const body = JSON.stringify({ version: 1, ...source });
   const id = createHash("sha256").update(body).digest("hex");
-  await writeFileAtomic(join(dataDir, INLINE_VISUAL_DIRECTORY, `${id}.json`), body);
+  await withInlineVisualLock(dataDir, id, async () => {
+    await writeFileAtomic(join(dataDir, INLINE_VISUAL_DIRECTORY, `${id}.json`), body);
+  });
   return { version: 2, id, title: source.title, height: source.height };
 }
 

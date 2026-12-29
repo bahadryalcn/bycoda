@@ -1,5 +1,5 @@
 import { reportFailure } from "../../../shared/ui/reportFailure";
-import type { CopyNotice } from "./MoveRecoveryNotice";
+import type { CopyNotice, MoveRecoveryItem } from "./MoveRecoveryNotice";
 import { useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { wellFormedFileName } from "../model/fileName";
 import {
@@ -357,14 +357,48 @@ export function useFileTreeOperations({
   };
 
   const copyExternalFiles = async (paths: string[], destParent: string) => {
+    const labelOf = (target: string) =>
+      paths.filter((item) => basename(item) === basename(target)).length > 1
+        ? displayPath(target)
+        : basename(target);
+    const copied: string[] = [];
     let created: string | null = null;
     try {
-      for (const from of paths) created = await copyPath(from, destParent);
+      for (let index = 0; index < paths.length; index++) {
+        const from = paths[index]!;
+        try {
+          created = await copyPath(from, destParent);
+        } catch (error) {
+          if (paths.length === 1) throw error;
+          const remaining = paths.slice(index + 1);
+          const parts = [
+            copied.length
+              ? t("Copied ({p0}): {p1}.", {
+                  p0: copied.length,
+                  p1: copied.map(labelOf).join(", "),
+                })
+              : t("Nothing was copied."),
+            t("Failed to copy {p0}: {p1}.", { p0: labelOf(from), p1: errorText(error) }),
+            ...(remaining.length
+              ? [
+                  t("Not attempted ({p0}): {p1}.", {
+                    p0: remaining.length,
+                    p1: remaining.map(labelOf).join(", "),
+                  }),
+                ]
+              : []),
+          ];
+          throw new Error(parts.join(" "));
+        }
+        copied.push(from);
+      }
     } finally {
       if (created) {
         await refreshAfterMutation([destParent]);
-        expandDirs([destParent]);
-        onSelect(created);
+        if (activeRoot.current === cwd) {
+          expandDirs([destParent]);
+          onSelect(created);
+        }
       }
     }
   };
@@ -375,17 +409,21 @@ export function useFileTreeOperations({
       throw new Error(t("Cannot move or copy a folder into itself."));
     }
     const createdPaths: string[] = [];
+    const recoveryItems: MoveRecoveryItem[] = [];
     for (const from of targets) {
       if (!copy && parentPath(from) === destParent) continue;
       const isDir = isDirAt(cwd, from);
       const result = copy ? await copyPath(from, destParent) : await movePath(from, destParent);
       const created = typeof result === "string" ? result : result.path;
-      if (typeof result !== "string")
-        setCopyNotice({
+      if (typeof result !== "string") {
+        recoveryItems.push({
+          label: basename(from),
           recoveryPath: result.recoveryPath,
           receiptPath: result.receiptPath,
           warning: result.warning,
         });
+        if (activeRoot.current === cwd) setCopyNotice([...recoveryItems]);
+      }
       createdPaths.push(created);
       if (!copy) {
         remapTreePaths(from, created);
@@ -396,10 +434,12 @@ export function useFileTreeOperations({
         !copy && isDir ? [from] : [],
       );
     }
-    expandDirs([destParent]);
-    if (createdPaths.length) {
-      onSelect(createdPaths[createdPaths.length - 1]);
-      setSelectedPaths(new Set(createdPaths));
+    if (activeRoot.current === cwd) {
+      expandDirs([destParent]);
+      if (createdPaths.length) {
+        onSelect(createdPaths[createdPaths.length - 1]);
+        setSelectedPaths(new Set(createdPaths));
+      }
     }
   };
 
@@ -421,18 +461,22 @@ export function useFileTreeOperations({
       throw new Error(t("Cannot paste a folder into itself."));
     }
     const createdPaths: string[] = [];
+    const recoveryItems: MoveRecoveryItem[] = [];
     for (const entry of clip.entries) {
       const result =
         clip.mode === "cut"
           ? await movePath(entry.path, destParent)
           : await copyPath(entry.path, destParent);
       const created = typeof result === "string" ? result : result.path;
-      if (typeof result !== "string")
-        setCopyNotice({
+      if (typeof result !== "string") {
+        recoveryItems.push({
+          label: basename(entry.path),
           recoveryPath: result.recoveryPath,
           receiptPath: result.receiptPath,
           warning: result.warning,
         });
+        if (activeRoot.current === cwd) setCopyNotice([...recoveryItems]);
+      }
       createdPaths.push(created);
       if (clip.mode === "cut") {
         // Consume successful moves immediately so a retry cannot repeat them.
@@ -451,10 +495,12 @@ export function useFileTreeOperations({
         await refreshAfterMutation([destParent]);
       }
     }
-    expandDirs([destParent]);
-    if (createdPaths.length) {
-      onSelect(createdPaths[createdPaths.length - 1]);
-      setSelectedPaths(new Set(createdPaths));
+    if (activeRoot.current === cwd) {
+      expandDirs([destParent]);
+      if (createdPaths.length) {
+        onSelect(createdPaths[createdPaths.length - 1]);
+        setSelectedPaths(new Set(createdPaths));
+      }
     }
   };
 
