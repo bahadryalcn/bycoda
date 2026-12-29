@@ -298,6 +298,32 @@ describe("onboarding workflow", () => {
     expect(() => button("Skip import")).toThrow();
   });
 
+  it("keeps a scan failure visible alongside an add-folder failure and across recovery", async () => {
+    mock.discover.mockRejectedValue(new Error("Access denied"));
+    await projects();
+    expect(container.textContent).toContain("Could not read this computer’s conversation history.");
+    expect(container.textContent).toContain("Access denied");
+
+    // Failing to add a folder must show the add error without replacing the load error.
+    mock.remember.mockRejectedValueOnce(new Error("Disk full"));
+    await click("Choose project folders");
+    expect(container.textContent).toContain("Could not read this computer’s conversation history.");
+    expect(container.textContent).toContain("Access denied");
+    expect(container.textContent).toContain("Could not add the project folders.");
+    expect(container.textContent).toContain("Disk full");
+    expect(container.textContent).not.toContain("No new conversation history found.");
+
+    // Retrying and succeeding clears only the add error; the failed scan still does not look empty.
+    mock.remember.mockResolvedValueOnce(undefined);
+    await click("Choose project folders");
+    expect(container.textContent).not.toContain("Disk full");
+    expect(container.textContent).not.toContain("Could not add the project folders.");
+    expect(container.textContent).toContain("Could not read this computer’s conversation history.");
+    expect(container.textContent).toContain("Access denied");
+    expect(container.textContent).not.toContain("No new conversation history found.");
+    expect(container.textContent).toContain("1 project folder added.");
+  });
+
   it("finishes directly on empty discovery and after adding a folder without selected imports", async () => {
     mock.discover.mockResolvedValue({ candidates: [] });
     await projects();
