@@ -98,16 +98,14 @@ it("translates a pre-write error, invalidates the failed preview, and allows a f
     [...document.querySelectorAll("button")].some((item) => item.textContent?.includes("(1)")),
   ).toBe(false);
 
-  // Rescan button is directly accessible outside the collapsed disclosure.
+  // The failure opens the location section, which holds the one rescan button.
   const rescanLabel = t("Scan this computer");
-  const rescan = [...document.querySelectorAll("button")].find(
-    (item) =>
-      item.closest('[role="dialog"]') &&
-      !item.closest("details") &&
-      item.textContent?.trim() === rescanLabel,
-  )!;
-  expect(rescan).toBeDefined();
-  await act(async () => rescan.click());
+  const rescans = [...document.querySelectorAll("button")].filter(
+    (item) => item.textContent?.trim() === rescanLabel,
+  );
+  expect(rescans).toHaveLength(1);
+  expect(rescans[0]!.closest("details")?.open).toBe(true);
+  await act(async () => rescans[0]!.click());
 
   // Fresh scan succeeded with ticket-2 and allows a clean import.
   const importSecond = [...document.querySelectorAll("button")].find((item) =>
