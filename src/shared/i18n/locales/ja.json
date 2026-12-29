@@ -14814,6 +14814,7 @@
   "Control whether agents can use this profile.": "エージェントにこのプロファイルの利用を許可します。",
   "Browser behavior": "ブラウザーの動作",
   "Re-pair this computer over a private connection (SSH, local network or Tailscale). This machine does not accept an unbound computer over a public tunnel.": "プライベート接続 (SSH、ローカル ネットワーク、または Tailscale) 経由でこのコンピューターを再ペアリングします。他のコンピュータは、パブリック トンネル経由でバインドされていないコンピュータを受け入れません。",
+  "This computer’s device proof was not accepted. Check this computer’s clock, or pair it again.": "このコンピューターのデバイス証明が受け入れられませんでした。時計を確認するか、もう一度ペアリングしてください。",
   "Width: 240–3840 px. Height: 240–2160 px.": "幅: 240–3840 px。高さ: 240–2160 px。",
   "Stopping keeps the conversations imported so far. Import the rest later with Import history in the session list.": "停止しても、取り込み済みの会話は残ります。残りは後でセッション一覧の「インポート履歴」から取り込めます。",
   "Copy JSON": "JSONをコピー",

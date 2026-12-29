@@ -14814,6 +14814,7 @@
   "Control whether agents can use this profile.": "Legt fest, ob Agenten dieses Profil verwenden dürfen.",
   "Browser behavior": "Browserverhalten",
   "Re-pair this computer over a private connection (SSH, local network or Tailscale). This machine does not accept an unbound computer over a public tunnel.": "Koppeln Sie diesen Computer erneut über eine private Verbindung (SSH, lokales Netzwerk oder Tailscale). Der andere Computer akzeptiert keinen ungebundenen Computer über einen öffentlichen Tunnel.",
+  "This computer’s device proof was not accepted. Check this computer’s clock, or pair it again.": "Der Gerätenachweis dieses Computers wurde nicht akzeptiert. Prüfe die Systemuhr dieses Computers oder kopple ihn erneut.",
   "Width: 240–3840 px. Height: 240–2160 px.": "Breite: 240–3840 px. Höhe: 240–2160 px.",
   "Stopping keeps the conversations imported so far. Import the rest later with Import history in the session list.": "Beim Stoppen bleiben die bereits importierten Unterhaltungen erhalten. Den Rest importieren Sie später über „Importverlauf“ in der Sitzungsliste.",
   "Copy JSON": "JSON kopieren",

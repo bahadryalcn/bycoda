@@ -14872,6 +14872,7 @@
   "Control whether agents can use this profile.": "Kiểm soát việc agent có được dùng hồ sơ này.",
   "Browser behavior": "Hành vi trình duyệt",
   "Re-pair this computer over a private connection (SSH, local network or Tailscale). This machine does not accept an unbound computer over a public tunnel.": "Ghép nối lại máy tính này qua kết nối riêng tư (SSH, mạng cục bộ hoặc Tailscale). Máy tính kia không chấp nhận một máy tính không liên kết qua đường hầm công cộng.",
+  "This computer’s device proof was not accepted. Check this computer’s clock, or pair it again.": "Bằng chứng thiết bị của máy tính này không được chấp nhận. Hãy kiểm tra đồng hồ của máy tính này hoặc ghép nối lại.",
   "Width: 240–3840 px. Height: 240–2160 px.": "Chiều rộng: 240–3840 px. Chiều cao: 240–2160 px.",
   "Stopping keeps the conversations imported so far. Import the rest later with Import history in the session list.": "Dừng vẫn giữ các cuộc trò chuyện đã nhập. Nhập phần còn lại sau bằng Nhập lịch sử trong danh sách phiên.",
   "Copy JSON": "Sao chép JSON",

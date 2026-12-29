@@ -14814,6 +14814,7 @@
   "Control whether agents can use this profile.": "允許代理使用此配置。",
   "Browser behavior": "瀏覽器行為",
   "Re-pair this computer over a private connection (SSH, local network or Tailscale). This machine does not accept an unbound computer over a public tunnel.": "透過專用連線（SSH、本機網路或 Tailscale）重新配對此電腦。另一台電腦則不接受通過公共隧道的未綁定電腦。",
+  "This computer’s device proof was not accepted. Check this computer’s clock, or pair it again.": "未接受此電腦的裝置證明。請檢查此電腦的系統時間，或重新配對。",
   "Width: 240–3840 px. Height: 240–2160 px.": "寬度：240–3840 px。高度：240–2160 px。",
   "Stopping keeps the conversations imported so far. Import the rest later with Import history in the session list.": "停止後，已匯入的對話會保留。之後可在會話列表中透過“匯入歷史記錄”匯入其餘對話。",
   "Copy JSON": "複製 JSON",

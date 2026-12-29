@@ -7773,6 +7773,7 @@
   "Tailscale Funnel publishes this computer on the internet at a ts.net address. It differs from Tailscale (private), which only your own devices can reach. Funnel must be allowed for your tailnet.": "Tailscale Funnel은 이 컴퓨터를 ts.net 주소로 인터넷에 공개합니다. 내 기기만 접근할 수 있는 Tailscale(비공개)과 다르며, tailnet에서 Funnel 사용이 허용되어 있어야 합니다.",
   "Tailscale Funnel is not enabled for this computer yet.": "이 컴퓨터에는 아직 Tailscale Funnel이 활성화되어 있지 않습니다.",
   "Re-pair this computer over a private connection (SSH, local network or Tailscale). This machine does not accept an unbound computer over a public tunnel.": "개인 연결(SSH, 로컬 네트워크 또는 Tailscale)을 통해 이 컴퓨터를 다시 페어링하세요. 다른 컴퓨터는 공용 터널을 통해 바인딩 해제된 컴퓨터를 허용하지 않습니다.",
+  "This computer’s device proof was not accepted. Check this computer’s clock, or pair it again.": "이 컴퓨터의 기기 증명이 거부되었습니다. 이 컴퓨터의 시계를 확인하거나 다시 페어링하세요.",
   "Add a computer first, then connect a phone to it.": "먼저 컴퓨터를 추가한 뒤 휴대폰을 연결하세요.",
   "This project’s machine details are missing": "이 프로젝트의 컴퓨터 세부정보가 누락되었습니다.",
   "Add an SSH server to open terminals, files and tunnels on it.": "SSH 서버를 추가해 터미널, 파일 및 터널을 열어 보세요.",

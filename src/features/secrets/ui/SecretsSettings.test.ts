@@ -7,6 +7,11 @@ import type { SecretsClient } from "../model/secretsClient";
 import { LOADING_DELAY_MS } from "../../../shared/hooks/useDelayedVisible";
 import { pathKey } from "../../../shared/lib/paths";
 import { NOTHING_LOCKED, type LockSnapshot } from "../../group-lock/model/lockState";
+import {
+  INITIAL_CONNECTION,
+  isPairingRefused,
+  reduceConnection,
+} from "../../connections/model/remoteConnection";
 
 const mocks = vi.hoisted(() => ({
   machines: [] as Record<string, unknown>[],
@@ -215,17 +220,89 @@ const refusal = () =>
     "Host rejected request [RPC_AUTHORIZATION] (secrets.owner.list) synthetic-private-read-error",
   );
 
-it("shows a safe access reason for another machine's failed read, never the payload", async () => {
+it("shows localized access guidance for another machine's authorization refusal, never raw codes or payloads", async () => {
   const api = client();
   vi.mocked(api.list).mockRejectedValueOnce(refusal());
   mocks.client.mockReturnValue(api);
   mocks.machines = [machine("remote", false)];
   await render();
   expect(container.textContent).toContain("Could not load saved secrets.");
-  expect(container.textContent).toContain("Host rejected request [RPC_AUTHORIZATION]");
+  expect(container.textContent).toContain(
+    "The other computer no longer accepts this pairing. Add it again in Settings → Devices & sharing.",
+  );
+  expect(container.textContent).not.toContain("RPC_AUTHORIZATION");
   expect(container.textContent).not.toContain("synthetic-private-read-error");
   expect(container.textContent).not.toContain("Reconnect");
   expect(button("Retry")).toBeDefined();
+});
+
+it("shows localized proof advice for proof-invalid and proof-required refusals, and falls back for unknown refusals", async () => {
+  const api = client();
+  mocks.client.mockReturnValue(api);
+  mocks.machines = [machine("remote", false)];
+
+  // Invalid proof gives clock/re-pair guidance without showing the raw code or payload.
+  vi.mocked(api.list).mockRejectedValueOnce(
+    new Error(
+      "Host rejected request [RPC_PROOF_INVALID] (secrets.owner.list) synthetic-proof-payload",
+    ),
+  );
+  await render();
+  expect(container.textContent).toContain("Could not load saved secrets.");
+  expect(container.textContent).toContain(
+    "This computer’s device proof was not accepted. Check this computer’s clock, or pair it again.",
+  );
+  expect(container.textContent).not.toContain("RPC_PROOF_INVALID");
+  expect(container.textContent).not.toContain("synthetic-proof-payload");
+
+  // Proof-required takes precedence over broad authorization when both markers appear.
+  vi.mocked(api.list).mockRejectedValueOnce(
+    new Error(
+      "Host rejected request [RPC_AUTHORIZATION] [RPC_PROOF_REQUIRED] (secrets.owner.list) synthetic-tunnel-payload",
+    ),
+  );
+  await act(async () => button("Retry").click());
+  expect(container.textContent).toContain(
+    "Re-pair this computer over a private connection (SSH, local network or Tailscale).",
+  );
+  expect(container.textContent).not.toContain("RPC_PROOF_REQUIRED");
+  expect(container.textContent).not.toContain("RPC_AUTHORIZATION");
+  expect(container.textContent).not.toContain("synthetic-tunnel-payload");
+
+  // Unknown refusals fall back to the generic failure message without leaking codes or payloads.
+  vi.mocked(api.list).mockRejectedValueOnce(
+    new Error(
+      "Host rejected request [RPC_UNKNOWN_REASON] (secrets.owner.list) synthetic-unknown-payload",
+    ),
+  );
+  await act(async () => button("Retry").click());
+  expect(container.textContent).toContain("Could not load saved secrets.");
+  expect(container.textContent).not.toContain("RPC_UNKNOWN_REASON");
+  expect(container.textContent).not.toContain("synthetic-unknown-payload");
+});
+
+it("transitions remote connection state to identity-mismatch on authorization refusal, leaving invalid proof connected", () => {
+  const connected = reduceConnection(INITIAL_CONNECTION, { type: "ok", at: 1 });
+  const revoked = reduceConnection(connected, { type: "failure", error: refusal(), at: 2 });
+  expect(revoked.status).toBe("identity-mismatch");
+  expect(isPairingRefused(revoked)).toBe(true);
+
+  const proofRequired = reduceConnection(connected, {
+    type: "failure",
+    error: new Error(
+      "Host rejected request [RPC_AUTHORIZATION] [RPC_PROOF_REQUIRED] (secrets.owner.list)",
+    ),
+    at: 3,
+  });
+  expect(proofRequired.status).toBe("identity-mismatch");
+  expect(isPairingRefused(proofRequired)).toBe(true);
+
+  const proofInvalid = reduceConnection(connected, {
+    type: "failure",
+    error: new Error("Host rejected request [RPC_PROOF_INVALID] (secrets.owner.list)"),
+    at: 4,
+  });
+  expect(proofInvalid.status).toBe("connected");
 });
 
 it("offers Reconnect when this computer's Host revoked its link, and pairs only when asked", async () => {

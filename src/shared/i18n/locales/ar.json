@@ -4890,6 +4890,7 @@
   "A proxy or origin header in front of the machine was refused. Check the route to it.": "تم رفض الوكيل أو رأس الأصل الموجود أمام الكمبيوتر. تحقق من الطريق إليها.",
   "This machine no longer accepts this computer’s pairing. Add it again in Settings → Devices & sharing.": "لم يعد هذا الكمبيوتر يقبل إقران هذا الكمبيوتر. أضفه مرة أخرى في الإعدادات ← الأجهزة والمشاركة.",
   "Re-pair this computer over a private connection (SSH, local network or Tailscale). This machine does not accept an unbound computer over a public tunnel.": "أعد إقران هذا الكمبيوتر عبر اتصال خاص (SSH أو شبكة محلية أو Tailscale). ولا يقبل الكمبيوتر الآخر جهاز كمبيوتر غير منضم عبر نفق عام.",
+  "This computer’s device proof was not accepted. Check this computer’s clock, or pair it again.": "لم يتم قبول إثبات جهاز هذا الكمبيوتر. تحقق من ساعة هذا الكمبيوتر، أو أعد إقرانه.",
   "SSH could not connect.": "تعذّر اتصال SSH.",
   "The machine did not answer.": "الكمبيوتر لم يجيب.",
   "The machine address could not be resolved. Check the saved connection address.": "لا يمكن حل عنوان الكمبيوتر. تحقق من عنوان الاتصال المحفوظ.",

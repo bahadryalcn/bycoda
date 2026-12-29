@@ -14814,6 +14814,7 @@
   "Control whether agents can use this profile.": "Açıkken ajanlar bu profildeki oturumlarınızı kullanabilir.",
   "Browser behavior": "Tarayıcı davranışı",
   "Re-pair this computer over a private connection (SSH, local network or Tailscale). This machine does not accept an unbound computer over a public tunnel.": "Bu bilgisayarı özel bir bağlantı (SSH, yerel ağ veya Tailscale) üzerinden yeniden eşleştirin. Diğer bilgisayar, ortak tünel üzerinden bağlantısız bir bilgisayarı kabul etmiyor.",
+  "This computer’s device proof was not accepted. Check this computer’s clock, or pair it again.": "Bu bilgisayarın aygıt kanıtı kabul edilmedi. Bu bilgisayarın saatini kontrol edin veya yeniden eşleştirin.",
   "Width: 240–3840 px. Height: 240–2160 px.": "Genişlik: 240–3840 px. Yükseklik: 240–2160 px.",
   "Stopping keeps the conversations imported so far. Import the rest later with Import history in the session list.": "Durdurursanız şimdiye kadar içe aktarılan konuşmalar korunur. Kalanları daha sonra oturum listesindeki İçe aktarma geçmişi ile aktarabilirsiniz.",
   "Copy JSON": "JSON'u kopyala",
