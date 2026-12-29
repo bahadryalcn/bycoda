@@ -388,6 +388,21 @@ describe("presentRemoteError", () => {
   it("strips the host prefix", () => {
     expect(presentRemoteError("Host rejected request: bad path")).toBe("bad path");
   });
+
+  it("leaves a refused machine link to its one connection notice", () => {
+    for (const error of [
+      "RPC_WS_BLOCKED: Native Host connection requires updated authentication, identity or protocol",
+      "RPC_WS_SCHEMA: Native Host connection could not agree on a schema",
+      "RPC_WS_TLS: Native Host connection failed TLS",
+      "RPC_WS_IDENTITY: Host identity changed",
+      "RPC_WS_DISCOVERY: Host discovery failed",
+    ])
+      expect(isPresentedConnectionOutage(presentRemoteError(error, { explicit: true }))).toBe(true);
+    for (const error of ["RPC_WS_STORE: Could not read routes", "Host rejected request: bad path"])
+      expect(isPresentedConnectionOutage(presentRemoteError(error, { explicit: true }))).toBe(
+        false,
+      );
+  });
 });
 
 describe("the Host on this computer while this app updates it", () => {

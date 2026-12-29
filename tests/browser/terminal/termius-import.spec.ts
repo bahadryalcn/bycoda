@@ -32,17 +32,17 @@ test("imports only eligible selected records and prevents a repeated pending imp
   ]);
 });
 
-test("recovers from a failed scan and reports an expired preview without losing selection", async ({
-  page,
-}) => {
+test("recovers from a failed scan and scans again after an expired preview", async ({ page }) => {
   await page.goto("/tests/browser/terminal/termius-import.html?error&expired");
   await expect(page.getByRole("alert")).toContainText("Close Termius and try again");
   await page.getByRole("button", { name: "Scan this computer" }).click();
   await page.getByRole("button", { name: "Import selected (1)", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Migration preview expired");
-  await expect(
-    page.getByRole("button", { name: "Import selected (1)", exact: true }),
-  ).toBeEnabled();
+  // The Host used up the ticket: only a new scan can import.
+  const importSelected = page.getByRole("button", { name: "Import selected (1)", exact: true });
+  await expect(importSelected).toHaveCount(0);
+  await page.getByRole("button", { name: "Scan this computer", exact: true }).click();
+  await expect(importSelected).toBeEnabled();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });

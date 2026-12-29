@@ -6,7 +6,7 @@ import { ActionHost, InlineAction } from "../../../shared/ui/ActionHost";
 import { Button } from "../../../shared/ui/Button";
 import { Sheet } from "../../../shared/ui/Sheet";
 import { Tab, TabList, Tabs } from "../../../shared/ui/Tabs";
-import { t as translate, useT } from "../../../shared/i18n";
+import { useT } from "../../../shared/i18n";
 import { confirmInApp } from "../../../shared/model/appConfirm";
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
@@ -127,6 +127,7 @@ export function useBtwConversation({
   onStop,
   onModelChange,
 }: Options) {
+  const t = useT();
   const inputClosed = useParentInputsClosed(parentSessionId);
   const [scopeSessionId, setScopeSessionId] = useState(parentSessionId);
   const [requestedOpen, setRequestedOpen] = useState(false);
@@ -454,6 +455,37 @@ export function useBtwConversation({
     }
   });
 
+  // Stable so `confirmInApp` runs at event time rather than tripping the render-time compiler guard.
+  const closeTab = useStableCallback((tab: BtwTab) => {
+    if (!parentChanged.canMutate()) return;
+    if (!tab.thread) {
+      applyTabRemoval(parentSessionId, tab.id);
+      return;
+    }
+    if (confirmingDeleteRef.current !== null) return;
+    confirmingDeleteRef.current = tab.id;
+    const ownerSessionId = parentSessionId;
+    const label = truncateGraphemes(compactQuestion(tab.question), 80);
+    const title = t("Delete side question?");
+    const message = t("“{p0}” and its replies will be permanently deleted. This can’t be undone.", {
+      p0: label,
+    });
+    void confirmInApp({
+      title,
+      message,
+      confirmLabel: t("Delete"),
+      tone: "danger",
+      fallbackText: `${title}\n\n${message}`,
+    })
+      .then((confirmed) => {
+        if (confirmed) applyTabRemoval(ownerSessionId, tab.id);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (confirmingDeleteRef.current === tab.id) confirmingDeleteRef.current = null;
+      });
+  });
+
   return {
     parentSessionId,
     open,
@@ -493,36 +525,7 @@ export function useBtwConversation({
       if (!available || !question || running || !active || !tabHarness) return false;
       return send(active, question, selectedModel, selectedModelSettings, text, original);
     },
-    closeTab(tab: BtwTab) {
-      if (!parentChanged.canMutate()) return;
-      if (!tab.thread) {
-        applyTabRemoval(parentSessionId, tab.id);
-        return;
-      }
-      if (confirmingDeleteRef.current !== null) return;
-      confirmingDeleteRef.current = tab.id;
-      const ownerSessionId = parentSessionId;
-      const label = truncateGraphemes(compactQuestion(tab.question), 80);
-      const title = translate("Delete side question?");
-      const message = translate(
-        "“{p0}” and its replies will be permanently deleted. This can’t be undone.",
-        { p0: label },
-      );
-      void confirmInApp({
-        title,
-        message,
-        confirmLabel: translate("Delete"),
-        tone: "danger",
-        fallbackText: `${title}\n\n${message}`,
-      })
-        .then((confirmed) => {
-          if (confirmed) applyTabRemoval(ownerSessionId, tab.id);
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          if (confirmingDeleteRef.current === tab.id) confirmingDeleteRef.current = null;
-        });
-    },
+    closeTab,
     /** Stop the active tab's streaming answer, keeping what arrived. */
     stop() {
       parentChanged();

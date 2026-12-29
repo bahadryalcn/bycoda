@@ -360,6 +360,43 @@ fn confirm(app: &AppHandle, prompt: &RecoveryPrompt) -> bool {
         .blocking_show()
 }
 
+fn history_path(app: &AppHandle) -> Option<PathBuf> {
+    let directory = app.path().app_data_dir().ok()?;
+    Some(directory.join("diagnostics").join("webview-relaunches.txt"))
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as u64)
+}
+
+fn with_history<T>(
+    app: &AppHandle,
+    use_history: impl FnOnce(&mut History, Option<&std::path::Path>) -> T,
+) -> T {
+    let path = history_path(app);
+    let mut guard = HISTORY.lock().unwrap_or_else(|error| error.into_inner());
+    let history = guard.get_or_insert_with(|| {
+        let stamps = path
+            .as_deref()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .map(|text| {
+                text.lines()
+                    .filter_map(|line| line.trim().parse().ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        History::with_relaunches(stamps)
+    });
+    use_history(history, path.as_deref())
+}
+
+fn persist(path: &std::path::Path, stamps: &[u64]) -> std::io::Result<()> {
+    let text: String = stamps.iter().map(|stamp| format!("{stamp}\n")).collect();
+    crate::diagnostics::write_atomic(path, text.as_bytes())
+}
+
 #[cfg(test)]
 mod prompt_tests {
     use super::*;
@@ -421,41 +458,4 @@ mod prompt_tests {
             }
         );
     }
-}
-
-fn history_path(app: &AppHandle) -> Option<PathBuf> {
-    let directory = app.path().app_data_dir().ok()?;
-    Some(directory.join("diagnostics").join("webview-relaunches.txt"))
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as u64)
-}
-
-fn with_history<T>(
-    app: &AppHandle,
-    use_history: impl FnOnce(&mut History, Option<&std::path::Path>) -> T,
-) -> T {
-    let path = history_path(app);
-    let mut guard = HISTORY.lock().unwrap_or_else(|error| error.into_inner());
-    let history = guard.get_or_insert_with(|| {
-        let stamps = path
-            .as_deref()
-            .and_then(|path| std::fs::read_to_string(path).ok())
-            .map(|text| {
-                text.lines()
-                    .filter_map(|line| line.trim().parse().ok())
-                    .collect()
-            })
-            .unwrap_or_default();
-        History::with_relaunches(stamps)
-    });
-    use_history(history, path.as_deref())
-}
-
-fn persist(path: &std::path::Path, stamps: &[u64]) -> std::io::Result<()> {
-    let text: String = stamps.iter().map(|stamp| format!("{stamp}\n")).collect();
-    crate::diagnostics::write_atomic(path, text.as_bytes())
 }

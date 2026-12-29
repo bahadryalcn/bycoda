@@ -79,6 +79,7 @@ import {
   CREW_LIST_MESSAGE_LIMIT,
   crewWorkTitle,
   type CrewRun,
+  type CrewMessage,
   type CrewDefinition,
   type CrewCapability,
   type CrewCandidate,
@@ -460,7 +461,7 @@ export class HostCrews {
       },
       messages: managedOnly
         ? []
-        : run.messages.map((m) => {
+        : run.messages.map((m): CrewMessage => {
             if (!clipMessages) {
               const { previewTruncated: _previewTruncated, ...full } = m;
               return full;
@@ -470,7 +471,7 @@ export class HostCrews {
             return {
               ...rest,
               text: clipped.text,
-              ...(clipped.truncated ? { previewTruncated: true as const } : {}),
+              ...(clipped.truncated ? { previewTruncated: true } : {}),
             };
           }),
       // Indexed per-run read: scanning the whole project once per run stalled the DB queue.

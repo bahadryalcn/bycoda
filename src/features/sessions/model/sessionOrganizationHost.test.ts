@@ -14,7 +14,10 @@ import {
 import { loadSessionFolders, placeOpenSessionInFolder, saveSessionFolders } from "./sessionFolders";
 import { loadSessionOrder, saveSessionOrder } from "./sessionOrder";
 import { applyLayoutEdits } from "../../../shared/model/sessionLayout";
-import type { LayoutRequest } from "../../../shared/model/host-contracts/session-layout";
+import type {
+  LayoutRequest,
+  SessionLayout,
+} from "../../../shared/model/host-contracts/session-layout";
 
 const fixture = vi.hoisted(() => ({
   request: vi.fn(),
@@ -483,7 +486,10 @@ it("keeps collapse local and rolls an offline rename back to the confirmed cache
 });
 
 it("still sends a queued independent order edit after an earlier rename fails", async () => {
-  let stored = { ...confirmed, order: { pinned: ["a", "b"] } };
+  let stored: SessionLayout & { revision: number } = {
+    ...confirmed,
+    order: { pinned: ["a", "b"] },
+  };
   fixture.request.mockResolvedValue(stored);
   await syncLayout(cwd, false);
 

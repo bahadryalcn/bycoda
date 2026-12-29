@@ -14,3 +14,4 @@ export {
   isWorkspaceNotRegisteredRefusal,
   presentRemoteError,
 } from "../model/remoteFailure";
+export { sanitizeConnectionError } from "../model/remoteConnection";
