@@ -137,6 +137,34 @@ describe("project groups", () => {
     expect(setProjectGroupAssignment("/work/client", null)).toEqual({});
   });
 
+  it("reads previously persisted extended-prefix group assignments under the canonical path key", () => {
+    saveProjectGroups([
+      { id: "clients", name: "Clients", collapsed: false },
+      { id: "secret", name: "Secret", collapsed: false, lockable: true },
+    ]);
+    localStorage.setItem(
+      "bycoda.projectGroupAssignments",
+      JSON.stringify({
+        "//?/g:/repo": "secret",
+        "remote://PC//?/g:/remote-repo": "clients",
+      }),
+    );
+
+    const assignments = loadProjectGroupAssignments();
+    expect(assignments).toEqual({
+      "g:/repo": "secret",
+      "remote://PC/g:/remote-repo": "clients",
+    });
+    const lock = computeLockSnapshot({
+      groups: loadProjectGroups(),
+      assignments,
+      hasPassword: true,
+      unlocked: new Set(),
+    });
+    expect(lock.lockedProjectKeys.has(pathKey("G:/repo"))).toBe(true);
+    expect(lock.lockedProjectKeys.has(pathKey("\\\\?\\G:\\repo"))).toBe(true);
+  });
+
   it("creates stable unique default names", () => {
     const groups = [
       { id: "one", name: "New group", collapsed: false },

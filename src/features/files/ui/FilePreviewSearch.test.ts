@@ -81,6 +81,20 @@ describe("findPreviewTextMatches", () => {
     ).toEqual([{ from: 0, to: 7 }]);
   });
 
+  it("checks complete adjacent Unicode code points for whole-word matches while keeping UTF-16 offsets", async () => {
+    // 𝐚 (U+1D41A) is a letter represented as a surrogate pair; 😀 (U+1F600) is not a word character.
+    const text = "𝐚foo foo𝐚 😀foo😀 foo";
+    for (const regexp of [false, true]) {
+      expect(
+        (await findPreviewTextMatches(text, "foo", { ...options, wholeWord: true, regexp }))
+          .matches,
+      ).toEqual([
+        { from: 14, to: 17 },
+        { from: 20, to: 23 },
+      ]);
+    }
+  });
+
   it("reports an invalid regular expression", async () => {
     expect(await findPreviewTextMatches("text", "[", { ...options, regexp: true })).toMatchObject({
       matches: [],
@@ -314,6 +328,48 @@ describe("FilePreviewSearch", () => {
     });
     expect(container.querySelector('[role="search"]')).toBeNull();
     expect(container.querySelector("[data-file-preview-search-open]")).toBeNull();
+  });
+
+  it("displays regex worker failures separately without truncation and links them to the input", async () => {
+    const originalWorker = globalThis.Worker;
+    vi.stubGlobal("Worker", undefined);
+    try {
+      await act(async () =>
+        root.render(
+          createElement(
+            FilePreviewSearch,
+            { active: true, contentVersion: "Alpha" },
+            createElement("div", null, "Alpha"),
+          ),
+        ),
+      );
+      act(() => {
+        expect(openFindInActiveFilePreview()).toBe(true);
+      });
+      const input = container.querySelector<HTMLInputElement>('input[aria-label="Find"]')!;
+      const regexToggle = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Use regular expression"]',
+      )!;
+      await act(async () => regexToggle.click());
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          "alpha",
+        );
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const alert = container.querySelector('[role="alert"]');
+      expect(alert?.textContent).toContain("Regex search failed");
+      expect(alert?.textContent).not.toContain("timed out");
+      expect(alert?.getAttribute("data-truncate")).toBeNull();
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(input.getAttribute("aria-describedby")).toBe(alert?.id);
+    } finally {
+      vi.stubGlobal("Worker", originalWorker);
+    }
   });
 
   it("returns find focus to a data-preview-scroll region rather than the wrapper", async () => {

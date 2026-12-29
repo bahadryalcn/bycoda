@@ -86,6 +86,8 @@ export type NativeCaptureState = Readonly<{
   /** Last exact Native row acknowledged by this owner/document lane. */
   acknowledgedDraft?: NativeEditorDraftMetadata;
   initializationDecisionRequired: boolean;
+  /** True when the latest unsaved edit exceeded draft copy limits so no recovery copy is kept. */
+  copySkipped?: boolean;
   captureId?: string;
   error?: Error;
 }>;
@@ -159,6 +161,7 @@ type Captured = {
   payload?: Payload;
   receipt?: NativeEditorDraftMetadata;
   coveredBy?: Captured;
+  skipped?: boolean;
 };
 type Ack = { capture: Captured; record: NativeEditorDraftMetadata };
 type Job = {
@@ -379,6 +382,7 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
       disposed: doc.disposed,
       currentDraft: doc.current,
       initializationDecisionRequired: doc.decision,
+      ...(doc.uncopied ? { copySkipped: true } : {}),
       ...(doc.known ? { acknowledgedDraft: doc.known } : {}),
       ...(doc.latest ? { captureId: doc.latest.input.captureId } : {}),
       ...(doc.error ? { error: doc.error } : {}),
@@ -398,6 +402,7 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
       a.currentDraft === b.currentDraft &&
       a.acknowledgedDraft === b.acknowledgedDraft &&
       a.initializationDecisionRequired === b.initializationDecisionRequired &&
+      Boolean(a.copySkipped) === Boolean(b.copySkipped) &&
       (a.captureId === undefined) === (b.captureId === undefined)
     );
   }
@@ -805,6 +810,7 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
           console.warn(
             `[editor-draft] capture skipped (${invalid.code}); recovery copy is not kept`,
           );
+          value.skipped = true;
           doc.uncopied = value;
           // The unsent older capture would otherwise be stored as if it were this document.
           const older = doc.pending;
@@ -915,7 +921,12 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
         const captured = captures.get(ticket);
         if (!captured || captured.doc !== doc)
           throw new EditorDraftPersistenceError("invalid-capture");
-        if (doc.uncopied === captured.value) doc.uncopied = undefined;
+        if (doc.uncopied === captured.value) {
+          doc.uncopied = undefined;
+          emit(doc);
+        }
+        if (captured.value.skipped)
+          return Object.freeze({ qualified: false as const, state: "superseded" as const });
         if (state.saveReports >= 64 || doc.reports.size >= 32)
           throw new EditorDraftPersistenceError("capacity");
         state.saveReports++;
@@ -931,7 +942,12 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
             await ticket.persisted.catch((error: unknown) => {
               if (
                 !captured.value.receipt &&
-                !(doc.latest && doc.latest.sequence > captured.value.sequence && doc.latest.receipt)
+                !(
+                  doc.latest &&
+                  doc.latest.sequence > captured.value.sequence &&
+                  doc.latest.receipt
+                ) &&
+                !(doc.uncopied && doc.uncopied.sequence > captured.value.sequence)
               )
                 throw error;
             });
@@ -939,7 +955,8 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
           if (!captured.value.receipt) {
             if (
               (captured.value.coveredBy && captured.value.coveredBy !== captured.value) ||
-              (doc.latest && doc.latest.sequence > captured.value.sequence && doc.latest.receipt)
+              (doc.latest && doc.latest.sequence > captured.value.sequence && doc.latest.receipt) ||
+              (doc.uncopied && doc.uncopied.sequence > captured.value.sequence)
             ) {
               if (doc.savePending === ticket) doc.savePending = undefined;
               work?.confirmRecovery();

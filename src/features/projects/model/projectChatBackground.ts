@@ -11,6 +11,7 @@ import {
   type NewThreadBackgroundEffect,
 } from "../../settings/public/appearance";
 import { t } from "../../../shared/i18n";
+import { normalizeLegacyExtendedPathKey } from "../../../shared/lib/paths";
 
 const KEY = "bycoda:project-chat-backgrounds";
 
@@ -52,11 +53,17 @@ function readShared(): Record<string, StoredProjectChatBackground> {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw === cachedRaw) return cachedParsed;
-    let parsed: Record<string, StoredProjectChatBackground> = {};
+    const parsed: Record<string, StoredProjectChatBackground> = {};
     if (raw) {
       const value = JSON.parse(raw) as unknown;
-      if (value && typeof value === "object")
-        parsed = value as Record<string, StoredProjectChatBackground>;
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        for (const [rawKey, entry] of Object.entries(
+          value as Record<string, StoredProjectChatBackground>,
+        )) {
+          const key = normalizeLegacyExtendedPathKey(rawKey);
+          if (!(key in parsed) || rawKey === key) parsed[key] = entry;
+        }
+      }
     }
     cachedRaw = raw;
     cachedParsed = parsed;

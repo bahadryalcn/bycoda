@@ -564,10 +564,7 @@ it.each(["copy", "create"])(
     expect(body().value).toBe(draft);
     expect(stored.some((note) => note.sourceSessionId === sessionId)).toBe(false);
     expect(container.textContent).toContain("Could not save note");
-    act(() => {
-      button("Details: Could not save note").click();
-    });
-    expect(document.body.textContent).toContain(
+    expect(container.textContent).toContain(
       failure === "copy" ? "Image copy failed" : "Recovery creation failed",
     );
     failRecovery = false;
@@ -730,4 +727,57 @@ it("shows the library's Document editor with tabs, tags and word count", async (
   await input(body(), "Hello ![x.png](/note-assets/x.png)");
   expect(container.querySelector("[data-note-preview] img")).toBeTruthy();
   expect(container.querySelector("[data-note-preview]")?.textContent).not.toContain("![x.png]");
+});
+
+it("forces a fresh notes.list on list Retry even when summaries are already cached", async () => {
+  await render();
+  const listCalls = () => invoke.mock.calls.filter(([command]) => command === "notes.list").length;
+  const before = listCalls();
+  const original = invoke.getMockImplementation()!;
+  let remainingFailures = 2;
+  invoke.mockImplementation((command, args) => {
+    if (command === "notes.list" && remainingFailures > 0) {
+      remainingFailures -= 1;
+      return Promise.reject(new Error(`List failure #${2 - remainingFailures}`));
+    }
+    return original(command, args);
+  });
+
+  // Trigger a change-event refresh while the summary cache is still warm.
+  await act(async () => {
+    window.dispatchEvent(new Event("bycoda:notes-changed"));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(listCalls()).toBe(before + 1);
+  expect(container.textContent).toContain("Could not load or update notes.");
+  expect(container.textContent).toContain("List failure #1");
+
+  // First retry must issue a new notes.list and retain the failure banner on rejection.
+  await click("Retry");
+  expect(listCalls()).toBe(before + 2);
+  expect(container.textContent).toContain("Could not load or update notes.");
+  expect(container.textContent).toContain("List failure #2");
+
+  // Second retry succeeds with updated summaries and refreshes the picker.
+  stored = [
+    ...stored,
+    {
+      id: "fresh-project-note",
+      slug: "fresh-project-note",
+      title: "Fresh project note",
+      body: "Updated content",
+      sourceCwd: "/work/app",
+      tags: [],
+      createdAt: 10,
+      updatedAt: 10,
+    },
+  ];
+  await click("Retry");
+  expect(listCalls()).toBe(before + 3);
+  expect(container.textContent).not.toContain("Could not load or update notes.");
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>('button[aria-label="Switch note"]')?.click();
+  });
+  expect(noteRow("Fresh project note")).not.toBeNull();
 });

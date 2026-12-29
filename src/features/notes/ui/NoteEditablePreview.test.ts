@@ -1,8 +1,14 @@
 // @vitest-environment happy-dom
 import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import { invalidateNoteImagePaths } from "../notes";
 import { NoteEditablePreview, type NoteDocumentRef } from "./NoteEditablePreview";
+
+const hostRequest = vi.hoisted(() => vi.fn());
+vi.mock("../../connections/public/localHost", () => ({
+  localHostRequest: (...args: unknown[]) => hostRequest(...args),
+}));
 
 const language = vi.hoisted(() => ({ prefix: "" }));
 vi.mock("../../../shared/i18n", () => ({
@@ -14,6 +20,11 @@ vi.mock("../../../shared/i18n", () => ({
   },
   useLocale: () => "en",
 }));
+
+afterEach(() => {
+  hostRequest.mockReset();
+  invalidateNoteImagePaths();
+});
 
 it("updates localized editor labels on a language change without changing note text", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -188,6 +199,138 @@ it("gives image insertion the offset after the caret's block, only when the sour
     expect(documentRef.current!.insertionOffset()).toBeNull();
   } finally {
     await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("resolves cached and deferred note asset images while preserving canonical Markdown and ignoring stale results", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let resolveDeferred!: (value: { mimeType: string; dataBase64: string }) => void;
+  let resolveStale!: (value: { mimeType: string; dataBase64: string }) => void;
+  hostRequest.mockImplementation((method: string, params: { asset: string }) => {
+    if (method !== "notes.images.read") throw new Error(method);
+    if (params.asset === "/note-assets/n1/deferred.png") {
+      return new Promise((resolve) => {
+        resolveDeferred = resolve;
+      });
+    }
+    if (params.asset === "/note-assets/n1/stale.png") {
+      return new Promise((resolve) => {
+        resolveStale = resolve;
+      });
+    }
+    if (params.asset === "/note-assets/n1/broken.png") {
+      return Promise.reject(new Error("missing"));
+    }
+    return Promise.resolve({ mimeType: "image/png", dataBase64: "AAAA" });
+  });
+
+  const onChange = vi.fn();
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  document.body.append(host);
+  const render = (value: string, extra: Partial<Parameters<typeof NoteEditablePreview>[0]> = {}) =>
+    act(async () =>
+      root.render(
+        createElement(NoteEditablePreview, {
+          value,
+          onChange,
+          onSave: () => {},
+          onEditingChange: () => {},
+          onFocus: () => {},
+          ...extra,
+        }),
+      ),
+    );
+
+  try {
+    // 1. Deferred note asset + ordinary external image + failed asset.
+    const md =
+      "Before\n\n![Shot](/note-assets/n1/deferred.png)\n\n![Ext](https://example.com/pic.png)\n\n![Broken](/note-assets/n1/broken.png)";
+    await render(md);
+    const editor = host.querySelector<HTMLElement>("[data-markdown-wysiwyg]")!;
+    const [noteImg, extImg, brokenImg] = [...editor.querySelectorAll("img")];
+    expect(noteImg.getAttribute("data-md-src")).toBe("/note-assets/n1/deferred.png");
+    expect(noteImg.getAttribute("src")).toBeNull();
+    expect(extImg.getAttribute("src")).toBe("https://example.com/pic.png");
+    expect(brokenImg.getAttribute("data-md-src")).toBe("/note-assets/n1/broken.png");
+
+    await act(async () => {
+      resolveDeferred({ mimeType: "image/png", dataBase64: "AQID" });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(noteImg.getAttribute("src")).toBe("data:image/png;base64,AQID");
+    expect(noteImg.getAttribute("data-md-src")).toBe("/note-assets/n1/deferred.png");
+    expect(onChange).not.toHaveBeenCalled();
+
+    // 2. Editing text keeps canonical /note-assets/ path in serialized Markdown.
+    editor.querySelector("p")!.textContent = "After";
+    await act(async () => {
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(onChange).toHaveBeenLastCalledWith(
+      "After\n\n![Shot](/note-assets/n1/deferred.png)\n\n![Ext](https://example.com/pic.png)\n\n![Broken](/note-assets/n1/broken.png)",
+    );
+
+    // 3. Cached image resolves synchronously on blocked-edit revert.
+    await render("Keep\n\n![Shot](/note-assets/n1/deferred.png)", { canMutate: () => false });
+    const revertedImg = () => editor.querySelector("img")!;
+    expect(revertedImg().getAttribute("src")).toBe("data:image/png;base64,AQID");
+    editor.querySelector("p")!.textContent = "Rejected";
+    await act(async () => {
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(editor.querySelector("p")!.textContent).toBe("Keep");
+    expect(revertedImg().getAttribute("src")).toBe("data:image/png;base64,AQID");
+
+    // 4. Switching notes or invalidating profile ignores stale deferred results.
+    await render("![Stale](/note-assets/n1/stale.png)");
+    const staleImg = editor.querySelector("img")!;
+    await render("Switched note");
+    await act(async () => {
+      resolveStale({ mimeType: "image/png", dataBase64: "ZZZZ" });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(staleImg.getAttribute("src")).toBeNull();
+    expect(editor.textContent).toBe("Switched note");
+
+    // 4b. Stale profile cache invalidation discards an older pending image read.
+    hostRequest.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStale = resolve;
+        }),
+    );
+    await render("![Profile](/note-assets/n1/profile.png)");
+    const profileImg = editor.querySelector("img")!;
+    invalidateNoteImagePaths();
+    await act(async () => {
+      resolveStale({ mimeType: "image/png", dataBase64: "PPPP" });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(profileImg.getAttribute("src")).toBeNull();
+
+    // 5. Unmount ignores pending image reads without mutating the detached node.
+    hostRequest.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStale = resolve;
+        }),
+    );
+    await render("![Unmount](/note-assets/n1/unmount.png)");
+    const unmountedImg = editor.querySelector("img")!;
+    await act(async () => root.unmount());
+    await act(async () => {
+      resolveStale({ mimeType: "image/png", dataBase64: "YYYY" });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(unmountedImg.getAttribute("src")).toBeNull();
+  } finally {
     host.remove();
     vi.unstubAllGlobals();
   }

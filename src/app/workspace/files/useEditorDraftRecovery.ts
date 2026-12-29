@@ -6,6 +6,7 @@ import {
   listEditorDraftRecovery,
   prepareEditorDraftRestore,
   releaseEditorDraftRestore,
+  removeEditorDraftRecovery,
   type EditorDraftRecoveryMetadata,
   type EditorDraftRecoverySource,
   type PreparedEditorDraftRestore,
@@ -34,50 +35,74 @@ export function useEditorDraftRecovery(dependencies: Dependencies) {
   });
   const mounted = useRef(false);
   const refreshing = useRef(false);
+  const refreshingHidden = useRef(false);
   const hiding = useRef<string | null>(null);
   const intentions = useRef(
     new Map<string, { documentId: string; opened?: boolean; pending?: Promise<void> }>(),
   );
   const [records, setRecords] = useState<readonly EditorDraftRecoveryMetadata[]>([]);
+  const [hiddenRecords, setHiddenRecords] = useState<readonly EditorDraftRecoveryMetadata[]>([]);
   const [loading, setLoading] = useState(false);
+  const [hiddenLoading, setHiddenLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [hiddenError, setHiddenError] = useState<string | null>(null);
   const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(new Set());
   const [errors, setErrors] = useState<ReadonlySet<string>>(new Set());
   const available = isTauri() && dependencies.enabled !== false;
+  const loadInventory = useCallback(async (hidden: boolean) => {
+    const rows: EditorDraftRecoveryMetadata[] = [];
+    const seen = new Set<string>();
+    let after: { ownerId: string; documentId: string } | null = null;
+    for (let page = 0; page < 16; page++) {
+      const result = await listEditorDraftRecovery(
+        hidden ? { after, limit: 100, hidden: true } : { after, limit: 100 },
+      );
+      if (!mounted.current || latest.current.enabled === false) return null;
+      for (const record of result.records) {
+        const key = JSON.stringify([record.ownerId, record.documentId]);
+        if (seen.has(key) || rows.length >= 1024) throw new Error("Recovery inventory changed");
+        seen.add(key);
+        rows.push(record);
+      }
+      if (!result.next) return rows;
+      after = result.next;
+    }
+    throw new Error("Recovery inventory bound exceeded");
+  }, []);
   const refresh = useCallback(async () => {
     if (!available || refreshing.current || hiding.current || !mounted.current) return;
     refreshing.current = true;
     setLoading(true);
     try {
-      const rows: EditorDraftRecoveryMetadata[] = [];
-      const seen = new Set<string>();
-      let after: { ownerId: string; documentId: string } | null = null;
-      for (let page = 0; page < 16; page++) {
-        const result = await listEditorDraftRecovery({ after, limit: 100 });
-        if (!mounted.current || latest.current.enabled === false) return;
-        for (const record of result.records) {
-          const key = JSON.stringify([record.ownerId, record.documentId]);
-          if (seen.has(key) || rows.length >= 1024) throw new Error("Recovery inventory changed");
-          seen.add(key);
-          rows.push(record);
-        }
-        if (!result.next) {
-          if (mounted.current) {
-            setRecords(rows);
-            setError(null);
-          }
-          return;
-        }
-        after = result.next;
+      const rows = await loadInventory(false);
+      if (rows && mounted.current) {
+        setRecords(rows);
+        setError(null);
       }
-      throw new Error("Recovery inventory bound exceeded");
     } catch (failure) {
       if (mounted.current) setError(errorText(failure));
     } finally {
       refreshing.current = false;
       if (mounted.current) setLoading(false);
     }
-  }, [available]);
+  }, [available, loadInventory]);
+  const refreshHidden = useCallback(async () => {
+    if (!available || refreshingHidden.current || hiding.current || !mounted.current) return;
+    refreshingHidden.current = true;
+    setHiddenLoading(true);
+    try {
+      const rows = await loadInventory(true);
+      if (rows && mounted.current) {
+        setHiddenRecords(rows);
+        setHiddenError(null);
+      }
+    } catch (failure) {
+      if (mounted.current) setHiddenError(errorText(failure));
+    } finally {
+      refreshingHidden.current = false;
+      if (mounted.current) setHiddenLoading(false);
+    }
+  }, [available, loadInventory]);
   useEffect(() => {
     mounted.current = true;
     void Promise.resolve().then(refresh);
@@ -209,5 +234,66 @@ export function useEditorDraftRecovery(dependencies: Dependencies) {
     },
     [available],
   );
-  return { available, records, loading, error, refresh, restore, hide, pendingKeys, errors };
+  const remove = useCallback(
+    async (record: EditorDraftRecoveryMetadata) => {
+      const source = sourceOf(record);
+      const key = editorDraftRecoveryKey(source);
+      if (
+        !available ||
+        !mounted.current ||
+        latest.current.enabled === false ||
+        !latest.current.allowPath(record.path) ||
+        refreshing.current ||
+        refreshingHidden.current ||
+        hiding.current ||
+        intentions.current.get(key)?.pending
+      )
+        throw new Error("Recovery copy unavailable");
+      hiding.current = key;
+      setPendingKeys((previous) => new Set(previous).add(key));
+      try {
+        await removeEditorDraftRecovery(source);
+        const forgotten = intentions.current.get(key);
+        intentions.current.delete(key);
+        if (forgotten) releaseEditorDraftRestore(forgotten.documentId);
+        if (mounted.current) {
+          setHiddenRecords((previous) =>
+            previous.filter((row) => editorDraftRecoveryKey(row) !== key),
+          );
+          setRecords((previous) => previous.filter((row) => editorDraftRecoveryKey(row) !== key));
+          setErrors((previous) => {
+            const next = new Set(previous);
+            next.delete(key);
+            return next;
+          });
+        }
+      } finally {
+        hiding.current = null;
+        if (mounted.current)
+          setPendingKeys((previous) => {
+            const next = new Set(previous);
+            next.delete(key);
+            return next;
+          });
+      }
+    },
+    [available],
+  );
+  const visibleHiddenRecords = hiddenRecords.filter((row) => dependencies.allowPath(row.path));
+  return {
+    available,
+    records,
+    hiddenRecords: visibleHiddenRecords,
+    loading,
+    hiddenLoading,
+    error,
+    hiddenError,
+    refresh,
+    refreshHidden,
+    restore,
+    hide,
+    remove,
+    pendingKeys,
+    errors,
+  };
 }

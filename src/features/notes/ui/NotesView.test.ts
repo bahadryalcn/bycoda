@@ -1203,13 +1203,30 @@ it("preserves and explains over-limit title drafts without sending truncating wr
 it("keeps a conflicting draft on its original version and offers creation as a new note", async () => {
   vi.useFakeTimers();
   const original = invoke.getMockImplementation()!;
-  invoke.mockImplementation((command, args) => {
+  let recoveredCopy: Note | null = null;
+  invoke.mockImplementation(async (command, args) => {
+    if (command === "notes.list")
+      return recoveredCopy ? [recoveredCopy, { ...stored }] : [{ ...stored }];
+    if (command === "notes.get") {
+      if (recoveredCopy && args.id === recoveredCopy.id) return { ...recoveredCopy };
+      return { ...stored };
+    }
     if (
       command === "notes.upsert" &&
       args.expectedUpdatedAt !== 0 &&
       args.expectedUpdatedAt !== stored.updatedAt
     )
       return Promise.reject(new Error("This note changed elsewhere. Your draft is preserved."));
+    if (command === "notes.upsert" && args.expectedUpdatedAt === 0) {
+      recoveredCopy = {
+        ...stored,
+        ...args.note,
+        slug: "my-preserved-title",
+        updatedAt: 200,
+        contentUpdatedAt: 200,
+      };
+      return { ...recoveredCopy };
+    }
     return original(command, args);
   });
   await render();
@@ -1225,9 +1242,72 @@ it("keeps a conflicting draft on its original version and offers creation as a n
   );
   expect(container.textContent).toContain("Could not save note");
   await act(async () => button("Save as new note").click());
+  await act(async () => Promise.resolve());
+  expect(recoveredCopy).not.toBeNull();
   expect(
     invoke.mock.calls.filter(([command]) => command === "notes.upsert").at(-1)?.[1],
   ).toMatchObject({ note: { title: "My preserved title" }, expectedUpdatedAt: 0 });
+  // Selects the created copy so the user stays on their recovered text while keeping the original.
+  expect(container.querySelector<HTMLInputElement>('[aria-label="Note title"]')?.value).toBe(
+    "My preserved title",
+  );
+  expect(container.textContent).toContain("Plan");
+  expect(container.textContent).not.toContain("Could not save note");
+});
+
+it("keeps newer edits in place during a delayed recovery copy and offers Open for the new note", async () => {
+  vi.useFakeTimers();
+  const original = invoke.getMockImplementation()!;
+  let recoveredCopy: Note | null = null;
+  let releaseCopy!: () => void;
+  const copyGate = new Promise<void>((resolve) => {
+    releaseCopy = resolve;
+  });
+  invoke.mockImplementation(async (command, args) => {
+    if (command === "notes.list")
+      return recoveredCopy ? [recoveredCopy, { ...stored }] : [{ ...stored }];
+    if (command === "notes.get") {
+      if (recoveredCopy && args.id === recoveredCopy.id) return { ...recoveredCopy };
+      return { ...stored };
+    }
+    if (command === "notes.upsert" && args.expectedUpdatedAt !== 0)
+      return Promise.reject(new Error("This note changed elsewhere. Your draft is preserved."));
+    if (command === "notes.upsert" && args.expectedUpdatedAt === 0) {
+      await copyGate;
+      recoveredCopy = {
+        ...stored,
+        ...args.note,
+        slug: "first-copy",
+        updatedAt: 200,
+        contentUpdatedAt: 200,
+      };
+      return { ...recoveredCopy };
+    }
+    return original(command, args);
+  });
+  await render();
+  await editTitle("First copy");
+  await act(async () => vi.advanceTimersByTime(450));
+  expect(container.textContent).toContain("Could not save note");
+
+  act(() => button("Save as new note").click());
+  await editTitle("Newer unsaved edit");
+  await act(async () => {
+    releaseCopy();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+
+  // Newer edits stay on screen; a confirmation banner offers Open for the created copy.
+  expect(container.querySelector<HTMLInputElement>('[aria-label="Note title"]')?.value).toBe(
+    "Newer unsaved edit",
+  );
+  expect(container.textContent).toContain("Saved as new note");
+  expect(container.textContent).toContain("First copy");
+  await act(async () => button("Open").click());
+  expect(container.querySelector<HTMLInputElement>('[aria-label="Note title"]')?.value).toBe(
+    "First copy",
+  );
 });
 
 it("keeps a focused empty title draft until blur", async () => {
@@ -1412,6 +1492,36 @@ const noticeClose = () =>
   [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Dismiss notice"]')].find(
     (item) => !item.closest("[inert]"),
   );
+
+it("disables global Retry save while a draft has unadmitted input or an over-limit title", async () => {
+  drafts.set("blocked-unadmitted", {
+    base: { ...stored, id: "blocked-unadmitted", title: "Blocked note" },
+    edits: { current: { title: "Blocked note" } },
+    project: { current: null },
+    skipSave: { current: false },
+    error: "This input was not admitted.",
+    unadmittedInputs: ["title"],
+  });
+  drafts.set("blocked-title", {
+    base: { ...stored, id: "blocked-title", title: "Long title note" },
+    edits: { current: { title: "a".repeat(201) } },
+    project: { current: null },
+    skipSave: { current: false },
+    error: "Titles can be at most 200 characters.",
+  });
+  await act(async () => root.render(createElement(NoteDraftRecoveryNotice)));
+  const retries = [...document.querySelectorAll<HTMLButtonElement>("button")].filter(
+    (item) => item.textContent?.trim() === "Retry save",
+  );
+  expect(retries).toHaveLength(2);
+  for (const retry of retries) {
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => retry.click());
+  }
+  expect(invoke.mock.calls.some(([command]) => command === "notes.upsert")).toBe(false);
+  expect(drafts.get("blocked-unadmitted")?.error).toBe("This input was not admitted.");
+  expect(drafts.get("blocked-title")?.error).toBe("Titles can be at most 200 characters.");
+});
 
 it("closes only the failed save notice: the never stored draft stays and Notes still opens it", async () => {
   const base = { ...stored, id: "never-stored", title: "Untitled", body: "" };

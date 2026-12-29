@@ -108,4 +108,48 @@ describe("file recovery pane summaries", () => {
     await type(container.querySelector("input")!, "");
     expect(container.querySelectorAll("li")).toHaveLength(9);
   });
+
+  it("manages hidden copies behind an explicit toggle and confirms permanent deletion", async () => {
+    const hiddenCopy = row("abandoned.ts", true, 5);
+    const refreshHidden = vi.fn(async () => {});
+    const remove = vi.fn(async () => {});
+    const fullRecovery = {
+      ...recovery,
+      hiddenRecords: [hiddenCopy],
+      hiddenLoading: false,
+      hiddenError: null,
+      refreshHidden,
+      remove,
+    } as unknown as ReturnType<typeof useEditorDraftRecovery>;
+
+    await act(async () =>
+      root.render(
+        createElement(EditorDraftRecoverySection, {
+          recovery: fullRecovery,
+          records: [row("visible.ts", true, 2)],
+        }),
+      ),
+    );
+    expect(container.textContent).toContain("visible.ts");
+    expect(container.textContent).not.toContain("abandoned.ts");
+
+    const toggle = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent?.trim() === "Hidden copies",
+    )!;
+    await act(async () => toggle.click());
+    expect(refreshHidden).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain("abandoned.ts");
+    expect(container.textContent).not.toContain("visible.ts");
+
+    const deleteButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Delete permanently"]',
+    )!;
+    await act(async () => deleteButton.click());
+    expect(document.body.textContent).toContain("Delete hidden recovery copy?");
+    const confirmDelete = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent?.trim() === "Delete permanently",
+    )!;
+    await act(async () => confirmDelete.click());
+    expect(remove).toHaveBeenCalledWith(hiddenCopy);
+  });
 });

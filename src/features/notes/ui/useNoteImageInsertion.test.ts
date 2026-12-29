@@ -7,6 +7,8 @@ import { useNoteImageInsertion } from "./useNoteImageInsertion";
 
 const pickImageFiles = vi.hoisted(() => vi.fn());
 const saveNoteImagesFromPaths = vi.hoisted(() => vi.fn());
+const noteImageApplicationErrors = vi.hoisted(() => vi.fn(() => []));
+const noteImageFailures = vi.hoisted(() => vi.fn(() => []));
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
 }));
@@ -18,6 +20,8 @@ vi.mock("../../../platform/tauri/fs", async (original) => ({
 vi.mock("../noteImages", async (original) => ({
   ...(await original<typeof import("../noteImages")>()),
   saveNoteImagesFromPaths,
+  noteImageApplicationErrors,
+  noteImageFailures,
 }));
 
 type Api = ReturnType<typeof useNoteImageInsertion>;
@@ -47,7 +51,13 @@ function fakeView(from: number, to: number, length: number) {
   };
 }
 
-function setup(overrides: { closed?: boolean; operationNull?: boolean } = {}) {
+function setup(
+  overrides: {
+    closed?: boolean;
+    operationNull?: boolean;
+    onPartialFailure?: (message: string) => void;
+  } = {},
+) {
   const work = Object.assign(vi.fn(), { apply: vi.fn((callback: () => void) => callback()) });
   const inputOwner = {
     operation: vi.fn(() => (overrides.operationNull ? null : work)),
@@ -70,6 +80,7 @@ function setup(overrides: { closed?: boolean; operationNull?: boolean } = {}) {
     ...refs,
     onInserted,
     onError,
+    onPartialFailure: overrides.onPartialFailure,
   } as unknown as Params;
   function Host() {
     api = useNoteImageInsertion(params);
@@ -83,6 +94,8 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   pickImageFiles.mockReset();
   saveNoteImagesFromPaths.mockReset();
+  noteImageApplicationErrors.mockReset().mockReturnValue([]);
+  noteImageFailures.mockReset().mockReturnValue([]);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -216,6 +229,51 @@ it("reports a rejected image read and clears the busy state", async () => {
     await api.insertImage();
   });
   expect(pickImageFiles).toHaveBeenCalledTimes(2);
+});
+
+it("inserts valid images once, keeps saved-but-unapplied recovery records, and reports partial failures separately", async () => {
+  pickImageFiles.mockResolvedValue([
+    "C:/pics/shot.png",
+    "C:/pics/denied.png",
+    "C:/pics/broken.png",
+  ]);
+  const partialAssets = [IMAGE];
+  saveNoteImagesFromPaths.mockResolvedValue(partialAssets);
+  const appErr = {
+    asset: { name: "broken.png", markdownPath: "/note-assets/broken.png" },
+    message: "Image saved; display preparation failed: Read refused",
+  };
+  noteImageApplicationErrors.mockImplementation((outcome) =>
+    outcome === partialAssets ? [appErr] : [],
+  );
+  noteImageFailures.mockImplementation((outcome) =>
+    outcome === partialAssets
+      ? [
+          { name: "denied.png", reason: "Permission denied" },
+          { name: "broken.png", reason: appErr.message },
+        ]
+      : [],
+  );
+  const onPartialFailure = vi.fn();
+  const { onInserted, onError, draftState } = setup({ onPartialFailure });
+
+  await act(async () => {
+    await api.insertImage();
+  });
+
+  expect(saveNoteImagesFromPaths).toHaveBeenCalledTimes(1);
+  expect(onInserted).toHaveBeenCalledTimes(1);
+  expect(onInserted.mock.calls[0]![0]).toContain("![shot.png](/note-assets/shot.png)");
+  expect(onError).not.toHaveBeenCalled();
+  expect(onPartialFailure).toHaveBeenCalledExactlyOnceWith(
+    "Added 1 image, but could not add 2: denied.png: Permission denied; broken.png: Image saved; display preparation failed: Read refused",
+  );
+  expect(draftState.imageApplicationErrors).toEqual([
+    {
+      asset: { name: "broken.png", markdownPath: "/note-assets/broken.png" },
+      message: "Image saved; display preparation failed: Read refused",
+    },
+  ]);
 });
 
 it("reports an unavailable input owner unless it is closed", async () => {

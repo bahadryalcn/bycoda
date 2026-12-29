@@ -9,12 +9,14 @@ const bridge = vi.hoisted(() => ({
   list: vi.fn(),
   prepare: vi.fn(),
   hide: vi.fn(),
+  remove: vi.fn(),
   release: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true }));
 vi.mock("../../../features/files/data/editorDraftRecovery", () => ({
   listEditorDraftRecovery: bridge.list,
   hideEditorDraftRecovery: bridge.hide,
+  removeEditorDraftRecovery: bridge.remove,
   prepareEditorDraftRestore: bridge.prepare,
   releaseEditorDraftRestore: bridge.release,
 }));
@@ -68,6 +70,7 @@ beforeEach(() => {
   openTargets = new Set();
   bridge.list.mockReset().mockResolvedValue(page());
   bridge.hide.mockReset().mockResolvedValue(undefined);
+  bridge.remove.mockReset().mockResolvedValue(undefined);
   bridge.prepare
     .mockReset()
     .mockImplementation(async (_source, { documentId }) => prepared(documentId));
@@ -217,4 +220,43 @@ it("rechecks current concealment after preparation before opening and preserves 
   });
   expect(onOpen).not.toHaveBeenCalled();
   expect(result.records).toEqual([row()]);
+});
+
+it("loads hidden copies on demand, respects project concealment and removes only after exact Native acknowledgement", async () => {
+  await mount();
+  expect(bridge.list).toHaveBeenCalledTimes(1);
+  expect(result.hiddenRecords).toEqual([]);
+
+  const hiddenRow = row("hidden-source");
+  bridge.list.mockResolvedValueOnce(page([hiddenRow]));
+  await act(async () => result.refreshHidden());
+  expect(bridge.list).toHaveBeenLastCalledWith({ after: null, limit: 100, hidden: true });
+  expect(result.hiddenRecords).toEqual([hiddenRow]);
+  expect(result.records).toEqual([row()]);
+
+  // Concealed paths stay hidden from hiddenRecords and cannot be removed.
+  allowed = false;
+  await act(async () => root.render(createElement(StrictMode, null, createElement(Harness))));
+  expect(result.hiddenRecords).toEqual([]);
+  await expect(result.remove(hiddenRow)).rejects.toThrow("Recovery copy unavailable");
+  expect(bridge.remove).not.toHaveBeenCalled();
+
+  allowed = true;
+  await act(async () => root.render(createElement(StrictMode, null, createElement(Harness))));
+  expect(result.hiddenRecords).toEqual([hiddenRow]);
+
+  // A revision conflict leaves the hidden copy in place.
+  bridge.remove.mockRejectedValueOnce(new Error("NATIVE_EDITOR_DRAFT_REVISION_CONFLICT"));
+  await act(async () => {
+    await expect(result.remove(hiddenRow)).rejects.toThrow("NATIVE_EDITOR_DRAFT_REVISION_CONFLICT");
+  });
+  expect(result.hiddenRecords).toEqual([hiddenRow]);
+
+  // Confirmed removal calls removeEditorDraftRecovery with exact revision+digest and drops only that copy.
+  await act(async () => result.remove(hiddenRow));
+  const { ownerId, documentId, revision, payloadDigest } = hiddenRow;
+  expect(bridge.remove).toHaveBeenLastCalledWith({ ownerId, documentId, revision, payloadDigest });
+  expect(result.hiddenRecords).toEqual([]);
+  expect(result.records).toEqual([row()]);
+  expect(result.pendingKeys.size).toBe(0);
 });

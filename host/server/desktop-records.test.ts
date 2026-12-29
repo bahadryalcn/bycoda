@@ -611,6 +611,91 @@ describe("editor drafts", () => {
     await store.db.prepare("UPDATE editor_drafts SET payload_json='{'").run();
     expect(await unsaved()).toEqual([true]);
   });
+
+  it("lists hidden drafts separately, enforces count and byte caps, refuses stale clear and reclaims capacity on confirmed clear", async () => {
+    const store = memoryStore();
+    const drafts = new EditorDrafts(store);
+    const visible = await drafts.put({ ...payload(1, "visible draft"), expectedRevision: null });
+
+    // Fill the remaining 1023 record slots with hidden drafts to reach EDITOR_DRAFT_MAX_RECORDS (1024).
+    const hiddenDigest = "a".repeat(64);
+    await store.transaction(async () => {
+      const insert = store.db.prepare(
+        "INSERT INTO editor_drafts(document_id,path,payload_json,revision,payload_digest,bytes,hidden,updated_at) VALUES(?,?,?,?,?,?,1,?)",
+      );
+      for (let i = 0; i < 1023; i++) {
+        const docId = `hidden-count-${i}`;
+        const raw = JSON.stringify({ ...payload(1, `hidden ${i}`), documentId: docId });
+        await insert.run(docId, `/work/${docId}.ts`, raw, 1, hiddenDigest, 128, 1000 + i);
+      }
+    });
+
+    // Ordinary inventory keeps only visible rows; hidden inventory lists hidden rows separately.
+    expect((await drafts.inventory()).drafts.map((entry) => entry.documentId)).toEqual(["doc-1"]);
+    const hiddenList = (await drafts.inventory({ hidden: true })).drafts;
+    expect(hiddenList).toHaveLength(1023);
+    expect(hiddenList.some((entry) => entry.documentId === "doc-1")).toBe(false);
+
+    // Count cap blocks a new document without silently evicting hidden drafts.
+    await expect(
+      drafts.put({ ...payload(1, "overflow"), documentId: "doc-new", expectedRevision: null }),
+    ).rejects.toThrow("too many editor drafts");
+    expect((await drafts.inventory({ hidden: true })).drafts).toHaveLength(1023);
+
+    // Stale revision or digest is refused and leaves the hidden draft untouched.
+    const victim = hiddenList[0]!;
+    expect(
+      await drafts.clear(victim.documentId, victim.revision + 1, victim.payloadDigest),
+    ).toEqual({ cleared: false });
+    expect(await drafts.clear(victim.documentId, victim.revision, "0".repeat(64))).toEqual({
+      cleared: false,
+    });
+    expect(await drafts.read(victim.documentId)).not.toBeNull();
+
+    // Confirmed exact clear reclaims a slot so a new draft succeeds while the visible row stays intact.
+    expect(await drafts.clear(victim.documentId, victim.revision, victim.payloadDigest)).toEqual({
+      cleared: true,
+    });
+    await drafts.put({
+      ...payload(1, "after-reclaim"),
+      documentId: "doc-new",
+      expectedRevision: null,
+    });
+    expect((await drafts.read("doc-new"))?.text).toBe("after-reclaim");
+    expect((await drafts.read("doc-1"))?.text).toBe("visible draft");
+    expect(
+      (await drafts.inventory()).drafts.map((entry) => ({
+        id: entry.documentId,
+        digest: entry.payloadDigest,
+      })),
+    ).toContainEqual({ id: "doc-1", digest: visible.payloadDigest });
+
+    // Byte cap (64 MiB) held by a hidden draft blocks a new put until explicitly cleared.
+    const byteStore = memoryStore();
+    const byteDrafts = new EditorDrafts(byteStore);
+    await byteDrafts.put({ ...payload(1, "keep visible"), expectedRevision: null });
+    const bigRaw = JSON.stringify({ ...payload(1, "big hidden"), documentId: "hidden-bytes" });
+    await byteStore.db
+      .prepare(
+        "INSERT INTO editor_drafts(document_id,path,payload_json,revision,payload_digest,bytes,hidden,updated_at) VALUES(?,?,?,?,?,?,1,?)",
+      )
+      .run("hidden-bytes", "/work/big.ts", bigRaw, 2, "b".repeat(64), 64 * 1024 * 1024, 2000);
+    await expect(
+      byteDrafts.put({
+        ...payload(1, "needs space"),
+        documentId: "doc-byte-new",
+        expectedRevision: null,
+      }),
+    ).rejects.toThrow("editor drafts are too large");
+    expect(await byteDrafts.clear("hidden-bytes", 2, "b".repeat(64))).toEqual({ cleared: true });
+    await byteDrafts.put({
+      ...payload(1, "fits now"),
+      documentId: "doc-byte-new",
+      expectedRevision: null,
+    });
+    expect((await byteDrafts.read("doc-byte-new"))?.text).toBe("fits now");
+    expect((await byteDrafts.read("doc-1"))?.text).toBe("keep visible");
+  });
 });
 
 describe("reminders and their delivery timer", () => {

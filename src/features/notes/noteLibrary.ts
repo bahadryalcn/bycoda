@@ -2,6 +2,7 @@ import { projectDisplayNameFrom } from "../projects/public/projectNames";
 import { looksLikeProject } from "../projects/public/recents";
 import { loadTabGroupLabels } from "../workspace/public/tabGroups";
 import { parentPath, pathKey, projectName } from "../../shared/lib/paths";
+import { foldSearchText } from "../../shared/lib/searchFold";
 import { noteSourceProject, type NoteMetadata } from "./notes";
 
 export type NoteGrouping = "project" | "tag" | "none";
@@ -25,9 +26,10 @@ export function noteLibraryMatchLocation(
   query: string,
   bodyMatches?: ReadonlySet<string>,
 ): "title" | "preview" | "content" | "metadata" | null {
-  const needle = query.trim().toLocaleLowerCase();
+  const needle = foldSearchText(query.trim());
   if (!needle) return null;
-  const matches = (text: string | undefined) => text?.toLocaleLowerCase().includes(needle);
+  const matches = (text: string | undefined) =>
+    text ? foldSearchText(text).includes(needle) : false;
   if (matches(note.title)) return "title";
   if (matches(note.preview)) return "preview";
   if (matches(note.body)) return "content";
@@ -96,7 +98,7 @@ export function filterNoteLibrary<NoteItem extends NoteMetadata>(
     bodyMatches?: ReadonlySet<string>;
   },
 ) {
-  const needle = query.trim().toLocaleLowerCase();
+  const needle = foldSearchText(query.trim());
   return notes
     .filter((note) => {
       if (project !== null && noteProjectKey(note) !== project) return false;
@@ -111,7 +113,7 @@ export function filterNoteLibrary<NoteItem extends NoteMetadata>(
           note.slug,
           note.sourceCwd ?? "",
           ...note.tags.map((value) => `#${value}`),
-        ].some((value) => value.toLocaleLowerCase().includes(needle))
+        ].some((value) => foldSearchText(value).includes(needle))
       );
     })
     .sort((a, b) => {

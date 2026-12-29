@@ -13,7 +13,7 @@ import { LiveText } from "../../../shared/ui/LiveText";
 import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
 import { Alert } from "../../../shared/ui/Alert";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
-import { InlineError } from "../../../shared/ui/InlineError";
+import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { reportFailure } from "../../../shared/ui/reportFailure";
 import { hasActiveOverlay } from "../../../shared/ui/overlay";
 import { isImeComposition } from "../../../shared/lib/keyboard";
@@ -1615,6 +1615,16 @@ export function FileEditor({
             t("Draft recovery copy could not be confirmed. Keep this editor open.")}
         </InlineError>
       ) : null}
+      {dirty &&
+      draftPersistence?.copySkipped &&
+      !draftActionNotice &&
+      !(draftPersistence.error && draftPersistence.phase !== "unsupported") ? (
+        <InlineMessage tone="info" inset="row" className="shrink-0">
+          {t(
+            "No automatic recovery copy is kept for these edits. Save the file to keep your changes.",
+          )}
+        </InlineMessage>
+      ) : null}
       {(diskConflict || (diskError && dirty)) && (
         <Alert
           tone="warning"
@@ -1875,7 +1885,8 @@ function sameDraftView(a: NativeCaptureState, b: NativeCaptureState): boolean {
     a.ownerEpoch === b.ownerEpoch &&
     a.currentDraft === b.currentDraft &&
     a.acknowledgedDraft === b.acknowledgedDraft &&
-    a.initializationDecisionRequired === b.initializationDecisionRequired
+    a.initializationDecisionRequired === b.initializationDecisionRequired &&
+    Boolean(a.copySkipped) === Boolean(b.copySkipped)
   );
 }
 

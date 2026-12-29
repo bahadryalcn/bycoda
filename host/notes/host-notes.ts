@@ -4,6 +4,7 @@ import { HostDomainRefusalError } from "../domains/context";
 import { invalidNote, noteIdentifier } from "./note-id";
 import { initializeNotesStore } from "./notes-schema";
 import { PROJECTLESS_SCOPE } from "../sessions/projectless-scope";
+import { foldSearchText } from "../../src/shared/lib/searchFold";
 
 export type HostNote = {
   id: string;
@@ -219,10 +220,11 @@ export class HostNotes {
   async search(raw: unknown): Promise<string[]> {
     const query = typeof raw === "string" ? raw.trim() : "";
     if (!query || query.length > 500) return [];
+    const folded = foldSearchText(query);
     await this.ready;
-    if (Array.from(query).length >= 3) {
+    if (Array.from(folded).length >= 3) {
       // The whole user value is one quoted literal: it cannot become MATCH operators.
-      const phrase = `"${query.replaceAll('"', '""')}"`;
+      const phrase = `"${folded.replaceAll('"', '""')}"`;
       const rows = await this.store.db
         .prepare(
           "SELECT notes.id AS id FROM notes_search_index JOIN notes ON notes.rowid=notes_search_index.rowid WHERE notes_search_index MATCH ? ORDER BY notes.content_updated_at DESC, notes.id ASC LIMIT 500",
@@ -231,7 +233,6 @@ export class HostNotes {
       return rows.map((row) => String(row.id));
     }
     // An index needs at least one trigram; one or two characters scan the rows.
-    const needle = query.toLowerCase();
     const rows = await this.store.db
       .prepare(
         "SELECT id,title,body,slug,coalesce(source_cwd,'') AS source_cwd,tags_json FROM notes ORDER BY content_updated_at DESC, id ASC",
@@ -240,7 +241,7 @@ export class HostNotes {
     return rows
       .filter((row) =>
         [row.title, row.body, row.slug, row.source_cwd, row.tags_json].some((value) =>
-          String(value).toLowerCase().includes(needle),
+          foldSearchText(String(value)).includes(folded),
         ),
       )
       .slice(0, 500)
