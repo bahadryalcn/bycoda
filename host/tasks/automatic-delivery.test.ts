@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { HostTask } from "../../src/features/tasks/model/hostTasks";
 import type { TaskContext } from "./context";
-import { finishDeliveryReceipt, recoverMerge } from "./delivery";
+import { finishDeliveryReceipt, recoverMerge, retarget } from "./delivery";
 import { cancel } from "./task-actions";
 import { write as writeTask } from "./storage";
 
@@ -10,6 +10,7 @@ function canonicalContext(
 ) {
   let stored: HostTask | undefined;
   const context = {
+    ready: Promise.resolve(),
     invalidatedAssistantGenerations: new Map(),
     automaticDeliveryControllers: new Map(),
     delivering: new Set(),
@@ -236,5 +237,62 @@ describe("automatic task delivery fallback", () => {
     await expect(execute(undefined as never)).rejects.toThrow(
       "Task changed after automatic delivery review",
     );
+  });
+
+  it("clears a retained delivery request on pause before a tick", async () => {
+    const automaticDelivery = vi.fn();
+    const context = canonicalContext(automaticDelivery);
+    const seeded = await context.write({
+      ...passingAutomaticReview(),
+      branch: "mc/pending",
+      baseBranch: "main",
+      autoMerge: false,
+      deliveryRequested: true,
+    });
+    expect(seeded.deliveryRequested).toBe(true);
+    const paused = await retarget(context, seeded.id, undefined, false);
+    expect(paused.autoMerge).toBe(false);
+    expect(paused.deliveryRequested).toBeUndefined();
+    await recoverMerge(context, paused, 2);
+    expect(automaticDelivery).not.toHaveBeenCalled();
+    expect(context.managed!.delivery.merge).not.toHaveBeenCalled();
+  });
+
+  it("skips automatic handoff when paused while delivery review is pending", async () => {
+    const automaticDelivery = vi.fn();
+    const context = canonicalContext(automaticDelivery);
+    let resolveReview!: (plan: unknown) => void;
+    context.managed!.delivery.review = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveReview = resolve;
+        }),
+    ) as typeof context.managed.delivery.review;
+    const seeded = await context.write({
+      ...passingAutomaticReview(),
+      branch: "mc/pending",
+      baseBranch: "main",
+      autoMerge: false,
+      deliveryRequested: true,
+    });
+    const recovering = recoverMerge(context, seeded, 2);
+    await Promise.resolve();
+    const paused = await retarget(context, seeded.id, undefined, false);
+    expect(paused.deliveryRequested).toBeUndefined();
+    resolveReview({
+      action: "merge",
+      workspaceId: "workspace",
+      expectedRevision: 2,
+      token: "plan",
+      blockers: [],
+    });
+    await recovering;
+    expect(automaticDelivery).not.toHaveBeenCalled();
+    expect(context.managed!.delivery.merge).not.toHaveBeenCalled();
+    const latest = (await context.get(seeded.id))!;
+    expect(latest.autoMerge).toBe(false);
+    expect(latest.deliveryRequested).toBeUndefined();
+    expect(latest.deliveryApprovalRequired).toBeUndefined();
+    expect(latest.mergeError).toBeUndefined();
   });
 });

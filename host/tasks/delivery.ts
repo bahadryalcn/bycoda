@@ -47,6 +47,7 @@ export async function retarget(
       ...task,
       autoMerge,
       deliveryApprovalRequired: autoMerge ? undefined : task.deliveryApprovalRequired,
+      ...(autoMerge ? {} : { deliveryRequested: undefined }),
       mergeRetry: undefined,
       updatedAt: context.now(),
     });
@@ -199,14 +200,19 @@ export async function recoverMerge(
   try {
     const plan = await reviewDelivery(context, task.id);
     const current = await context.get(task.id);
-    if (current && (current.conflictRecovery || plan.committedConflict)) {
+    if (
+      !current ||
+      current.status !== "review" ||
+      (!current.autoMerge && !current.deliveryRequested) ||
+      current.deliveryApprovalRequired
+    )
+      return;
+    if (current.conflictRecovery || plan.committedConflict) {
       await recoverCommittedConflict(context, current, plan);
       return;
     }
     if (
-      !current ||
       !(await conflictChildAdmitted(context, current)) ||
-      current.status !== "review" ||
       current.workspaceId !== plan.workspaceId ||
       current.completedWithFindings ||
       current.reviewNotes?.some(
@@ -279,7 +285,13 @@ export async function recoverMerge(
     }
   } catch (error) {
     const latest = await context.get(task.id);
-    if (latest && latest.status === "review" && !latest.merged && !latest.deliveryApprovalRequired)
+    if (
+      latest &&
+      latest.status === "review" &&
+      !latest.merged &&
+      !latest.deliveryApprovalRequired &&
+      (latest.autoMerge || latest.deliveryRequested)
+    )
       await context.write({ ...suspendedTaskDelivery(latest), mergeError: errorMessage(error) });
   }
 }

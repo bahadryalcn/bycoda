@@ -172,9 +172,19 @@ function host(
     if (args.method === "tasks.retarget") {
       const target = tasks.find((task) => task.id === args.params.taskId)!;
       Object.assign(target, {
-        workspace: args.params.workspace,
-        deliveryCwd: args.params.workspace?.checkoutCwd,
-        baseBranch: args.params.workspace?.baseBranch ?? target.baseBranch,
+        ...(args.params.workspace !== undefined
+          ? {
+              workspace: args.params.workspace,
+              deliveryCwd: args.params.workspace?.checkoutCwd,
+              baseBranch: args.params.workspace?.baseBranch ?? target.baseBranch,
+            }
+          : {}),
+        ...(args.params.autoMerge !== undefined
+          ? {
+              autoMerge: args.params.autoMerge,
+              ...(args.params.autoMerge ? {} : { deliveryRequested: undefined }),
+            }
+          : {}),
         mergeError: undefined,
       });
       return target;
@@ -1585,7 +1595,7 @@ it("says so when the project's machine cannot take a task", async () => {
 });
 
 it("suspends retained automatic delivery until the owner reviews changes again", async () => {
-  host(
+  const requests = host(
     [task({ status: "review", branch: "mc/pending", baseBranch: "main", deliveryRequested: true })],
     ["tasks", "tasks.todo", "tasks.workspaces"],
   );
@@ -1596,9 +1606,17 @@ it("suspends retained automatic delivery until the owner reviews changes again",
   expect(column("review").textContent).not.toContain("Waiting for your merge approval");
 
   await act(async () => button(column("review"), "More actions")!.click());
+  const pause = button(document.body.querySelector('[role="menu"]')!, "Pause automatic merge");
+  expect(pause).toBeTruthy();
+  await act(async () => pause!.click());
+  expect(requests).toContainEqual({
+    method: "tasks.retarget",
+    params: { taskId: "main", workspace: undefined, autoMerge: false },
+  });
+  await act(async () => button(column("review"), "More actions")!.click());
   expect(
     button(document.body.querySelector('[role="menu"]')!, "Pause automatic merge"),
-  ).toBeTruthy();
+  ).toBeUndefined();
 });
 
 it("edits an existing epic on its own host without replanning", async () => {
