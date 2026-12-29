@@ -123,3 +123,68 @@ it("states the run once: no timeline, no second status line and no team picker",
   expect(container.textContent).not.toContain("Timeline");
   expect(container.querySelector('[role="group"][aria-label="Team"] button')).toBeNull();
 });
+
+it("shows coordinator model wait with optional reset time and without unavailable session label", async () => {
+  const future = Date.now() + 30 * 60_000;
+  const waiting: CrewRunView = {
+    ...run("active"),
+    coordinatorSessionId: undefined,
+    coordinatorStatus: undefined,
+    routingWait: { nextResetAt: future },
+  };
+  await render(waiting);
+  expect(container.textContent).toContain("Waiting for model");
+  expect(container.textContent).toContain("Waiting for an eligible model. Next check around");
+  expect(container.textContent).not.toContain("No assignments yet");
+  expect(container.textContent).not.toContain("Session unavailable");
+  expect(button("Answer")).toBeUndefined();
+
+  // Without a future reset time, omit the time clause.
+  act(() => root.render(null));
+  await render({ ...waiting, routingWait: {} });
+  expect(container.textContent).toContain("Waiting for an eligible model.");
+  expect(container.textContent).not.toContain("Next check around");
+});
+
+it("shows assignment model waits without raw RPC wording and keeps Answer only for real requests", async () => {
+  const future = Date.now() + 30 * 60_000;
+  const routingMessage = {
+    id: "routing:a1",
+    from: "lead-session",
+    text: "Assignment a1 is waiting for an eligible model. Retry the same crews.assign request when notified; keep its original request ID and inputs.",
+    createdAt: 1000,
+    routingWait: { memberId: "dev", required: [], nextResetAt: future },
+  };
+  await render({
+    ...run("active"),
+    messages: [routingMessage],
+  });
+  expect(container.textContent).toContain(
+    "Developer: waiting for an eligible model. Next check around",
+  );
+  expect(container.textContent).not.toContain("crews.assign");
+  expect(container.textContent).not.toContain("Needs decision");
+  expect(button("Answer")).toBeUndefined();
+
+  // History disclosure should also avoid raw RPC wording.
+  const summary = container.querySelector("details summary") as HTMLElement;
+  await act(async () => summary.click());
+  expect(container.textContent).not.toContain("crews.assign");
+
+  // Mixed with a real owner request: Answer appears only for the real request.
+  act(() => root.render(null));
+  await render({
+    ...run("active"),
+    messages: [
+      routingMessage,
+      { id: "real-1", from: "lead-session", text: "Should we deploy?", createdAt: 2000 },
+    ],
+  });
+  const answerButtons = [...container.querySelectorAll("button")].filter(
+    (item) => item.textContent?.trim() === "Answer",
+  );
+  expect(answerButtons).toHaveLength(1);
+  expect(container.textContent).toContain("Needs decision: Should we deploy?");
+  expect(container.textContent).toContain("Developer: waiting for an eligible model.");
+  expect(container.textContent).not.toContain("crews.assign");
+});

@@ -14,8 +14,11 @@ import type { CrewActionError } from "../model/crewActionError";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import {
   crewActivityKnown,
+  crewAssignmentWaitText,
   crewCanStop,
   crewHasRunningWork,
+  crewOpenOwnerRequests,
+  crewOpenRoutingWaits,
   crewProgressLabel,
   crewRequestInfo,
 } from "../model/crewPresentation";
@@ -69,7 +72,8 @@ export function CrewWorkDetail({
   useLocale();
   const { confirm, dialog } = useConfirm();
   const title = crewRunTitle(run);
-  const requests = run.messages.filter((message) => !message.resolvedAt);
+  const requests = crewOpenOwnerRequests(run);
+  const routingWaits = run.status === "finished" ? [] : crewOpenRoutingWaits(run);
   const blocked = run.tasks.filter((task) => task.status === "blocked");
   const awaiting =
     run.status === "finished" ? [] : run.tasks.filter((task) => task.status === "review");
@@ -165,12 +169,19 @@ export function CrewWorkDetail({
       ) : null}
       <CrewWorkSummary run={run} />
       {/* What needs the owner comes first: decisions, acceptance and blockers lead the actions. */}
-      {requests.length || blocked.length || awaiting.length ? (
+      {requests.length || routingWaits.length || blocked.length || awaiting.length ? (
         <div className="mt-3 flex flex-col gap-2">
           {requests.map((message) => (
             <Alert key={message.id} tone="warning" action={openCoordinator(`answer:${message.id}`)}>
               <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                 {t("Needs decision: {p0}", { p0: message.text })}
+              </p>
+            </Alert>
+          ))}
+          {routingWaits.map((message) => (
+            <Alert key={message.id} tone="info">
+              <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                {crewAssignmentWaitText(run, message)}
               </p>
             </Alert>
           ))}

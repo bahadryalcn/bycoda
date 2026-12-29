@@ -1,6 +1,12 @@
-import { t } from "../../../shared/i18n";
+import { formatDate, t } from "../../../shared/i18n";
 import type { HostTask } from "../../tasks/model/hostTasks";
-import { CREW_LIST_MESSAGE_LIMIT, type CrewAgent, type CrewRole } from "./crew";
+import {
+  CREW_LIST_MESSAGE_LIMIT,
+  type CrewAgent,
+  type CrewMessage,
+  type CrewRole,
+  type CrewRun,
+} from "./crew";
 import type { CrewRunView } from "./crewClient";
 import { crewRunTitle } from "./crewRoster";
 
@@ -9,7 +15,79 @@ import { crewRunTitle } from "./crewRoster";
  * even while a decision, review or blocker waits for the owner. The work view uses
  * `crewExecutionState` plus `crewRunAttention` instead (CR-W04).
  */
-export type CrewWorkStatus = "input" | "blocked" | "working" | "paused" | "active";
+export type CrewWorkStatus = "input" | "blocked" | "working" | "waiting" | "paused" | "active";
+
+export function crewOpenOwnerRequests(run: Pick<CrewRunView, "messages">): CrewMessage[] {
+  return run.messages.filter((message) => !message.resolvedAt && !message.routingWait);
+}
+
+export function crewOpenRoutingWaits(run: Pick<CrewRunView, "messages">): CrewMessage[] {
+  return run.messages.filter((message) => !message.resolvedAt && Boolean(message.routingWait));
+}
+
+export function crewCoordinatorRoutingWait(
+  run: Pick<CrewRunView, "status" | "routingWait" | "coordinatorSessionId">,
+): CrewRun["routingWait"] | undefined {
+  return run.status === "active" && !run.coordinatorSessionId ? run.routingWait : undefined;
+}
+
+export function crewIsWaitingForModel(
+  run: Pick<CrewRunView, "status" | "routingWait" | "coordinatorSessionId" | "messages">,
+): boolean {
+  if (run.status !== "active") return false;
+  return Boolean(crewCoordinatorRoutingWait(run) || crewOpenRoutingWaits(run).length);
+}
+
+function formatRoutingResetTime(nextResetAt: number | undefined, now: number): string | undefined {
+  if (nextResetAt === undefined || !Number.isFinite(nextResetAt) || nextResetAt <= now)
+    return undefined;
+  const sameDay = new Date(nextResetAt).toDateString() === new Date(now).toDateString();
+  return formatDate(
+    nextResetAt,
+    sameDay
+      ? { hour: "numeric", minute: "2-digit" }
+      : { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" },
+  );
+}
+
+export function crewRoutingWaitLabel(nextResetAt?: number, now = Date.now()): string {
+  const when = formatRoutingResetTime(nextResetAt, now);
+  return when
+    ? t("Waiting for an eligible model. Next check around {p0}.", { p0: when })
+    : t("Waiting for an eligible model.");
+}
+
+export function crewAssignmentWaitText(
+  run: Pick<CrewRunView, "definition">,
+  message: Pick<CrewMessage, "routingWait">,
+  now = Date.now(),
+): string {
+  const memberName = crewRunMember(run, message.routingWait?.memberId)?.name.trim();
+  const when = formatRoutingResetTime(message.routingWait?.nextResetAt, now);
+  if (memberName) {
+    return when
+      ? t("{p0}: waiting for an eligible model. Next check around {p1}.", {
+          p0: memberName,
+          p1: when,
+        })
+      : t("{p0}: waiting for an eligible model.", { p0: memberName });
+  }
+  return crewRoutingWaitLabel(message.routingWait?.nextResetAt, now);
+}
+
+function crewEarliestRoutingResetAt(
+  run: Pick<CrewRunView, "status" | "routingWait" | "coordinatorSessionId" | "messages">,
+  now = Date.now(),
+): number | undefined {
+  const candidates: number[] = [];
+  const coordinatorReset = crewCoordinatorRoutingWait(run)?.nextResetAt;
+  if (coordinatorReset !== undefined && coordinatorReset > now) candidates.push(coordinatorReset);
+  for (const wait of crewOpenRoutingWaits(run)) {
+    const reset = wait.routingWait?.nextResetAt;
+    if (reset !== undefined && reset > now) candidates.push(reset);
+  }
+  return candidates.length ? Math.min(...candidates) : undefined;
+}
 
 export function crewHasRunningWork(run: CrewRunView): boolean {
   return (
@@ -40,17 +118,20 @@ export function crewWorkStatusLabel(status: CrewWorkStatus) {
       ? t("Blocked")
       : status === "working"
         ? t("Working")
-        : status === "paused"
-          ? t("Paused")
-          : t("Active");
+        : status === "waiting"
+          ? t("Waiting for model")
+          : status === "paused"
+            ? t("Paused")
+            : t("Active");
 }
 
 export function crewWorkStatus(run: CrewRunView): CrewWorkStatus {
   if (run.status === "paused") return "paused";
-  if (run.messages.some((m) => !m.resolvedAt) || run.tasks.some((task) => task.status === "review"))
+  if (crewOpenOwnerRequests(run).length > 0 || run.tasks.some((task) => task.status === "review"))
     return "input";
   if (run.tasks.some((task) => task.status === "blocked")) return "blocked";
   if (crewHasRunningWork(run)) return "working";
+  if (crewIsWaitingForModel(run)) return "waiting";
   return "active";
 }
 
@@ -61,7 +142,7 @@ export function crewWorkStatus(run: CrewRunView): CrewWorkStatus {
 export type CrewAttention = "decision" | "review" | "blocked";
 
 export function crewRunAttention(run: CrewRunView): CrewAttention | null {
-  if (run.messages.some((m) => !m.resolvedAt)) return "decision";
+  if (crewOpenOwnerRequests(run).length > 0) return "decision";
   if (run.tasks.some((task) => task.status === "review")) return "review";
   if (run.tasks.some((task) => task.status === "blocked")) return "blocked";
   return null;
@@ -85,12 +166,14 @@ export function crewOpenAttention(run: CrewRunView): CrewAttention | null {
  * does not say that no conversation is running, so pair it with
  * `crewHasRunningWork`. `active` means scheduling is on and nothing is running.
  */
-export type CrewExecutionState = "finished" | "paused" | "working" | "active";
+export type CrewExecutionState = "finished" | "paused" | "working" | "waiting" | "active";
 
 export function crewExecutionState(run: CrewRunView): CrewExecutionState {
   if (run.status === "finished") return "finished";
   if (run.status === "paused") return "paused";
-  return crewHasRunningWork(run) ? "working" : "active";
+  if (crewHasRunningWork(run)) return "working";
+  if (crewIsWaitingForModel(run)) return "waiting";
+  return "active";
 }
 
 export function crewExecutionLabel(state: CrewExecutionState) {
@@ -100,7 +183,9 @@ export function crewExecutionLabel(state: CrewExecutionState) {
       ? t("Paused")
       : state === "working"
         ? t("Working")
-        : t("Active");
+        : state === "waiting"
+          ? t("Waiting for model")
+          : t("Active");
 }
 
 export function crewProgressLabel(run: CrewRunView) {
@@ -111,7 +196,9 @@ export function crewProgressLabel(run: CrewRunView) {
       })
     : run.status === "active" && run.coordinatorStatus === "running"
       ? t("Planning")
-      : t("No assignments yet");
+      : crewIsWaitingForModel(run)
+        ? crewRoutingWaitLabel(crewEarliestRoutingResetAt(run))
+        : t("No assignments yet");
 }
 
 export function crewTaskStatusLabel(status: string) {
@@ -235,7 +322,7 @@ export function crewRunMatchesQuery(run: CrewRunView, query: string): boolean {
     ...run.tasks.map((task) => task.title),
     ...run.assignments.map((assignment) => assignment.title),
     ...run.definition.agents.map((agent) => agent.name),
-    ...run.messages.filter((message) => !message.resolvedAt).map((message) => message.text),
+    ...crewOpenOwnerRequests(run).map((message) => message.text),
   ]
     .join("\n")
     .toLocaleLowerCase()
