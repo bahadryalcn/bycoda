@@ -311,15 +311,17 @@ vi.mock("./useVoiceOverlayHost", () => ({
     overlay.host = options;
   },
 }));
+const i18nMock = vi.hoisted(() => ({ map: null as Record<string, string> | null }));
 vi.mock("../../../shared/i18n", () => ({
-  t: (key: string) => key,
-  useT: () => (key: string) => key,
+  t: (key: string) => i18nMock.map?.[key] ?? key,
+  useT: () => (key: string) => i18nMock.map?.[key] ?? key,
   useLocale: () => "tr",
   useLocaleDirection: () => "ltr",
-  translateAt: (_locale: string, key: string) => key,
+  translateAt: (_locale: string, key: string) => i18nMock.map?.[key] ?? key,
   formatNumber: (value: number) => String(value),
   useFormat: () => ({ formatNumber: (value: number) => String(value) }),
 }));
+import trLocale from "../../../shared/i18n/locales/tr.json";
 import {
   VoiceCompanion,
   type VoiceCompanionProps,
@@ -460,6 +462,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   if (root) await act(async () => root.unmount());
+  i18nMock.map = null;
   container?.remove();
   localStorage.removeItem("bycoda.voice");
   localStorage.removeItem("bycoda.voice.persona");
@@ -1716,6 +1719,20 @@ it("shows the Host's reason when local voice start is rejected with a string", a
   await setup();
   expect(container.textContent).toContain("Voice setup is still running.");
   expect(container.textContent).not.toContain("Local voice could not start.");
+});
+
+it("translates Host-prefixed start rejections in Turkish instead of showing raw English", async () => {
+  i18nMock.map = trLocale as Record<string, string>;
+  mock.connect.mockRejectedValueOnce(
+    new Error("Host rejected request: Add your ElevenLabs API key in Chat settings."),
+  );
+  await setup(a, [a, b], false);
+  await click(i18nMock.map["Voice companion"] ?? "Voice companion");
+  await act(async () => container.querySelector<HTMLButtonElement>(START_CONTROL)!.click());
+  expect(container.textContent).toContain("ElevenLabs API anahtarını Ses ayarlarına ekleyin.");
+  expect(container.textContent).not.toContain("Host rejected request");
+  expect(container.textContent).not.toContain("Chat settings");
+  expect(container.textContent).not.toContain("Sohbet ayarlar");
 });
 
 it("uses the cloud companion for Grok Voice and routes its tools through the same session checks", async () => {

@@ -75,21 +75,32 @@ export function createCloneJobs(
         },
         async (error: unknown) => {
           const cancelled = controller.signal.aborted;
+          let cleanupFailed = false;
           try {
             await remove();
           } catch {
-            status.error = { code: "failed", message: "Could not remove the partial clone" };
+            cleanupFailed = true;
           }
-          if (cancelled && !status.error) {
+          if (cancelled && !cleanupFailed) {
             status.state = "cancelled";
             status.phase = "Cancelled";
-          } else {
+          } else if (cancelled) {
             status.state = "failed";
             status.phase = "Failed";
-            status.error ??=
+            status.error = { code: "failed", message: "Could not remove the partial clone" };
+          } else {
+            const primary =
               error instanceof CloneFailure
                 ? { code: error.code, message: error.message }
-                : { code: "failed", message: "git clone failed" };
+                : { code: "failed" as const, message: "git clone failed" };
+            status.state = "failed";
+            status.phase = "Failed";
+            status.error = cleanupFailed
+              ? {
+                  code: primary.code,
+                  message: `${primary.message} (partial clone folder could not be removed)`,
+                }
+              : primary;
           }
         },
       )

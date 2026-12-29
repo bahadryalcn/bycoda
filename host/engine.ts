@@ -5881,7 +5881,7 @@ export class HostEngine {
                 undefined,
                 undefined,
                 undefined,
-                (identity) => ownership!.observe(identity),
+                (identity, isAlive) => ownership!.observe(identity, isAlive),
               )
             : await this.shell(originalCwd, command);
         if (result.terminationFailed) {

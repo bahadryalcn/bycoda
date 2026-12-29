@@ -251,16 +251,24 @@ export function createManagedWorkspaceRegistry(
               if (!reported) await rollbackExtraWorktree(record);
               await store.deleteWorkspaceSibling(operationId, record.path);
             } catch (error) {
-              const gone = await stat(record.repository).then(
-                () => false,
-                () => true,
+              const repoState = await stat(record.repository).then(
+                () => ({ kind: "present" as const }),
+                (statError: unknown) =>
+                  (statError as NodeJS.ErrnoException | null)?.code === "ENOENT"
+                    ? { kind: "missing" as const }
+                    : { kind: "unreadable" as const, error: statError },
               );
-              // A repository that no longer exists has nothing left to roll back.
-              if (gone) await store.deleteWorkspaceSibling(operationId, record.path);
-              else
-                console.warn(
-                  `Sibling worktree ${record.path} stays journaled: ${error instanceof Error ? error.message : String(error)}`,
-                );
+              // Only ENOENT proves the repository is absent; permission, I/O or other stat errors keep the row.
+              if (repoState.kind === "missing") {
+                await store.deleteWorkspaceSibling(operationId, record.path);
+              } else {
+                const detail = error instanceof Error ? error.message : String(error);
+                const suffix =
+                  repoState.kind === "unreadable"
+                    ? ` (repository stat failed: ${repoState.error instanceof Error ? repoState.error.message : String(repoState.error)})`
+                    : "";
+                console.warn(`Sibling worktree ${record.path} stays journaled: ${detail}${suffix}`);
+              }
             }
         } catch (error) {
           console.warn(

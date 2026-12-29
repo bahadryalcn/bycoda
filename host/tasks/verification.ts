@@ -519,7 +519,7 @@ export async function verify(context: TaskContext, task: HostTask): Promise<void
               updatedAt: context.now(),
             });
         },
-        (identity) => physicalOwner.observe(identity),
+        (identity, isAlive) => physicalOwner.observe(identity, isAlive),
       );
       if (result.terminationFailed) {
         await physicalOwner.unknown(result.terminationFailed, result.physicalIdentity);

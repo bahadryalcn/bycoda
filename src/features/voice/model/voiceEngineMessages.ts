@@ -87,14 +87,70 @@ const engineSentences = (): [string, string][] => [
   ],
   ["Local voice playback completion failed.", t("Local voice playback completion failed.")],
   ["Local voice playback failed.", t("Local voice playback failed.")],
+  [
+    "Natural voice disconnected. Check voice setup in Voice settings.",
+    t("Natural voice disconnected. Check voice setup in Voice settings."),
+  ],
+  [
+    "Natural voice disconnected. Check voice setup in Chat settings.",
+    t("Natural voice disconnected. Check voice setup in Voice settings."),
+  ],
+  [
+    "The natural voice could not start. Check the voice installation and available memory in Voice settings.",
+    t(
+      "The natural voice could not start. Check the voice installation and available memory in Voice settings.",
+    ),
+  ],
+  [
+    "The natural voice could not start. Check the voice installation and available memory in Chat settings.",
+    t(
+      "The natural voice could not start. Check the voice installation and available memory in Voice settings.",
+    ),
+  ],
+  [
+    "Local voice playback failed. Check the voice installation in Voice settings.",
+    t("Local voice playback failed. Check the voice installation in Voice settings."),
+  ],
+  [
+    "Local voice playback failed. Check the voice installation in Chat settings.",
+    t("Local voice playback failed. Check the voice installation in Voice settings."),
+  ],
+  [
+    "Add your ElevenLabs API key in Voice settings.",
+    t("Add your ElevenLabs API key in Voice settings."),
+  ],
+  [
+    "Add your ElevenLabs API key in Chat settings.",
+    t("Add your ElevenLabs API key in Voice settings."),
+  ],
+  [
+    "ElevenLabs rejected the API key. Update it in Voice settings.",
+    t("ElevenLabs rejected the API key. Update it in Voice settings."),
+  ],
+  [
+    "ElevenLabs rejected the API key. Update it in Chat settings.",
+    t("ElevenLabs rejected the API key. Update it in Voice settings."),
+  ],
+  [
+    "GPU voice is unavailable. Install GPU support or choose CPU in Voice settings.",
+    t("GPU voice is unavailable. Install GPU support or choose CPU in Voice settings."),
+  ],
+  [
+    "GPU voice is unavailable. Install GPU support or choose CPU in Chat settings.",
+    t("GPU voice is unavailable. Install GPU support or choose CPU in Voice settings."),
+  ],
 ];
+
+const HOST_ERROR_PREFIX = /^(?:Error:\s*)?(?:Host rejected request:\s*)?/i;
 
 /**
  * The voice engines report failures as English sentences (some are provider text). This maps the
- * engines' own sentences to their translations and passes any other text through unchanged.
+ * engines' own sentences (with or without a Host bridge prefix) to their translations and passes
+ * any other text through unchanged.
  */
 export function voiceEngineMessage(message: string): string {
-  return engineSentences().find(([english]) => english === message)?.[1] ?? message;
+  const normalized = message.trim().replace(HOST_ERROR_PREFIX, "");
+  return engineSentences().find(([english]) => english === normalized)?.[1] ?? message;
 }
 
 /** Whether `text` is a translated engine sentence, so it is written for the owner. */

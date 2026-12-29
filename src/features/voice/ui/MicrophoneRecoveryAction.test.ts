@@ -20,6 +20,9 @@ vi.mock("../model/microphoneAccess", () => ({
 }));
 import { VoiceRecoveryAction } from "./MicrophoneRecoveryAction";
 import { OPEN_SETTINGS_EVENT } from "../../settings/public/settingsLink";
+import { setLanguagePreference } from "../../../shared/i18n";
+import { voiceError } from "../model/voiceAssistantNotices";
+import { voiceEngineMessage } from "../model/voiceEngineMessages";
 let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(async () => {
@@ -87,6 +90,67 @@ it("takes a Host setup refusal to voice settings", async () => {
     expect(opened).toHaveBeenCalledWith(expect.objectContaining({ detail: "voice" }));
     expect(native.open).not.toHaveBeenCalled();
   } finally {
+    window.removeEventListener(OPEN_SETTINGS_EVENT, opened);
+  }
+});
+
+it("maps missing/rejected key and voice setup directions to Voice settings across current and legacy Host wording", async () => {
+  const opened = vi.fn();
+  window.addEventListener(OPEN_SETTINGS_EVENT, opened, { once: true });
+  try {
+    await setLanguagePreference("tr");
+    const cases: [string, string][] = [
+      [
+        "Add your ElevenLabs API key in Voice settings.",
+        "Add your ElevenLabs API key in Chat settings.",
+      ],
+      [
+        "ElevenLabs rejected the API key. Update it in Voice settings.",
+        "ElevenLabs rejected the API key. Update it in Chat settings.",
+      ],
+      [
+        "Natural voice disconnected. Check voice setup in Voice settings.",
+        "Natural voice disconnected. Check voice setup in Chat settings.",
+      ],
+      [
+        "The natural voice could not start. Check the voice installation and available memory in Voice settings.",
+        "The natural voice could not start. Check the voice installation and available memory in Chat settings.",
+      ],
+      [
+        "Local voice playback failed. Check the voice installation in Voice settings.",
+        "Local voice playback failed. Check the voice installation in Chat settings.",
+      ],
+      [
+        "GPU voice is unavailable. Install GPU support or choose CPU in Voice settings.",
+        "GPU voice is unavailable. Install GPU support or choose CPU in Chat settings.",
+      ],
+    ];
+    for (const [current, legacy] of cases) {
+      const translatedCurrent = voiceEngineMessage(current);
+      const translatedLegacy = voiceEngineMessage(legacy);
+      const translatedPrefixed = voiceError(
+        new Error(`Host rejected request: ${legacy}`),
+        "fallback",
+      );
+      expect(translatedCurrent).toBe(translatedLegacy);
+      expect(translatedPrefixed).toBe(translatedCurrent);
+      expect(translatedCurrent).toContain("Ses ayarlar");
+      expect(translatedCurrent).not.toContain("Sohbet ayarlar");
+    }
+    await setLanguagePreference("en");
+    for (const [current, legacy] of cases) {
+      expect(voiceEngineMessage(current)).toBe(current);
+      expect(voiceEngineMessage(legacy)).toBe(current);
+      expect(voiceEngineMessage(`Error: Host rejected request: ${legacy}`)).toBe(current);
+      expect(voiceEngineMessage(current)).toContain("Voice settings");
+    }
+    await render("Voice setup is incomplete: Whisper model. Open Settings → Voice.");
+    await act(async () => button("Voice settings")!.click());
+    expect(opened).toHaveBeenCalledWith(expect.objectContaining({ detail: "voice" }));
+  } finally {
+    await act(async () => {
+      await setLanguagePreference("en");
+    });
     window.removeEventListener(OPEN_SETTINGS_EVENT, opened);
   }
 });

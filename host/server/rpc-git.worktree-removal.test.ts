@@ -594,6 +594,105 @@ it("removes nothing when the temp folder cannot be archived", async () => {
   }
 }, 60_000);
 
+it("restores the moved temp folder when git worktree remove fails on the surviving worktree", async () => {
+  const f = await fixture();
+  const realExec = hostGitExec.exec.bind(hostGitExec);
+  const execSpy = vi.spyOn(hostGitExec, "exec").mockImplementation(async (file, args, options) => {
+    if (file === "git" && args.includes("worktree") && args.includes("remove")) {
+      throw new Error("git worktree remove failed (locked)");
+    }
+    return realExec(file, args, options);
+  });
+  try {
+    await writeFile(join(f.cwd, ".git", "info", "exclude"), "temp/\n");
+    await mkdir(join(f.path, "temp", "verification"), { recursive: true });
+    await writeFile(join(f.path, "temp", "verification", "evidence.txt"), "retained evidence");
+    const review = await f.review();
+    await expect(f.removeWithLease(review.token, { force: true })).rejects.toThrow(
+      "git worktree remove failed (locked)",
+    );
+    expect(await worktreeListed(f)).toBe(true);
+    expect(await readFile(join(f.path, "temp", "verification", "evidence.txt"), "utf8")).toBe(
+      "retained evidence",
+    );
+    const archive = join(f.cwd, ".git", "bycoda-worktree-evidence");
+    expect(await readdir(archive)).toEqual([]);
+  } finally {
+    execSpy.mockRestore();
+    await f.close();
+  }
+}, 60_000);
+
+it("preserves both copies and reports the common-dir-relative archive when temp is recreated before git remove fails", async () => {
+  const f = await fixture();
+  const realExec = hostGitExec.exec.bind(hostGitExec);
+  const execSpy = vi.spyOn(hostGitExec, "exec").mockImplementation(async (file, args, options) => {
+    if (file === "git" && args.includes("worktree") && args.includes("remove")) {
+      await mkdir(join(f.path, "temp"), { recursive: true });
+      await writeFile(join(f.path, "temp", "replacement.txt"), "new temp data");
+      throw new Error("git worktree remove failed (busy)");
+    }
+    return realExec(file, args, options);
+  });
+  try {
+    await writeFile(join(f.cwd, ".git", "info", "exclude"), "temp/\n");
+    await mkdir(join(f.path, "temp"));
+    await writeFile(join(f.path, "temp", "evidence.txt"), "retained evidence");
+    const review = await f.review();
+    let thrown: unknown;
+    try {
+      await f.removeWithLease(review.token, { force: true });
+    } catch (error) {
+      thrown = error;
+    }
+    const message = thrown instanceof Error ? thrown.message : String(thrown);
+    expect(message).toContain("git worktree remove failed (busy)");
+    const match = /bycoda-worktree-evidence\/([0-9a-f-]+)/i.exec(message);
+    expect(match).not.toBeNull();
+    // Replacement temp stays intact.
+    expect(await readFile(join(f.path, "temp", "replacement.txt"), "utf8")).toBe("new temp data");
+    // Archived original stays intact at the reported common-dir-relative location.
+    const archivedFile = join(f.cwd, ".git", "bycoda-worktree-evidence", match![1], "evidence.txt");
+    expect(await readFile(archivedFile, "utf8")).toBe("retained evidence");
+  } finally {
+    execSpy.mockRestore();
+    await f.close();
+  }
+}, 60_000);
+
+it("preserves the archive and reports its location when the worktree path is removed before git remove fails", async () => {
+  const f = await fixture();
+  const realExec = hostGitExec.exec.bind(hostGitExec);
+  const execSpy = vi.spyOn(hostGitExec, "exec").mockImplementation(async (file, args, options) => {
+    if (file === "git" && args.includes("worktree") && args.includes("remove")) {
+      await rm(f.path, { recursive: true, force: true });
+      throw new Error("git worktree remove partially removed checkout");
+    }
+    return realExec(file, args, options);
+  });
+  try {
+    await writeFile(join(f.cwd, ".git", "info", "exclude"), "temp/\n");
+    await mkdir(join(f.path, "temp"));
+    await writeFile(join(f.path, "temp", "evidence.txt"), "retained evidence");
+    const review = await f.review();
+    let thrown: unknown;
+    try {
+      await f.removeWithLease(review.token, { force: true });
+    } catch (error) {
+      thrown = error;
+    }
+    const message = thrown instanceof Error ? thrown.message : String(thrown);
+    expect(message).toContain("git worktree remove partially removed checkout");
+    const match = /bycoda-worktree-evidence\/([0-9a-f-]+)/i.exec(message);
+    expect(match).not.toBeNull();
+    const archivedFile = join(f.cwd, ".git", "bycoda-worktree-evidence", match![1], "evidence.txt");
+    expect(await readFile(archivedFile, "utf8")).toBe("retained evidence");
+  } finally {
+    execSpy.mockRestore();
+    await f.close();
+  }
+}, 60_000);
+
 describe("archiving temp on another volume", () => {
   const cases = process.platform === "win32" ? ["plain", "dependency junction"] : ["plain"];
   const prepare = async (kind: string) => {

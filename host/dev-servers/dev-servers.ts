@@ -382,6 +382,8 @@ export class DevServersService {
   private readonly serverLeases = new Map<string, string>();
   private readonly workspaceLaunches = new Map<string, WorkspaceDevServerRequest>();
   private readonly activityReleases = new Map<string, () => Promise<void>>();
+  private readonly resourceCleanups = new Map<string, Promise<void>>();
+  private readonly closeVerifications = new Map<string, Promise<void>>();
   private active = 0;
   private readonly waiting: (() => void)[] = [];
   private cache?: { key: string; at: number; until: number; result: DevServerScan };
@@ -462,6 +464,12 @@ export class DevServersService {
         throw new Error(result.server?.error ?? "Development process did not start.");
       this.serverLeases.set(result.server.id, lease.id);
       this.workspaceLaunches.set(result.server.id, structuredClone(request));
+      const record = this.managed.get(result.server.id);
+      if (record && this.isProvenRetired(record)) {
+        await this.releaseRetiredResources(record);
+      } else if (record && !record.guardian && record.exitCode !== undefined) {
+        this.scheduleUnguardedCloseVerification(record);
+      }
       return result;
     });
     return { lease: launched.lease, result: launched.value };
@@ -573,6 +581,116 @@ export class DevServersService {
     }
   }
 
+  private isProvenRetired(record: ManagedServer): boolean {
+    if (record.shutdownUnverified) return false;
+    if (record.guardian) return record.guardian.retirementVerified === true;
+    return record.treeRetired === true;
+  }
+
+  private releaseRetiredResources(
+    record: ManagedServer,
+    options: { throwOnFailure?: boolean; bound?: <T>(work: Promise<T>) => Promise<T> } = {},
+  ): Promise<void> {
+    const id = record.server.id;
+    const previous = this.resourceCleanups.get(id) ?? Promise.resolve();
+    const run = previous
+      .catch(() => undefined)
+      .then(async () => {
+        if (!this.isProvenRetired(record)) return;
+        let firstError: unknown;
+        const leaseId = this.serverLeases.get(id);
+        if (leaseId !== undefined) {
+          try {
+            const work = Promise.resolve(this.portLeases.release(leaseId));
+            await (options.bound ? options.bound(work) : work);
+            if (this.serverLeases.get(id) === leaseId) this.serverLeases.delete(id);
+          } catch (error) {
+            firstError ??= error;
+          }
+        }
+        const releaseActivity = this.activityReleases.get(id);
+        if (releaseActivity) {
+          try {
+            const work = Promise.resolve(releaseActivity());
+            await (options.bound ? options.bound(work) : work);
+            if (this.activityReleases.get(id) === releaseActivity) this.activityReleases.delete(id);
+          } catch (error) {
+            firstError ??= error;
+          }
+        }
+        if (firstError !== undefined && options.throwOnFailure) throw firstError;
+      });
+    const tracked = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    const cleanup = tracked.finally(() => {
+      if (this.resourceCleanups.get(id) === cleanup) this.resourceCleanups.delete(id);
+    });
+    this.resourceCleanups.set(id, cleanup);
+    return options.bound ? options.bound(run) : run;
+  }
+
+  private scheduleUnguardedCloseVerification(record: ManagedServer): void {
+    if (
+      this.closing ||
+      record.guardian ||
+      record.shutdownUnverified ||
+      record.treeRetired ||
+      !record.server.process
+    )
+      return;
+    const id = record.server.id;
+    if (this.closeVerifications.has(id)) return;
+    const root = record.server.process;
+    const verification = (async () => {
+      if (this.closing || record.shutdownUnverified || record.treeRetired) return;
+      const processes = await withTimeout(
+        this.discovery.processes(),
+        this.options.scanTimeoutMs ?? 12_000,
+        "Dev server close verification",
+      );
+      if (record.shutdownUnverified) return;
+      const samePidAsRoot = processes.find((process) => process.pid === root.pid);
+      const liveRoot = samePidAsRoot && same(root, samePidAsRoot) ? samePidAsRoot : undefined;
+      // An unreadable root identity cannot prove retirement; keep fenced.
+      if (samePidAsRoot && !samePidAsRoot.startedAt) return;
+      const rootPidReused = !!samePidAsRoot && !liveRoot;
+      // Never adopt children of a reused root PID; only inspect orphans while root.pid is free or live.
+      const descendants = liveRoot
+        ? devServerDescendants(liveRoot, processes)
+        : rootPidReused
+          ? []
+          : devServerDescendants(root, processes);
+      let hasUncertainDescendant = false;
+      for (const child of descendants) {
+        if (child.startedAt) record.identities.set(child.pid, child);
+        else hasUncertainDescendant = true;
+      }
+      for (const process of processes) {
+        if (!same(record.identities.get(process.pid), process)) continue;
+        for (const child of devServerDescendants(process, processes)) {
+          if (child.startedAt) record.identities.set(child.pid, child);
+          else hasUncertainDescendant = true;
+        }
+      }
+      const hasUncertainKnown = processes.some(
+        (process) => !process.startedAt && record.identities.has(process.pid),
+      );
+      const owned = processes.filter((process) =>
+        same(record.identities.get(process.pid), process),
+      );
+      if (hasUncertainKnown || hasUncertainDescendant || owned.length > 0) return;
+      record.treeRetired = true;
+      await this.releaseRetiredResources(record);
+    })()
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.closeVerifications.get(id) === verification) this.closeVerifications.delete(id);
+      });
+    this.closeVerifications.set(id, verification);
+  }
+
   /** Drain only children admitted by this service; discovery alone grants no ownership. */
   close(): Promise<void> {
     if (this.closePromise) return this.closePromise;
@@ -614,20 +732,13 @@ export class DevServersService {
             await bounded(record.guardian.stop(), Math.max(1, deadline - monotonicNow()));
             if (!record.guardian.retirementVerified)
               throw new Error("Guardian did not verify process tree retirement.");
+            record.shutdownUnverified = false;
             record.treeRetired = true;
             record.server.state = "stopped";
-            if (this.serverLeases.has(id)) {
-              await bounded(
-                this.portLeases.release(this.serverLeases.get(id)!),
-                Math.max(1, deadline - monotonicNow()),
-              );
-              this.serverLeases.delete(id);
-            }
-            await bounded(
-              Promise.resolve(this.activityReleases.get(id)?.()),
-              Math.max(1, deadline - monotonicNow()),
-            );
-            this.activityReleases.delete(id);
+            await this.releaseRetiredResources(record, {
+              throwOnFailure: true,
+              bound: (work) => bounded(work, Math.max(1, deadline - monotonicNow())),
+            });
             continue;
           }
           if (!record.server.process) {
@@ -644,8 +755,13 @@ export class DevServersService {
           if (
             record.treeRetired &&
             (record.exited || record.child.exitCode != null || record.child.signalCode != null)
-          )
+          ) {
+            await this.releaseRetiredResources(record, {
+              throwOnFailure: true,
+              bound: (work) => bounded(work, Math.max(1, deadline - monotonicNow())),
+            });
             continue;
+          }
           const result = await bounded(
             this.stop({ id, tree: true }, [], false, undefined, true),
             Math.max(1, deadline - monotonicNow()),
@@ -677,18 +793,10 @@ export class DevServersService {
             if (!record.exited && record.child.exitCode == null && record.child.signalCode == null)
               throw new Error("Owned child exit was not observed; shutdown is unverified.");
           }
-          if (this.serverLeases.has(id)) {
-            await bounded(
-              this.portLeases.release(this.serverLeases.get(id)!),
-              Math.max(1, deadline - monotonicNow()),
-            );
-            this.serverLeases.delete(id);
-          }
-          await bounded(
-            Promise.resolve(this.activityReleases.get(id)?.()),
-            Math.max(1, deadline - monotonicNow()),
-          );
-          this.activityReleases.delete(id);
+          await this.releaseRetiredResources(record, {
+            throwOnFailure: true,
+            bound: (work) => bounded(work, Math.max(1, deadline - monotonicNow())),
+          });
         } catch (error) {
           record.shutdownUnverified = true;
           record.server.state = "error";
@@ -778,16 +886,44 @@ export class DevServersService {
       const servers: DevServer[] = [];
       for (const record of this.managed.values()) {
         const root = record.server.process;
-        const liveRoot = root && processes.find((process) => same(root, process));
+        const samePidAsRoot = root
+          ? processes.find((process) => process.pid === root.pid)
+          : undefined;
+        const liveRoot = samePidAsRoot && same(root, samePidAsRoot) ? samePidAsRoot : undefined;
+        const rootPidReused = !!samePidAsRoot && !liveRoot;
+        const rootIdentityUncertain = !!samePidAsRoot && !samePidAsRoot.startedAt;
         // A quick identity lookup may know only the birth; the scan adds name and command.
         if (liveRoot) record.server.process = liveRoot;
-        const children = liveRoot ? devServerDescendants(liveRoot, processes) : [];
-        for (const child of children) record.identities.set(child.pid, child);
+        const children = liveRoot
+          ? devServerDescendants(liveRoot, processes)
+          : root && !rootPidReused && !record.treeRetired
+            ? devServerDescendants(root, processes)
+            : [];
+        let hasUncertainDescendant = false;
+        for (const child of children) {
+          if (child.startedAt) record.identities.set(child.pid, child);
+          else hasUncertainDescendant = true;
+        }
+        for (const process of processes) {
+          if (!same(record.identities.get(process.pid), process)) continue;
+          for (const child of devServerDescendants(process, processes)) {
+            if (child.startedAt) record.identities.set(child.pid, child);
+            else hasUncertainDescendant = true;
+          }
+        }
+        const hasUncertainProcess =
+          rootIdentityUncertain ||
+          hasUncertainDescendant ||
+          processes.some((process) => !process.startedAt && record.identities.has(process.pid));
         const owned = processes.filter((process) =>
           same(record.identities.get(process.pid), process),
         );
         for (const [pid, identity] of record.identities) {
-          if (pid !== root?.pid && !owned.some((process) => same(identity, process)))
+          if (
+            pid !== root?.pid &&
+            !owned.some((process) => same(identity, process)) &&
+            !processes.some((process) => process.pid === pid && !process.startedAt)
+          )
             record.identities.delete(pid);
         }
         const endpoints: DevServerEndpoint[] = [];
@@ -820,17 +956,22 @@ export class DevServersService {
           record.server.state !== "error"
         ) {
           record.server.state = "starting";
-        } else if (root && record.server.state !== "error") {
+        } else if (root && !hasUncertainProcess && record.server.state !== "error") {
           record.server.state =
             record.exitCode === undefined || record.exitCode === 0 ? "stopped" : "error";
         }
-        if (!owned.length && root && this.serverLeases.has(record.server.id)) {
-          await this.portLeases.release(this.serverLeases.get(record.server.id)!);
-          this.serverLeases.delete(record.server.id);
-        }
-        if (!owned.length && root && record.exitCode !== undefined) {
-          await this.activityReleases.get(record.server.id)?.();
-          this.activityReleases.delete(record.server.id);
+        const scanVerifiedRetired =
+          !owned.length &&
+          !hasUncertainProcess &&
+          !record.shutdownUnverified &&
+          (record.guardian
+            ? record.guardian.retirementVerified
+            : !!root && record.exitCode !== undefined);
+        if (scanVerifiedRetired) {
+          record.treeRetired = true;
+          await this.releaseRetiredResources(record);
+        } else if (this.isProvenRetired(record)) {
+          await this.releaseRetiredResources(record);
         }
         record.server.endpoints = this.endpoints(endpoints);
         servers.push({ ...record.server, endpoints: [...record.server.endpoints] });
@@ -1083,14 +1224,12 @@ export class DevServersService {
     if (record && !record.shutdownUnverified)
       record.server.state = alive.length ? "running" : "stopped";
     if (alive.length) return;
-    if (record && rootStopped) record.treeRetired = true;
-    if (retainUntilExit) return;
-    if (this.serverLeases.has(id)) {
-      await this.portLeases.release(this.serverLeases.get(id)!);
-      this.serverLeases.delete(id);
+    if (record && (rootStopped || record.exitCode !== undefined)) {
+      record.shutdownUnverified = false;
+      record.treeRetired = true;
     }
-    await this.activityReleases.get(id)?.();
-    this.activityReleases.delete(id);
+    if (retainUntilExit || !record) return;
+    await this.releaseRetiredResources(record, { throwOnFailure: true });
   }
 
   /**
@@ -1223,17 +1362,10 @@ export class DevServersService {
         ]);
         if (!record.guardian!.retirementVerified)
           throw new Error("Guardian retirement is unknown.");
+        record.shutdownUnverified = false;
         record.treeRetired = true;
         record.server.state = "stopped";
-        if (!retainUntilExit) {
-          const id = selected.server.id;
-          if (this.serverLeases.has(id)) {
-            await this.portLeases.release(this.serverLeases.get(id)!);
-            this.serverLeases.delete(id);
-          }
-          await this.activityReleases.get(id)?.();
-          this.activityReleases.delete(id);
-        }
+        if (!retainUntilExit) await this.releaseRetiredResources(record, { throwOnFailure: true });
         return { state: "stopped", requiresForce: false, affectedPorts: selected.affectedPorts };
       } catch (error) {
         record.shutdownUnverified = true;
@@ -1345,8 +1477,21 @@ export class DevServersService {
       : undefined;
     try {
       const result = await this.startAdmitted(params, projects, environment, authorize);
-      if (result.server && !["stopped", "error"].includes(result.server.state)) {
-        if (release) this.activityReleases.set(result.server.id, release);
+      const record = result.server ? this.managed.get(result.server.id) : undefined;
+      const keepActivity =
+        !!result.server &&
+        (!["stopped", "error"].includes(result.server.state) ||
+          !!record?.shutdownUnverified ||
+          (!!record?.guardian && !record.guardian.retirementVerified));
+      if (result.server && keepActivity) {
+        if (release) {
+          this.activityReleases.set(result.server.id, release);
+          if (record && this.isProvenRetired(record)) {
+            await this.releaseRetiredResources(record);
+          } else if (record && !record.guardian && record.exitCode !== undefined) {
+            this.scheduleUnguardedCloseVerification(record);
+          }
+        }
       } else await release?.();
       return result;
     } catch (error) {
@@ -1416,7 +1561,7 @@ export class DevServersService {
         ([, record]) =>
           record.exitCode !== undefined &&
           ["stopped", "error"].includes(record.server.state) &&
-          (!record.guardian || record.guardian.retirementVerified) &&
+          this.isProvenRetired(record) &&
           !this.serverLeases.has(record.server.id) &&
           !this.activityReleases.has(record.server.id),
       );
@@ -1673,9 +1818,12 @@ export class DevServersService {
         record.shutdownUnverified = true;
         record.server.state = "error";
         record.server.error = "Guardian process tree retirement is unknown.";
-      } else if (record.server.state !== "error" && record.server.state !== "stopping") {
-        record.server.state = code === 0 ? "stopped" : "error";
-        if (code !== 0) record.server.error = `Dev server exited (${code ?? "signal"}).`;
+      } else {
+        if (guardian?.retirementVerified) record.treeRetired = true;
+        if (record.server.state !== "error" && record.server.state !== "stopping") {
+          record.server.state = code === 0 ? "stopped" : "error";
+          if (code !== 0) record.server.error = `Dev server exited (${code ?? "signal"}).`;
+        }
       }
       this.options.runtimeLogs?.setSource({
         ...this.logSource(record.server),
@@ -1683,6 +1831,11 @@ export class DevServersService {
         reason: "The managed process has stopped. Retained logs remain available.",
       });
       this.invalidate();
+      if (guardian?.retirementVerified) {
+        void this.releaseRetiredResources(record).catch(() => undefined);
+      } else if (!guardian) {
+        this.scheduleUnguardedCloseVerification(record);
+      }
     });
     if (guardian) {
       try {

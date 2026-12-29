@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,30 @@ import {
 import { elapsedSince, monotonicNow } from "../../../src/shared/lib/time/timestamps";
 import { McpHub, sharingOf } from "./hub";
 import type { InventoryDefinition } from "./inventory";
+import { AtomicWritePublishedError, writeFileAtomic } from "../../storage/atomic-write";
+
+const atomicMock = vi.hoisted(() => ({
+  realWrite: undefined as typeof writeFileAtomic | undefined,
+}));
+const fsHooks = vi.hoisted(() => ({
+  unlinkErrorFor: undefined as undefined | ((target: string) => Error | undefined),
+}));
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    unlink: async (...args: Parameters<typeof actual.unlink>) => {
+      const error = fsHooks.unlinkErrorFor?.(String(args[0]));
+      if (error) throw error;
+      return actual.unlink(...args);
+    },
+  };
+});
+vi.mock("../../storage/atomic-write", async (original) => {
+  const actual = await original<typeof import("../../storage/atomic-write")>();
+  atomicMock.realWrite = actual.writeFileAtomic;
+  return { ...actual, writeFileAtomic: vi.fn(actual.writeFileAtomic) };
+});
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/fake-mcp-server.mjs", import.meta.url));
 const dirs: string[] = [];
@@ -20,6 +44,8 @@ const tempDir = () => {
   return dir;
 };
 afterEach(() => {
+  fsHooks.unlinkErrorFor = undefined;
+  if (atomicMock.realWrite) vi.mocked(writeFileAtomic).mockImplementation(atomicMock.realWrite);
   for (const dir of dirs.splice(0))
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
@@ -1116,5 +1142,514 @@ describe("MCP hub describe budget and warm-up", () => {
       { setting: "header", name: "Authorization", reason: "storageFailed" },
     ]);
     expect(JSON.stringify(failed)).not.toContain("top-secret-token");
+  });
+
+  it("keeps managed server vault and JSON consistent across pre-rename and post-rename publication failures", async () => {
+    const dir = tempDir();
+    const vault = new Map<string, string>();
+    let failNextDelete = false;
+    const secretStore = {
+      get: async (ref: string) => vault.get(ref),
+      set: async (ref: string, value: string) => void vault.set(ref, value),
+      delete: async (ref: string) => {
+        if (failNextDelete) {
+          failNextDelete = false;
+          throw new Error("transient vault delete failure");
+        }
+        vault.delete(ref);
+      },
+    };
+    const makeHub = () =>
+      new McpHub({
+        dataDir: dir,
+        files: noUserFiles(dir),
+        accountDirs: noAccounts,
+        adoptedValues: secretStore,
+        projectCredentialValues: secretStore,
+      });
+    const hub = makeHub();
+    const registryFile = join(dir, "mcp-hub", "servers", "global.json");
+
+    // 1. Pre-rename failure on add: newly inserted secret is removed and JSON stays missing.
+    vi.mocked(writeFileAtomic).mockRejectedValueOnce(new Error("ENOSPC"));
+    await expect(
+      hub.manageServer(
+        {
+          action: "add",
+          name: "linear",
+          config: {
+            type: "http",
+            url: "https://mcp.linear.app/mcp",
+            oauth: { clientId: "client-1" },
+          },
+          oauthClientSecret: "secret-v1",
+        },
+        undefined,
+        async () => {},
+      ),
+    ).rejects.toThrow("ENOSPC");
+    expect(vault.size).toBe(0);
+    expect(existsSync(registryFile)).toBe(false);
+
+    // Succeed add so we have an existing managed server with secret-v1.
+    const added = (await hub.manageServer(
+      {
+        action: "add",
+        name: "linear",
+        config: {
+          type: "http",
+          url: "https://mcp.linear.app/mcp",
+          oauth: { clientId: "client-1" },
+        },
+        oauthClientSecret: "secret-v1",
+      },
+      undefined,
+      async () => {},
+    )) as { id: string; revision: string };
+    const secretKey = `managed-oauth-secret:${added.id}`;
+    expect(vault.get(secretKey)).toBe("secret-v1");
+
+    // 2. Pre-rename failure on replacement: prior secret-v1 is restored and old revision remains persisted.
+    vi.mocked(writeFileAtomic).mockRejectedValueOnce(new Error("EBUSY"));
+    await expect(
+      hub.manageServer(
+        {
+          action: "update",
+          name: "linear",
+          revision: added.revision,
+          config: {
+            type: "http",
+            url: "https://mcp.linear.app/mcp",
+            oauth: { clientId: "client-1" },
+          },
+          oauthClientSecret: "secret-v2",
+        },
+        undefined,
+        async () => {},
+      ),
+    ).rejects.toThrow("EBUSY");
+    expect(vault.get(secretKey)).toBe("secret-v1");
+    expect(JSON.parse(readFileSync(registryFile, "utf8"))[0].revision).toBe(added.revision);
+
+    // 3. Pre-rename failure on clear: secret-v1 stays intact because delete is deferred until publication.
+    vi.mocked(writeFileAtomic).mockRejectedValueOnce(new Error("EBUSY"));
+    await expect(
+      hub.manageServer(
+        {
+          action: "update",
+          name: "linear",
+          revision: added.revision,
+          config: {
+            type: "http",
+            url: "https://mcp.linear.app/mcp",
+            oauth: { clientId: "client-1" },
+          },
+          oauthClientSecret: null,
+        },
+        undefined,
+        async () => {},
+      ),
+    ).rejects.toThrow("EBUSY");
+    expect(vault.get(secretKey)).toBe("secret-v1");
+    expect(JSON.parse(readFileSync(registryFile, "utf8"))[0].config.oauth.hasClientSecret).toBe(
+      true,
+    );
+
+    // 4. Pre-rename failure on remove: secret-v1 stays intact and server remains persisted.
+    vi.mocked(writeFileAtomic).mockRejectedValueOnce(new Error("EBUSY"));
+    await expect(
+      hub.manageServer(
+        { action: "remove", name: "linear", revision: added.revision },
+        undefined,
+        async () => {},
+      ),
+    ).rejects.toThrow("EBUSY");
+    expect(vault.get(secretKey)).toBe("secret-v1");
+    expect(JSON.parse(readFileSync(registryFile, "utf8"))).toHaveLength(1);
+
+    // 5. Post-rename failure (AtomicWritePublishedError) on replacement: new secret-v2 is retained.
+    vi.mocked(writeFileAtomic).mockImplementationOnce(async (...args) => {
+      await atomicMock.realWrite!(...args);
+      throw new AtomicWritePublishedError(new Error("dir sync failed"));
+    });
+    await expect(
+      hub.manageServer(
+        {
+          action: "update",
+          name: "linear",
+          revision: added.revision,
+          config: {
+            type: "http",
+            url: "https://mcp.linear.app/mcp",
+            oauth: { clientId: "client-1" },
+          },
+          oauthClientSecret: "secret-v2",
+        },
+        undefined,
+        async () => {},
+      ),
+    ).rejects.toBeInstanceOf(AtomicWritePublishedError);
+    expect(vault.get(secretKey)).toBe("secret-v2");
+    const reloaded = makeHub();
+    const afterPublished = (await reloaded.inventory(undefined, true)).find(
+      (item) => item.managed?.name === "linear",
+    );
+    expect(afterPublished?.managed?.revision).not.toBe(added.revision);
+    expect(
+      (await reloaded.oauthServerRefWithSecrets(afterPublished!)).oauthClient?.clientSecret,
+    ).toBe("secret-v2");
+
+    // 6. Post-rename failure on clear: deferred delete still runs and removes the cleared secret.
+    vi.mocked(writeFileAtomic).mockImplementationOnce(async (...args) => {
+      await atomicMock.realWrite!(...args);
+      throw new AtomicWritePublishedError(new Error("dir sync failed"));
+    });
+    await expect(
+      hub.manageServer(
+        {
+          action: "update",
+          name: "linear",
+          revision: afterPublished!.managed!.revision,
+          config: {
+            type: "http",
+            url: "https://mcp.linear.app/mcp",
+            oauth: { clientId: "client-1" },
+          },
+          oauthClientSecret: null,
+        },
+        undefined,
+        async () => {},
+      ),
+    ).rejects.toBeInstanceOf(AtomicWritePublishedError);
+    expect(vault.has(secretKey)).toBe(false);
+
+    // 7. Recoverable cleanup when vault delete fails after a published remove.
+    const currentAfterClear = (await hub.inventory(undefined, true)).find(
+      (item) => item.managed?.name === "linear",
+    )!;
+    const restored = (await hub.manageServer(
+      {
+        action: "update",
+        name: "linear",
+        revision: currentAfterClear.managed!.revision,
+        config: {
+          type: "http",
+          url: "https://mcp.linear.app/mcp",
+          oauth: { clientId: "client-1" },
+        },
+        oauthClientSecret: "secret-v3",
+      },
+      undefined,
+      async () => {},
+    )) as { revision: string };
+    expect(vault.get(secretKey)).toBe("secret-v3");
+    failNextDelete = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await hub.manageServer(
+        { action: "remove", name: "linear", revision: restored.revision },
+        undefined,
+        async () => {},
+      );
+    } finally {
+      warn.mockRestore();
+    }
+    expect(JSON.parse(readFileSync(registryFile, "utf8"))).toHaveLength(0);
+    // Subsequent call retries and completes the pending cleanup.
+    await hub.manageServer(
+      {
+        action: "add",
+        name: "other",
+        config: { type: "stdio", command: "node" },
+      },
+      undefined,
+      async () => {},
+    );
+    expect(vault.has(secretKey)).toBe(false);
+  });
+
+  it("reconciles vault set() throwing AtomicWritePublishedError and persists failed deletes for retry on a new instance", async () => {
+    const dir = tempDir();
+    const vault = new Map<string, string>();
+    let throwAfterSet = false;
+    let failDeletes = false;
+    const secretStore = {
+      get: async (ref: string) => vault.get(ref),
+      set: async (ref: string, value: string) => {
+        vault.set(ref, value);
+        if (throwAfterSet) {
+          throwAfterSet = false;
+          throw new AtomicWritePublishedError(new Error("vault dir sync failed"));
+        }
+      },
+      delete: async (ref: string) => {
+        if (failDeletes) throw new Error("persistent vault delete failure");
+        vault.delete(ref);
+      },
+    };
+    const makeHub = () =>
+      new McpHub({
+        dataDir: dir,
+        files: noUserFiles(dir),
+        accountDirs: noAccounts,
+        adoptedValues: secretStore,
+        projectCredentialValues: secretStore,
+      });
+    const hub = makeHub();
+    const registryFile = join(dir, "mcp-hub", "servers", "global.json");
+
+    // 1. Add where vault set() publishes then throws AtomicWritePublishedError: secret is deleted.
+    throwAfterSet = true;
+    await expect(
+      hub.manageServer(
+        {
+          action: "add",
+          name: "linear",
+          config: {
+            type: "http",
+            url: "https://mcp.linear.app/mcp",
+            oauth: { clientId: "client-1" },
+          },
+          oauthClientSecret: "secret-new-published",
+        },
+        undefined,
+        async () => {},
+      ),
+    ).rejects.toBeInstanceOf(AtomicWritePublishedError);
+    expect(vault.size).toBe(0);
+    expect(existsSync(registryFile)).toBe(false);
+
+    // Succeed add with secret-v1.
+    const added = (await hub.manageServer(
+      {
+        action: "add",
+        name: "linear",
+        config: {
+          type: "http",
+          url: "https://mcp.linear.app/mcp",
+          oauth: { clientId: "client-1" },
+        },
+        oauthClientSecret: "secret-v1",
+      },
+      undefined,
+      async () => {},
+    )) as { id: string; revision: string };
+    const secretKey = `managed-oauth-secret:${added.id}`;
+
+    // 2. Replacement where vault set() publishes then throws AtomicWritePublishedError: prior secret-v1 restored.
+    throwAfterSet = true;
+    await expect(
+      hub.manageServer(
+        {
+          action: "update",
+          name: "linear",
+          revision: added.revision,
+          config: {
+            type: "http",
+            url: "https://mcp.linear.app/mcp",
+            oauth: { clientId: "client-1" },
+          },
+          oauthClientSecret: "secret-v2-published",
+        },
+        undefined,
+        async () => {},
+      ),
+    ).rejects.toBeInstanceOf(AtomicWritePublishedError);
+    expect(vault.get(secretKey)).toBe("secret-v1");
+
+    // 3. Delete keeps failing across the first instance; persistent cleanup record holds no secret value
+    //    and a brand-new McpHub instance retries and deletes the orphaned secret on startup.
+    failDeletes = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await hub.manageServer(
+        { action: "remove", name: "linear", revision: added.revision },
+        undefined,
+        async () => {},
+      );
+    } finally {
+      warn.mockRestore();
+    }
+    expect(vault.get(secretKey)).toBe("secret-v1");
+    const cleanupFile = join(dir, "mcp-hub", "servers", "pending-secret-cleanup.json");
+    expect(existsSync(cleanupFile)).toBe(true);
+    const cleanupJson = readFileSync(cleanupFile, "utf8");
+    expect(cleanupJson).toContain(secretKey);
+    expect(cleanupJson).not.toContain("secret-v1");
+
+    // Restart with a fresh McpHub instance once vault deletes recover.
+    failDeletes = false;
+    const restarted = makeHub();
+    await restarted.inventory(undefined, true);
+    expect(vault.has(secretKey)).toBe(false);
+    expect(existsSync(cleanupFile)).toBe(false);
+  });
+
+  it("refuses to reuse a server secret ref while its pending-secret-cleanup record cannot be unlinked", async () => {
+    const dir = tempDir();
+    const vault = new Map<string, string>();
+    let failDeletes = false;
+    const secretStore = {
+      get: async (ref: string) => vault.get(ref),
+      set: async (ref: string, value: string) => {
+        vault.set(ref, value);
+      },
+      delete: async (ref: string) => {
+        if (failDeletes) throw new Error("vault delete failed");
+        vault.delete(ref);
+      },
+    };
+    const makeHub = () =>
+      new McpHub({
+        dataDir: dir,
+        files: noUserFiles(dir),
+        accountDirs: noAccounts,
+        adoptedValues: secretStore,
+        projectCredentialValues: secretStore,
+      });
+    const hub = makeHub();
+    const added = (await hub.manageServer(
+      {
+        action: "add",
+        name: "linear",
+        config: {
+          type: "http",
+          url: "https://mcp.linear.app/mcp",
+          oauth: { clientId: "client-1" },
+        },
+        oauthClientSecret: "secret-v1",
+      },
+      undefined,
+      async () => {},
+    )) as { id: string; revision: string };
+    const secretKey = `managed-oauth-secret:${added.id}`;
+    const cleanupFile = join(dir, "mcp-hub", "servers", "pending-secret-cleanup.json");
+
+    // Clearing the secret while vault delete fails persists the cleanup record.
+    failDeletes = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let cleared: { id: string; revision: string };
+    try {
+      cleared = (await hub.manageServer(
+        {
+          action: "update",
+          name: "linear",
+          revision: added.revision,
+          config: {
+            type: "http",
+            url: "https://mcp.linear.app/mcp",
+            oauth: { clientId: "client-1" },
+          },
+          oauthClientSecret: null,
+        },
+        undefined,
+        async () => {},
+      )) as { id: string; revision: string };
+      // Vault delete recovers, but unlinking pending-secret-cleanup.json fails.
+      failDeletes = false;
+      fsHooks.unlinkErrorFor = (target) =>
+        target.endsWith("pending-secret-cleanup.json")
+          ? Object.assign(new Error("unlink EACCES"), { code: "EACCES" })
+          : undefined;
+      await expect(
+        hub.manageServer(
+          {
+            action: "update",
+            name: "linear",
+            revision: cleared.revision,
+            config: {
+              type: "http",
+              url: "https://mcp.linear.app/mcp",
+              oauth: { clientId: "client-1" },
+            },
+            oauthClientSecret: "secret-v2",
+          },
+          undefined,
+          async () => {},
+        ),
+      ).rejects.toThrow(/cleanup/i);
+    } finally {
+      warn.mockRestore();
+    }
+    expect(vault.get(secretKey)).toBeUndefined();
+    expect(existsSync(cleanupFile)).toBe(true);
+
+    // Once unlink recovers, saving the new secret succeeds and survives a restart.
+    fsHooks.unlinkErrorFor = undefined;
+    const restarted = makeHub();
+    await restarted.manageServer(
+      {
+        action: "update",
+        name: "linear",
+        revision: cleared.revision,
+        config: {
+          type: "http",
+          url: "https://mcp.linear.app/mcp",
+          oauth: { clientId: "client-1" },
+        },
+        oauthClientSecret: "secret-v2",
+      },
+      undefined,
+      async () => {},
+    );
+    const afterRestart = makeHub();
+    await afterRestart.inventory(undefined, true);
+    expect(vault.get(secretKey)).toBe("secret-v2");
+    expect(existsSync(cleanupFile)).toBe(false);
+  });
+
+  it("ignores a corrupt pending-secret-cleanup file with a warning, allows saving a secret, and keeps it across restart", async () => {
+    const dir = tempDir();
+    const cleanupFile = join(dir, "mcp-hub", "servers", "pending-secret-cleanup.json");
+    mkdirSync(join(dir, "mcp-hub", "servers"), { recursive: true });
+    writeFileSync(cleanupFile, "{corrupt json");
+
+    const vault = new Map<string, string>();
+    const secretStore = {
+      get: async (ref: string) => vault.get(ref),
+      set: async (ref: string, value: string) => {
+        vault.set(ref, value);
+      },
+      delete: async (ref: string) => {
+        vault.delete(ref);
+      },
+    };
+    const makeHub = () =>
+      new McpHub({
+        dataDir: dir,
+        files: noUserFiles(dir),
+        accountDirs: noAccounts,
+        adoptedValues: secretStore,
+        projectCredentialValues: secretStore,
+      });
+
+    const hub = makeHub();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let added: { id: string; revision: string };
+    try {
+      added = (await hub.manageServer(
+        {
+          action: "add",
+          name: "linear",
+          config: {
+            type: "http",
+            url: "https://mcp.linear.app/mcp",
+            oauth: { clientId: "client-1" },
+          },
+          oauthClientSecret: "secret-fresh",
+        },
+        undefined,
+        async () => {},
+      )) as { id: string; revision: string };
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+    const secretKey = `managed-oauth-secret:${added.id}`;
+    expect(existsSync(cleanupFile)).toBe(false);
+
+    const restarted = makeHub();
+    await restarted.inventory(undefined, true);
+    expect(vault.get(secretKey)).toBe("secret-fresh");
   });
 });
