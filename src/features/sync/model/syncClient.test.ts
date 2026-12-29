@@ -750,6 +750,58 @@ describe("sync status", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  it("releases ownership after a rejected first pull followed by success, but holds it after an uncertain push", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let pullLoop: ReturnType<typeof startSyncLoop> | undefined;
+    let pushLoop: ReturnType<typeof startSyncLoop> | undefined;
+    try {
+      // 1. Settled first-pull rejection (read-only) must not poison drain ownership.
+      let pullCalls = 0;
+      pullLoop = startSyncLoop(
+        () => ["pull-reject-then-ok"],
+        () => async (method) => {
+          if (method === "sync.pull") {
+            pullCalls += 1;
+            if (pullCalls === 1) throw new Error("[RPC_TIMEOUT] timed out");
+            return { rev: 1, records: [] };
+          }
+          return { accepted: [], rejected: [], rev: 1 };
+        },
+      );
+      await vi.waitFor(() => expect(getSyncStatus("pull-reject-then-ok").state).toBe("error"));
+      await syncNow("pull-reject-then-ok");
+      expect(getSyncStatus("pull-reject-then-ok").state).toBe("ok");
+      await expect(pullLoop.stop()).resolves.toBe(true);
+      pullLoop = undefined;
+
+      // 2. An uncertain sync.push rejection retains ownership even after a later cycle succeeds.
+      saveProjectGroups([{ id: "g-push", name: "Push Group", collapsed: false }]);
+      let pushAttempts = 0;
+      pushLoop = startSyncLoop(
+        () => ["push-uncertain"],
+        () => async (method) => {
+          if (method === "sync.pull") return { rev: 1, records: [] };
+          if (method === "sync.push") {
+            pushAttempts += 1;
+            if (pushAttempts === 1) throw new Error("[RPC_TIMEOUT] push timed out");
+            return { accepted: ["g-push"], rejected: [], rev: 2 };
+          }
+          return { rev: 1, records: [] };
+        },
+      );
+      await vi.waitFor(() => expect(getSyncStatus("push-uncertain").state).toBe("error"));
+      expect(pushAttempts).toBe(1);
+      await syncNow("push-uncertain");
+      expect(getSyncStatus("push-uncertain").state).toBe("ok");
+      await expect(pushLoop.stop()).resolves.toBe(false);
+      pushLoop = undefined;
+    } finally {
+      await pullLoop?.stop();
+      await pushLoop?.stop();
+      warn.mockRestore();
+    }
+  });
+
   it("goes syncing -> ok and notifies subscribers", async () => {
     const seen: string[] = [];
     const off = subscribeSyncStatus(() => seen.push(getSyncStatus("st-ok").state));

@@ -88,3 +88,52 @@ it("updates the live region when the phase really changes", async () => {
 
   expect(liveRegion(container).textContent).toBe("Computer verified");
 });
+
+it("renders distinct bounded status labels in connection history instead of collapsing them to Not connected", async () => {
+  life.value = {
+    ...life.value,
+    phase: "failed",
+    startedAt: undefined,
+    activity: [
+      { generation: 1, attempt: 1, phase: "failed", reason: "unreachable", at: START },
+      { generation: 1, attempt: 2, phase: "waiting", reason: "needs-auth", at: START + 1_000 },
+      { generation: 1, attempt: 3, phase: "waiting", reason: "host-key", at: START + 2_000 },
+      {
+        generation: 1,
+        attempt: 4,
+        phase: "failed",
+        reason: "identity-mismatch",
+        at: START + 3_000,
+      },
+      {
+        generation: 1,
+        attempt: 5,
+        phase: "failed",
+        reason: "connection-blocked",
+        at: START + 4_000,
+      },
+      {
+        generation: 1,
+        attempt: 6,
+        phase: "failed",
+        reason: "host-not-running",
+        at: START + 5_000,
+      },
+      { generation: 1, attempt: 7, phase: "failed", reason: "outdated-host", at: START + 6_000 },
+    ],
+  };
+  const { container } = await render();
+  const text = container.textContent ?? "";
+  for (const label of [
+    "Machine unreachable",
+    "SSH sign-in required",
+    "SSH host key review required",
+    "Pairing or identity mismatch",
+    "Connection blocked",
+    "Host not running",
+    "Host update required",
+  ]) {
+    expect(text).toContain(label);
+  }
+  expect(text).not.toContain("Not connected");
+});

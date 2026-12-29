@@ -16,6 +16,11 @@ export const issueCopy = (issue: TunnelUiIssue, remoteName?: string): string =>
     "approval-required": remoteName
       ? t("Tailscale Funnel is not enabled for {p0} yet.", { p0: remoteName })
       : t("Tailscale Funnel is not enabled for this computer yet."),
+    "funnel-ports-busy": remoteName
+      ? t("All Tailscale Funnel ports (443, 8443, 10000) are already in use on {p0}.", {
+          p0: remoteName,
+        })
+      : t("All Tailscale Funnel ports (443, 8443, 10000) are already in use on this computer."),
     "origin-unreachable": remoteName
       ? t("The local service is not listening on {p0}.", { p0: remoteName })
       : t("The local service is not listening on this computer."),

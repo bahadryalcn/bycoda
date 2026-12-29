@@ -10,6 +10,7 @@ export const TUNNEL_ISSUES = [
   "host-target-required",
   "origin-unreachable",
   "approval-required",
+  "funnel-ports-busy",
   "connection-failed",
   "startup-timeout",
   "unexpected-exit",

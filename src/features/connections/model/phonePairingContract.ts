@@ -6,6 +6,8 @@ import {
   parseMobilePairingCode,
   type MobilePairingRoute,
 } from "../../../integrations/mobile-pairing";
+import { t } from "../../../shared/i18n";
+import { localizeConnectionReason } from "./connectionReason";
 import type { RemoteMachine } from "./protocol";
 import type {
   PhonePairingCreated,
@@ -122,6 +124,54 @@ export function readPhonePairingStatus(value: unknown): PhonePairingStatus {
       ? { deviceName: input.deviceName.trim() }
       : {}),
   };
+}
+
+/**
+ * Translates Host-supplied mobile listener reasons and Windows network hints at presentation,
+ * retaining compatibility with older Host wording and falling back to connection-reason copy.
+ */
+export function localizeMobileAccessText(text: string): string {
+  const savedPortRetry =
+    /^The saved mobile port \((\d+)\) is in use\. Free port \1 and retry\.$/.exec(text);
+  if (savedPortRetry) {
+    return t("The saved mobile port ({p0}) is in use. Free port {p0} and retry.", {
+      p0: savedPortRetry[1]!,
+    });
+  }
+  const savedPortShort = /^The saved mobile port \((\d+)\) is in use\.$/.exec(text);
+  if (savedPortShort) {
+    return t("The saved mobile port ({p0}) is in use.", { p0: savedPortShort[1]! });
+  }
+  switch (text) {
+    case "The saved mobile port is in use. Free it and retry.":
+      return t("The saved mobile port is in use. Free it and retry.");
+    case "No free mobile port is available on this computer. Free a local port and retry.":
+      return t("No free mobile port is available on this computer. Free a local port and retry.");
+    case "The mobile port is blocked by Windows or system policy. Check firewall or network permissions and retry.":
+      return t(
+        "The mobile port is blocked by Windows or system policy. Check firewall or network permissions and retry.",
+      );
+    case "The mobile port is blocked by Windows or system policy. Choose another port or check network permissions.":
+      return t(
+        "The mobile port is blocked by Windows or system policy. Choose another port or check network permissions.",
+      );
+    case "The selected mobile address is no longer available. Choose an active network and retry.":
+      return t(
+        "The selected mobile address is no longer available. Choose an active network and retry.",
+      );
+    case "Mobile access could not start. Check the selected network and retry.":
+      return t("Mobile access could not start. Check the selected network and retry.");
+    case "The selected mobile network interface is unavailable.":
+      return t("The selected mobile network interface is unavailable.");
+    case "Mobile address changed. Reconnect paired devices using the new endpoint.":
+      return t("Mobile address changed. Reconnect paired devices using the new endpoint.");
+    case "Windows treats this network as Public, which can block your phone. Set it to Private in Windows network settings.":
+      return t(
+        "Windows treats this network as Public, which can block your phone. Set it to Private in Windows network settings.",
+      );
+    default:
+      return localizeConnectionReason(text);
+  }
 }
 
 export function phonePairingError(error: unknown): PhonePairingError {

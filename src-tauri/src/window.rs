@@ -13,6 +13,17 @@ static WINDOW_COUNTER: AtomicU32 = AtomicU32::new(1);
 static TOOLS_WINDOW_CREATION: Mutex<()> = Mutex::new(());
 const TOOLS_WINDOW_LABEL: &str = "tools-hub";
 
+/// Process-wide identity generated once per desktop app run. Shared by every window in the
+/// same app lifetime and replaced on restart so the Host can tell concurrent windows apart
+/// from a restarted app.
+#[tauri::command]
+pub fn desktop_lifetime_id() -> String {
+    static LIFETIME_ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    LIFETIME_ID
+        .get_or_init(|| uuid::Uuid::new_v4().to_string())
+        .clone()
+}
+
 /// The floating quick composer. It is a webview window but not a workspace:
 /// it has no sessions, takes no part in quitting, and is never shown by the
 /// paths that bring workspace windows back.

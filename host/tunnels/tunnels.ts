@@ -734,8 +734,12 @@ export class ExternalTunnels {
       return this.failRecord(record, "origin-unreachable");
     let funnelPort: number | undefined;
     if (provider === "tailscale") {
-      funnelPort = await this.dependencies.funnelPort(program).catch(() => undefined);
-      if (!funnelPort) return this.failRecord(record, "connection-failed");
+      try {
+        funnelPort = await this.dependencies.funnelPort(program);
+      } catch {
+        return this.failRecord(record, "connection-failed");
+      }
+      if (!funnelPort) return this.failRecord(record, "funnel-ports-busy");
     }
     const config = join(this.directory, `${provider}.yml`);
     try {

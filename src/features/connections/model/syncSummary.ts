@@ -1,6 +1,6 @@
 import { t } from "../../../shared/i18n";
 import { formatRelativeTime } from "../../../shared/i18n/format";
-import { sanitizeConnectionError } from "./remoteConnection";
+import { localizeConnectionReason, sanitizeConnectionError } from "./remoteConnection";
 import { classifyFailureLifetime } from "./transientFailure";
 
 /** The parts of the sync status this summary reads (structurally the sync feature's status). */
@@ -20,11 +20,33 @@ export type SyncSummary = { tone: "muted" | "warning" | "danger"; text: string }
 /** Prefix of a sync error caused by held room privacy protection, not by the machine. */
 export const ROOM_PRIVACY_NOT_CONFIRMED = "Room privacy protection is not confirmed";
 
+/** Translates app-owned sync causes and known connection reasons at presentation. */
+export function localizeSyncError(message: string): string {
+  switch (message) {
+    case "Library sync progress could not be saved in this app. Retry sync.":
+      return t("Library sync progress could not be saved in this app. Retry sync.");
+    case "Library sync stopped because this app cannot read the password of the app lock.":
+      return t("Library sync stopped because this app cannot read the password of the app lock.");
+    case "Library sync stopped because saved group details could not be read.":
+      return t("Library sync stopped because saved group details could not be read.");
+    case "Library sync timed out. It will retry later.":
+      return t("Library sync timed out. It will retry later.");
+    case "Sync ownership is unavailable in this window.":
+      return t("Sync ownership is unavailable in this window.");
+    case "Sync op exceeds the batch transfer limit":
+      return t("Sync op exceeds the batch transfer limit");
+    default:
+      return localizeConnectionReason(message);
+  }
+}
+
 function core(status: SyncSummaryInput, now: number): SyncSummary {
   if (status.refused && (status.state === "ok" || status.state === "syncing"))
     return {
       tone: "warning",
-      text: t("Some changes did not sync: {p0}", { p0: sanitizeConnectionError(status.refused) }),
+      text: t("Some changes did not sync: {p0}", {
+        p0: localizeSyncError(sanitizeConnectionError(status.refused)),
+      }),
     };
   if (status.held && (status.state === "ok" || status.state === "syncing"))
     return {
@@ -59,7 +81,9 @@ function core(status: SyncSummaryInput, now: number): SyncSummary {
           text: t("Sync is paused because this machine did not answer. It retries automatically."),
         };
       }
-      const detail = status.lastError ? sanitizeConnectionError(status.lastError) : "";
+      const detail = status.lastError
+        ? localizeSyncError(sanitizeConnectionError(status.lastError))
+        : "";
       return {
         tone: "danger",
         text: t("Sync failed: {p0}", { p0: detail || t("unknown error") }),
