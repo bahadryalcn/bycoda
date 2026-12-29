@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useT } from "../../../../shared/i18n";
 import { HARNESS_TITLE } from "../../../../shared/model/harnessIdentity";
 import { SessionProviderSchema } from "../../../../shared/model/host-contracts/session-commands";
+import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
 import { NumberField } from "../../../../shared/ui/NumberField";
 import { TokenAmountField } from "./TokenAmountField";
 import { TextField } from "../../../../shared/ui/TextField";
@@ -71,7 +72,8 @@ export function ModelOrderLimits({
   onFieldInvalid?: (key: string, invalid: boolean) => void;
 }) {
   const t = useT();
-  const [costOverride, setCostOverride] = useState<boolean | null>(null);
+  const { confirm, dialog: confirmDialog } = useConfirm();
+  const [showEmptyCost, setShowEmptyCost] = useState(false);
   const [selectedScope, setSelectedScope] = useState<CapScope>("total");
   const hosted: HostProviders = hostProviders ?? { status: "loading" };
   const headers = {
@@ -94,10 +96,14 @@ export function ModelOrderLimits({
   ];
   const activeScope = scopes.includes(selectedScope) ? selectedScope : "total";
   // Subscription plans have no real dollar cost, so cost columns stay hidden until one is set.
-  const anyCost =
-    hasCap(draft.workCaps.total, ["costUsd"]) ||
-    Object.values(draft.workCaps.providers).some((caps) => hasCap(caps, ["costUsd"]));
-  const showCost = costOverride ?? anyCost;
+  const costScopes: string[] = [
+    ...(hasCap(draft.workCaps.total, ["costUsd"]) ? [t("All providers")] : []),
+    ...Object.entries(draft.workCaps.providers)
+      .filter(([, caps]) => hasCap(caps, ["costUsd"]))
+      .map(([provider]) => HARNESS_TITLE[provider as keyof typeof HARNESS_TITLE] ?? provider),
+  ];
+  const anyCost = costScopes.length > 0;
+  const showCost = anyCost || showEmptyCost;
   const setCaps = (scope: CapScope, next: CapDraft) =>
     onChange({
       ...draft,
@@ -164,10 +170,12 @@ export function ModelOrderLimits({
       defaultValue?: string;
       steppers?: boolean;
       placeholder?: string;
+      info?: string;
     },
   ) => (
     <Row
       label={label}
+      info={field.info}
       controlWidth="aligned"
       modified={
         field.defaultValue !== undefined
@@ -328,16 +336,42 @@ export function ModelOrderLimits({
               optional: true,
               steppers: false,
               placeholder: "0",
+              info: t(
+                "Automatic model selection (including background work and automatic failover) skips this provider when its tightest applicable plan window has less than this share left. A model's own reserve overrides this default. Separate from calendar token and cost limits.",
+              ),
             })
           : null}
-        <Row label={t("Cost limits")}>
+        <Row
+          label={t("Cost limits")}
+          scope={t("All providers")}
+          description={t("Applies to all providers and total caps.")}
+        >
           <Switch
-            aria-label={t("Cost limits")}
+            aria-label={t("Cost limits (all providers)")}
             checked={showCost}
             compact
             onCheckedChange={(on) => {
-              setCostOverride(on);
-              if (!on && anyCost) clearCosts();
+              if (on) {
+                setShowEmptyCost(true);
+                return;
+              }
+              if (!anyCost) {
+                setShowEmptyCost(false);
+                return;
+              }
+              void confirm({
+                title: t("Clear all cost limits?"),
+                message: t(
+                  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.",
+                  { p0: costScopes.join(", ") },
+                ),
+                confirmLabel: t("Clear cost limits"),
+                danger: true,
+              }).then((confirmed) => {
+                if (!confirmed) return;
+                setShowEmptyCost(false);
+                clearCosts();
+              });
             }}
           />
         </Row>
@@ -372,6 +406,7 @@ export function ModelOrderLimits({
             ))
           : null}
       </Group>
+      {confirmDialog}
     </>
   );
 }
