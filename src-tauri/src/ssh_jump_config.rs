@@ -81,6 +81,30 @@ fn literal_path(value: &str) -> Result<String, String> {
         .map_err(|_| "Invalid expanded jump file reference".into())
 }
 
+/// Validates and returns the unbracketed `HostName` literal for a jump hop.
+/// Bracketed URI IPv6 forms such as `[::1]` are accepted and normalized to `::1`
+/// so OpenSSH passes a resolver-valid literal alongside the separate `Port` directive.
+fn validated_hostname(host: &str) -> Result<&str, String> {
+    if host.contains([':', '[', ']']) {
+        let address = if host.starts_with('[') || host.ends_with(']') {
+            host.strip_prefix('[')
+                .and_then(|s| s.strip_suffix(']'))
+                .ok_or("Invalid jump IP address")?
+        } else {
+            host
+        };
+        if address.contains(['[', ']']) {
+            return Err("Invalid jump IP address".into());
+        }
+        address
+            .parse::<std::net::Ipv6Addr>()
+            .map_err(|_| "Invalid jump IP address")?;
+        Ok(address)
+    } else {
+        Ok(host)
+    }
+}
+
 pub(crate) fn validate(hops: &[SshJumpPolicy]) -> Result<(), String> {
     if hops.is_empty() || hops.len() > 8 {
         return Err("Use one to eight SSH jump policies".into());
@@ -98,16 +122,7 @@ pub(crate) fn validate(hops: &[SshJumpPolicy]) -> Result<(), String> {
             ..Default::default()
         })?;
         // HostName is a concrete DNS/IP literal, never an SSH URI or port.
-        if hop.host.contains([':', '[', ']']) {
-            let address = hop
-                .host
-                .strip_prefix('[')
-                .and_then(|s| s.strip_suffix(']'))
-                .unwrap_or(&hop.host);
-            address
-                .parse::<std::net::IpAddr>()
-                .map_err(|_| "Invalid jump IP address")?;
-        }
+        validated_hostname(&hop.host)?;
         for path in [
             &hop.identity_file,
             &hop.certificate_file,
@@ -126,9 +141,10 @@ fn render(hops: &[SshJumpPolicy]) -> Result<String, String> {
     validate(hops)?;
     let mut config = String::new();
     for (index, hop) in hops.iter().enumerate() {
+        let hostname = validated_hostname(&hop.host)?;
         config.push_str(&format!(
-            "Host bycoda-hop-{index}\n  HostName {}\n  Port {}\n  StrictHostKeyChecking yes\n",
-            hop.host, hop.port
+            "Host bycoda-hop-{index}\n  HostName {hostname}\n  Port {}\n  StrictHostKeyChecking yes\n",
+            hop.port
         ));
         if let Some(user) = &hop.user {
             config.push_str(&format!("  User {user}\n"));
@@ -373,13 +389,41 @@ mod tests {
             value.known_hosts_file = Some(bad.into());
             assert!(render(&[value]).is_err(), "{bad:?}");
         }
-        for bad in ["-oProxyCommand=evil", "x\nHost *", "alice@host"] {
+        for bad in [
+            "-oProxyCommand=evil",
+            "x\nHost *",
+            "alice@host",
+            "[::1",
+            "::1]",
+            "[[::1]]",
+            "[example.com]",
+            "[127.0.0.1]",
+            "[]",
+        ] {
             let mut value = hop();
             value.host = bad.into();
-            assert!(render(&[value]).is_err());
+            assert!(render(&[value]).is_err(), "{bad:?}");
         }
         assert!(render(&[]).is_err());
         assert!(render(&vec![hop(); 9]).is_err());
+    }
+
+    #[test]
+    fn bracketed_and_bare_ipv6_jump_hops_render_identical_unbracketed_hostname_and_port() {
+        let mut bracketed = hop();
+        bracketed.host = "[::1]".into();
+        bracketed.port = 2222;
+        let mut bare = bracketed.clone();
+        bare.host = "::1".into();
+
+        let rendered_bracketed = render(std::slice::from_ref(&bracketed)).unwrap();
+        let rendered_bare = render(std::slice::from_ref(&bare)).unwrap();
+        assert_eq!(rendered_bracketed, rendered_bare);
+        assert!(rendered_bracketed.contains("HostName ::1\n  Port 2222\n"));
+        assert!(!rendered_bracketed.contains("HostName [::1]"));
+
+        let guard = PreparedJumpConfig::create(std::slice::from_ref(&bracketed)).unwrap();
+        assert!(guard.matches(std::slice::from_ref(&bare)).unwrap());
     }
 
     #[test]
