@@ -801,13 +801,14 @@ it("rollback cleans an initializing checkout with missing tracked files but pres
     owner: f.request.owner,
     path: primaryPath,
     branchRef: `refs/heads/${primaryBranch}`,
+    baseRef: "refs/heads/main",
     baseCommit: primaryBase,
-    mode: "worktree",
-    state: "creating",
+    targetBranchRef: "refs/heads/main",
+    state: "idle",
     directoryState: "present",
     revision: 0,
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
+    lastActivityAt: Date.now(),
+    pinned: false,
   });
   expect(existsSync(primaryPath)).toBe(false);
   expect(branches(f.cwd)).toBe("");
