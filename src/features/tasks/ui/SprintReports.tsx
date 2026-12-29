@@ -65,11 +65,13 @@ export function SprintReports({
   const t = useT();
   const timestamp = (at: number) => formatDate(at, { dateStyle: "short", timeStyle: "medium" });
   const [refresh, setRefresh] = useState(0);
+  const [velocityRetry, setVelocityRetry] = useState(0);
   const [burndownOpen, setBurndownOpen] = useState(false);
   const [velocityOpen, setVelocityOpen] = useState(false);
   // The Refresh button is an explicit action: its failure is always shown, while a
   // passing disconnect during an automatic read stays with the shared connection notice.
   const manualRead = useRef(false);
+  const manualVelocityRead = useRef(false);
   // Retain a selected report only within the same sprint and authorization scope.
   const [answer, setAnswer] = useState<{
     key: string;
@@ -78,15 +80,19 @@ export function SprintReports({
     error: string | null;
   } | null>(null);
   const [historyAnswer, setHistoryAnswer] = useState<{
+    scopeKey: string;
     key: string;
     history: SprintReport[];
     error: string | null;
   } | null>(null);
-  const historyRead = useRef<{
-    key: string;
+  const frozenCache = useRef<{
+    scopeKey: string;
+    entries: Map<string, { revision: number; report: SprintReport }>;
+  }>({ scopeKey: "", entries: new Map() });
+  const inFlight = useRef<{
+    scopeKey: string;
     requests: Map<string, Promise<SprintReport>>;
-    reports: Promise<SprintReport[]>;
-  } | null>(null);
+  }>({ scopeKey: "", requests: new Map() });
   // Source freshness is measured against the shared minute clock, which pauses while hidden.
   const now = useMinuteNow();
   const revision = board.sprints.map((sprint) => `${sprint.id}:${sprint.revision}`).join("|");
@@ -130,20 +136,63 @@ export function SprintReports({
     )
     .sort((a, b) => (a.completedAt ?? a.updatedAt) - (b.completedAt ?? b.updatedAt))
     .slice(-12);
-  const historyKey = JSON.stringify([
-    scopeKey,
-    refresh,
-    completed.map(({ id, revision }) => [id, revision]),
-  ]);
+  const selectedSprint = board.sprints.find((sprint) => sprint.id === sprintId);
   const selectionKey = JSON.stringify([scopeKey, sprintId]);
-  const readKey = JSON.stringify([
+  const selectedReadKey = JSON.stringify([
     selectionKey,
     revision,
     sourceRevision,
     planningRevision,
-    historyKey,
+    refresh,
   ]);
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Reconcile reports with the current board scope and revisions.
+  const historyKey = JSON.stringify([
+    scopeKey,
+    refresh,
+    velocityRetry,
+    completed.map(({ id, revision: rev }) => [id, rev]),
+    sourceRevision,
+    planningRevision,
+  ]);
+  const readReport = (id: string, targetRevision: number | undefined, forceFresh: boolean) => {
+    if (frozenCache.current.scopeKey !== scopeKey)
+      frozenCache.current = { scopeKey, entries: new Map() };
+    if (inFlight.current.scopeKey !== scopeKey)
+      inFlight.current = { scopeKey, requests: new Map() };
+    if (!forceFresh && targetRevision !== undefined) {
+      const cached = frozenCache.current.entries.get(id);
+      if (cached && cached.report.frozen && cached.revision === targetRevision)
+        return Promise.resolve(cached.report);
+    }
+    const existing = inFlight.current.requests.get(id);
+    if (existing) return existing;
+    const requestScope = scopeKey;
+    const promise = board.report(id).then(
+      (result) => {
+        if (
+          inFlight.current.scopeKey === requestScope &&
+          inFlight.current.requests.get(id) === promise
+        )
+          inFlight.current.requests.delete(id);
+        if (result.frozen && frozenCache.current.scopeKey === requestScope)
+          frozenCache.current.entries.set(id, {
+            revision: result.sprint.revision,
+            report: result,
+          });
+        return result;
+      },
+      (reason) => {
+        if (
+          inFlight.current.scopeKey === requestScope &&
+          inFlight.current.requests.get(id) === promise
+        )
+          inFlight.current.requests.delete(id);
+        throw reason;
+      },
+    );
+    inFlight.current.requests.set(id, promise);
+    return promise;
+  };
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Reconcile the selected sprint report with board scope and revisions.
   useEffect(() => {
     if (!board.supported) return;
     let cancelled = false;
@@ -152,55 +201,68 @@ export function SprintReports({
     const formatError = (reason: unknown) =>
       (explicit ? presentRemoteError(reason, { explicit: true }) : presentRemoteError(reason)) ??
       null;
-    let reads = historyRead.current?.key === historyKey ? historyRead.current : null;
-    const selected = sprintId ? (reads?.requests.get(sprintId) ?? board.report(sprintId)) : null;
-    if (!reads) {
-      const requests = new Map(
-        completed.map(({ id }) => [id, id === sprintId && selected ? selected : board.report(id)]),
-      );
-      reads = { key: historyKey, requests, reports: Promise.all(requests.values()) };
-      historyRead.current = reads;
-    }
+    const selected = sprintId ? readReport(sprintId, selectedSprint?.revision, explicit) : null;
     void (selected ?? Promise.resolve(null)).then(
       (report) => {
-        if (!cancelled) setAnswer({ key: readKey, selection: selectionKey, report, error: null });
+        if (!cancelled)
+          setAnswer({ key: selectedReadKey, selection: selectionKey, report, error: null });
       },
       (reason) => {
         if (!cancelled)
           setAnswer({
-            key: readKey,
+            key: selectedReadKey,
             selection: selectionKey,
             report: null,
             error: formatError(reason),
           });
       },
     );
-    void reads.reports.then(
-      (history) => {
-        if (cancelled) return;
-        // Older completed sprints can lack a frozen report and still change with source data.
-        if (history.some((report) => !report.frozen)) historyRead.current = null;
-        setHistoryAnswer((previous) =>
-          previous?.history === history ? previous : { key: historyKey, history, error: null },
-        );
-      },
-      (reason) => {
-        if (cancelled) return;
-        historyRead.current = null;
-        setHistoryAnswer({ key: historyKey, history: NO_REPORTS, error: formatError(reason) });
-      },
-    );
     return () => {
       cancelled = true;
     };
     // The controller is refreshed by source/planning revisions; callback identity is intentionally excluded.
-  }, [readKey]);
+  }, [selectedReadKey]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Load historical velocity reports only while Velocity is expanded, reusing scoped frozen snapshots.
+  useEffect(() => {
+    if (!board.supported || !velocityOpen || !completed.length) return;
+    let cancelled = false;
+    const explicit = manualVelocityRead.current;
+    manualVelocityRead.current = false;
+    const formatError = (reason: unknown) =>
+      (explicit ? presentRemoteError(reason, { explicit: true }) : presentRemoteError(reason)) ??
+      null;
+    const requestScope = scopeKey;
+    void Promise.allSettled(
+      completed.map((sprint) => readReport(sprint.id, sprint.revision, false)),
+    ).then((results) => {
+      if (cancelled) return;
+      const loaded: SprintReport[] = [];
+      let firstError: string | null = null;
+      for (const entry of results) {
+        if (entry.status === "fulfilled") loaded.push(entry.value);
+        else if (firstError === null) firstError = formatError(entry.reason);
+      }
+      setHistoryAnswer({
+        scopeKey: requestScope,
+        key: historyKey,
+        history: loaded,
+        error: firstError,
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // The controller is refreshed by scope/sprint/source revisions; callback identity is intentionally excluded.
+  }, [velocityOpen, historyKey]);
   const current = answer?.selection === selectionKey ? answer : null;
   const report = current?.report ?? null;
-  const history = historyAnswer?.key === historyKey ? historyAnswer.history : NO_REPORTS;
-  const historyError = historyAnswer?.key === historyKey ? historyAnswer.error : null;
-  const error = current?.error ?? historyError;
-  const loading = board.supported && current?.key !== readKey;
+  const scopedHistory = historyAnswer?.scopeKey === scopeKey ? historyAnswer : null;
+  const history = scopedHistory?.history ?? NO_REPORTS;
+  const historyError = scopedHistory?.error ?? null;
+  const historyLoading =
+    board.supported && velocityOpen && completed.length > 0 && historyAnswer?.key !== historyKey;
+  const error = current?.error ?? null;
+  const loading = board.supported && current?.key !== selectedReadKey;
   const visibleKey = (key: string) =>
     allowed.has(key) && (!projectKey || key === projectKey) && matchesEnvironment(key);
   const totalsFor = (value: SprintReport) =>
@@ -534,7 +596,7 @@ export function SprintReports({
           ) : null}
         </>
       ) : null}
-      {history.length ? (
+      {completed.length ? (
         <Disclosure
           summary={t("Sprint velocity")}
           variant="row"
@@ -543,26 +605,42 @@ export function SprintReports({
         >
           {velocityOpen ? (
             <>
-              <BarChart
-                label={t("Completed points by sprint")}
-                data={velocity}
-                period={t("Completed sprints")}
-                unit={t("points")}
-                height={200}
-              />
-              <SprintDataTable
-                caption={t("Velocity data")}
-                rowKey="key"
-                rows={velocity.map((item) => ({
-                  key: item.key,
-                  sprint: item.label,
-                  value: item.value,
-                }))}
-                columns={[
-                  { key: "sprint", label: t("Sprint") },
-                  { key: "value", label: t("Completed points") },
-                ]}
-              />
+              {historyError ? (
+                <InlineError
+                  details={historyError}
+                  retry={{
+                    onRetry: () => {
+                      manualVelocityRead.current = true;
+                      setVelocityRetry((value) => value + 1);
+                    },
+                    pending: historyLoading,
+                  }}
+                />
+              ) : null}
+              {velocity.length ? (
+                <>
+                  <BarChart
+                    label={t("Completed points by sprint")}
+                    data={velocity}
+                    period={t("Completed sprints")}
+                    unit={t("points")}
+                    height={200}
+                  />
+                  <SprintDataTable
+                    caption={t("Velocity data")}
+                    rowKey="key"
+                    rows={velocity.map((item) => ({
+                      key: item.key,
+                      sprint: item.label,
+                      value: item.value,
+                    }))}
+                    columns={[
+                      { key: "sprint", label: t("Sprint") },
+                      { key: "value", label: t("Completed points") },
+                    ]}
+                  />
+                </>
+              ) : null}
             </>
           ) : null}
         </Disclosure>
