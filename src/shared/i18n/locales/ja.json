@@ -7392,6 +7392,7 @@
   "Saving recovery copy…": "復元コピーを保存中…",
   "Saved as new note": "新しいノートとして保存しました",
   "Edit the unadmitted text before retrying.": "再試行する前に未承認のテキストを編集してください。",
+  "Resolve the conflict before retrying.": "再試行する前に競合を解決してください。",
   "Document": "ドキュメント",
   "Read document": "ドキュメントを読む",
   "Insert": "挿入",

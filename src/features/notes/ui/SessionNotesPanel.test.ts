@@ -781,3 +781,58 @@ it("forces a fresh notes.list on list Retry even when summaries are already cach
   });
   expect(noteRow("Fresh project note")).not.toBeNull();
 });
+
+it("disables Retry with a conflict reason when an external change arrives after a failed save", async () => {
+  await render();
+  const own = stored.find((note) => note.sourceSessionId === sessionId)!;
+  const original = invoke.getMockImplementation()!;
+  let failSave = true;
+  invoke.mockImplementation((command, args) =>
+    command === "notes.upsert" && failSave
+      ? Promise.reject(new Error("Disk full"))
+      : original(command, args),
+  );
+  await input(body(), "Unsaved draft");
+  await act(async () => {
+    body().focus();
+    body().blur();
+  });
+  expect(container.textContent).toContain("Could not save note");
+  const retryButton = () =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (node) => node.textContent?.trim() === "Retry",
+    )!;
+  expect(retryButton().getAttribute("aria-disabled")).toBeNull();
+
+  // An external change triggers conflict while the save error banner is still shown.
+  stored = stored.map((note) =>
+    note.id === own.id ? { ...note, body: "External body", updatedAt: 950 } : note,
+  );
+  invalidateNotes();
+  await act(async () => {
+    window.dispatchEvent(new Event("bycoda:notes-changed"));
+  });
+  expect(container.textContent).toContain("Your draft is preserved");
+  expect(retryButton().getAttribute("aria-disabled")).toBe("true");
+  expect(retryButton().getAttribute("aria-description")).toBe(
+    "Resolve the conflict before retrying.",
+  );
+
+  // Clicking disabled Retry does not issue another upsert.
+  const upsertsBefore = invoke.mock.calls.filter(([command]) => command === "notes.upsert").length;
+  await act(async () => {
+    retryButton().click();
+  });
+  expect(invoke.mock.calls.filter(([command]) => command === "notes.upsert").length).toBe(
+    upsertsBefore,
+  );
+
+  // Resolving the conflict with Keep my draft re-enables Retry if saving still fails, then succeeds once storage recovers.
+  await click("Keep my draft");
+  expect(container.textContent).not.toContain("Your draft is preserved");
+  expect(retryButton().getAttribute("aria-disabled")).toBeNull();
+  failSave = false;
+  await click("Retry");
+  expect(stored.find((note) => note.id === own.id)?.body).toBe("Unsaved draft");
+  expect(container.textContent).not.toContain("Could not save note");
+});

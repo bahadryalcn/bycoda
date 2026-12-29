@@ -7392,6 +7392,7 @@
   "Saving recovery copy…": "Wiederherstellungskopie wird gespeichert…",
   "Saved as new note": "Als neue Notiz gespeichert",
   "Edit the unadmitted text before retrying.": "Bearbeite den nicht übernommenen Text vor einem erneuten Versuch.",
+  "Resolve the conflict before retrying.": "Behebe den Konflikt vor einem erneuten Versuch.",
   "Document": "Dokument",
   "Read document": "Dokument lesen",
   "Insert": "Einfügen",

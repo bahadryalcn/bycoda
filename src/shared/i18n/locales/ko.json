@@ -6913,6 +6913,7 @@
   "Saving recovery copy…": "복구용 사본 저장 중…",
   "Saved as new note": "새 노트로 저장됨",
   "Edit the unadmitted text before retrying.": "다시 시도하기 전에 승인되지 않은 텍스트를 편집하세요.",
+  "Resolve the conflict before retrying.": "다시 시도하기 전에 충돌을 해결하세요.",
   "Document": "문서",
   "Loading note…": "노트 불러오는 중…",
   "Loading notes…": "노트 불러오는 중…",
