@@ -236,7 +236,7 @@ it("keeps one definition when Save and run fails to start, skips repeat save whe
   );
   expect(saveSpy).toHaveBeenCalledTimes(1);
   expect(runSpy).toHaveBeenCalledTimes(1);
-  expect(runsSpy).toHaveBeenCalledTimes(1);
+  expect(runsSpy).toHaveBeenCalledTimes(2);
   expect(onClose).not.toHaveBeenCalled();
 
   // Clicking Save and run again without edits skips repeat save and targets the exact saved automation.
@@ -326,6 +326,7 @@ it("reconciles uncertain launches before offering another start", async () => {
     .mockRejectedValueOnce(new Error("Connection lost"));
   const runsSpy = vi
     .spyOn(hostAutomationClient, "listHostAutomationRuns")
+    .mockResolvedValueOnce([])
     .mockRejectedValueOnce(new Error("Still offline"))
     .mockResolvedValueOnce([
       {
@@ -367,6 +368,171 @@ it("reconciles uncertain launches before offering another start", async () => {
   expect(checkBtn).toBeTruthy();
   await act(async () => checkBtn!.click());
   await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-  expect(runsSpy).toHaveBeenCalledTimes(2);
+  expect(runsSpy).toHaveBeenCalledTimes(3);
+  expect(runSpy).toHaveBeenCalledTimes(1);
+});
+
+it("does not treat a newly stored failed manual run or an older manual run as started", async () => {
+  vi.spyOn(hostAutomationClient, "backgroundMachines").mockResolvedValue([LOCAL_MACHINE]);
+  vi.spyOn(hostAutomationClient, "saveHostAutomation").mockImplementation(
+    async (_machines, draft) =>
+      makeSavedAutomation(draft.id ?? draft.hostCreateId!, draft.name || "Nightly audit") as never,
+  );
+  const oldRun = {
+    id: "run-old",
+    automationId: "any",
+    trigger: "manual" as const,
+    scheduledFor: 50,
+    createdAt: 50,
+    status: "succeeded" as const,
+  };
+  const failedRun = {
+    id: "run-failed",
+    automationId: "any",
+    trigger: "manual" as const,
+    scheduledFor: 100,
+    createdAt: 100,
+    status: "failed" as const,
+    error: "Task service unavailable",
+  };
+  vi.spyOn(hostAutomationClient, "runHostAutomationNow").mockRejectedValueOnce(
+    new Error("Task service unavailable"),
+  );
+  vi.spyOn(hostAutomationClient, "listHostAutomationRuns")
+    .mockResolvedValueOnce([oldRun])
+    .mockResolvedValueOnce([oldRun, failedRun]);
+  const onClose = vi.fn();
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: makeClient() },
+        createElement(RepeatRecipeDialog, { task: sampleTask, onClose }),
+      ),
+    ),
+  );
+  await vi.waitFor(() =>
+    expect(findButton("Save and run")?.getAttribute("aria-disabled")).not.toBe("true"),
+  );
+
+  await act(async () => findButton("Save and run")!.click());
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("Recipe saved, but starting it failed."),
+  );
+  expect(onClose).not.toHaveBeenCalled();
+  expect(findButton("Save and run")?.getAttribute("aria-disabled")).not.toBe("true");
+});
+
+it("keeps uncertain state and blocks retry when the earlier run list could not be read", async () => {
+  vi.spyOn(hostAutomationClient, "backgroundMachines").mockResolvedValue([LOCAL_MACHINE]);
+  vi.spyOn(hostAutomationClient, "saveHostAutomation").mockImplementation(
+    async (_machines, draft) =>
+      makeSavedAutomation(draft.id ?? draft.hostCreateId!, draft.name || "Nightly audit") as never,
+  );
+  const runSpy = vi
+    .spyOn(hostAutomationClient, "runHostAutomationNow")
+    .mockRejectedValueOnce(new Error("Connection lost"));
+  vi.spyOn(hostAutomationClient, "listHostAutomationRuns")
+    .mockRejectedValueOnce(new Error("Could not read earlier runs"))
+    .mockResolvedValue([
+      {
+        id: "run-ambiguous",
+        automationId: "any",
+        trigger: "manual",
+        scheduledFor: 100,
+        createdAt: 100,
+        status: "running",
+      },
+    ]);
+  const onClose = vi.fn();
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: makeClient() },
+        createElement(RepeatRecipeDialog, { task: sampleTask, onClose }),
+      ),
+    ),
+  );
+  await vi.waitFor(() =>
+    expect(findButton("Save and run")?.getAttribute("aria-disabled")).not.toBe("true"),
+  );
+
+  await act(async () => findButton("Save and run")!.click());
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain(
+      "Recipe saved, but start status could not be confirmed.",
+    ),
+  );
+  expect(onClose).not.toHaveBeenCalled();
+  expect(findButton("Save and run")?.getAttribute("aria-disabled")).toBe("true");
+
+  // Reconcile cannot tell whether the existing run is old or new, so uncertain state remains.
+  await act(async () => findButton("Check status")!.click());
+  await flush();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(findButton("Save and run")?.getAttribute("aria-disabled")).toBe("true");
+  expect(runSpy).toHaveBeenCalledTimes(1);
+});
+
+it("keeps uncertain state while a new manual run is still pending and never starts a second run", async () => {
+  vi.spyOn(hostAutomationClient, "backgroundMachines").mockResolvedValue([LOCAL_MACHINE]);
+  vi.spyOn(hostAutomationClient, "saveHostAutomation").mockImplementation(
+    async (_machines, draft) =>
+      makeSavedAutomation(draft.id ?? draft.hostCreateId!, draft.name || "Nightly audit") as never,
+  );
+  const runSpy = vi
+    .spyOn(hostAutomationClient, "runHostAutomationNow")
+    .mockRejectedValueOnce(new Error("Connection lost"));
+  vi.spyOn(hostAutomationClient, "listHostAutomationRuns")
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([
+      {
+        id: "run-pending",
+        automationId: "any",
+        trigger: "manual",
+        scheduledFor: 100,
+        createdAt: 100,
+        status: "pending",
+      },
+    ])
+    .mockResolvedValueOnce([
+      {
+        id: "run-pending",
+        automationId: "any",
+        trigger: "manual",
+        scheduledFor: 100,
+        createdAt: 100,
+        status: "running",
+      },
+    ]);
+  const onClose = vi.fn();
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: makeClient() },
+        createElement(RepeatRecipeDialog, { task: sampleTask, onClose }),
+      ),
+    ),
+  );
+  await vi.waitFor(() =>
+    expect(findButton("Save and run")?.getAttribute("aria-disabled")).not.toBe("true"),
+  );
+
+  await act(async () => findButton("Save and run")!.click());
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain(
+      "Recipe saved, but start status could not be confirmed.",
+    ),
+  );
+  expect(onClose).not.toHaveBeenCalled();
+  expect(findButton("Save and run")?.getAttribute("aria-disabled")).toBe("true");
+
+  await act(async () => findButton("Check status")!.click());
+  await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(runSpy).toHaveBeenCalledTimes(1);
 });

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import type { Attachment } from "../../sessions/public/attachments";
-import { t, useLocale } from "../../../shared/i18n";
+import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
@@ -36,7 +36,7 @@ type SaveErrorState = {
  * occurrence. Its schedule is set where every automation's schedule is set.
  */
 export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onClose: () => void }) {
-  useLocale();
+  const t = useT();
   const machinesErrorId = useId();
   const saveErrorId = useId();
   const [createId] = useState(() => crypto.randomUUID());
@@ -50,6 +50,7 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
     snapshot: string;
   } | null>(null);
   const [launchUncertain, setLaunchUncertain] = useState(false);
+  const [launchBaseline, setLaunchBaseline] = useState<ReadonlySet<string> | null>(null);
   const [reconciling, setReconciling] = useState(false);
   const [saving, setSaving] = useState<"save" | "run" | null>(null);
   const [errorState, setErrorState] = useState<SaveErrorState | null>(null);
@@ -88,10 +89,25 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
 
   const confirmStartedRun = async (
     target: Automation,
+    priorRunIds: ReadonlySet<string> | null,
   ): Promise<"started" | "not-started" | "unknown"> => {
+    if (priorRunIds === null) return "unknown";
     try {
       const runs = await listHostAutomationRuns(target);
-      return runs.some((entry) => entry.trigger === "manual") ? "started" : "not-started";
+      const newManualRuns = runs.filter(
+        (entry) => entry.trigger === "manual" && !priorRunIds.has(entry.id),
+      );
+      if (
+        newManualRuns.some(
+          (entry) =>
+            entry.status === "running" ||
+            entry.status === "succeeded" ||
+            entry.status === "cancelled",
+        )
+      )
+        return "started";
+      if (newManualRuns.some((entry) => entry.status === "pending")) return "unknown";
+      return "not-started";
     } catch {
       return "unknown";
     }
@@ -101,9 +117,10 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
     if (!savedRecipe || busy) return;
     setReconciling(true);
     try {
-      const outcome = await confirmStartedRun(savedRecipe.automation);
+      const outcome = await confirmStartedRun(savedRecipe.automation, launchBaseline);
       if (outcome === "started") {
         setLaunchUncertain(false);
+        setLaunchBaseline(null);
         setErrorState(null);
         toast.show({ tone: "success", message: t("Recipe saved and started") });
         onClose();
@@ -111,6 +128,7 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
       }
       if (outcome === "not-started") {
         setLaunchUncertain(false);
+        setLaunchBaseline(null);
         setErrorState((current) => (current ? { kind: "start", detail: current.detail } : null));
         return;
       }
@@ -174,17 +192,28 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
       return;
     }
 
+    let priorRunIds: ReadonlySet<string> | null = null;
+    try {
+      const priorRuns = await listHostAutomationRuns(target);
+      priorRunIds = new Set(priorRuns.map((entry) => entry.id));
+    } catch {
+      priorRunIds = null;
+    }
+    setLaunchBaseline(priorRunIds);
+
     try {
       await runHostAutomationNow(target);
       setLaunchUncertain(false);
+      setLaunchBaseline(null);
       toast.show({ tone: "success", message: t("Recipe saved and started") });
       onClose();
     } catch (cause) {
       const detail =
         presentRemoteError(cause, { explicit: true }) ?? t("Could not save the recipe.");
-      const outcome = await confirmStartedRun(target);
+      const outcome = await confirmStartedRun(target, priorRunIds);
       if (outcome === "started") {
         setLaunchUncertain(false);
+        setLaunchBaseline(null);
         toast.show({ tone: "success", message: t("Recipe saved and started") });
         onClose();
         return;
@@ -194,6 +223,7 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
         setErrorState({ kind: "uncertain-start", detail });
       } else {
         setLaunchUncertain(false);
+        setLaunchBaseline(null);
         setErrorState({ kind: "start", detail });
       }
     } finally {
