@@ -193,6 +193,44 @@ it("applies the switch to plugins that an account's own claude.ai sign-in synced
   expect(readdirSync(join(off.pluginDirs[0]!, "skills"))).toEqual(["design-system"]);
 });
 
+it("applies first-boolean settings precedence to synced plugins in both override directions and when absent", async () => {
+  const bucket = join(shared(), "plugins/synced/user_org");
+  const dir = join(bucket, "design~g2");
+  skill(join(dir, "skills"), "ux-copy");
+  mkdirSync(join(dir, ".claude-plugin"), { recursive: true });
+  writeFileSync(join(dir, ".claude-plugin/plugin.json"), JSON.stringify({ name: "studio" }));
+  writeFileSync(
+    join(bucket, "manifest.json"),
+    JSON.stringify({ plugins: [{ name: "design", generation: 2 }] }),
+  );
+
+  // Absent settings: synced plugins default to on and reach added accounts from the owner's profile.
+  expect((await prepare()).offered).toMatchObject({ "studio:ux-copy": "studio:ux-copy" });
+
+  // User false overridden by project-local true: first boolean wins, so the synced plugin stays on.
+  writeFileSync(
+    join(shared(), "settings.json"),
+    JSON.stringify({ enabledPlugins: { "studio@synced": false } }),
+  );
+  mkdirSync(join(cwd, ".claude"), { recursive: true });
+  writeFileSync(
+    join(cwd, ".claude/settings.local.json"),
+    JSON.stringify({ enabledPlugins: { "studio@synced": true } }),
+  );
+  expect((await prepare()).offered).toMatchObject({ "studio:ux-copy": "studio:ux-copy" });
+
+  // Project-local false overrides user true: first boolean wins, so the synced plugin is excluded.
+  writeFileSync(
+    join(shared(), "settings.json"),
+    JSON.stringify({ enabledPlugins: { "studio@synced": true } }),
+  );
+  writeFileSync(
+    join(cwd, ".claude/settings.local.json"),
+    JSON.stringify({ enabledPlugins: { "studio@synced": false } }),
+  );
+  expect((await prepare()).offered).not.toHaveProperty("studio:ux-copy");
+});
+
 it("keeps a synced plugin off in every account once the owner turned it off in Claude Code", async () => {
   const bucket = join(account, "plugins/synced/user_org");
   for (const name of ["legal", "design", "data"]) {

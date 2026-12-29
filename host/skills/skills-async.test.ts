@@ -83,3 +83,49 @@ it("refuses metadata that keeps changing while asynchronous discovery is pending
   await expect(listHostSkillCandidatesAsync(cwd, home)).rejects.toThrow("changed during discovery");
   expect(count).toBe(3);
 });
+
+it("discovers synced-only generation 2 and renamed namespace plugins identically in sync and async scans", async () => {
+  const root = mkdtempSync(join(tmpdir(), "bycoda-async-synced-"));
+  roots.push(root);
+  const home = join(root, "home");
+  const cwd = join(root, "project");
+  mkdirSync(join(cwd, ".git"), { recursive: true });
+  // No installed_plugins.json at all — synced-only owner profile.
+  const bucket = join(home, ".claude/plugins/synced/org_bucket");
+  const gen2 = join(bucket, "design~g2");
+  mkdirSync(join(gen2, ".claude-plugin"), { recursive: true });
+  mkdirSync(join(gen2, "skills/layout"), { recursive: true });
+  writeFileSync(join(gen2, ".claude-plugin/plugin.json"), JSON.stringify({ name: "studio-kit" }));
+  writeFileSync(
+    join(gen2, "skills/layout/SKILL.md"),
+    "---\nname: layout\ndescription: Layout guide\n---\nBody",
+  );
+  const turnedOff = join(bucket, "muted");
+  mkdirSync(join(turnedOff, "skills/quiet"), { recursive: true });
+  writeFileSync(
+    join(turnedOff, "skills/quiet/SKILL.md"),
+    "---\nname: quiet\ndescription: Muted guide\n---\nBody",
+  );
+  writeFileSync(
+    join(bucket, "manifest.json"),
+    JSON.stringify({ plugins: [{ name: "design", generation: 2 }, { name: "muted" }] }),
+  );
+  // User disables both, but project-local re-enables studio-kit@synced.
+  writeFileSync(
+    join(home, ".claude/settings.json"),
+    JSON.stringify({
+      enabledPlugins: { "studio-kit@synced": false, "muted@synced": false },
+    }),
+  );
+  mkdirSync(join(cwd, ".claude"), { recursive: true });
+  writeFileSync(
+    join(cwd, ".claude/settings.local.json"),
+    JSON.stringify({ enabledPlugins: { "studio-kit@synced": true } }),
+  );
+
+  const syncResult = listHostSkillCandidates(cwd, home);
+  const asyncResult = await listHostSkillCandidatesAsync(cwd, home);
+  expect(asyncResult).toEqual(syncResult);
+  expect(asyncResult.skills.map((skill) => skill.name)).toEqual(["studio-kit:layout"]);
+  expect(asyncResult.skills[0]).toMatchObject({ scope: "user", source: "claude" });
+});
