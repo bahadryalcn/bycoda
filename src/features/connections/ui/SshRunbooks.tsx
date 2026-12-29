@@ -25,7 +25,7 @@ import { TextareaField } from "../../../shared/ui/TextareaField";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { RadioGroup } from "../../../shared/ui/RadioGroup";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
-import type { ServerRecord } from "../model/serverInventory";
+import { usableSshEndpoint, type ServerRecord } from "../model/serverInventory";
 import { sshEndpointPreview, validSshEndpointPreview } from "../model/sshEndpointReview";
 import { sshInheritedFieldLabel, validSshRuntimeConfiguration } from "../model/sshGroupDefaults";
 import { sshProvenanceText } from "./sshProvenanceText";
@@ -129,7 +129,7 @@ export function SshRunbooks({
   const frozen = recovering || sshRunActive(currentStatus);
   const activeReview =
     review?.scope === scope && clean && review.expiresAt > clock ? review : undefined;
-  const choices = servers.filter((item) => item.kind === "ssh" && item.sshEndpoint);
+  const choices = servers.filter((item) => item.kind === "ssh" && Boolean(usableSshEndpoint(item)));
   const change = (patch: Partial<SshRunbookDraft>) => {
     setDraft({ ...draft, ...patch });
     setReview(undefined);
@@ -597,7 +597,7 @@ export function SshRunbooks({
                 options={choices.map((item) => ({
                   value: item.id,
                   label: item.name,
-                  description: sshEndpointPreview(item.effectiveSshEndpoint ?? item.sshEndpoint!),
+                  description: sshEndpointPreview(usableSshEndpoint(item)!),
                 }))}
               />
               <RadioGroup

@@ -122,6 +122,28 @@ it("projects only visible personal connection allowlist fields, never secret pat
     connections: [],
   });
 });
+it("filters broken SSH rows out of the mobile catalog without dropping healthy rows", async () => {
+  const f = fixture();
+  const broken: ServerRecord = {
+    id: "broken",
+    name: "Broken Group Target",
+    kind: "ssh",
+    sshEndpoint: { host: "broken.invalid", port: 22 },
+    effectiveSshEndpoint: undefined,
+    configurationError: "Assigned SSH group defaults are missing",
+    metadata: { tags: [], favorite: false, activity: [] },
+  };
+  const handle = createSshMobileWorkspaceControl({
+    catalog: () => ({ ready: true, servers: [f.server, broken] }),
+    owner: () => f.owner,
+    preview: f.preview,
+    confirmClose: f.confirmClose,
+  });
+  const result = (await handle(f.context, "ssh.workspace.catalog.read", {})) as {
+    connections: { id: string }[];
+  };
+  expect(result.connections.map((entry) => entry.id)).toEqual(["personal"]);
+});
 it("records pending claim before native open and lost initial response can reconcile by requestId without workspaceId", async () => {
   const f = fixture();
   let release!: () => void;

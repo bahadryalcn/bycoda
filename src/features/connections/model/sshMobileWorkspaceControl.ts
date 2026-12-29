@@ -216,7 +216,9 @@ export function createSshMobileWorkspaceControl(overrides: Partial<Deps> = {}) {
     if (action === "ssh.workspace.catalog.read") {
       exact(input, []);
       return {
-        connections: visible().map(projectSshWorkspaceConnection),
+        connections: visible()
+          .filter((row) => Boolean(usableSshEndpoint(row)))
+          .map(projectSshWorkspaceConnection),
         phoneTerminal: false,
         sftp: false,
         forwards: false,
