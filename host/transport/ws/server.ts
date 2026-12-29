@@ -241,6 +241,17 @@ function withoutPostEventAutomations(rows: unknown): unknown {
   return readable.length === rows.length ? rows : readable;
 }
 
+/** Installed mobile builds strictly parse terminal state as `running | exited`. */
+function withoutUnknownTerminals(wire: unknown): unknown {
+  if (!wire || typeof wire !== "object") return wire;
+  const list = wire as { terminals?: unknown };
+  if (!Array.isArray(list.terminals)) return wire;
+  const readable = list.terminals.filter(
+    (entry: { state?: unknown } | null) => entry?.state !== "unknown",
+  );
+  return readable.length === list.terminals.length ? wire : { ...list, terminals: readable };
+}
+
 function requestOutcome(error: unknown, signal: AbortSignal, closed: boolean): RequestOutcome {
   if (closed) return "disconnected";
   if (signal.reason instanceof RequestExpired) return "deadline";
@@ -731,6 +742,18 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
             const wire = readNormalizedJsonWire(capture).wire;
             const readable = withoutPostEventAutomations(wire);
             if (readable !== wire) capture = normalizeJsonField(readable, "result");
+          }
+          // Installed mobile builds parse terminal state strictly as `running | exited`.
+          if (peer.mobileClient && request.method === "terminals.list") {
+            const wire = readNormalizedJsonWire(capture).wire;
+            const readable = withoutUnknownTerminals(wire);
+            if (readable !== wire) capture = normalizeJsonField(readable, "result");
+          }
+          if (peer.mobileClient && request.method === "terminals.read") {
+            const wire = readNormalizedJsonWire(capture).wire as {
+              terminal?: { state?: unknown };
+            } | null;
+            if (wire?.terminal?.state === "unknown") throw new Error("Terminal state is unknown");
           }
           // Installed mobile clients strictly parse the original desktop.control.v1 shape.
           if (peer.mobileClient && request.method === "desktop.request") {

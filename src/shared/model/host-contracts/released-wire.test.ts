@@ -100,6 +100,26 @@ function matchesAutomationsWithoutPostEvents(method: string, result: unknown, ha
   return sha256(legacy) === hash || matchesLegacyWorkResult(method, legacy, hash);
 }
 
+// Installed mobile builds never receive `state: "unknown"`: WS omits unknown entries from
+// `terminals.list`, rejects `terminals.read` for them, and `terminals.create` rejects on ambiguous launch.
+function matchesLegacyTerminalState(method: string, result: unknown, hash: string) {
+  if (method !== "terminals.list" && method !== "terminals.read" && method !== "terminals.create")
+    return false;
+  const legacy = JSON.parse(
+    JSON.stringify(result, (key, value: unknown) =>
+      key === "enum" &&
+      Array.isArray(value) &&
+      value.length === 3 &&
+      value.includes("running") &&
+      value.includes("exited") &&
+      value.includes("unknown")
+        ? value.filter((state) => state !== "unknown")
+        : value,
+    ),
+  ) as unknown;
+  return sha256(legacy) === hash;
+}
+
 function drift() {
   const manifest = exportHostContractManifest() as Manifest;
   const changed: string[] = [];
@@ -111,7 +131,8 @@ function drift() {
       !matchesMobileDesktopResult(method, current.result, hash) &&
       !matchesMobileRoutingResult(method, current.result, hash) &&
       !matchesLegacyWorkResult(method, current.result, hash) &&
-      !matchesAutomationsWithoutPostEvents(method, current.result, hash)
+      !matchesAutomationsWithoutPostEvents(method, current.result, hash) &&
+      !matchesLegacyTerminalState(method, current.result, hash)
     )
       changed.push(`${method}: result changed`);
   }

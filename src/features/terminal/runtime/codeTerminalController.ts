@@ -264,7 +264,12 @@ export function createCodeTerminal(options: CodeTerminalOptions) {
                   error: undefined,
                   actionError: undefined,
                 }
-              : { phase: "running", error: undefined };
+              : result.terminal.state === "unknown"
+                ? {
+                    phase: "unknown",
+                    error: "Terminal state is unknown",
+                  }
+                : { phase: "running", error: undefined };
           const patch = { ...output, ...next, readError: undefined };
           // One notification per read, and none when nothing visible changed.
           if (

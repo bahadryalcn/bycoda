@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostTerminals, TERMINAL_OUTPUT_LIMIT } from "./terminals";
 import { loadPtyModule, PtyUnavailableError } from "./terminal-pty";
+import { TerminalNotSpawnedError } from "../terminal-process";
 import { listShellProfiles } from "../execution/shellProfiles";
 import { OutputBuffer } from "../execution/output-buffer";
 
@@ -825,4 +826,81 @@ it("releases admission when this Host has no PTY binding, since nothing was spaw
   ).rejects.toThrow("Interactive terminals are unavailable");
   expect(release).toHaveBeenCalledOnce();
   expect(s.service.list(project.id).terminals).toEqual([]);
+});
+
+it("releases admission once and frees capacity on a proven pre-spawn rejection", async () => {
+  let now = 0;
+  const s = setup(undefined, () => now);
+  const releases: ReturnType<typeof vi.fn>[] = [];
+  s.service.setActivityGate(async () => {
+    const release = vi.fn(async () => {});
+    releases.push(release);
+    return release;
+  });
+  s.launchPty.mockImplementationOnce(() => {
+    throw new TerminalNotSpawnedError("Shell could not be prepared");
+  });
+  await expect(
+    s.service.create(project, { requestId: "pre-spawn-01" }, "owner", () => true),
+  ).rejects.toThrow("Shell could not be prepared");
+  expect(releases).toHaveLength(1);
+  expect(releases[0]).toHaveBeenCalledTimes(1);
+  expect(s.service.list(project.id).terminals).toEqual([]);
+  expect(s.service.runningInWorkspace(project.cwd)).toEqual([]);
+  // All 32 live slots remain available after a proven pre-spawn failure.
+  for (let i = 0; i < 32; i++) {
+    await s.service.create(
+      project,
+      { requestId: `capacity-${i.toString().padStart(2, "0")}` },
+      "owner",
+      () => true,
+    );
+  }
+  expect(s.service.list(project.id).terminals).toHaveLength(32);
+});
+
+it("reports uncertainty across list, write, remove and close on throw without exit proof and never relaunches on replay", async () => {
+  let now = 0;
+  const s = setup(undefined, () => now);
+  const release = vi.fn(async () => {});
+  s.service.setActivityGate(async () => release);
+  let capturedExit: ((code: number | null) => void) | undefined;
+  s.launchPty.mockImplementationOnce((_profile, _cwd, _size, _output, onExit) => {
+    capturedExit = onExit;
+    const error = Object.assign(new Error("ENOENT: /secret/path/shell"), { code: "ENOENT" });
+    throw error;
+  });
+  const params = { requestId: "ambiguous-throw-01" };
+  await expect(s.service.create(project, params, "owner", () => true)).rejects.toThrow(
+    /Could not start terminal shell.*unknown/i,
+  );
+  // Error code alone never proves no-spawn, and raw error details stay sanitized.
+  expect(release).not.toHaveBeenCalled();
+  const listed = s.service.list(project.id).terminals;
+  expect(listed).toHaveLength(1);
+  expect(listed[0].state).toBe("unknown");
+  expect(s.service.runningInWorkspace(project.cwd).map((entry) => entry.id)).toEqual([
+    listed[0].id,
+  ]);
+  await expect(s.service.write(project.id, { id: listed[0].id, data: "ls\n" })).rejects.toThrow(
+    "unknown",
+  );
+  await expect(
+    s.service.resize(project.id, { id: listed[0].id, cols: 80, rows: 24 }),
+  ).rejects.toThrow("unknown");
+  await expect(s.service.interrupt(project.id, listed[0].id)).rejects.toThrow("unknown");
+  await expect(s.service.remove(project.id, listed[0].id)).rejects.toThrow("unknown");
+  await expect(s.service.close()).rejects.toThrow("Terminal shutdown was not confirmed");
+  // Replay must never relaunch, even after receipt TTL elapses.
+  now += 20 * 60 * 1000;
+  await expect(s.service.create(project, params, "owner", () => true)).rejects.toThrow(
+    /Could not start terminal shell.*unknown/i,
+  );
+  expect(s.launchPty).toHaveBeenCalledTimes(1);
+  // Reconciles only when original process exit proof arrives.
+  capturedExit?.(1);
+  await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+  expect(s.service.runningInWorkspace(project.cwd)).toEqual([]);
+  expect(s.service.list(project.id).terminals[0].state).toBe("exited");
+  expect(await s.service.remove(project.id, listed[0].id)).toEqual({ closed: true });
 });

@@ -98031,7 +98031,7 @@
             "type": "string"
           },
           "shell": { "type": "string" },
-          "state": { "enum": ["running", "exited"], "type": "string" },
+          "state": { "enum": ["running", "exited", "unknown"], "type": "string" },
           "transport": { "enum": ["pipe", "pty"], "type": "string" }
         },
         "required": [
@@ -98140,7 +98140,7 @@
                   "type": "string"
                 },
                 "shell": { "type": "string" },
-                "state": { "enum": ["running", "exited"], "type": "string" },
+                "state": { "enum": ["running", "exited", "unknown"], "type": "string" },
                 "transport": { "enum": ["pipe", "pty"], "type": "string" }
               },
               "required": [
@@ -98218,7 +98218,7 @@
                 "type": "string"
               },
               "shell": { "type": "string" },
-              "state": { "enum": ["running", "exited"], "type": "string" },
+              "state": { "enum": ["running", "exited", "unknown"], "type": "string" },
               "transport": { "enum": ["pipe", "pty"], "type": "string" }
             },
             "required": [
@@ -137116,5 +137116,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "a009698c560f0eb28e843920a3ebc88282ec398bd6fbd445b8412550ad146540"
+  "schemaHash": "addd027ac461c5ec115fea807c19fd2db3193f5c629bb82323c9c76785ba4ca1"
 }
