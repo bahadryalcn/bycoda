@@ -2,6 +2,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
+import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { Button } from "../../../shared/ui/Button";
 import { errorText } from "../../../shared/lib/errors";
 import { t, useLocale } from "../../../shared/i18n";
@@ -25,10 +26,12 @@ import { HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import {
   checkHostBykitUpdate,
+  describeBykitUpdateError,
   getHostBykitSnapshot,
   installHostBykitUpdate,
   loadHostBykitStatus,
   subscribeHostBykit,
+  type HostBykitUpdateErrorCause,
 } from "../../settings/public/hostBykitStatus";
 import {
   cancelHarnessUpdateRun,
@@ -59,7 +62,7 @@ type BykitUpdateRun =
   | { status: "idle" }
   | { status: "updating" }
   | { status: "updated"; version: string }
-  | { status: "failed"; error: string };
+  | { status: "failed"; error: string; cause?: HostBykitUpdateErrorCause | null };
 
 type LaunchUpdateCheck = {
   harnesses: HarnessUpdate[];
@@ -180,8 +183,8 @@ export function HarnessUpdateNotice() {
   const startBykit = () => {
     if (!bykitUpdate || bykitState.status === "updating" || bykitState.status === "updated") return;
     setBykitRun({ status: "updating" });
-    const fail = (error: string) => {
-      setBykitRun({ status: "failed", error });
+    const fail = (error: string, cause?: HostBykitUpdateErrorCause | null) => {
+      setBykitRun({ status: "failed", error, cause });
       // The row shows it without a toast, so it is recorded here.
       logToastAnnouncement({
         id: "harness-update:bykit",
@@ -198,7 +201,7 @@ export function HarnessUpdateNotice() {
           return;
         }
         if (next.updateError) {
-          fail(next.updateError);
+          fail(next.updateError, next.updateErrorCause);
           return;
         }
         setBykitRun({ status: "updated", version: next.version ?? bykitUpdate.latest });
@@ -247,6 +250,7 @@ export function HarnessUpdateNotice() {
 
   const only = items.length === 1 ? items[0] : undefined;
   if (only) {
+    const collapseDetail = Boolean(only.failure?.collapseDetail && only.failure.detail);
     return (
       <Toast
         aria-label={t("Harness updates")}
@@ -254,7 +258,13 @@ export function HarnessUpdateNotice() {
         icon={only.icon}
         title={only.failure?.title ?? titleOf(only)}
         message={only.failure?.note ?? <Version>{only.version}</Version>}
-        detail={only.failure?.detail}
+        detail={collapseDetail ? undefined : only.failure?.detail}
+        extra={
+          collapseDetail && only.failure?.detail ? (
+            <ErrorDetails title={only.failure.title} detail={only.failure.detail} />
+          ) : undefined
+        }
+        actionsPlacement={collapseDetail ? "footer" : "header"}
         action={actionOf(only)}
         progress={only.status === "updating" ? { label: titleOf(only) } : undefined}
         durationMs={null}
@@ -315,6 +325,7 @@ type UpdateItem = {
     note?: string;
     headline: string;
     detail?: string;
+    collapseDetail?: boolean;
   };
   update: () => void;
   /** Absent when nothing can be stopped: bykit, or a harness past its updater. */
@@ -365,6 +376,14 @@ function harnessFailure(harness: HarnessId, failure: HarnessUpdateFailure): Upda
 }
 
 function bykitItem(update: BykitUpdate, run: BykitUpdateRun, start: () => void): UpdateItem {
+  const described =
+    run.status === "failed"
+      ? describeBykitUpdateError(t, {
+          cause: run.cause,
+          detail: run.error,
+          operation: "install",
+        })
+      : null;
   return {
     key: "bykit",
     name: "bykit",
@@ -377,11 +396,13 @@ function bykitItem(update: BykitUpdate, run: BykitUpdateRun, start: () => void):
           ? `${update.installed} → ${update.latest}`
           : update.latest,
     failure:
-      run.status === "failed"
+      run.status === "failed" && described
         ? {
             title: t("{p0} update failed", { p0: "bykit" }),
-            headline: t("Could not update bykit."),
+            note: described.guidance ?? described.title,
+            headline: described.headline,
             detail: run.error || undefined,
+            collapseDetail: true,
           }
         : undefined,
     update: start,

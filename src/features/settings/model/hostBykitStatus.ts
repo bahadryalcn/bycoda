@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { t as translate } from "../../../shared/i18n";
 import { createStore } from "../../../shared/lib/store";
 import { remoteRequest } from "../../connections/public/connections";
 import type { RemoteMachine } from "../../connections";
@@ -6,6 +7,12 @@ import type { RemoteMachine } from "../../connections";
 export type HostBykitSource = "managed" | "bundled" | "path" | "none";
 export type HostBykitPlatform = "windows" | "macos" | "linux";
 export type HostBykitProbedTool = "rg" | "jq" | "sqlite3";
+export type HostBykitUpdateErrorCause =
+  | "checksum"
+  | "rate_limit"
+  | "network"
+  | "download"
+  | "install";
 
 export interface HostBykitStatus {
   available: boolean;
@@ -22,6 +29,8 @@ export interface HostBykitStatus {
   updateError?: string | null;
   /** Which operation `updateError` came from. Absent on older Hosts. */
   updateErrorOperation?: "check" | "install" | null;
+  /** Structured cause of `updateError`. Absent on older Hosts. */
+  updateErrorCause?: HostBykitUpdateErrorCause | null;
   checkedAt?: number | null;
 }
 
@@ -74,6 +83,71 @@ function isHostBykitProbedTool(value: unknown): value is HostBykitProbedTool {
   return value === "rg" || value === "jq" || value === "sqlite3";
 }
 
+function isHostBykitUpdateErrorCause(value: unknown): value is HostBykitUpdateErrorCause {
+  return (
+    value === "checksum" ||
+    value === "rate_limit" ||
+    value === "network" ||
+    value === "download" ||
+    value === "install"
+  );
+}
+
+/** Fallback cause inference for older Hosts that report only raw `updateError` text. */
+export function inferBykitUpdateErrorCause(
+  detail?: string | null,
+): HostBykitUpdateErrorCause | null {
+  const text = detail?.trim();
+  if (!text) return null;
+  if (/checksum mismatch|sha256sums has no/i.test(text)) return "checksum";
+  if (/\bhttp 429\b|rate[- ]limit/i.test(text)) return "rate_limit";
+  if (/\b(?:ebusy|eperm|eacces)\b|did not contain/i.test(text)) return "install";
+  if (/\bhttp [45]\d{2}\b|unexpected bykit release tag/i.test(text)) return "download";
+  if (
+    /\b(?:timeout|timed out|abort(?:ed)?|fetch failed|enotfound|econnrefused|econnreset|etimedout|eai_again|network)\b/i.test(
+      text,
+    )
+  ) {
+    return "network";
+  }
+  return null;
+}
+
+/** Localized heading and optional recovery guidance for a Host bykit update failure. */
+export function describeBykitUpdateError(
+  t: typeof translate,
+  options: {
+    cause?: HostBykitUpdateErrorCause | null;
+    detail?: string | null;
+    operation?: "check" | "install" | null;
+  },
+): { title: string; guidance: string | null; headline: string } {
+  const title =
+    options.operation === "install"
+      ? t("Could not update bykit.")
+      : options.operation === "check"
+        ? t("Could not check for bykit updates.")
+        : t("{p0} update failed", { p0: "bykit" });
+  const cause = options.cause ?? inferBykitUpdateErrorCause(options.detail);
+  const guidance =
+    cause === "checksum"
+      ? t("The downloaded file failed verification. Try again.")
+      : cause === "rate_limit"
+        ? t("GitHub rate-limited the request. Wait a few minutes and try again.")
+        : cause === "network"
+          ? t("Could not reach GitHub. Check your connection and try again.")
+          : cause === "download"
+            ? t("Could not download the release from GitHub. Try again later.")
+            : cause === "install"
+              ? t("Could not replace the installed binary. Close active sessions and try again.")
+              : null;
+  return {
+    title,
+    guidance,
+    headline: guidance ? `${title} ${guidance}` : title,
+  };
+}
+
 function optionalStringOrNull(value: unknown): string | null | undefined {
   if (value === undefined) return undefined;
   if (value === null) return null;
@@ -119,6 +193,9 @@ export function parseHostBykitStatus(value: unknown): HostBykitStatus | null {
     raw.updateErrorOperation === "install" ||
     raw.updateErrorOperation === null
       ? { updateErrorOperation: raw.updateErrorOperation }
+      : {}),
+    ...(isHostBykitUpdateErrorCause(raw.updateErrorCause) || raw.updateErrorCause === null
+      ? { updateErrorCause: raw.updateErrorCause }
       : {}),
     ...(checkedAt !== undefined ? { checkedAt } : {}),
   };

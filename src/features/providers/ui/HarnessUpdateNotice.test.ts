@@ -22,7 +22,8 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tauri-apps/api/core")>()),
   isTauri: () => bykitMock.isTauri(),
 }));
-vi.mock("../../settings/public/hostBykitStatus", () => ({
+vi.mock("../../settings/public/hostBykitStatus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../settings/public/hostBykitStatus")>()),
   loadHostBykitStatus: () => bykitMock.loadHostBykitStatus(),
   checkHostBykitUpdate: () => bykitMock.checkHostBykitUpdate(),
   installHostBykitUpdate: () => bykitMock.installHostBykitUpdate(),
@@ -413,8 +414,21 @@ describe("HarnessUpdateNotice", () => {
       expect(notice.textContent).toContain("bykit");
       expect(notice.textContent).toContain("0.4.6 → 0.4.9");
 
-      // Failure surfaces inline error + Retry.
-      bykitMock.installHostBykitUpdate.mockRejectedValueOnce(new Error("checksum mismatch"));
+      // Failure surfaces localized recovery guidance, collapses raw diagnostics behind Details, and offers Retry.
+      bykitMock.installHostBykitUpdate.mockResolvedValueOnce({
+        available: true,
+        enabled: true,
+        source: "managed",
+        version: "0.4.6",
+        platform: "windows",
+        missingTools: [],
+        latestVersion: "0.4.9",
+        updateAvailable: true,
+        autoUpdate: false,
+        updateError: "bykit v0.4.9 checksum mismatch for bykit.zip",
+        updateErrorOperation: "install",
+        updateErrorCause: "checksum",
+      });
       const updateButton = () =>
         Array.from(
           notice.querySelectorAll<HTMLButtonElement>(
@@ -428,6 +442,9 @@ describe("HarnessUpdateNotice", () => {
       expect(notice.textContent).toContain(
         withHarness ? "Could not update bykit." : "bykit update failed",
       );
+      expect(notice.textContent).toContain("The downloaded file failed verification. Try again.");
+      expect(notice.textContent).not.toContain("checksum mismatch");
+      expect(notice.textContent).toContain("Details");
       expect(updateButton().textContent).toBe("Retry");
 
       // Retry installs and confirms 0.4.9 without provider model-discovery text.
