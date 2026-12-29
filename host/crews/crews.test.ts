@@ -634,8 +634,10 @@ describe("host crews", () => {
   });
   it("isolates repeated lead read failures so later active runs still advance once", async () => {
     const f = await setup();
-    const leadTwo = {
+    const leadTwo: Awaited<ReturnType<HostStore["session"]>> = {
       session: {
+        id: "lead-second",
+        cwd: f.project.cwd,
         runtimeMode: "supervised",
         harness: "codex",
         model: "codex:fixture",
@@ -644,8 +646,10 @@ describe("host crews", () => {
         blocks: [],
       },
       projectId: f.project.id,
+      revision: 0,
+      updatedAt: 0,
       status: "idle",
-      runId: undefined as string | undefined,
+      runId: undefined,
     };
     const baseSession = vi.mocked(f.store.session).getMockImplementation();
     const secondPrincipal = { projectId: f.project.id, sessionId: "lead-second" };
@@ -670,8 +674,8 @@ describe("host crews", () => {
     f.engine.command.mockClear();
     vi.mocked(f.store.session).mockImplementation(async (id: string) => {
       if (id === "lead-first") throw new Error("Database temporarily unavailable");
-      if (id === "lead-second") return leadTwo as Awaited<ReturnType<HostStore["session"]>>;
-      return baseSession ? baseSession(id) : (leadTwo as Awaited<ReturnType<HostStore["session"]>>);
+      if (id === "lead-second") return leadTwo;
+      return baseSession ? baseSession(id) : leadTwo;
     });
     await expect(f.service.tick()).rejects.toThrow(/run-first.*Database temporarily unavailable/);
     await expect(f.service.tick()).rejects.toThrow(/run-first.*Database temporarily unavailable/);
@@ -1878,16 +1882,21 @@ describe("host crews resume after external coordinator loss", () => {
     }));
     vi.mocked(f.store.session).mockResolvedValue({
       projectId: f.project.id,
+      revision: 0,
+      updatedAt: 0,
       status: "idle",
       runId: "fixture-run",
       session: {
+        id: "fresh-1",
+        cwd: f.project.cwd,
+        title: "Coordinator",
         runtimeMode: "supervised",
         harness: "codex",
         model: "codex:fixture",
         modelSettings: {},
         blocks: [],
       },
-    } as Awaited<ReturnType<HostStore["session"]>>);
+    });
     await f.service.call("crews.resume", { runId: "launch-run" }, f.project.id);
     const run = await readCrewRun(f.store, "launch-run");
     expect(run).toMatchObject({ status: "active", coordinatorSessionId: "fresh-1" });

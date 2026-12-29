@@ -64,7 +64,7 @@ it("keeps loading quiet, shows unavailable when failed with no data, and shows f
     failed: false,
     fallback: true,
     stale: false,
-    machines: [{ id: "local", name: "This machine", local: true, totals }],
+    machines: [{ id: "local", name: "This machine", local: true, status: "ok", totals }],
   };
   const fallback = renderToStaticMarkup(createElement(UsageActiveTime));
   expect(fallback).toContain("25m");
