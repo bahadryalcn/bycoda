@@ -15,7 +15,11 @@ import {
 } from "./windows";
 import { elapsedSince, monotonicNow } from "../src/shared/lib/time/timestamps";
 import { preparePosixNode } from "./node-engine";
-import { verifyHostStopped } from "./lifecycle-state";
+import {
+  HOST_START_WAIT_ATTEMPTS,
+  HOST_START_WAIT_POLL_MS,
+  verifyHostStopped,
+} from "./lifecycle-state";
 import { probeHostOwner } from "./owner";
 import windowsRegistration from "./service/registration.ps1?raw";
 
@@ -106,19 +110,43 @@ const xml = (value: string) =>
       })[char]!,
   );
 
+/**
+ * Rotates an oversized LaunchAgent host.log (> 10 MiB) when macos-launch.sh is absent and reopens
+ * inherited stdout/stderr onto the fresh file before exec'ing Node.
+ */
+export const MACOS_DIRECT_LOG_ROTATE =
+  'log="$1"; shift; if [ -f "$log" ] && [ ! -L "$log" ]; then size=$(stat -f%z "$log" 2>/dev/null || stat -c%s "$log" 2>/dev/null || wc -c < "$log" 2>/dev/null | tr -d "[:space:]"); case "$size" in ""|*[!0-9]*) ;; *) if [ "$size" -gt 10485760 ] && mv -f "$log" "$log.old" 2>/dev/null; then umask 077; exec >>"$log" 2>&1; fi ;; esac; fi; exec "$@"';
+
 /** `launcher` is the package's macos-launch.sh, which gives the Host the app's privacy access.
  * Without `ProcessType` launchd throttles the CPU and disk of the Host and every agent it runs. */
 export function launchAgent(options: ServiceOptions, path: string, launcher?: string): string {
-  const args = [
-    ...(launcher ? ["/bin/sh", launcher] : []),
-    options.executable,
-    options.entry,
-    "serve",
-    "--data-dir",
-    options.directory,
-    "--port",
-    String(options.port),
-  ];
+  const hostLog = join(options.directory, "host.log");
+  const args = launcher
+    ? [
+        "/bin/sh",
+        launcher,
+        options.executable,
+        options.entry,
+        "serve",
+        "--data-dir",
+        options.directory,
+        "--port",
+        String(options.port),
+      ]
+    : [
+        "/bin/sh",
+        "-c",
+        MACOS_DIRECT_LOG_ROTATE,
+        "bycoda-host-launch",
+        hostLog,
+        options.executable,
+        options.entry,
+        "serve",
+        "--data-dir",
+        options.directory,
+        "--port",
+        String(options.port),
+      ];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -129,8 +157,8 @@ export function launchAgent(options: ServiceOptions, path: string, launcher?: st
 <key>ThrottleInterval</key><integer>10</integer>
 <key>ProcessType</key><string>Interactive</string>
 <key>EnvironmentVariables</key><dict><key>PATH</key><string>${xml(path)}</string></dict>
-<key>StandardOutPath</key><string>${xml(join(options.directory, "host.log"))}</string>
-<key>StandardErrorPath</key><string>${xml(join(options.directory, "host.log"))}</string>
+<key>StandardOutPath</key><string>${xml(hostLog)}</string>
+<key>StandardErrorPath</key><string>${xml(hostLog)}</string>
 </dict></plist>\n`;
 }
 
@@ -426,9 +454,7 @@ export function commandSucceeds(
   });
 }
 
-/** 180 s at the 100 ms poll below. */
-const START_WAIT_ATTEMPTS = 1800;
-const START_WAIT_POLL_MS = 100;
+export { HOST_START_WAIT_ATTEMPTS, HOST_START_WAIT_POLL_MS };
 
 /** `service install --replace` ends with this when the old Host could not be stopped. */
 export const HOST_NOT_STOPPED_EXIT = 3;
@@ -459,7 +485,7 @@ export async function installService({
     }
     // A booting Host owns the lease before it can answer connection-info.
     if ((await probeHostOwner(options.directory)) === "active")
-      return waitForServiceConnection(options);
+      return waitForServiceConnection(options, { installed: false });
     await verifyHostStopped(options.directory);
   }
   const serviceSwitchStarted = monotonicNow();
@@ -546,7 +572,7 @@ export async function installService({
   }
   const serviceSwitchMs = Math.round(elapsedSince(serviceSwitchStarted));
   const listenStarted = monotonicNow();
-  const connection = await waitForServiceConnection(options);
+  const connection = await waitForServiceConnection(options, { installed: true });
   const listenMs = Math.round(elapsedSince(listenStarted));
   if (process.env.BYCODA_HOST_REPORT_TIMING === "1") {
     process.stderr.write(
@@ -569,21 +595,56 @@ export function posixHostPath(): string {
   ].join(":");
 }
 
-async function waitForServiceConnection(options: ServiceOptions) {
+export function serviceStartTimeoutMessage(
+  directory: string,
+  options: { platform?: NodeJS.Platform; installed?: boolean } = {},
+): string {
+  const platform = options.platform ?? process.platform;
+  const installed = options.installed ?? true;
+  if (platform === "win32") {
+    return installed
+      ? `The host task did not start. Sign in to the Windows desktop as the SSH user and keep that account signed in (locking is fine), then reconnect. Check Task Scheduler and ${join(directory, "host.log")}.`
+      : `The host did not become ready in time. Check Task Scheduler and ${join(directory, "host.log")}.`;
+  }
+  if (platform === "linux") {
+    const structuredLog = join(directory, "logs", "host.log");
+    return installed
+      ? `The host service was installed but did not start. Check journalctl --user -u bycoda-host.service and ${structuredLog} if present.`
+      : `The host did not become ready in time. Check journalctl --user -u bycoda-host.service and ${structuredLog} if present.`;
+  }
+  return installed
+    ? `The host service was installed but did not start. Check ${join(directory, "host.log")}.`
+    : `The host did not become ready in time. Check ${join(directory, "host.log")}.`;
+}
+
+export async function waitForServiceConnection(
+  options: ServiceOptions,
+  waitOptions: {
+    installed?: boolean;
+    platform?: NodeJS.Platform;
+    attempts?: number;
+    pollMs?: number;
+    probe?: (directory: string) => Promise<{ port: number; pid: number }>;
+  } = {},
+) {
+  const attempts = waitOptions.attempts ?? HOST_START_WAIT_ATTEMPTS;
+  const pollMs = waitOptions.pollMs ?? HOST_START_WAIT_POLL_MS;
+  const probe = waitOptions.probe ?? ((directory) => connectionInfo(directory));
   // A large Host database and the native buffer git store make a cold start slow: the
   // owner's host took about 90 s to listen (2026-11-09), and a 45 s wait made the local
   // installer roll back a host that was about to listen, leaving its launcher half switched.
-  for (let attempt = 0; attempt < START_WAIT_ATTEMPTS; attempt++) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     try {
-      return await connectionInfo(options.directory);
+      return await probe(options.directory);
     } catch {
       /* starting */
     }
-    await new Promise((resolve) => setTimeout(resolve, START_WAIT_POLL_MS));
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
   }
   throw new Error(
-    process.platform === "win32"
-      ? `The host task did not start. Sign in to the Windows desktop as the SSH user and keep that account signed in (locking is fine), then reconnect. Check Task Scheduler and ${join(options.directory, "host.log")}.`
-      : `The host service was installed but did not start. Check ${join(options.directory, "host.log")}.`,
+    serviceStartTimeoutMessage(options.directory, {
+      platform: waitOptions.platform,
+      installed: waitOptions.installed,
+    }),
   );
 }

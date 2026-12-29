@@ -5,6 +5,39 @@
 # to bycoda. The app may live in any folder. Only an app that declares the
 # launcher is used: an older one would open its window instead. Without such an
 # app the Host starts directly.
+
+# Rotate an oversized LaunchAgent host.log (> 10 MiB) and reopen inherited
+# stdout/stderr onto the fresh file before either exec so launchd's open
+# descriptors do not keep writing to host.log.old.
+rotate_log() {
+  dir="$HOME/.bycoda-host"
+  prev=""
+  for arg in "$@"; do
+    if [ "$prev" = "--data-dir" ]; then
+      dir="$arg"
+      break
+    fi
+    prev="$arg"
+  done
+  log="$dir/host.log"
+  if [ -f "$log" ] && [ ! -L "$log" ]; then
+    size=$(stat -f%z "$log" 2>/dev/null || stat -c%s "$log" 2>/dev/null || wc -c < "$log" 2>/dev/null | tr -d '[:space:]')
+    case "$size" in
+      ''|*[!0-9]*) ;;
+      *)
+        if [ "$size" -gt 10485760 ]; then
+          if mv -f "$log" "$log.old" 2>/dev/null; then
+            umask 077
+            exec >>"$log" 2>&1
+          fi
+        fi
+        ;;
+    esac
+  fi
+}
+
+rotate_log "$@"
+
 use() {
   app=$1
   shift

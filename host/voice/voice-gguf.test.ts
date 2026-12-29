@@ -6,7 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
-const { spawn, realFsOnly } = vi.hoisted(() => ({ spawn: vi.fn(), realFsOnly: { value: false } }));
+const { spawn, realFsOnly, renameFailure } = vi.hoisted(() => ({
+  spawn: vi.fn(),
+  realFsOnly: { value: false },
+  renameFailure: { error: undefined as NodeJS.ErrnoException | undefined },
+}));
 vi.mock("node:child_process", () => ({ spawn }));
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
@@ -15,6 +19,14 @@ vi.mock("node:fs", async (importOriginal) => {
     (!realFsOnly.value && String(path).endsWith("npm-cli.js")) || actual.existsSync(path);
   return { ...actual, default: { ...actual, existsSync }, existsSync };
 });
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  const rename: typeof actual.rename = async (oldPath, newPath) => {
+    if (renameFailure.error && String(oldPath).includes(".stage-")) throw renameFailure.error;
+    return actual.rename(oldPath, newPath);
+  };
+  return { ...actual, default: { ...actual, rename }, rename };
+});
 
 import { downloadGguf, findGgufNpmCli, ggufInstalled, ggufModels } from "./voice-gguf";
 import source from "./voice-gguf-catalog.json";
@@ -22,6 +34,7 @@ import source from "./voice-gguf-catalog.json";
 afterEach(() => {
   spawn.mockReset();
   realFsOnly.value = false;
+  renameFailure.error = undefined;
   vi.unstubAllGlobals();
 });
 
@@ -152,5 +165,131 @@ it("finds bundled npm-cli.js in BYCODA_HOST_HOME/runtime and home/.bycoda-host/r
     expect(findGgufNpmCli(root, { PATH: "" }, join(root, "no-npm", "node"), "linux")).toBe(homeNpm);
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("signals onTransferStart only after runtime install completes and skips it on repair-only", async () => {
+  const repair = await setup("GGUF");
+  try {
+    const onTransferStart = vi.fn();
+    await downloadGguf(repair.home, repair.path, repair.model, new AbortController().signal, {
+      onTransferStart,
+    });
+    expect(onTransferStart).not.toHaveBeenCalled();
+    expect(repair.fetcher).not.toHaveBeenCalled();
+  } finally {
+    await rm(repair.home, { recursive: true, force: true });
+  }
+
+  const fresh = await setup("partial");
+  let releaseNpm!: () => void;
+  spawn.mockImplementation((_program: string, args: string[]) => {
+    const child = new EventEmitter();
+    const prefix = args.indexOf("--prefix");
+    if (prefix >= 0) {
+      const entry = join(args[prefix + 1], "node_modules/transcribe-cpp/dist");
+      mkdirSync(entry, { recursive: true });
+      writeFileSync(join(entry, "index.js"), "");
+      releaseNpm = () => child.emit("close", 0);
+    } else {
+      queueMicrotask(() => child.emit("close", 0));
+    }
+    return child;
+  });
+  try {
+    const onTransferStart = vi.fn();
+    const pending = downloadGguf(
+      fresh.home,
+      fresh.path,
+      fresh.model,
+      new AbortController().signal,
+      { onTransferStart },
+    );
+    await vi.waitFor(() => expect(releaseNpm).toBeTypeOf("function"));
+    expect(onTransferStart).not.toHaveBeenCalled();
+    expect(fresh.fetcher).not.toHaveBeenCalled();
+    releaseNpm();
+    await pending;
+    expect(onTransferStart).toHaveBeenCalledOnce();
+    expect(fresh.fetcher).toHaveBeenCalledOnce();
+  } finally {
+    await rm(fresh.home, { recursive: true, force: true });
+  }
+});
+
+it("reports sanitized npm exit details and preserves filesystem error codes on rename failure", async () => {
+  const npmFail = await setup("partial");
+  spawn.mockImplementationOnce(() => {
+    const child = Object.assign(new EventEmitter(), { stderr: new EventEmitter() });
+    queueMicrotask(() => {
+      child.stderr.emit("data", Buffer.from("npm warn\r\nnpm error code E404\u0007\n"));
+      child.emit("close", 1);
+    });
+    return child;
+  });
+  try {
+    const error = await downloadGguf(
+      npmFail.home,
+      npmFail.path,
+      npmFail.model,
+      new AbortController().signal,
+    ).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain("npm install failed with exit code 1");
+    expect((error as Error).message).toContain("npm error code E404");
+    expect((error as Error).message).not.toContain("\u0007");
+  } finally {
+    await rm(npmFail.home, { recursive: true, force: true });
+  }
+
+  for (const code of ["ENOSPC", "EACCES"] as const) {
+    const renameFail = await setup("partial");
+    renameFailure.error = Object.assign(new Error(`rename failed: ${code}`), { code });
+    try {
+      const error = await downloadGguf(
+        renameFail.home,
+        renameFail.path,
+        renameFail.model,
+        new AbortController().signal,
+      ).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toContain(`runtime finalization failed: ${code}`);
+      expect(((error as Error).cause as NodeJS.ErrnoException | undefined)?.code).toBe(code);
+    } finally {
+      renameFailure.error = undefined;
+      await rm(renameFail.home, { recursive: true, force: true });
+    }
+  }
+});
+
+it("propagates cancellation while npm install is paused without starting transfer", async () => {
+  const { home, path, model, fetcher } = await setup("partial");
+  const controller = new AbortController();
+  let childRef: EventEmitter | undefined;
+  spawn.mockImplementationOnce(
+    (_program: string, _args: string[], opts?: { signal?: AbortSignal }) => {
+      const child = new EventEmitter();
+      childRef = child;
+      opts?.signal?.addEventListener(
+        "abort",
+        () => {
+          child.emit("error", Object.assign(new Error("aborted"), { name: "AbortError" }));
+          child.emit("close", null);
+        },
+        { once: true },
+      );
+      return child;
+    },
+  );
+  try {
+    const onTransferStart = vi.fn();
+    const pending = downloadGguf(home, path, model, controller.signal, { onTransferStart });
+    await vi.waitFor(() => expect(childRef).toBeDefined());
+    controller.abort();
+    await expect(pending).rejects.toThrow();
+    expect(onTransferStart).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+  } finally {
+    await rm(home, { recursive: true, force: true });
   }
 });

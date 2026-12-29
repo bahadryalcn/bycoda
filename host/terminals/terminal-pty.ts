@@ -1,7 +1,7 @@
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { createRequire } from "node:module";
 import { windowsUtf8ConsoleSetup, type ShellProfile } from "../execution/shellProfiles";
-import type { OwnedTerminalProcess } from "../terminal-process";
+import { TerminalNotSpawnedError, type OwnedTerminalProcess } from "../terminal-process";
 
 type PtyModule = typeof import("@lydell/node-pty");
 type Pty = ReturnType<PtyModule["spawn"]>;
@@ -10,9 +10,10 @@ export const PTY_DEFAULT_SIZE = { cols: 80, rows: 24 };
 const STOP_TIMEOUT_MS = 7_000;
 
 /** Thrown before any spawn, so the caller knows no shell was started. */
-export class PtyUnavailableError extends Error {
+export class PtyUnavailableError extends TerminalNotSpawnedError {
   constructor() {
     super("Interactive terminals are unavailable on this Host install");
+    this.name = "PtyUnavailableError";
   }
 }
 
@@ -104,12 +105,20 @@ export function startPtyProcess(
   module: PtyModule | null = loadPtyModule(),
 ): OwnedTerminalProcess {
   if (!module) throw new PtyUnavailableError();
-  const pty = module.spawn(profile.path, ptyShellArgs(profile.kind), {
+  let args: string[];
+  let env: Record<string, string>;
+  try {
+    args = ptyShellArgs(profile.kind);
+    env = ptyEnvironment();
+  } catch {
+    throw new TerminalNotSpawnedError("Could not start terminal shell");
+  }
+  const pty = module.spawn(profile.path, args, {
     name: "xterm-256color",
     cols: size.cols,
     rows: size.rows,
     cwd,
-    env: ptyEnvironment(),
+    env,
   });
   let ended = false;
   let stopPromise: Promise<void> | undefined;
