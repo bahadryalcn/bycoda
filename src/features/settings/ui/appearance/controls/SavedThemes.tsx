@@ -105,8 +105,8 @@ export function SavedThemes({
     setNotice(null);
     try {
       const outcome = await applySavedTheme(appearance, theme);
-      writeGeneratorValue("selectedLookName", theme.name, "");
-      if (outcome === "image-missing")
+      if (outcome === "applied") writeGeneratorValue("selectedLookName", theme.name, "");
+      else if (outcome === "image-missing")
         setNotice({ text: t("Saved media is missing. Your current design is unchanged.") });
     } catch (error) {
       setNotice({ text: t("Could not apply the theme."), detail: errorText(error) });
