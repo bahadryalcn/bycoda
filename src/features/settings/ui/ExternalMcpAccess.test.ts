@@ -285,3 +285,87 @@ it("recovers create-token dialog via in-dialog refresh after failed create and b
     mock.remote.mockClear();
   }
 });
+
+it("keeps submit blocked across repeated refreshes after a lost reply when the local connection switches to another Host", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const hostA = {
+    id: "host-a",
+    endpoint: "http://127.0.0.1:47321",
+    environmentId: "host-a",
+    name: "Host A",
+  };
+  const hostB = {
+    id: "host-b",
+    endpoint: "http://127.0.0.1:47322",
+    environmentId: "host-b",
+    name: "Host B",
+  };
+  let activeHost = hostA;
+  let createCalls = 0;
+
+  mock.invoke.mockImplementation(async (command) => {
+    if (command !== "remote_machines") throw new Error("Unexpected native call: " + command);
+    return [activeHost];
+  });
+  mock.remote.mockImplementation(async (_id, method) => {
+    if (method === "projects.list") return [{ id: "p", name: "Fixture", cwd: "/fixture" }];
+    if (method === "mcp.oauth.consents.list") return { consents: [] };
+    if (method === "mcp.remote.status") return { enabled: false, urls: [] };
+    if (method === "mcp.tokens.list") return { tokens: [], hubScope: true, oauthClients: [] };
+    if (method === "mcp.tokens.create") {
+      createCalls += 1;
+      throw new Error("connection dropped after create");
+    }
+    throw new Error("Unexpected RPC: " + method);
+  });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+  const dialogButton = (label: string) =>
+    [...dialog().querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent?.trim() === label,
+    );
+  const setInput = (input: HTMLInputElement, value: string) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  try {
+    await act(async () => root.render(createElement(ExternalMcpAccess, { cwd: "/fixture" })));
+    const openBtn = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent?.trim() === "Create token",
+    )!;
+    await act(async () => openBtn.click());
+    const nameInput = dialog().querySelector<HTMLInputElement>("input")!;
+    await act(async () => setInput(nameInput, "Client"));
+
+    // Lost reply on Host A.
+    await act(async () => dialogButton("Create token")!.click());
+    expect(createCalls).toBe(1);
+    expect(dialogButton("Create token")!.getAttribute("aria-disabled")).toBe("true");
+
+    // Local connection moves to Host B: first refresh fails reconciliation, and second refresh must still keep submit blocked.
+    activeHost = hostB;
+    await act(async () => dialogButton("Refresh tokens")!.click());
+    expect(dialogButton("Create token")!.getAttribute("aria-disabled")).toBe("true");
+    expect(dialog().textContent).not.toContain('No new token was created for "Client"');
+
+    await act(async () => dialogButton("Refresh tokens")!.click());
+    expect(dialogButton("Create token")!.getAttribute("aria-disabled")).toBe("true");
+    expect(dialog().textContent).not.toContain('No new token was created for "Client"');
+    expect(createCalls).toBe(1);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    mock.remote.mockClear();
+  }
+});

@@ -94,7 +94,7 @@ export function externalMcpExamples(endpoint: string) {
 }
 
 type RefreshResult =
-  | { status: "ok"; machineId: string; tokens: Grant[] }
+  | { status: "ok"; machineId: string; endpoint: string; tokens: Grant[] }
   | { status: "stale" }
   | { status: "failed" };
 
@@ -102,6 +102,8 @@ type UncertainCreate =
   | {
       status: "needs-refresh" | "refresh-failed";
       beforeIds: ReadonlySet<string>;
+      submittedMachineId: string;
+      submittedEndpoint: string;
       submittedName: string;
       submittedProjectId: string;
     }
@@ -181,7 +183,11 @@ function CreateToken({
     try {
       const result = await onRefresh();
       if (!alive.current) return;
-      if (result.status !== "ok" || result.machineId !== machine.id) {
+      if (
+        result.status !== "ok" ||
+        result.machineId !== snapshot.submittedMachineId ||
+        result.endpoint !== snapshot.submittedEndpoint
+      ) {
         setUncertain({ ...snapshot, status: "refresh-failed" });
         return;
       }
@@ -228,6 +234,8 @@ function CreateToken({
       return;
     }
     const beforeIds = new Set(tokens.map((grant) => grant.id));
+    const submittedMachineId = machine.id;
+    const submittedEndpoint = machine.endpoint;
     pending.current = true;
     setBusy(true);
     setErrorTitle("");
@@ -237,7 +245,7 @@ function CreateToken({
       if (modes[group]) scopes[group] = modes[group].split(",") as ("read" | "write")[];
     try {
       const result = await remoteRequest<Grant & { token: string }>(
-        machine.id,
+        submittedMachineId,
         "mcp.tokens.create",
         {
           name: trimmedName,
@@ -255,6 +263,8 @@ function CreateToken({
         setUncertain({
           status: "needs-refresh",
           beforeIds,
+          submittedMachineId,
+          submittedEndpoint,
           submittedName: trimmedName,
           submittedProjectId: projectId,
         });
@@ -296,7 +306,9 @@ function CreateToken({
               disabled={submitBlocked}
               disabledReason={
                 duplicateMatch
-                  ? t("Change the details or close to revoke the existing token.")
+                  ? t(
+                      "Revoke the existing token from the list, or change the details to create another.",
+                    )
                   : t("Refresh the token list before trying again.")
               }
             >
@@ -420,7 +432,7 @@ function CreateToken({
               <div className={styles.stack}>
                 <SettingsFeedback state="warning">
                   {t(
-                    'Token list refreshed. "{p0}" was already created on this host, but its secret cannot be shown again. Close to revoke it or change the details to create another.',
+                    'Token list refreshed. "{p0}" was already created on this host, but its secret cannot be shown again. Revoke it separately from the token list, or change the details to create another.',
                     { p0: uncertain.submittedName },
                   )}
                 </SettingsFeedback>
@@ -517,7 +529,7 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
         remote,
       });
       setNow(Date.now());
-      return { status: "ok", machineId: machine.id, tokens };
+      return { status: "ok", machineId: machine.id, endpoint: machine.endpoint, tokens };
     } catch {
       if (version !== epoch.current) return { status: "stale" };
       setErrorTitle(
