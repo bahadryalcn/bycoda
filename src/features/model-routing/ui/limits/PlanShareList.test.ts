@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 function makeResult(
-  overrides: Partial<PlanShareResult> & {
+  overrides: Omit<Partial<PlanShareResult>, "coverage"> & {
     coverage?: Partial<PlanShareResult["coverage"]>;
   } = {},
 ): PlanShareResult {
