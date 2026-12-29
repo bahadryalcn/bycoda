@@ -288,6 +288,7 @@ type GithubInboxSource = {
 type RepoInboxSource = {
   items: InboxItem[];
   error?: string;
+  limited?: boolean;
 };
 type RepoInboxSources = Partial<Record<"gitlab" | "azuredevops", Map<string, RepoInboxSource>>>;
 // Query-scoped source receipts let a failed repository retain its own rows without
@@ -1175,10 +1176,14 @@ async function fetchInboxItems(
     };
   };
 
-  const fetchLinear = async (): Promise<{ items: InboxItem[]; error?: string }> => {
+  const fetchLinear = async (): Promise<{
+    items: InboxItem[];
+    error?: string;
+    limited?: boolean;
+  }> => {
     if (!(await linearConnected()).connected) return { items: [] };
     try {
-      return { items: await fetchLinearInboxItems(query) };
+      return await fetchLinearInboxItems(query);
     } catch (error) {
       return { items: [], error: inboxErrorMessage(error) };
     }
@@ -1205,6 +1210,7 @@ async function fetchInboxItems(
   ): Promise<{
     items: InboxItem[];
     error?: string;
+    limited?: boolean;
     repoSources?: Map<string, RepoInboxSource>;
   }> =>
     (await connected()).connected
@@ -1270,8 +1276,8 @@ async function fetchInboxItems(
         ],
         preferredPaths,
       );
-      if (items.length || Object.keys(errors).length) {
-        const limited = jobs.map(([name]) => name).filter((name) => ready.get(name)?.limited);
+      const limited = jobs.map(([name]) => name).filter((name) => ready.get(name)?.limited);
+      if (items.length || Object.keys(errors).length || limited.length) {
         options?.onProgress?.({
           items,
           errors,
@@ -1324,7 +1330,12 @@ async function fetchRepositoryInboxItems(
   preferredPaths: readonly string[],
   previousSources?: Map<string, RepoInboxSource>,
   previousItems: readonly InboxItem[] = [],
-): Promise<{ items: InboxItem[]; error?: string; repoSources: Map<string, RepoInboxSource> }> {
+): Promise<{
+  items: InboxItem[];
+  error?: string;
+  limited?: boolean;
+  repoSources: Map<string, RepoInboxSource>;
+}> {
   const { findRepo, listTodos, listWorkItems, toInboxItem } =
     provider === "gitlab"
       ? {
@@ -1372,13 +1383,15 @@ async function fetchRepositoryInboxItems(
             items: items.map((item) =>
               toInboxItem(item, localPathByRepo.get(item.repo.toLowerCase()) ?? "", item.repo),
             ),
+            ...(inboxReadReachedLimit(items.length, query) ? { limited: true } : {}),
           });
         } catch (error) {
-          const retained =
-            previousSources?.get(key)?.items ?? previousItems.filter((item) => item.kind === kind);
+          const previous = previousSources?.get(key);
+          const retained = previous?.items ?? previousItems.filter((item) => item.kind === kind);
           sources.set(key, {
             items: retained,
             error: `(${kind}): ${inboxErrorMessage(error)}`,
+            ...(previous?.limited ? { limited: true } : {}),
           });
         }
       }),
@@ -1390,6 +1403,7 @@ async function fetchRepositoryInboxItems(
         [...sources.values()].flatMap((source) => source.items),
         preferredPaths,
       ),
+      ...([...sources.values()].some((source) => source.limited) ? { limited: true } : {}),
       ...(errors.length ? { error: [...new Set(errors)].join("\n") } : {}),
     };
   }
@@ -1413,16 +1427,19 @@ async function fetchRepositoryInboxItems(
         });
         sources.set(key, {
           items: items.map((item) => toInboxItem(item, project.path, project.repo)),
+          ...(inboxReadReachedLimit(items.length, query) ? { limited: true } : {}),
         });
       } catch (error) {
+        const previous = previousSources?.get(key);
         const retained =
-          previousSources?.get(key)?.items ??
+          previous?.items ??
           previousItems.filter(
             (item) => item.repo.toLowerCase() === project.repo.toLowerCase() && item.kind === kind,
           );
         sources.set(key, {
           items: retained,
           error: `${project.repo} (${kind}): ${inboxErrorMessage(error)}`,
+          ...(previous?.limited ? { limited: true } : {}),
         });
       }
     }),
@@ -1461,16 +1478,19 @@ async function fetchRepositoryInboxItems(
       [...sources.values()].flatMap((source) => source.items),
       preferredPaths,
     ),
+    ...([...sources.values()].some((source) => source.limited) ? { limited: true } : {}),
     ...(errors.length ? { error: [...new Set(errors)].join("\n") } : {}),
   };
 }
 
-async function fetchLinearInboxItems(query: InboxQuery): Promise<InboxItem[]> {
+async function fetchLinearInboxItems(
+  query: InboxQuery,
+): Promise<{ items: InboxItem[]; limited?: boolean }> {
   const hiddenIds = query.linearHiddenTeamIds ?? requireHiddenLinearTeamIds();
   let teamIds: string[] | null = null;
   if (hiddenIds.length > 0) {
     teamIds = linearTeamIdsForFetch(await listLinearTeams(), hiddenIds);
-    if (teamIds?.length === 0) return [];
+    if (teamIds?.length === 0) return { items: [] };
   }
   const issues = await listLinearIssues({
     assignedToMe: query.assignedToMe,
@@ -1478,10 +1498,15 @@ async function fetchLinearInboxItems(query: InboxQuery): Promise<InboxItem[]> {
     teamIds: teamIds ?? [],
     limit: query.state === "all" ? INBOX_ALL_LIMIT : undefined,
   });
+  // Evaluate truncation on the raw Linear response before hidden-team filtering.
+  const limited = inboxReadReachedLimit(issues.length, query);
   const hidden = new Set(hiddenIds);
-  return issues
-    .filter((issue) => hidden.size === 0 || !hidden.has(issue.teamId))
-    .map(linearIssueToInboxItem);
+  return {
+    items: issues
+      .filter((issue) => hidden.size === 0 || !hidden.has(issue.teamId))
+      .map(linearIssueToInboxItem),
+    ...(limited ? { limited: true } : {}),
+  };
 }
 
 async function fetchJiraInboxItems(query: InboxQuery) {
