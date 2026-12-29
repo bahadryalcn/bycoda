@@ -4119,6 +4119,7 @@
   "Browser control ended. Open a website or claim control to interact again.": "瀏覽器控制已結束。開啟網站或取得控制權後，即可再次操作。",
   "Browser control could not be renewed. Claim control again.": "無法續期瀏覽器控制。請重新取得控制權。",
   "Browser control is unavailable. Try again when the other device releases it.": "目前無法控制瀏覽器。請在另一臺裝置釋放控制權後重試。",
+  "Browser control is unavailable right now. Wait a moment or refresh, then try again.": "目前無法控制瀏覽器。請稍候或重新整理後再試。",
   "Browser controls and setup": "瀏覽器控制與設定",
   "CPU reading unavailable": "無法獲取 CPU 讀數",
   "Capture website logs": "捕獲網站日誌",

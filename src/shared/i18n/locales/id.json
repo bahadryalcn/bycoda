@@ -6162,6 +6162,7 @@
   "Browser control ended. Open a website or claim control to interact again.": "Kendali browser berakhir. Buka situs web atau ambil kendali untuk berinteraksi lagi.",
   "Browser control could not be renewed. Claim control again.": "Kendali browser tidak dapat diperpanjang. Ambil kendali lagi.",
   "Browser control is unavailable. Try again when the other device releases it.": "Kendali browser tidak tersedia. Coba lagi setelah perangkat lain melepaskannya.",
+  "Browser control is unavailable right now. Wait a moment or refresh, then try again.": "Kendali browser tidak tersedia saat ini. Tunggu sebentar atau muat ulang, lalu coba lagi.",
   "Browser controls and setup": "Kendali dan penyiapan browser",
   "CPU reading unavailable": "Pembacaan CPU tidak tersedia",
   "Capture website logs": "Rekam log situs web",

@@ -4568,6 +4568,7 @@
   "Browser control ended. Open a website or claim control to interact again.": "Browser control ended. Open a website or claim control to interact again.",
   "Browser control could not be renewed. Claim control again.": "Browser control could not be renewed. Claim control again.",
   "Browser control is unavailable. Try again when the other device releases it.": "Browser control is unavailable. Try again when the other device releases it.",
+  "Browser control is unavailable right now. Wait a moment or refresh, then try again.": "Browser control is unavailable right now. Wait a moment or refresh, then try again.",
   "Browser controls and setup": "Browser controls and setup",
   "CPU reading unavailable": "CPU reading unavailable",
   "Capture website logs": "Capture website logs",

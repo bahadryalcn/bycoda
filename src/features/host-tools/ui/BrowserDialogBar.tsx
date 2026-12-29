@@ -45,6 +45,7 @@ export function BrowserDialogBar({
       .catch((cause: unknown) => setFailure(errorText(cause)))
       .finally(() => setPending(false));
   };
+  const actionDisabledReason = !canAnswer ? disabledReason : undefined;
   return (
     <Alert
       tone={failure ? "danger" : "warning"}
@@ -53,13 +54,13 @@ export function BrowserDialogBar({
         label: t("Accept"),
         onClick: () => answer(true),
         disabled: !canAnswer || pending,
-        disabledReason,
+        disabledReason: actionDisabledReason,
       }}
       secondaryAction={{
         label: t("Dismiss"),
         onClick: () => answer(false),
         disabled: !canAnswer || pending,
-        disabledReason,
+        disabledReason: actionDisabledReason,
       }}
       extra={
         dialog.type === "prompt" ? (

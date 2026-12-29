@@ -4539,6 +4539,7 @@
   "Browser control ended. Open a website or claim control to interact again.": "Управление браузером завершено. Откройте сайт или возьмите управление, чтобы снова взаимодействовать.",
   "Browser control could not be renewed. Claim control again.": "Не удалось продлить управление браузером. Возьмите управление снова.",
   "Browser control is unavailable. Try again when the other device releases it.": "Управление браузером недоступно. Попробуйте, когда другое устройство его освободит.",
+  "Browser control is unavailable right now. Wait a moment or refresh, then try again.": "Управление браузером сейчас недоступно. Подождите немного или обновите, затем попробуйте снова.",
   "Browser controls and setup": "Управление браузером и настройка",
   "CPU reading unavailable": "Показания ЦП недоступны",
   "Capture website logs": "Записывать журналы сайта",

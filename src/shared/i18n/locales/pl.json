@@ -4568,6 +4568,7 @@
   "Browser control ended. Open a website or claim control to interact again.": "Sterowanie przeglądarką zakończone. Otwórz stronę albo przejmij kontrolę, aby znowu wchodzić w interakcję.",
   "Browser control could not be renewed. Claim control again.": "Nie udało się odnowić sterowania przeglądarką. Przejmij kontrolę ponownie.",
   "Browser control is unavailable. Try again when the other device releases it.": "Sterowanie przeglądarką jest niedostępne. Spróbuj ponownie, gdy drugie urządzenie je zwolni.",
+  "Browser control is unavailable right now. Wait a moment or refresh, then try again.": "Sterowanie przeglądarką jest obecnie niedostępne. Poczekaj chwilę lub odśwież i spróbuj ponownie.",
   "Browser controls and setup": "Sterowanie przeglądarką i konfiguracja",
   "CPU reading unavailable": "Odczyt CPU niedostępny",
   "Capture website logs": "Przechwytuj logi strony",

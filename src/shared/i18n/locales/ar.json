@@ -11358,6 +11358,7 @@
   "Paste at most {p0} characters at a time.": "الصق {p0} حرف كحد أقصى في المرة الواحدة.",
   "Set up the browser on this computer, then open your website.": "أعدّ المتصفح على هذا الحاسوب ثم افتح موقعك الإلكتروني.",
   "Browser control is unavailable. Try again when the other device releases it.": "التحكم بالمتصفح غير متاح. حاول مجددًا عندما يحرّره الجهاز الآخر.",
+  "Browser control is unavailable right now. Wait a moment or refresh, then try again.": "التحكم بالمتصفح غير متاح الآن. انتظر لحظة أو حدّث الصفحة ثم حاول مجددًا.",
   "Shared host browser": "متصفح bycoda المشترك",
   "Open a website": "فتح موقع إلكتروني",
   "Refresh frame": "تحديث الإطار",

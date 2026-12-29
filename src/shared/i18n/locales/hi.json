@@ -9435,6 +9435,7 @@
   "Paste at most {p0} characters at a time.": "एक बार में अधिकतम {p0} अक्षर पेस्ट करें।",
   "Set up the browser on this computer, then open your website.": "इस कंप्यूटर पर ब्राउज़र सेट करें, फिर अपनी वेबसाइट खोलें।",
   "Browser control is unavailable. Try again when the other device releases it.": "ब्राउज़र नियंत्रण उपलब्ध नहीं है। दूसरा डिवाइस इसे छोड़ने पर फिर कोशिश करें।",
+  "Browser control is unavailable right now. Wait a moment or refresh, then try again.": "ब्राउज़र नियंत्रण अभी उपलब्ध नहीं है। थोड़ी देर प्रतीक्षा करें या रीफ़्रेश करें, फिर कोशिश करें।",
   "Finish selection": "चयन पूरा करें",
   "Shared host browser": "bycoda ब्राउज़र साझा किया गया",
   "Open a website": "वेबसाइट खोलें",

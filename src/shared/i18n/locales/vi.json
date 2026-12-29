@@ -5317,6 +5317,7 @@
   "Browser control ended. Open a website or claim control to interact again.": "Quyền điều khiển trình duyệt đã kết thúc. Mở trang web hoặc nhận quyền để tương tác lại.",
   "Browser control could not be renewed. Claim control again.": "Không gia hạn được điều khiển trình duyệt. Nhận quyền lại.",
   "Browser control is unavailable. Try again when the other device releases it.": "Không điều khiển được trình duyệt. Thử lại khi thiết bị kia nhả quyền.",
+  "Browser control is unavailable right now. Wait a moment or refresh, then try again.": "Hiện không thể điều khiển trình duyệt. Đợi một lát hoặc làm mới rồi thử lại.",
   "Browser controls and setup": "Điều khiển và thiết lập trình duyệt",
   "CPU reading unavailable": "Không đọc được CPU",
   "Capture website logs": "Ghi nhật ký trang web",

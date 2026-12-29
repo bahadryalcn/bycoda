@@ -4568,6 +4568,7 @@
   "Browser control ended. Open a website or claim control to interact again.": "Browserbediening beëindigd. Open een website of neem de bediening over om opnieuw te interacteren.",
   "Browser control could not be renewed. Claim control again.": "Browserbediening kon niet worden verlengd. Neem de bediening opnieuw over.",
   "Browser control is unavailable. Try again when the other device releases it.": "Browserbediening is niet beschikbaar. Probeer het opnieuw zodra het andere apparaat de bediening vrijgeeft.",
+  "Browser control is unavailable right now. Wait a moment or refresh, then try again.": "Browserbediening is momenteel niet beschikbaar. Wacht even of vernieuw en probeer het opnieuw.",
   "Browser controls and setup": "Browserbediening en configuratie",
   "CPU reading unavailable": "CPU-meting niet beschikbaar",
   "Capture website logs": "Websitelogs vastleggen",

@@ -4119,6 +4119,7 @@
   "Browser control ended. Open a website or claim control to interact again.": "ブラウザーの操作権限が終了しました。ウェブサイトを開くか操作権限を取得すると、再び操作できます。",
   "Browser control could not be renewed. Claim control again.": "ブラウザーの操作権限を更新できませんでした。もう一度操作権限を取得してください。",
   "Browser control is unavailable. Try again when the other device releases it.": "ブラウザーを操作できません。他のデバイスが操作権限を解放した後に、もう一度お試しください。",
+  "Browser control is unavailable right now. Wait a moment or refresh, then try again.": "現在ブラウザーを操作できません。少し待つか更新してから、もう一度お試しください。",
   "Browser controls and setup": "ブラウザーの操作と設定",
   "CPU reading unavailable": "CPUの測定値を取得できません",
   "Capture website logs": "ウェブサイトのログを取得",

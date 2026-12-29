@@ -5328,6 +5328,7 @@
   "Browser control ended. Open a website or claim control to interact again.": "Il controllo del browser è terminato. Apri un sito o prendi il controllo per interagire di nuovo.",
   "Browser control could not be renewed. Claim control again.": "Impossibile rinnovare il controllo del browser. Riprendilo.",
   "Browser control is unavailable. Try again when the other device releases it.": "Il controllo del browser non è disponibile. Riprova quando l'altro dispositivo lo rilascia.",
+  "Browser control is unavailable right now. Wait a moment or refresh, then try again.": "Il controllo del browser non è disponibile in questo momento. Attendi un istante o aggiorna, quindi riprova.",
   "Browser controls and setup": "Controlli e configurazione del browser",
   "CPU reading unavailable": "Lettura della CPU non disponibile",
   "Capture website logs": "Raccogli i registri del sito",

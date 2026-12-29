@@ -4358,6 +4358,7 @@
   "Browser control ended. Open a website or claim control to interact again.": "Tarayıcı kontrolü sona erdi. Yeniden etkileşim kurmak için bir web sitesi açın veya kontrolü alın.",
   "Browser control could not be renewed. Claim control again.": "Tarayıcı kontrolü yenilenemedi. Kontrolü yeniden alın.",
   "Browser control is unavailable. Try again when the other device releases it.": "Tarayıcı kontrolü şu anda alınamıyor. Diğer cihaz kontrolü bıraktığında tekrar deneyin.",
+  "Browser control is unavailable right now. Wait a moment or refresh, then try again.": "Tarayıcı kontrolü şu anda kullanılamıyor. Biraz bekleyin veya yenileyin, ardından tekrar deneyin.",
   "Browser controls and setup": "Tarayıcı kontrolü ve kurulumu",
   "CPU reading unavailable": "CPU ölçümü alınamadı",
   "Capture website logs": "Web sitesi günlüklerini kaydet",
