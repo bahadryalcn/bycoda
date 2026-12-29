@@ -182,7 +182,7 @@ const owner = { principalId: "phone", authorized: async () => true };
 const other = { ...owner, principalId: "desktop" };
 const operation = { operationId: "clone" };
 const url = "https://example.invalid/source.git";
-function cloneService(exec: CloneExec) {
+function cloneService(exec: CloneExec, customFolders = folders) {
   return createProjectsService({
     list: () => [],
     directoryPorts: {
@@ -191,7 +191,7 @@ function cloneService(exec: CloneExec) {
       createDirectory: vi.fn(),
       open: vi.fn(),
     },
-    clonePorts: { exec, folders },
+    clonePorts: { exec, folders: customFolders },
   });
 }
 
@@ -356,6 +356,68 @@ it("keeps a successful checkout even if cancel races the process result", async 
   expect(await service.cloneCancel(operation, owner)).toEqual({ cancelled: false });
   expect((await service.cloneStatus(operation, owner)).clone?.state).toBe("done");
   expect(await exists(path)).toBe(true);
+});
+
+it("preserves the classified clone error with a fixed cleanup warning when background cleanup fails", async () => {
+  const parentPath = await temp();
+  const redirectedSecretUrl = "https://user:secret-pass@example.invalid/source.git?token=topsecret";
+  const failingFolders = {
+    exists: folders.exists,
+    claim: async (target: string) => {
+      const realRemove = await folders.claim(target);
+      if (!realRemove) return null;
+      return async () => {
+        throw new Error("EACCES: raw-filesystem-secret-path");
+      };
+    },
+  };
+  const service = cloneService(async (_file, _args, options) => {
+    options.onOutput(
+      "stderr",
+      Buffer.from(
+        `Permission denied (publickey).\nfatal: Could not read from remote repository ${redirectedSecretUrl}`,
+      ),
+    );
+    throw Object.assign(new Error(redirectedSecretUrl), { code: 128 });
+  }, failingFolders);
+
+  await service.cloneStart({ operationId: "access-fail", parentPath, url }, owner);
+  await vi.waitFor(async () => {
+    const { clone } = await service.cloneStatus({ operationId: "access-fail" }, owner);
+    expect(clone?.state).toBe("failed");
+    expect(clone?.error?.code).toBe("access");
+    expect(clone?.error?.message).toContain("Could not read from remote repository");
+    expect(clone?.error?.message).toContain("partial clone folder could not be removed");
+    expect(clone?.error?.message).not.toMatch(
+      /secret-pass|topsecret|raw-filesystem-secret-path|EACCES/,
+    );
+  });
+});
+
+it("reports failed instead of cancelled when background cancellation cleanup fails", async () => {
+  const parentPath = await temp();
+  const failingFolders = {
+    exists: folders.exists,
+    claim: async (target: string) => {
+      const realRemove = await folders.claim(target);
+      if (!realRemove) return null;
+      return async () => {
+        throw new Error("EBUSY: raw-lock-path");
+      };
+    },
+  };
+  const service = cloneService(async (_file, _args, options) => {
+    await once(options.signal!, "abort");
+    throw Object.assign(new Error("aborted"), { killed: true });
+  }, failingFolders);
+
+  await service.cloneStart({ operationId: "cancel-fail", parentPath, url }, owner);
+  expect(await service.cloneCancel({ operationId: "cancel-fail" }, owner)).toEqual({
+    cancelled: false,
+  });
+  const { clone } = await service.cloneStatus({ operationId: "cancel-fail" }, owner);
+  expect(clone?.state).toBe("failed");
+  expect(clone?.error).toEqual({ code: "failed", message: "Could not remove the partial clone" });
 });
 
 it("never removes another folder that took the claimed path", async () => {
