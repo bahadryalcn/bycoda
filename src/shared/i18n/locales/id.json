@@ -15199,6 +15199,7 @@
   "Playback speed": "Kecepatan putar",
   "Playback speed {p0}, {p1}": "Kecepatan putar {p0}, {p1}",
   "Saved values stay hidden. Saving replaces all of them.": "Nilai yang tersimpan tetap tersembunyi. Menyimpan akan mengganti semuanya.",
+  "Saved values stay hidden. New values are added and matching names are updated.": "Nilai yang tersimpan tetap tersembunyi. Nilai baru ditambahkan dan nama yang cocok diperbarui.",
   "Follows the assistant's permission: full access unless Computer use is an exception.": "Mengikuti izin asisten: akses penuh kecuali Penggunaan komputer menjadi pengecualian.",
   "Continue with {p0} more minutes": "Lanjutkan {p0} menit lagi",
   "Show background sessions": "Tampilkan sesi latar belakang",

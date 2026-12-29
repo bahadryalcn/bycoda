@@ -1015,6 +1015,52 @@ describe("MCP hub describe budget and warm-up", () => {
     expect(JSON.stringify(templated)).not.toContain("acme-tenant-secret");
     expect(JSON.stringify(templated)).not.toContain("${API_TOKEN}");
 
+    // Completing missing Authorization after import merges case-insensitively on the Host without dropping X-Tenant.
+    const mergedResult = await hub.setProjectCredentials(
+      undefined,
+      templated.hubName,
+      { Authorization: "completed-secret" },
+      { merge: true },
+    );
+    expect(mergedResult).toEqual({ kind: "http", configured: true });
+    expect(JSON.stringify(mergedResult)).not.toContain("acme-tenant-secret");
+    expect(JSON.stringify(mergedResult)).not.toContain("completed-secret");
+
+    const reopenedAfterComplete = open();
+    const templatedDef = (await reopenedAfterComplete.inventory(undefined, true)).find(
+      (item) => item.managed?.name === "templated",
+    );
+    expect(templatedDef).toBeDefined();
+    expect(
+      await reopenedAfterComplete.projectCredentialsFor(undefined, templatedDef!),
+    ).toMatchObject({
+      values: {
+        "x-tenant": "acme-tenant-secret",
+        authorization: "Bearer completed-secret",
+      },
+    });
+
+    // Case-insensitive merge updates matching header name while preserving the other header.
+    await reopenedAfterComplete.setProjectCredentials(
+      undefined,
+      templated.hubName,
+      { "x-tenant": "updated-tenant" },
+      { merge: true },
+    );
+    const reopenedAfterUpdate = open();
+    expect(await reopenedAfterUpdate.projectCredentialsFor(undefined, templatedDef!)).toMatchObject(
+      {
+        values: {
+          "x-tenant": "updated-tenant",
+          authorization: "Bearer completed-secret",
+        },
+      },
+    );
+
+    // Explicit removal still clears all saved headers.
+    await reopenedAfterUpdate.clearProjectCredentials(undefined, templated.hubName);
+    expect(await open().projectCredentialsFor(undefined, templatedDef!)).toBeUndefined();
+
     const reservedOnly = (await hub.manageServer(
       { action: "import", name: "reservedOnly" },
       undefined,

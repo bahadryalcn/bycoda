@@ -561,9 +561,14 @@ export class McpHub {
     };
   }
 
-  async setProjectCredentials(cwd: string | undefined, name: string, values: unknown) {
+  async setProjectCredentials(
+    cwd: string | undefined,
+    name: string,
+    values: unknown,
+    options?: { merge?: boolean },
+  ) {
     const definition = await this.credentialTarget(cwd, name);
-    await this.projectCredentials.set(cwd, definition, values);
+    await this.projectCredentials.set(cwd, definition, values, options);
     this.resetPublications();
     return { kind: definition.kind, configured: true };
   }

@@ -6897,6 +6897,7 @@
   "Save credentials": "حفظ بيانات الاعتماد",
   "These values apply to bycoda sessions for this project on this computer. They are stored by the Host.": "تنطبق هذه القيم على جلسات العمل رقم bycoda لهذا المشروع على هذا الكمبيوتر. يتم تخزينها بواسطة bycoda.",
   "Saved values stay hidden. Saving replaces all of them.": "تبقى القيم المحفوظة مخفية، ويستبدل الحفظ جميعها.",
+  "Saved values stay hidden. New values are added and matching names are updated.": "تبقى القيم المحفوظة مخفية. تتم إضافة القيم الجديدة وتحديث الأسماء المطابقة.",
   "Environment variable": "متغير بيئة",
   "You can add up to 20 credentials.": "يمكنك إضافة ما يصل إلى 20 من بيانات الاعتماد.",
   "Edit provider JSON": "تعديل JSON للمزوّد",

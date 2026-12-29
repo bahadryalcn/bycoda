@@ -201,8 +201,8 @@ export function McpServerDetail({
   const translate = useT();
   const [fileError, setFileError] = useState("");
   const [importNotice, setImportNotice] = useState("");
-  const [credentialsOpen, setCredentialsOpen] = useState(
-    repairCredentials && !stale && (!globalOnly || managed?.scope === "user"),
+  const [credentialsOpen, setCredentialsOpen] = useState<"replace" | "merge" | false>(
+    repairCredentials && !stale && (!globalOnly || managed?.scope === "user") ? "merge" : false,
   );
   const [callbackUrl, setCallbackUrl] = useState("");
   const [completingCallback, setCompletingCallback] = useState(false);
@@ -305,7 +305,7 @@ export function McpServerDetail({
         const notice = formatMcpImportNotice(mcpEntryLabel(entry), result, translate);
         if (notice) setImportNotice(notice);
         if (result.needsCredentials) {
-          if (credentialRequest) setCredentialsOpen(true);
+          if (credentialRequest) setCredentialsOpen("merge");
         } else if (result.needsSignIn) {
           void hub.signIn(result.hubName);
         }
@@ -552,7 +552,7 @@ export function McpServerDetail({
                       staleReason ??
                       (managed?.enabled === false ? t("Enable this server first.") : undefined)
                     }
-                    onClick={() => setCredentialsOpen(true)}
+                    onClick={() => setCredentialsOpen("replace")}
                   >
                     {credentialConfigured ? t("Manage credentials") : t("Set credentials")}
                   </Button>
@@ -860,6 +860,7 @@ export function McpServerDetail({
           projectName={globalOnly ? undefined : projectName(cwd)}
           kind={hubEntry.kind}
           configured={credentialConfigured}
+          merge={credentialsOpen === "merge"}
           jiraToken={
             !!lastCheck && "failed" in lastCheck && lastCheck.credentialName === "JIRA_API_TOKEN"
           }

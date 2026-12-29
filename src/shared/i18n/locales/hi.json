@@ -3360,6 +3360,7 @@
   "Save credentials": "क्रेडेंशियल सहेजें",
   "These values apply to bycoda sessions for this project on this computer. They are stored by the Host.": "ये मान इस कंप्यूटर पर इस प्रोजेक्ट के लिए bycoda सत्रों पर लागू होते हैं। इन्हें bycoda द्वारा संग्रहीत किया जाता है।",
   "Saved values stay hidden. Saving replaces all of them.": "सहेजे गए मान छिपे रहते हैं। सहेजने पर वे सभी बदल जाते हैं।",
+  "Saved values stay hidden. New values are added and matching names are updated.": "सहेजे गए मान छिपे रहते हैं। नए मान जोड़े जाते हैं और मेल खाने वाले नाम अपडेट होते हैं।",
   "Header name": "हेडर नाम",
   "Environment variable": "पर्यावरण चर",
   "Secret value": "गोपनीय मान",

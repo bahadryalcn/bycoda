@@ -15133,6 +15133,7 @@
   "Never send": "Không bao giờ gửi",
   "Send for today": "Gửi cho hôm nay",
   "Saved values stay hidden. Saving replaces all of them.": "Giá trị đã lưu vẫn ẩn. Lưu sẽ thay toàn bộ.",
+  "Saved values stay hidden. New values are added and matching names are updated.": "Giá trị đã lưu vẫn ẩn. Giá trị mới sẽ được thêm và các tên trùng khớp sẽ được cập nhật.",
   "Follows the assistant's permission: full access unless Computer use is an exception.": "Theo quyền của trợ lý: toàn quyền trừ khi Điều khiển máy tính là ngoại lệ.",
   "Previous request": "Yêu cầu trước",
   "Next request": "Yêu cầu sau",

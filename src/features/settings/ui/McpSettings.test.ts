@@ -572,6 +572,91 @@ it("shows skipped-setting feedback from the detail sheet import without forcing 
   expect(document.body.textContent).toContain("Authorization");
 });
 
+it("merges completed credentials on the Host after an import and still allows explicit removal", async () => {
+  const importServer = vi.fn(async () => ({
+    name: "acme",
+    hubName: "acme",
+    revision: "r1",
+    config: { type: "http" as const, url: "https://api.acme.test/mcp" },
+    kind: "http" as const,
+    needsSignIn: false,
+    needsCredentials: true,
+    warnings: [{ setting: "header" as const, name: "Authorization", reason: "templated" as const }],
+  }));
+  const projectCredentials = vi.fn(
+    async (
+      _operation: "status" | "set" | "clear",
+      _name: string,
+      _values?: Record<string, string>,
+      _options?: { merge?: boolean },
+    ) => ({ configured: true, kind: "http" as const }),
+  );
+  hubMock.hub = makeHub({
+    importServer,
+    projectCredentials,
+    manageServer: vi.fn(async () => ({
+      name: "acme",
+      revision: "r1",
+      config: { url: "https://api.acme.test/mcp" },
+    })),
+    loading: {
+      policy: { version: 1, mode: "onDemand", direct: [] },
+      corrupt: false,
+      servers: ["acme"],
+      managedServers: true,
+      inventory: [
+        {
+          name: "acme",
+          kind: "http",
+          source: "claude",
+          sources: ["claude"],
+          aliases: [{ provider: "claude", name: "acme" }],
+          signedIn: false,
+          projectCredentialsConfigured: true,
+        },
+      ],
+    },
+    oauth: [{ name: "acme", state: "none" }],
+  });
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
+  const acmeRow = rowOf("acme");
+  await act(async () => acmeRow.querySelector<HTMLButtonElement>("button")!.click());
+  const addToBycoda = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent?.trim() === "Add to bycoda",
+  )!;
+  await act(async () => addToBycoda.click());
+
+  expect(document.body.textContent).not.toContain("Saving replaces all of them.");
+  const secretInput = document.querySelector<HTMLInputElement>('input[type="password"]')!;
+  expect(secretInput).toBeTruthy();
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setValue.call(secretInput, "completed-token");
+    secretInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const saveButton = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent?.trim() === "Save credentials",
+  )!;
+  await act(async () => saveButton.click());
+  expect(projectCredentials).toHaveBeenCalledWith(
+    "set",
+    "acme",
+    { Authorization: "completed-token" },
+    { merge: true },
+  );
+
+  // Explicit removal remains available when managing credentials afterward.
+  const manageButton = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent?.trim() === "Manage credentials",
+  )!;
+  await act(async () => manageButton.click());
+  const removeButton = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent?.trim() === "Remove credentials",
+  )!;
+  await act(async () => removeButton.click());
+  expect(projectCredentials).toHaveBeenCalledWith("clear", "acme", undefined);
+});
+
 it.each(["new", "existing", "missing"] as const)(
   "handles a %s local ByShoot integration",
   async (state) => {

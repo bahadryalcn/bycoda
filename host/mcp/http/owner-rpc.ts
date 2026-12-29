@@ -32,6 +32,7 @@ const PROJECT_CREDENTIAL_INPUT = z.strictObject({
   cwd: z.string().min(1).max(4096).optional(),
   name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/),
   values: z.record(z.string(), z.string()).optional(),
+  merge: z.boolean().optional(),
 });
 const PROJECT_CREDENTIAL_METHODS = new Set([
   "mcp.projectCredentials.status",
@@ -302,7 +303,7 @@ export class McpOwnerRpc {
   ) {
     const parsed = PROJECT_CREDENTIAL_INPUT.safeParse(input);
     if (!parsed.success) throw new Error("Invalid project MCP credentials request.");
-    const { projectId, cwd: localCwd, global, name, values } = parsed.data;
+    const { projectId, cwd: localCwd, global, name, values, merge } = parsed.data;
     if ([projectId, localCwd, global].filter(Boolean).length !== 1)
       throw new Error("Choose a project for MCP credentials.");
     let cwd: string | undefined;
@@ -326,7 +327,12 @@ export class McpOwnerRpc {
     if (method === "mcp.projectCredentials.status")
       return await this.hub.projectCredentialStatus(cwd, name);
     if (!values) throw new Error("Provide project MCP credential values.");
-    return await this.hub.setProjectCredentials(cwd, name, values);
+    return await this.hub.setProjectCredentials(
+      cwd,
+      name,
+      values,
+      merge ? { merge: true } : undefined,
+    );
   }
 
   private checkKey(cwd: string | undefined, name: string) {

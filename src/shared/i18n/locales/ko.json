@@ -3756,6 +3756,7 @@
   "Roll six random looks without a model": "모델을 쓰지 않고 무작위 테마 6개를 조합합니다",
   "Turn on colored file references first": "먼저 색상 적용 파일 참조를 켜세요",
   "Saved values stay hidden. Saving replaces all of them.": "저장된 값은 숨겨집니다. 저장하면 기존 값을 모두 덮어씁니다.",
+  "Saved values stay hidden. New values are added and matching names are updated.": "저장된 값은 숨겨집니다. 새 값이 추가되고 일치하는 이름은 업데이트됩니다.",
   "Save on {p0}": "{p0}에 저장",
   "Saved level {p0} is unavailable for this model.": "저장된 수준 {p0}은(는) 이 모델에서 사용할 수 없습니다.",
   "Conversations from other coding agents": "다른 코딩 에이전트의 대화",

@@ -15076,6 +15076,7 @@
   "Never send": "永不傳送",
   "Send for today": "今天內傳送",
   "Saved values stay hidden. Saving replaces all of them.": "已儲存的值保持隱藏。儲存會替換全部值。",
+  "Saved values stay hidden. New values are added and matching names are updated.": "已儲存的值保持隱藏。新值會被新增，同名項目會被更新。",
   "Follows the assistant's permission: full access unless Computer use is an exception.": "跟隨助手的許可權：除非“計算機操作”是例外，否則為完全訪問。",
   "Previous request": "上一個請求",
   "Next request": "下一個請求",

@@ -15133,6 +15133,7 @@
   "Never send": "Non inviare mai",
   "Send for today": "Invia per oggi",
   "Saved values stay hidden. Saving replaces all of them.": "I valori salvati restano nascosti. Salvando li sostituisci tutti.",
+  "Saved values stay hidden. New values are added and matching names are updated.": "I valori salvati restano nascosti. I nuovi valori vengono aggiunti e i nomi corrispondenti vengono aggiornati.",
   "Follows the assistant's permission: full access unless Computer use is an exception.": "Segue il permesso dell'assistente: accesso completo, salvo che Uso del computer sia un'eccezione.",
   "Previous request": "Richiesta precedente",
   "Next request": "Richiesta successiva",

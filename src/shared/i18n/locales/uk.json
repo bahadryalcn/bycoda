@@ -15076,6 +15076,7 @@
   "Never send": "Ніколи не надсилати",
   "Send for today": "Надсилати сьогодні",
   "Saved values stay hidden. Saving replaces all of them.": "Збережені значення залишаються прихованими. Збереження замінить усі їх.",
+  "Saved values stay hidden. New values are added and matching names are updated.": "Збережені значення залишаються прихованими. Нові значення додаються, а відповідні назви оновлюються.",
   "Follows the assistant's permission: full access unless Computer use is an exception.": "Дотримується дозволу асистента: повний доступ, якщо для керування комп’ютером не задано виняток.",
   "Previous request": "Попередній запит",
   "Next request": "Наступний запит",

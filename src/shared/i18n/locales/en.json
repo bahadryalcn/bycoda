@@ -15076,6 +15076,7 @@
   "Never send": "Never send",
   "Send for today": "Send for today",
   "Saved values stay hidden. Saving replaces all of them.": "Saved values stay hidden. Saving replaces all of them.",
+  "Saved values stay hidden. New values are added and matching names are updated.": "Saved values stay hidden. New values are added and matching names are updated.",
   "Follows the assistant's permission: full access unless Computer use is an exception.": "Follows the assistant's permission: full access unless Computer use is an exception.",
   "Previous request": "Previous request",
   "Next request": "Next request",

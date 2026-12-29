@@ -155,13 +155,34 @@ export function partitionImportCredentials(
   return { storable, skipped };
 }
 
+function credentialKey(kind: Kind, name: string): string {
+  return kind === "http" || process.platform === "win32" ? name.toLowerCase() : name;
+}
+
+function mergeCredentialValues(
+  kind: Kind,
+  existing: Record<string, string>,
+  incoming: Record<string, string>,
+): Record<string, string> {
+  const incomingKeys = new Set(Object.keys(incoming).map((key) => credentialKey(kind, key)));
+  const merged: Record<string, string> = {};
+  for (const [key, value] of Object.entries(existing)) {
+    if (!incomingKeys.has(credentialKey(kind, key))) merged[key] = value;
+  }
+  Object.assign(merged, incoming);
+  if (Object.keys(merged).length > 32) throw new Error("Enter between 1 and 32 values.");
+  return validate(kind, merged);
+}
+
 export class ProjectMcpCredentials {
   private writing: Promise<void> = Promise.resolve();
 
   constructor(private readonly vault: SecretValueStore) {}
 
-  async get(cwd: string | undefined, def: InventoryDefinition): Promise<Credential | undefined> {
-    await this.writing.catch(() => undefined);
+  private async readUnlocked(
+    cwd: string | undefined,
+    def: InventoryDefinition,
+  ): Promise<Credential | undefined> {
     const raw = await this.vault.get(credentialRef(cwd, def));
     if (raw === undefined) return undefined;
     try {
@@ -183,12 +204,30 @@ export class ProjectMcpCredentials {
     }
   }
 
-  async set(cwd: string | undefined, def: InventoryDefinition, values: unknown): Promise<void> {
+  async get(cwd: string | undefined, def: InventoryDefinition): Promise<Credential | undefined> {
+    await this.writing.catch(() => undefined);
+    return this.readUnlocked(cwd, def);
+  }
+
+  async set(
+    cwd: string | undefined,
+    def: InventoryDefinition,
+    values: unknown,
+    options?: { merge?: boolean },
+  ): Promise<void> {
     if (def.kind === "http" && (!def.url || !permitsPrivateHeaders(def.url)))
       throw new Error("Private MCP headers require HTTPS or a loopback IP.");
-    const entry = { revision: randomUUID(), kind: def.kind, values: validate(def.kind, values) };
+    const incoming = validate(def.kind, values);
     const ref = credentialRef(cwd, def);
-    await this.write(() => this.vault.set(ref, JSON.stringify(entry)));
+    await this.write(async () => {
+      let nextValues = incoming;
+      if (options?.merge) {
+        const existing = await this.readUnlocked(cwd, def);
+        if (existing) nextValues = mergeCredentialValues(def.kind, existing.values, incoming);
+      }
+      const entry = { revision: randomUUID(), kind: def.kind, values: nextValues };
+      await this.vault.set(ref, JSON.stringify(entry));
+    });
   }
 
   clear(cwd: string | undefined, def: InventoryDefinition): Promise<void> {

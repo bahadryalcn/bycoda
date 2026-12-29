@@ -15076,6 +15076,7 @@
   "Never send": "今後は送信しない",
   "Send for today": "今日だけ送信",
   "Saved values stay hidden. Saving replaces all of them.": "保存済みの値は表示されません。保存するとすべて置き換えられます。",
+  "Saved values stay hidden. New values are added and matching names are updated.": "保存済みの値は表示されません。新しい値が追加され、一致する名前は更新されます。",
   "Follows the assistant's permission: full access unless Computer use is an exception.": "アシスタントの権限に従います。コンピューター操作が例外でない限りフルアクセスです。",
   "Previous request": "前のリクエスト",
   "Next request": "次のリクエスト",

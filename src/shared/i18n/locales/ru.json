@@ -15076,6 +15076,7 @@
   "Never send": "Никогда не отправлять",
   "Send for today": "Отправить на сегодня",
   "Saved values stay hidden. Saving replaces all of them.": "Сохранённые значения скрыты. Сохранение заменяет все они.",
+  "Saved values stay hidden. New values are added and matching names are updated.": "Сохранённые значения скрыты. Новые значения добавляются, а совпадающие имена обновляются.",
   "Follows the assistant's permission: full access unless Computer use is an exception.": "Следует разрешению ассистента: полный доступ, если только использование компьютера не является исключением.",
   "Previous request": "Предыдущий запрос",
   "Next request": "Следующий запрос",
