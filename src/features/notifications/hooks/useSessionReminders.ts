@@ -28,9 +28,11 @@ import {
 import {
   clearReminders,
   listReminders,
+  ReminderEditError,
   reminderHostId,
   reminderOwner,
   setReminders,
+  type ReminderOwnerOutcome,
   type ReminderTarget,
   type SessionReminder,
 } from "../../sessions/public/sessionReminders";
@@ -83,6 +85,61 @@ export function useSessionReminders(
   );
 
   const report = (error: unknown) => {
+    if (error instanceof ReminderEditError) {
+      const labelOf = (entry: ReminderOwnerOutcome) =>
+        entry.owner ? (entry.ownerLabel ?? entry.owner) : t("This computer");
+      const confirmed = error.outcomes.filter((entry) => entry.status === "confirmed");
+      const failed = error.outcomes.filter((entry) => entry.status === "failed");
+      const uncertain = error.outcomes.filter((entry) => entry.status === "uncertain");
+      const firstProblem = failed[0] ?? uncertain[0];
+      if (confirmed.length > 0) {
+        const confirmedNames = confirmed.map(labelOf).join(", ");
+        const parts: string[] = [];
+        if (failed.length) {
+          parts.push(
+            t("Updated reminders on {p0}, but failed on {p1}.", {
+              p0: confirmedNames,
+              p1: failed.map(labelOf).join(", "),
+            }),
+          );
+        }
+        if (uncertain.length) {
+          parts.push(
+            t("Updated reminders on {p0}, but could not confirm {p1}.", {
+              p0: confirmedNames,
+              p1: uncertain.map(labelOf).join(", "),
+            }),
+          );
+        }
+        const summary = parts.join(" ");
+        toast.show({
+          tone: "warning",
+          title: t("Reminder"),
+          message: firstProblem?.error ? describeLocalError(firstProblem.error, summary) : summary,
+        });
+        return;
+      }
+      if (uncertain.length > 0 && failed.length === 0) {
+        const summary = t("Could not confirm reminder update on {p0}.", {
+          p0: uncertain.map(labelOf).join(", "),
+        });
+        toast.show({
+          tone: "danger",
+          title: t("Reminder"),
+          message: firstProblem?.error ? describeLocalError(firstProblem.error, summary) : summary,
+        });
+        return;
+      }
+      toast.show({
+        tone: "danger",
+        title: t("Reminder"),
+        message: describeLocalError(
+          firstProblem?.error ?? error,
+          t("Could not update this reminder."),
+        ),
+      });
+      return;
+    }
     toast.show({
       tone: "danger",
       title: t("Reminder"),
