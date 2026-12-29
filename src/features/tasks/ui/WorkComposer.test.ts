@@ -312,3 +312,49 @@ it("distinguishes pending, failed, centrally suppressed, cached and deleted crew
   expect(container.textContent).toContain("Choose an available crew in More options.");
   expect(primary().disabled).toBe(true);
 });
+
+it("does not prompt to replace the crew when a stale empty cache fails to refresh and recovers on retry", async () => {
+  const crewDraft = seed({
+    continueUntilDone: false,
+    executor: { kind: "crew", crewDefinitionId: "crew-1" },
+  });
+  const submit = vi.fn();
+  const refetch = vi.fn().mockResolvedValue(undefined);
+  crewsState.current = {
+    data: { machine: { id: "host" }, taskExecutionSupported: true, definitions: [] },
+    error: new Error("Host rejected: temporary error"),
+    visibleError: "Temporary error",
+    errorDetails: "Host rejected: temporary error",
+    pendingFailure: false,
+    isFetching: false,
+    refetch,
+  };
+  await render(crewDraft, submit);
+  expect(container.textContent).toContain("Could not load the crews for this project.");
+  expect(container.textContent).not.toContain("Choose an available crew in More options.");
+  expect(primary().disabled).toBe(true);
+
+  const retry = [...container.querySelectorAll("button")].find(
+    (entry) => entry.textContent === "Retry",
+  )!;
+  expect(retry).toBeTruthy();
+  await act(async () => retry.click());
+  expect(refetch).toHaveBeenCalledOnce();
+
+  crewsState.current = {
+    data: {
+      machine: { id: "host" },
+      taskExecutionSupported: true,
+      definitions: [{ id: "crew-1", name: "Review crew" }],
+    },
+    error: null,
+    isFetching: false,
+    refetch,
+  };
+  await render(crewDraft, submit);
+  expect(primary().disabled).toBe(false);
+  await act(async () => primary().click());
+  expect(submit).toHaveBeenCalledWith(
+    expect.objectContaining({ executor: { kind: "crew", crewDefinitionId: "crew-1" } }),
+  );
+});

@@ -46,7 +46,6 @@ export function resolveCrewSelection(
   let status: CrewSelectionStatus;
   if (!crewId) status = "none";
   else if (crew) status = "resolved";
-  else if (sameMachine) status = "missing";
   else if (pendingFailure || (query.isFetching && !hasFailure)) status = "pending";
   else if (hasFailure) status = "failed";
   else status = "missing";

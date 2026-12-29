@@ -197,3 +197,37 @@ it("retains a cached matching crew across a failed refresh and reports missing o
   expect(view.container.textContent).toContain("choose an available crew");
   view.unmount();
 });
+
+it("treats a stale empty same-machine cache with a failed refresh as failed and recovers on retry", async () => {
+  const refetch = vi.fn().mockResolvedValue(undefined);
+  state.current = {
+    data: { machine: { id: "host" }, taskExecutionSupported: true, definitions: [] },
+    error: new Error("Host rejected: temporary error"),
+    visibleError: "Temporary error",
+    errorDetails: "Host rejected: temporary error",
+    pendingFailure: false,
+    isFetching: false,
+    refetch,
+  };
+  const valid = vi.fn();
+  const view = await render({ value: "crew-1" }, valid);
+  expect(valid).toHaveBeenLastCalledWith(false);
+  expect(view.container.textContent).toContain("Could not load the crews for this project.");
+  expect(view.container.textContent).not.toContain("choose an available crew");
+
+  const retry = [...view.container.querySelectorAll("button")].find(
+    (entry) => entry.textContent === "Retry",
+  )!;
+  expect(retry).toBeTruthy();
+  await act(async () => retry.click());
+  expect(refetch).toHaveBeenCalledOnce();
+
+  state.current = crews(true);
+  await view.rerender({ value: "crew-1" });
+  expect(valid).toHaveBeenLastCalledWith(true);
+  expect(
+    view.container.querySelector("button[aria-haspopup='dialog'][aria-label^='Crew:']")
+      ?.textContent,
+  ).toContain("Review crew");
+  view.unmount();
+});
