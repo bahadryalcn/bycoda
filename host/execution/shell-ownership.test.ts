@@ -737,6 +737,62 @@ it("rejects wrong field types (numeric cwd) and ownerId/scope mismatches as corr
   expect(await hasShellPhysicalOwner(store, "task", "task-unrelated")).toBe(false);
 });
 
+it("rejects damaged physicalIdentity fields as corrupt instead of retiring the row, blocking only the affected scope", async () => {
+  const { store, cwd } = await fixture();
+  const cwdA = join(cwd, "bad-pid-a");
+  const cwdB = join(cwd, "bad-helper-b");
+  const otherCwd = join(cwd, "other-clean");
+
+  const resBadPid = await reserveShellOwnership(store, cwdA, "task", "task-bad-pid", "cmd");
+  await store.db.prepare("UPDATE metadata SET value=? WHERE key=?").run(
+    JSON.stringify({
+      id: resBadPid.id,
+      instance: "previous-host-instance",
+      cwd: cwdA,
+      kind: "task",
+      ownerId: "task-bad-pid",
+      command: "cmd",
+      physicalIdentity: { pid: "4321", hostPid: 1000, spawnObservedAt: Date.now() },
+    }),
+    `shell-physical-owner.v1:${resBadPid.id}`,
+  );
+
+  const resBadHelper = await reserveShellOwnership(store, cwdB, "task", "task-bad-helper", "cmd");
+  await store.db.prepare("UPDATE metadata SET value=? WHERE key=?").run(
+    JSON.stringify({
+      id: resBadHelper.id,
+      instance: "previous-host-instance",
+      cwd: cwdB,
+      kind: "task",
+      ownerId: "task-bad-helper",
+      command: "cmd",
+      physicalIdentity: { pid: 4322, hostPid: 1000, spawnObservedAt: Date.now(), helperPid: "99" },
+    }),
+    `shell-physical-owner.v1:${resBadHelper.id}`,
+  );
+
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    expect(await reconcileShellOwnership(store)).toEqual({ retired: 0, blocked: 2, kept: 0 });
+  } finally {
+    warn.mockRestore();
+  }
+  const rowA = await store.db
+    .prepare("SELECT value FROM metadata WHERE key=?")
+    .get(`shell-physical-owner.v1:${resBadPid.id}`);
+  const rowB = await store.db
+    .prepare("SELECT value FROM metadata WHERE key=?")
+    .get(`shell-physical-owner.v1:${resBadHelper.id}`);
+  expect(rowA).toBeDefined();
+  expect(rowB).toBeDefined();
+  await expect(assertShellOwnershipAvailable(store, cwdA)).rejects.toThrow(resBadPid.id);
+  await expect(assertShellOwnershipAvailable(store, cwdB)).rejects.toThrow(resBadHelper.id);
+  expect(await hasShellPhysicalOwner(store, "task", "task-bad-pid")).toBe(true);
+  expect(await hasShellPhysicalOwner(store, "task", "task-bad-helper")).toBe(true);
+  await expect(assertShellOwnershipAvailable(store, otherCwd)).resolves.toBeUndefined();
+  expect(await hasShellPhysicalOwner(store, "task", "task-unrelated")).toBe(false);
+});
+
 it.runIf(process.platform !== "win32")(
   "terminates a genuinely still-alive detached process tree from an earlier instance and retires the row once dead",
   async () => {

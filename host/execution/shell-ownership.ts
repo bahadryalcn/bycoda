@@ -211,6 +211,19 @@ const defaultReconcilePorts = (): ShellOwnershipReconcilePorts => ({
   terminationDeadlineMs: RECONCILE_TERMINATION_DEADLINE_MS,
 });
 
+function isValidPhysicalIdentity(value: unknown): value is ShellPhysicalIdentity {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    isValidPid(candidate.pid) &&
+    isValidPid(candidate.hostPid) &&
+    typeof candidate.spawnObservedAt === "number" &&
+    Number.isFinite(candidate.spawnObservedAt) &&
+    candidate.spawnObservedAt > 0 &&
+    (candidate.helperPid === undefined || isValidPid(candidate.helperPid))
+  );
+}
+
 function parseOwner(raw: string, expectedId?: string): Owner {
   const value = JSON.parse(raw) as Record<string, unknown>;
   if (
@@ -227,7 +240,16 @@ function parseOwner(raw: string, expectedId?: string): Owner {
     typeof value.ownerId !== "string" ||
     !value.ownerId ||
     (value.kind !== "task" && value.kind !== "session") ||
-    (value.command !== undefined && typeof value.command !== "string")
+    (value.command !== undefined && typeof value.command !== "string") ||
+    (value.reservedAt !== undefined &&
+      (typeof value.reservedAt !== "number" || !Number.isFinite(value.reservedAt))) ||
+    (value.bootId !== undefined && typeof value.bootId !== "string") ||
+    (value.processStartTicks !== undefined && typeof value.processStartTicks !== "string") ||
+    (value.processStartedAt !== undefined && typeof value.processStartedAt !== "string") ||
+    (value.processGroupId !== undefined && !isValidPid(value.processGroupId)) ||
+    (value.failure !== undefined && typeof value.failure !== "string") ||
+    (value.workspaceActivityId !== undefined && typeof value.workspaceActivityId !== "string") ||
+    (value.physicalIdentity !== undefined && !isValidPhysicalIdentity(value.physicalIdentity))
   )
     throw new Error("Shell physical ownership cannot be verified.");
   return value as unknown as Owner;
