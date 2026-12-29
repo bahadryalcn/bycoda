@@ -854,6 +854,29 @@ describe("reminders and their delivery timer", () => {
     await staleDelivery.tick();
     expect(deliveredAfterStale).toEqual(["s1", "s2", "s3"]);
   });
+
+  it("delivers all 101 fresh due reminders at most three per tick without dropping any", async () => {
+    const day = 24 * 60 * 60_000;
+    const clock = 10 * day;
+    const reminders = new SessionReminders(memoryStore(), () => clock);
+    const ids = Array.from({ length: 101 }, (_, index) => `rem-${String(index).padStart(3, "0")}`);
+    await reminders.set(ids, clock - 1_000);
+    const batches: string[][] = [];
+    const delivery = new ReminderDelivery(
+      reminders,
+      async (due) => {
+        batches.push(due.map((entry) => entry.sessionId));
+        return [];
+      },
+      () => clock,
+    );
+    // 101 items at 3 per tick = 34 ticks (33 * 3 + 2).
+    for (let i = 0; i < 36; i++) await delivery.tick();
+
+    expect(batches).toHaveLength(34);
+    expect(batches.every((batch) => batch.length <= 3)).toBe(true);
+    expect(batches.flat()).toEqual(ids);
+  });
 });
 
 describe("orchestration runs", () => {

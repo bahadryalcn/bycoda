@@ -10,8 +10,6 @@ const STALE_AFTER_MS = 24 * 60 * 60_000;
 export const MAX_REMINDERS_PER_TICK = 3;
 /** Bounded retries for transient lookup or preparation failures before any push attempt. */
 const MAX_RETRY_ATTEMPTS = 5;
-/** Cap queued occurrences so an unbounded backlog cannot grow without limit. */
-const MAX_PENDING_REMINDERS = 100;
 
 const MISSING_SESSION_MESSAGE = "Session not found on this machine";
 
@@ -128,12 +126,6 @@ export class ReminderDelivery {
     );
     if (existing !== -1) this.pending.splice(existing, 1);
     this.pending.push({ reminder, attempts });
-    if (this.pending.length > MAX_PENDING_REMINDERS) {
-      this.pending.splice(0, this.pending.length - MAX_PENDING_REMINDERS);
-      hostWarnDeduped(
-        "Reminders: pending delivery queue reached its limit; dropped oldest entries.",
-      );
-    }
   }
 
   private pruneStale(wall: number): void {
