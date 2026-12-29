@@ -219,3 +219,78 @@ it("defers velocity history until expanded, keeps the closed summary visible and
   expect(host.textContent).toContain("Old sprint");
   expect(report.mock.calls.filter(([id]) => id === completed.id)).toHaveLength(1);
 });
+
+it("issues a fresh live report read when the source cursor changes while an earlier read is in flight", async () => {
+  const project = { environmentId: "local", projectId: "p", cwd: "/demo", name: "Demo" };
+  const active: HostSprint = {
+    id: "active",
+    name: "Current sprint",
+    state: "active",
+    revision: 1,
+    createdAt: 1000,
+    updatedAt: 1000,
+    projects: [project],
+    capacityPoints: null,
+    projectCapacities: {},
+  };
+  const makeReport = (completedPoints: number): SprintReport => {
+    const totals = {
+      tasks: 4,
+      points: 10,
+      completedPoints,
+      remainingPoints: 10 - completedPoints,
+      unestimated: 0,
+      deleted: 0,
+    };
+    return {
+      sprint: active,
+      tasks: [],
+      totals,
+      projects: { [sprintProjectKey(project)]: totals },
+      sources: [],
+      ledger: [],
+      frozen: false,
+    };
+  };
+  const first = Promise.withResolvers<SprintReport>();
+  const second = Promise.withResolvers<SprintReport>();
+  let call = 0;
+  const report = vi.fn(() => {
+    call++;
+    return call === 1 ? first.promise : second.promise;
+  });
+  const render = (cursor: number) =>
+    act(async () =>
+      root.render(
+        createElement(SprintReports, {
+          sprintId: active.id,
+          board: {
+            ...controller([active]),
+            supported: true,
+            allowedProjects: [project],
+            sources: [{ environmentId: "local", cursor, syncedAt: 1000 }],
+            report,
+          } as SprintBoardController,
+        }),
+      ),
+    );
+
+  await render(1);
+  expect(report).toHaveBeenCalledTimes(1);
+
+  // Source cursor advances while the first live read is still pending.
+  await render(2);
+  expect(report).toHaveBeenCalledTimes(2);
+
+  // Even if the stale first answer arrives first, the new cursor's answer wins.
+  await act(async () => {
+    first.resolve(makeReport(2));
+    await Promise.resolve();
+  });
+  await act(async () => {
+    second.resolve(makeReport(8));
+    await Promise.resolve();
+  });
+  expect(host.textContent).toContain("8 / 10");
+  expect(host.textContent).not.toContain("2 / 10");
+});

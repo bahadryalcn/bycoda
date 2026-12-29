@@ -163,16 +163,23 @@ export function SprintReports({
       if (cached && cached.report.frozen && cached.revision === targetRevision)
         return Promise.resolve(cached.report);
     }
-    const existing = inFlight.current.requests.get(id);
+    const requestKey = JSON.stringify([
+      id,
+      targetRevision ?? null,
+      sourceRevision,
+      planningRevision,
+      forceFresh ? refresh : 0,
+    ]);
+    const existing = inFlight.current.requests.get(requestKey);
     if (existing) return existing;
     const requestScope = scopeKey;
     const promise = board.report(id).then(
       (result) => {
         if (
           inFlight.current.scopeKey === requestScope &&
-          inFlight.current.requests.get(id) === promise
+          inFlight.current.requests.get(requestKey) === promise
         )
-          inFlight.current.requests.delete(id);
+          inFlight.current.requests.delete(requestKey);
         if (result.frozen && frozenCache.current.scopeKey === requestScope)
           frozenCache.current.entries.set(id, {
             revision: result.sprint.revision,
@@ -183,13 +190,13 @@ export function SprintReports({
       (reason) => {
         if (
           inFlight.current.scopeKey === requestScope &&
-          inFlight.current.requests.get(id) === promise
+          inFlight.current.requests.get(requestKey) === promise
         )
-          inFlight.current.requests.delete(id);
+          inFlight.current.requests.delete(requestKey);
         throw reason;
       },
     );
-    inFlight.current.requests.set(id, promise);
+    inFlight.current.requests.set(requestKey, promise);
     return promise;
   };
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Reconcile the selected sprint report with board scope and revisions.
