@@ -9,8 +9,9 @@ import type { TourStepDef } from "../model/tourSteps";
 
 /**
  * The Joyride configuration every spotlight tour shares: the Guide's quick tours, the
- * first-run tour and the "What's new" highlights. Joyride owns positioning, the focus trap and
- * re-anchoring on resize and scroll; Escape is left to `overlay.ts` (see the runners).
+ * first-run tour and the "What's new" highlights. Joyride owns positioning and re-anchoring
+ * on resize and scroll; Escape and focus restoration stay with `overlay.ts` (see the runners)
+ * and `UsageGuideTooltip` keeps Tab inside the tour card without competing focus restoration.
  */
 export const TOUR_OPTIONS: Partial<Options> = {
   skipBeacon: true,
@@ -18,6 +19,7 @@ export const TOUR_OPTIONS: Partial<Options> = {
   scrollDuration: 0,
   buttons: ["back", "close", "primary", "skip"],
   blockTargetInteraction: true,
+  disableFocusTrap: true,
   overlayClickAction: false,
   dismissKeyAction: false,
   closeButtonAction: "skip",

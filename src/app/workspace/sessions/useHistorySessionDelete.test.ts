@@ -4,6 +4,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { newSession } from "../../../features/sessions/model/session";
 import { summaryFromSession } from "../../../features/sessions/data/sessionHistory";
+import {
+  dismissSessionDeletionStatus,
+  getSessionDeletionStatus,
+} from "../../../features/sessions/model/sessionDeletionStatus";
+import { SessionDeletionNotice } from "../../../features/sessions/ui/SessionDeletionNotice";
+import { setLanguagePreference } from "../../../shared/i18n";
 import { newTab } from "../../../features/workspace/model/layout";
 import { noteShownRun, resetShownRunsForTests } from "../control/shownRuns";
 import { useHistorySessionDelete, type HistorySessionDeleteDeps } from "./useHistorySessionDelete";
@@ -14,6 +20,8 @@ const storage = vi.hoisted(() => ({
   confirm: vi.fn(),
   confirmInApp: vi.fn(),
   notice: vi.fn(),
+  forget: vi.fn(async () => undefined),
+  listWorktrees: vi.fn(async () => ({ worktrees: [] as unknown[] })),
 }));
 vi.mock("../../../shared/model/appConfirm", async (original) => ({
   ...(await original<typeof import("../../../shared/model/appConfirm")>()),
@@ -30,7 +38,11 @@ vi.mock("../../../features/sessions/model/confirmSessionDelete", () => ({
   confirmSessionDelete: storage.confirm,
 }));
 vi.mock("../../../integrations/harness/core/registry", () => ({
-  forgetHarnessSession: vi.fn(async () => undefined),
+  forgetHarnessSession: storage.forget,
+}));
+vi.mock("../../../features/source-control/model/worktrees", async (original) => ({
+  ...(await original<typeof import("../../../features/source-control/model/worktrees")>()),
+  listWorktrees: storage.listWorktrees,
 }));
 vi.mock("../../../features/orchestration/model/orchestration", () => ({
   orchestrator: {
@@ -56,6 +68,8 @@ beforeEach(async () => {
   storage.confirm.mockReset().mockResolvedValue(true);
   storage.confirmInApp.mockReset();
   storage.notice.mockReset();
+  storage.forget.mockReset().mockResolvedValue(undefined);
+  storage.listWorktrees.mockReset().mockResolvedValue({ worktrees: [] });
   const tab = newTab(current.id);
   deps = {
     sessions: {
@@ -105,6 +119,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  for (const status of getSessionDeletionStatus()) dismissSessionDeletionStatus(status.sessionId);
+  await setLanguagePreference("en");
   await act(async () => root.unmount());
   resetShownRunsForTests();
   vi.unstubAllGlobals();
@@ -207,3 +223,82 @@ it.each(["archive", "delete"] as const)(
     expect(deps.removal.stopSessionForRemoval).not.toHaveBeenCalled();
   },
 );
+
+it("shows localized provider-cleanup and skipped-worktree warnings with technical details in a second locale", async () => {
+  await setLanguagePreference("de");
+  const noticeContainer = document.createElement("div");
+  document.body.append(noticeContainer);
+  const noticeRoot = createRoot(noticeContainer);
+  try {
+    // 1. Without requested worktree removal: rejected provider release reports provider cleanup, not a kept worktree.
+    storage.forget.mockRejectedValueOnce(new Error("EPERM: provider pid 42"));
+    expect(await actions.onRemoveHistorySession(current.id, "delete", true)).toBe(true);
+    expect(storage.remove).toHaveBeenCalledWith(current.id);
+    expect(getSessionDeletionStatus()).toEqual([
+      expect.objectContaining({
+        sessionId: current.id,
+        outcome: "deleted",
+        warning: "provider-cleanup",
+        error: "EPERM: provider pid 42",
+      }),
+    ]);
+
+    await act(async () =>
+      noticeRoot.render(createElement(SessionDeletionNotice, { cwd: current.cwd })),
+    );
+    expect(noticeContainer.textContent).toContain(
+      "Unterhaltung gelöscht. Ein Agent-Prozess läuft möglicherweise noch.",
+    );
+    expect(noticeContainer.textContent).not.toContain("Worktree");
+    const detailsTrigger = noticeContainer.querySelector<HTMLButtonElement>(
+      'button[aria-expanded="false"]',
+    );
+    await act(async () => detailsTrigger?.click());
+    expect(noticeContainer.textContent).toContain("EPERM: provider pid 42");
+    dismissSessionDeletionStatus(current.id);
+
+    // 2. With requested worktree removal: rejected provider release skips worktree removal and localizes the warning.
+    const worktreeSession = {
+      ...newSession("cursor", "/current"),
+      id: "wt-session",
+      worktreeCwd: "/current-wt",
+      branch: "feat/test",
+    };
+    deps.sessions.sessionsRef.current = [worktreeSession];
+    deps.sessions.history = [summaryFromSession(worktreeSession)];
+    storage.listWorktrees.mockResolvedValueOnce({
+      worktrees: [{ path: "/current-wt", isMain: false, locked: false, branch: "feat/test" }],
+    });
+    vi.mocked(deps.removal.setSessionDeleteDialog).mockImplementationOnce((dialog) => {
+      if (dialog && typeof dialog !== "function") {
+        dialog.resolve({ confirmed: true, deleteWorktree: true });
+      }
+    });
+    storage.forget.mockRejectedValueOnce(new Error("ESRCH: child still alive"));
+    expect(await actions.onRemoveHistorySession(worktreeSession.id, "delete", false)).toBe(true);
+    expect(deps.removal.onRemoveWorktree).not.toHaveBeenCalled();
+    expect(getSessionDeletionStatus()).toEqual([
+      expect.objectContaining({
+        sessionId: worktreeSession.id,
+        outcome: "deleted",
+        warning: "worktree-skipped",
+        error: "ESRCH: child still alive",
+      }),
+    ]);
+
+    await act(async () =>
+      noticeRoot.render(createElement(SessionDeletionNotice, { cwd: current.cwd })),
+    );
+    expect(noticeContainer.textContent).toContain(
+      "Unterhaltung gelöscht. Ihr Worktree wurde beibehalten, weil das Beenden des Agenten nicht bestätigt werden konnte.",
+    );
+    const detailsTrigger2 = noticeContainer.querySelector<HTMLButtonElement>(
+      'button[aria-expanded="false"]',
+    );
+    await act(async () => detailsTrigger2?.click());
+    expect(noticeContainer.textContent).toContain("ESRCH: child still alive");
+  } finally {
+    await act(async () => noticeRoot.unmount());
+    noticeContainer.remove();
+  }
+});

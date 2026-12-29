@@ -45,7 +45,7 @@ export function WorktreePicker({
   const [open, setOpen] = useState(false);
   const [branchPicker, setBranchPicker] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [error, setError] = useState<string>();
+  const [failure, setFailure] = useState<{ presented: string; details: string }>();
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const [activePath, setActivePath] = useState<string>();
@@ -77,19 +77,19 @@ export function WorktreePicker({
   const select = async (tree: Worktree) => {
     if (busy || !enabled || !isListedWorktree(tree)) return;
     setBusy(true);
-    setError(undefined);
+    setFailure(undefined);
     try {
       await onSelect(tree);
       dismiss();
     } catch (e) {
-      const { details, message } = describeRemoteError(e);
-      setError(details || message);
+      const described = describeRemoteError(e);
+      setFailure({ presented: described.message, details: described.details });
     } finally {
       setBusy(false);
     }
   };
   const toggle = () => {
-    setError(undefined);
+    setFailure(undefined);
     setQuery("");
     setActivePath(undefined);
     if (!open) refresh();
@@ -177,8 +177,12 @@ export function WorktreePicker({
             </>
           }
         >
-          {error && !open ? (
-            <InlineError details={error}>{t("Couldn’t select worktree")}</InlineError>
+          {failure && !open ? (
+            <InlineError details={failure.details}>
+              {failure.presented && failure.presented !== failure.details
+                ? `${t("Couldn’t select worktree")}. ${failure.presented}`
+                : t("Couldn’t select worktree")}
+            </InlineError>
           ) : null}
         </NoticeCard>
       ) : (
@@ -239,24 +243,27 @@ export function WorktreePicker({
             }
           />
           <WorktreeList controller={list} loading={!data && !loadError} />
-          {(error || loadError) && (
+          {failure ? (
+            <InlineError inset="row" className="shrink-0" details={failure.details}>
+              {failure.presented && failure.presented !== failure.details
+                ? `${t("Couldn’t select worktree")}. ${failure.presented}`
+                : t("Couldn’t select worktree")}
+            </InlineError>
+          ) : null}
+          {loadError ? (
             <InlineError
               inset="row"
               className="shrink-0"
-              details={error || loadError}
-              retry={
-                loadError
-                  ? {
-                      onRetry: () => void refresh(),
-                      pending: loading,
-                      disabled: busy,
-                    }
-                  : undefined
-              }
+              details={loadError}
+              retry={{
+                onRetry: () => void refresh(),
+                pending: loading,
+                disabled: busy,
+              }}
             >
-              {error ? t("Couldn’t select worktree") : t("Couldn’t load worktrees")}
+              {t("Couldn’t load worktrees")}
             </InlineError>
-          )}
+          ) : null}
           <Text
             as="div"
             size="caption"

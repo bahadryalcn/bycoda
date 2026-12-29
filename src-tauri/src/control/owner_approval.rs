@@ -456,6 +456,28 @@ mod tests {
     }
 
     #[test]
+    fn wait_for_decision_exits_when_cancelled_during_wait() {
+        let (_keep_open, receive) = mpsc::channel();
+        let polls = std::cell::Cell::new(0);
+        let started = Instant::now();
+        let result = wait_for_decision(
+            &receive,
+            || {
+                polls.set(polls.get() + 1);
+                if polls.get() >= 2 {
+                    Err("request cancelled while open".into())
+                } else {
+                    Ok(())
+                }
+            },
+            Duration::from_secs(30),
+            decision,
+        );
+        assert_eq!(result.unwrap_err(), "request cancelled while open");
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
     fn secret_replies_are_exact_strings_or_null_cancellation() {
         assert_eq!(secret_decision(&json!({"ok":true,"result":null})), Ok(None));
         assert_eq!(

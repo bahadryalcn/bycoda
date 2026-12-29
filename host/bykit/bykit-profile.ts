@@ -8,6 +8,7 @@ export type BykitHintRole = "owner" | "child";
 export type BykitSource = "managed" | "bundled" | "path" | "none";
 export type BykitProbedTool = "rg" | "jq" | "sqlite3";
 export type BykitNativeTools = Record<BykitProbedTool, boolean>;
+export type BykitUpdateErrorCause = "checksum" | "rate_limit" | "network" | "download" | "install";
 
 export interface BykitStatusSnapshot {
   available: boolean;
@@ -30,6 +31,8 @@ export interface BykitStatusSnapshot {
   updateError?: string | null;
   /** Which operation `updateError` came from. Absent on older Hosts. */
   updateErrorOperation?: "check" | "install" | null;
+  /** Structured cause of `updateError`. Absent on older Hosts. */
+  updateErrorCause?: BykitUpdateErrorCause | null;
   /** Timestamp (epoch ms) of the last completed release check, if any. */
   checkedAt?: number | null;
 }

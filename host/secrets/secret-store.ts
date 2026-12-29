@@ -360,6 +360,12 @@ export class SecretStore {
     return record;
   }
 
+  private ownLive(state: State, projectId: string, secretRef: string): SecretRecord {
+    const record = this.own(state, projectId, secretRef);
+    if (!isLive(record, this.now())) throw new Error("Secret is not available in this project.");
+    return record;
+  }
+
   async list(projectId: string): Promise<SecretView[]> {
     return this.locked((state) =>
       state.secrets.filter((record) => record.projectId === projectId).map(view),
@@ -407,10 +413,16 @@ export class SecretStore {
     secretRefs: readonly string[],
   ): Promise<{ secretRef: string; name: string; value: string }[]> {
     return this.locked(async (state) => {
+      const records = secretRefs.map((secretRef) => this.ownLive(state, projectId, secretRef));
       const found: { secretRef: string; name: string; value: string }[] = [];
-      for (const secretRef of secretRefs) {
-        const record = this.own(state, projectId, secretRef);
-        found.push({ secretRef, name: record.name, value: await this.readValue(secretRef) });
+      for (const record of records) {
+        if (!isLive(record, this.now()))
+          throw new Error("Secret is not available in this project.");
+        found.push({
+          secretRef: record.secretRef,
+          name: record.name,
+          value: await this.readValue(record.secretRef),
+        });
       }
       return found;
     });
@@ -444,7 +456,7 @@ export class SecretStore {
     secretRef: string,
   ): Promise<{ path: string; expiresAt: number }> {
     return this.locked(async (state) => {
-      const record = this.own(state, projectId, secretRef);
+      const record = this.ownLive(state, projectId, secretRef);
       const value = await this.readValue(secretRef);
       const path = this.fileFor(secretRef);
       try {

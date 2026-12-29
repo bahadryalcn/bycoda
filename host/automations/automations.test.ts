@@ -1617,6 +1617,7 @@ it("skips exhausted routing without creating a session and retries at the next o
   const skipped = await f.automations.runNow("nightly");
   expect(skipped).toMatchObject({
     status: "skipped",
+    reason: "no_eligible_model",
     error: expect.stringContaining("first: belowLimit"),
   });
   expect(command).not.toHaveBeenCalled();

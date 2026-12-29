@@ -85,3 +85,40 @@ test("supports light appearance, keyboard navigation and reduced motion", async 
   await expect(guide.locator(":focus")).toHaveCount(1);
   await page.screenshot({ path: `${captures}/queue-light.png`, animations: "disabled" });
 });
+
+test("portals Joyride inside the tour root and returns focus to the surviving trigger on Escape and Done", async ({
+  page,
+}) => {
+  await page.goto(fixture);
+  const guide = page.getByRole("alertdialog");
+  await expect(guide).toBeVisible();
+  // Real portal containment: Joyride mounts inside [data-usage-guide-running] rather than a sibling on body.
+  await expect(page.locator("[data-usage-guide-running] [role='alertdialog']")).toHaveCount(1);
+  await expect(page.locator("#react-joyride-portal")).toHaveCount(0);
+
+  // Finish the initial run, then reopen from the trigger button and exit with Escape.
+  await page.keyboard.press("Escape");
+  await expect(guide).toHaveCount(0);
+  const reopen = page.getByRole("button", { name: "Reopen guide" });
+  await reopen.focus();
+  await reopen.click();
+  await expect(guide).toBeVisible();
+  await expect(page.locator("[data-usage-guide-running] [role='alertdialog']")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(guide).toHaveCount(0);
+  await expect(reopen).toBeFocused();
+
+  // Reopen again and finish with Done: focus returns to the surviving trigger.
+  await reopen.click();
+  for (let i = 0; i < 4; i++) {
+    await guide.getByRole("button", { name: "Next" }).click();
+  }
+  await guide.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(guide).toHaveCount(0);
+  await expect(reopen).toBeFocused();
+
+  // Compact GuidedTour also portals inside its tour root with no body sibling.
+  await page.goto("/tests/browser/onboarding/onboarding.html?compactTour");
+  await expect(page.locator("[data-usage-guide-running] [role='alertdialog']")).toHaveCount(1);
+  await expect(page.locator("#react-joyride-portal")).toHaveCount(0);
+});

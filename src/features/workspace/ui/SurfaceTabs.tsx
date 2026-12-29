@@ -64,6 +64,7 @@ import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import { SubagentTabIcon } from "../../sessions/public/SubagentTabView";
 import { TabLabel } from "../../../shared/ui/TabLabel";
 import { isRemoteProjectPath } from "../../projects/model/recents";
+import { describeRemoteError } from "../../connections/public/remoteFailure";
 import { adjacentItemId } from "../model/tabKeys";
 
 type Props = {
@@ -621,14 +622,22 @@ export function SurfaceTabs({
     }
     void action.catch((error) => {
       console.error(`Failed to run file-tab action ${id}:`, error);
-      setFileActionError({
-        title:
-          id === "open-default"
-            ? t("Couldn’t open the file in its default app")
+      const { message, details } = describeRemoteError(error);
+      const actionTitle =
+        id === "open-default"
+          ? t("Couldn’t open the file in its default app")
+          : id === "open-copy"
+            ? t("Could not open the file.")
             : id === "reveal"
               ? t("Could not open the folder.")
-              : t("Could not complete this action."),
-        details: String(error),
+              : id === "copy-path" || id === "copy-relative-path"
+                ? t("Could not copy the path to the clipboard.")
+                : id === "copy-name"
+                  ? t("Could not copy to clipboard.")
+                  : t("Could not complete this action.");
+      setFileActionError({
+        title: message && message !== details ? `${actionTitle} ${message}` : actionTitle,
+        details: details || message,
       });
     });
   };

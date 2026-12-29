@@ -347,8 +347,13 @@ export class HostTasks {
     return epicBudget.budgetParent(this.context, task);
   }
 
-  protected budgetBlock(task: HostTask, reason: string, now: number): Promise<HostTask> {
-    return epicBudget.budgetBlock(this.context, task, reason, now);
+  protected budgetBlock(
+    task: HostTask,
+    reason: string,
+    now: number,
+    expected?: string,
+  ): Promise<HostTask> {
+    return epicBudget.budgetBlock(this.context, task, reason, now, expected);
   }
 
   readonly ready: Promise<void>;

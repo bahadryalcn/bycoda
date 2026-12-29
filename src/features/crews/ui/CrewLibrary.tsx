@@ -187,19 +187,6 @@ export function CrewLibrary({
                   "settings-collection-row",
                 )}
               >
-                <div className="flex min-w-0 items-center px-3 py-2">
-                  <SegmentedControl
-                    size="sm"
-                    label={t("Team membership")}
-                    value={membership}
-                    onValueChange={(value) => setMembership(value as MembershipFilter)}
-                    options={[
-                      { value: "all", label: t("All") },
-                      { value: "assigned", label: t("In teams") },
-                      { value: "unassigned", label: t("Unassigned") },
-                    ]}
-                  />
-                </div>
                 {long ? (
                   <Checkbox
                     aria-label={t("Select {p0}", { p0: agent.name })}

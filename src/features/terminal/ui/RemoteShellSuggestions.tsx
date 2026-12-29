@@ -6,6 +6,7 @@ import { InlineError } from "../../../shared/ui/InlineError";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Terminal } from "@xterm/xterm";
+import { errorText } from "../../../shared/lib/errors";
 import { useT } from "../../../shared/i18n";
 import type { SshShellController, SshShellPreview } from "../model/sshShellIntegration";
 import styles from "./TerminalTools.module.css";
@@ -95,7 +96,7 @@ export function RemoteShellSuggestions({
         onClose();
         terminal?.focus();
       },
-      (reason) => setAcceptFailure(String(reason)),
+      (reason) => setAcceptFailure(errorText(reason)),
       () => {
         pending.current = false;
         setBusy(false);

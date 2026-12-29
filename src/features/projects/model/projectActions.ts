@@ -37,30 +37,51 @@ export function actionExpectedPort(url: string): number | undefined {
   return undefined;
 }
 
-export function projectActionShortcutError(
+export type ProjectActionShortcutProblem =
+  | { kind: "duplicate"; action: ProjectAction }
+  | { kind: "invalid"; message: string };
+
+export function projectActionShortcutProblem(
   shortcut: string,
   actions: ProjectAction[],
   id: string,
-): string {
-  if (!shortcut) return "";
+): ProjectActionShortcutProblem | null {
+  if (!shortcut) return null;
   try {
     validateKeybindingShortcut(`project-action:${id}`, shortcut);
   } catch (error) {
-    return errorText(error);
+    return { kind: "invalid", message: errorText(error) };
   }
   const other = actions.find(
     (action) =>
       action.id !== id && canonicalShortcut(action.shortcut ?? "") === canonicalShortcut(shortcut),
   );
-  return other ? `Already used by “${other.name}” in this project.` : "";
+  return other ? { kind: "duplicate", action: other } : null;
+}
+
+export function projectActionShortcutError(
+  shortcut: string,
+  actions: ProjectAction[],
+  id: string,
+): string {
+  const problem = projectActionShortcutProblem(shortcut, actions, id);
+  if (!problem) return "";
+  return problem.kind === "duplicate"
+    ? `Already used by “${problem.action.name}” in this project.`
+    : problem.message;
 }
 
 function readStore(): Record<string, ProjectAction[]> {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(KEY) ?? "{}");
-    return value && typeof value === "object" && !Array.isArray(value)
-      ? (value as Record<string, ProjectAction[]>)
-      : {};
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    const out: Record<string, ProjectAction[]> = {};
+    for (const [rawKey, actions] of Object.entries(value)) {
+      if (!Array.isArray(actions)) continue;
+      const key = pathKey(rawKey);
+      if (!(key in out) || rawKey === key) out[key] = actions as ProjectAction[];
+    }
+    return out;
   } catch {
     return {};
   }

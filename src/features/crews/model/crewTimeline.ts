@@ -1,4 +1,5 @@
 import type { CrewRunView } from "./crewClient";
+import { crewAssignmentWaitText } from "./crewPresentation";
 
 export type CrewTimelineKind =
   | "created"
@@ -9,6 +10,7 @@ export type CrewTimelineKind =
   | "review-passed"
   | "accepted"
   | "blocked"
+  | "model-wait"
   | "request"
   | "resolved"
   | "paused"
@@ -21,6 +23,8 @@ export type CrewTimelineEvent = {
   /** The snapshot member the event is about; absent for the owner and the run itself. */
   memberId?: string;
   taskId?: string;
+  /** Message whose text this event displays (for full-text preview loading). */
+  messageId?: string;
   /** Task title or message text. */
   text?: string;
   /** The Host stores no exact time for this event; `at` is the task's or run's last update. */
@@ -31,16 +35,17 @@ export type CrewTimelineEvent = {
 const ORDER: Record<CrewTimelineKind, number> = {
   created: 0,
   assigned: 1,
-  request: 2,
-  started: 3,
-  review: 4,
-  "review-failed": 5,
-  "review-passed": 6,
-  accepted: 7,
-  blocked: 8,
-  resolved: 9,
-  paused: 10,
-  finished: 11,
+  "model-wait": 2,
+  request: 3,
+  started: 4,
+  review: 5,
+  "review-failed": 6,
+  "review-passed": 7,
+  accepted: 8,
+  blocked: 9,
+  resolved: 10,
+  paused: 11,
+  finished: 12,
 };
 
 /**
@@ -107,8 +112,39 @@ export function crewRunTimeline(run: CrewRunView): CrewTimelineEvent[] {
     const task = message.taskId
       ? run.tasks.find((entry) => entry.id === message.taskId)
       : undefined;
+    if (message.routingWait) {
+      const waitMemberId = message.routingWait.memberId ?? memberId;
+      events.push({
+        id: `request:${message.id}`,
+        at: message.createdAt,
+        kind: "model-wait",
+        memberId: waitMemberId,
+        taskId: message.taskId,
+        text: crewAssignmentWaitText(
+          run,
+          message,
+          message.resolvedAt !== undefined ? Number.POSITIVE_INFINITY : undefined,
+        ),
+      });
+      if (message.resolvedAt !== undefined)
+        events.push({
+          id: `resolved:${message.id}`,
+          at: message.resolvedAt,
+          kind: "resolved",
+          memberId: waitMemberId,
+          taskId: message.taskId,
+          text: task?.title ?? crewAssignmentWaitText(run, message, Number.POSITIVE_INFINITY),
+        });
+      continue;
+    }
     const base = { memberId, taskId: message.taskId, text: message.text };
-    events.push({ ...base, id: `request:${message.id}`, at: message.createdAt, kind: "request" });
+    events.push({
+      ...base,
+      id: `request:${message.id}`,
+      at: message.createdAt,
+      kind: "request",
+      messageId: message.id,
+    });
     if (message.resolvedAt !== undefined)
       events.push({
         ...base,
@@ -116,6 +152,7 @@ export function crewRunTimeline(run: CrewRunView): CrewTimelineEvent[] {
         at: message.resolvedAt,
         kind: "resolved",
         text: task?.title ?? message.text,
+        messageId: task?.title ? undefined : message.id,
       });
   }
   if (run.status === "paused")

@@ -104,8 +104,10 @@ export function PrReviewSubmit({ cwd, detail }: { cwd: string; detail: PullReque
         ...(lineComments.length > 0 ? { comments: [...lineComments] } : {}),
         confirm: PULL_REQUEST_CONFIRM.review,
       });
-      // The Host discards the stored draft with a sent review.
-      queryClient.setQueryData(pullRequestKeys.part(cwd, "draft", detail.ref), null);
+      // The Host clears the draft only when no newer edits arrived while sending.
+      void queryClient
+        .invalidateQueries({ queryKey: pullRequestKeys.part(cwd, "draft", detail.ref) })
+        .catch(() => {});
       setTyped(null);
       setOpen(false);
       toast.show({

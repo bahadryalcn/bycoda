@@ -414,6 +414,74 @@ describe("migrateProjectAppearanceKeys", () => {
     const labels = loadTabGroupLabels();
     expect(labels[projectKey("C:/Users/me/cortex/agentbase")]).toBe("Finance");
   });
+
+  it.each([
+    [
+      "path before legacy name",
+      { [projectKey(FINANCE)]: "Custom Finance", agentbase: "Legacy Agentbase", gone: "Gone" },
+    ],
+    [
+      "legacy name before path",
+      { agentbase: "Legacy Agentbase", [projectKey(FINANCE)]: "Custom Finance", gone: "Gone" },
+    ],
+  ])(
+    "preserves explicit path entries over legacy folder names regardless of order (%s)",
+    (_order, initialLabels) => {
+      const firstStore = mockLocalStorage({
+        "bycoda.recentProjects": JSON.stringify([
+          { path: FINANCE, openedAt: 2 },
+          { path: CORTEX, openedAt: 1 },
+        ]),
+        "bycoda:tab-group:labels": JSON.stringify(initialLabels),
+      });
+
+      const labels = loadTabGroupLabels();
+      expect(labels[projectKey(FINANCE)]).toBe("Custom Finance");
+      expect(labels[projectKey(CORTEX)]).toBe("Legacy Agentbase");
+      expect(labels.agentbase).toBeUndefined();
+      expect(labels.gone).toBe("Gone");
+      expect(firstStore.get("bycoda:tab-group:key-version")).toBeUndefined();
+
+      // Fresh storage instance retries unfinished migration without overwriting explicit paths or dropping unknown names.
+      const persisted = Object.fromEntries(firstStore.entries());
+      const secondStore = mockLocalStorage(persisted);
+      const afterReload = loadTabGroupLabels();
+      expect(afterReload[projectKey(FINANCE)]).toBe("Custom Finance");
+      expect(afterReload[projectKey(CORTEX)]).toBe("Legacy Agentbase");
+      expect(afterReload.agentbase).toBeUndefined();
+      expect(afterReload.gone).toBe("Gone");
+      expect(secondStore.get("bycoda:tab-group:key-version")).toBeUndefined();
+    },
+  );
+
+  it.each([
+    ["POSIX root", "/", "/"],
+    ["Windows drive root", "c:/", "c:"],
+  ])(
+    "keeps appearance entries for root projects where projectName equals projectKey (%s)",
+    (_label, rootPath, rootKey) => {
+      const firstStore = mockLocalStorage({
+        "bycoda.recentProjects": JSON.stringify([
+          { path: rootPath, openedAt: 2 },
+          { path: FINANCE, openedAt: 1 },
+        ]),
+        "bycoda:tab-group:labels": JSON.stringify({
+          [rootKey]: "Root label",
+          agentbase: "Legacy Agentbase",
+        }),
+      });
+
+      const migrated = loadTabGroupLabels();
+      expect(migrated[projectKey(rootPath)]).toBe("Root label");
+      expect(migrated[projectKey(FINANCE)]).toBe("Legacy Agentbase");
+      expect(firstStore.get("bycoda:tab-group:key-version")).toBe("2");
+
+      // Reload with a fresh storage instance still keeps the root label.
+      const persisted = Object.fromEntries(firstStore.entries());
+      mockLocalStorage(persisted);
+      expect(loadTabGroupLabels()[projectKey(rootPath)]).toBe("Root label");
+    },
+  );
 });
 
 describe("resolveTabGroupColor", () => {

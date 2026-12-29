@@ -2,7 +2,7 @@ import { t } from "../../../shared/i18n/core";
 import { errorText } from "../../../shared/lib/errors";
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import type { RemoteConnectionStatus } from "./remoteConnection";
-import { classifySshFailure, parseSshStartFailure } from "./sshFailure";
+import { classifySshFailure, localizeSshFailureHint, parseSshStartFailure } from "./sshFailure";
 
 /** Takes anything secret or machine-sized out of an error before it is shown:
  * bearer tokens, key=value credentials and whole `ssh …` command lines. */
@@ -34,11 +34,38 @@ export const PAIRING_REFUSED =
 export const PROOF_REQUIRED =
   "Re-pair this computer over a private connection (SSH, local network or Tailscale). This machine does not accept an unbound computer over a public tunnel.";
 
+export const WS_BLOCKED_REASON =
+  "This connection was blocked. Check the machine’s sign-in, TLS or protocol settings and reconnect.";
+export const WS_SCHEMA_REASON =
+  "This app and the machine’s Host could not agree on the connection protocol. Update Bycoda on both computers and reconnect.";
+export const WS_TLS_REASON =
+  "The secure TLS connection to this machine was refused. Check its certificate and reconnect.";
+export const WS_IDENTITY_REASON =
+  "This machine’s Host identity changed. Add this machine again in Settings → Devices & sharing.";
+export const WS_DISCOVERY_REASON =
+  "Could not verify this machine’s Host. Check the connection and try again.";
+export const WS_STORE_REASON =
+  "Could not read saved connection settings on this computer. Try again.";
+export const WS_ROUTE_CHANGED_REASON =
+  "The saved connection changed before the request started. Try again.";
+export const WS_TASK_REASON = "A local connection task ended unexpectedly. Try again.";
+
 /** A short reason for a status, for banners and tooltips. */
 export function connectionReason(status: RemoteConnectionStatus, raw: string): string {
   if (status === "outdated-host") return "bycoda Host on the machine needs an update.";
-  if (status === "identity-mismatch" && /\[RPC_PROOF_REQUIRED\]/.test(raw)) return PROOF_REQUIRED;
-  if (status === "identity-mismatch" && /\[RPC_AUTHORIZATION\]/.test(raw)) return PAIRING_REFUSED;
+  if (status === "identity-mismatch") {
+    if (/\[RPC_PROOF_REQUIRED\]/.test(raw)) return PROOF_REQUIRED;
+    if (/\[RPC_AUTHORIZATION\]/.test(raw)) return PAIRING_REFUSED;
+    if (/^(?:Error:\s*)?RPC_WS_IDENTITY:|Host identity changed/i.test(raw))
+      return WS_IDENTITY_REASON;
+  }
+  if (status === "connection-blocked") {
+    if (/\[RPC_ROUTE_REJECTED\]/.test(raw)) return ROUTE_REJECTED;
+    if (/^(?:Error:\s*)?RPC_WS_TLS:/i.test(raw)) return WS_TLS_REASON;
+    if (/^(?:Error:\s*)?RPC_WS_SCHEMA:/i.test(raw)) return WS_SCHEMA_REASON;
+    if (/^(?:Error:\s*)?RPC_WS_BLOCKED:/i.test(raw)) return WS_BLOCKED_REASON;
+  }
+  if (/^(?:Error:\s*)?RPC_WS_DISCOVERY:/i.test(raw)) return WS_DISCOVERY_REASON;
   if (status === "host-not-running")
     return "The machine is reachable, but bycoda Host is not running there. Start it, then reconnect.";
   if (/Machine is unreachable/i.test(raw))
@@ -47,6 +74,13 @@ export function connectionReason(status: RemoteConnectionStatus, raw: string): s
     /no longer connected|isn.t connected on this computer|Connect this project.s machine/i.test(raw)
   )
     return "This machine is not connected on this computer.";
+  if (/SSH timed out/i.test(raw)) return "SSH timed out connecting to the machine.";
+  if (/Could not start OpenSSH/i.test(raw)) {
+    const detail = sanitizeConnectionError(
+      raw.replace(/^.*?Could not start OpenSSH[^:]*:\s*/i, ""),
+    );
+    return detail ? `Could not start OpenSSH: ${detail}` : "Could not start OpenSSH.";
+  }
   if (/SSH connection failed/i.test(raw)) {
     const detail = sanitizeConnectionError(raw.replace(/^.*?SSH connection failed[^:]*:\s*/i, ""));
     return detail ? `SSH could not connect: ${detail}` : "SSH could not connect.";
@@ -76,10 +110,42 @@ export function localizeConnectionReason(reason: string): string {
     [PROOF_REQUIRED]: t(
       "Re-pair this computer over a private connection (SSH, local network or Tailscale). This machine does not accept an unbound computer over a public tunnel.",
     ),
+    [WS_BLOCKED_REASON]: t(
+      "This connection was blocked. Check the machine’s sign-in, TLS or protocol settings and reconnect.",
+    ),
+    [WS_SCHEMA_REASON]: t(
+      "This app and the machine’s Host could not agree on the connection protocol. Update Bycoda on both computers and reconnect.",
+    ),
+    [WS_TLS_REASON]: t(
+      "The secure TLS connection to this machine was refused. Check its certificate and reconnect.",
+    ),
+    [WS_IDENTITY_REASON]: t(
+      "This machine’s Host identity changed. Add this machine again in Settings → Devices & sharing.",
+    ),
+    [WS_DISCOVERY_REASON]: t(
+      "Could not verify this machine’s Host. Check the connection and try again.",
+    ),
+    [WS_STORE_REASON]: t("Could not read saved connection settings on this computer. Try again."),
+    [WS_ROUTE_CHANGED_REASON]: t(
+      "The saved connection changed before the request started. Try again.",
+    ),
+    [WS_TASK_REASON]: t("A local connection task ended unexpectedly. Try again."),
     "SSH could not connect.": t("SSH could not connect."),
+    "SSH timed out connecting to the machine.": t("SSH timed out connecting to the machine."),
+    "Could not start OpenSSH.": t("Could not start OpenSSH."),
+    "The SSH connection dropped.": t("The SSH connection dropped."),
     "The machine did not answer.": t("The machine did not answer."),
   };
-  return known[reason] ?? reason;
+  if (known[reason]) return known[reason];
+  const sshHint = localizeSshFailureHint(reason);
+  if (sshHint !== reason) return sshHint;
+  const sshStart = /^Could not start OpenSSH:\s*(.+)$/.exec(reason);
+  if (sshStart) return t("Could not start OpenSSH: {p0}", { p0: sshStart[1]! });
+  const sshFailed = /^SSH could not connect:\s*(.+)$/.exec(reason);
+  if (sshFailed) return t("SSH could not connect: {p0}", { p0: sshFailed[1]! });
+  const sshDropped = /^The SSH connection dropped:\s*(.+)$/.exec(reason);
+  if (sshDropped) return t("The SSH connection dropped: {p0}", { p0: sshDropped[1]! });
+  return reason;
 }
 
 /**

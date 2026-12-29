@@ -42,7 +42,7 @@ export const NO_GROUP_ACCESS: GroupAccess = { groupIds: new Set(), hiddenList: f
  * and so do the desktop locking everything, changing the password or restarting.
  */
 export class DesktopGroupLock {
-  private clients = new Map<string, { at: number; epoch?: string }>();
+  private clients = new Map<string, { at: number; epoch?: string; lifetimeId?: string }>();
   private pending = new Map<string, Pending>();
   private grants = new Map<string, Grant>();
   private sweep?: ReturnType<typeof setTimeout>;
@@ -83,16 +83,41 @@ export class DesktopGroupLock {
    */
   beat(client: string, input: unknown): { jobs: GroupLockJob[]; acked: string[] } {
     if (!input || typeof input !== "object" || Array.isArray(input)) return { jobs: [], acked: [] };
-    const payload = input as { version?: number; epoch?: unknown; replies?: unknown };
+    const payload = input as {
+      version?: number;
+      epoch?: unknown;
+      lifetimeId?: unknown;
+      replies?: unknown;
+    };
     if (payload.version !== 1) return { jobs: [], acked: [] };
     const epoch =
       typeof payload.epoch === "string" && payload.epoch.length <= 128 ? payload.epoch : "";
+    const lifetimeId =
+      typeof payload.lifetimeId === "string" &&
+      payload.lifetimeId.length >= 16 &&
+      payload.lifetimeId.length <= 128
+        ? payload.lifetimeId
+        : undefined;
+    const now = this.now();
     const previous = this.clients.get(client);
-    this.clients.set(client, { at: this.now(), epoch });
+    const freshPeers = [...this.clients.entries()]
+      .filter(([id, entry]) => id !== client && now - entry.at <= CLIENT_FRESH_MS)
+      .map(([, entry]) => entry);
+    const samePrevious =
+      previous !== undefined && previous.epoch === epoch && previous.lifetimeId === lifetimeId;
+    const sameLifetimePeer =
+      lifetimeId !== undefined &&
+      freshPeers.some((peer) => peer.lifetimeId === lifetimeId && peer.epoch === epoch);
+    const conflictingPeer = freshPeers.some(
+      (peer) => peer.lifetimeId !== lifetimeId || peer.epoch !== epoch,
+    );
+    const continuing = (samePrevious || sameLifetimePeer) && !conflictingPeer;
+    this.clients.set(client, { at: now, epoch, lifetimeId });
     for (const [id, entry] of this.clients)
-      if (this.now() - entry.at > CLIENT_FRESH_MS) this.clients.delete(id);
-    // A window seen for the first time, or after a gap, may have restarted: end every grant.
-    if (!previous || previous.epoch !== epoch) this.revokeAll();
+      if (now - entry.at > CLIENT_FRESH_MS) this.clients.delete(id);
+    // A new window or changed epoch/lifetime may be a restart or lock: end every grant unless it
+    // positively matches its own previous state or a fresh peer of the same app lifetime.
+    if (!continuing) this.revokeAll();
     const acked: string[] = [];
     const replies = Array.isArray(payload.replies) ? payload.replies.slice(0, 100) : [];
     for (const reply of replies as GroupLockReply[]) {

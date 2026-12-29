@@ -1,7 +1,7 @@
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
-import { useState } from "react";
-import { t, useLocale } from "../../../shared/i18n";
+import { useId, useState } from "react";
+import { t, useLocale, useT } from "../../../shared/i18n";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { Button } from "../../../shared/ui/Button";
@@ -59,12 +59,14 @@ function ProviderListItem({
   entry,
   selected,
   disabled,
+  busyReasonId,
   onSelect,
   onPickerVisible,
 }: {
   entry: ProviderListEntry;
   selected: boolean;
   disabled: boolean;
+  busyReasonId?: string;
   onSelect: (harness: HarnessId) => void;
   onPickerVisible: (harness: HarnessId, visible: boolean) => void;
 }) {
@@ -142,7 +144,9 @@ function ProviderListItem({
             label={t("Show {p0} in the model picker", { p0: title })}
             on={entry.inPicker}
             onChange={(visible) => onPickerVisible(harness, visible)}
-            disabled={entry.pickerLocked || disabled}
+            disabled={entry.pickerLocked}
+            busy={disabled}
+            describedBy={disabled ? busyReasonId : undefined}
           />
         </span>
       ) : null}
@@ -172,7 +176,9 @@ export function ProviderList({
   /** Unused: selecting a missing provider opens its setup in the detail pane. */
   onSetup?: (harness: HarnessId) => void;
 }) {
+  const translate = useT();
   useLocale();
+  const busyReasonId = useId();
   const grokAuth = useGrokSignInState(
     probed && entries.some((entry) => entry.harness === "grok" && entry.available),
   );
@@ -193,12 +199,18 @@ export function ProviderList({
       entry={entry.harness === "grok" ? { ...entry, auth: grokAuth } : entry}
       selected={active === entry.harness}
       disabled={disabled}
+      busyReasonId={disabled ? busyReasonId : undefined}
       onSelect={onSelect}
       onPickerVisible={onPickerVisible}
     />
   );
   return (
-    <nav className="provider-cli-selector" aria-label={t("Providers")}>
+    <nav className="provider-cli-selector" aria-label={translate("Providers")}>
+      {disabled ? (
+        <span id={busyReasonId} className="sr-only">
+          {translate("Finish or cancel the account operation before changing provider visibility.")}
+        </span>
+      ) : null}
       {installed.map(item)}
       {activeMissing ? item(activeMissing) : null}
       {remainingMissing.length > 0 ? (

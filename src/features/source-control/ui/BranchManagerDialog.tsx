@@ -59,7 +59,14 @@ type Editing = { kind: "create" } | { kind: "rename"; from: string };
 /** Switch to, merge, rebase, create, rename, and delete branches. Needs git.actions on a project on another machine. */
 export function BranchManagerDialog({ cwd, onClose }: Props) {
   useLocale();
-  const { branches, settled } = useProjectBranchesState(cwd, true);
+  const {
+    branches,
+    settled,
+    unreachable,
+    error: loadError,
+    refreshing,
+    refresh,
+  } = useProjectBranchesState(cwd, true);
   const [localBusy, setBusy] = useState(false);
   const [checkoutBusy] = useGitPanelState(cwd, "busy");
   const busy = localBusy || !!checkoutBusy;
@@ -368,6 +375,27 @@ export function BranchManagerDialog({ cwd, onClose }: Props) {
             {t("Couldn’t update branches")}
           </InlineError>
         ) : null}
+        {unreachable || loadError ? (
+          <InlineError
+            details={loadError ?? undefined}
+            retry={
+              loadError && refresh
+                ? {
+                    onRetry: () => void refresh(),
+                    pending: refreshing,
+                    disabled: busy,
+                  }
+                : undefined
+            }
+            className="max-h-24 overflow-y-auto whitespace-pre-wrap"
+          >
+            {loadError
+              ? branches?.branches.length
+                ? t("Couldn’t refresh {p0}. Showing last loaded data.", { p0: t("Branches") })
+                : t("Couldn’t load branches for this project.")
+              : t("This machine is unreachable")}
+          </InlineError>
+        ) : null}
         {!settled && !branches ? (
           <SkeletonList
             rows={5}
@@ -380,11 +408,13 @@ export function BranchManagerDialog({ cwd, onClose }: Props) {
             className="px-1 py-2"
           />
         ) : listed.length === 0 ? (
-          <EmptyState
-            size="inline"
-            kind={needle ? "filtered" : "empty"}
-            description={needle ? t("No matching branches") : t("No branches")}
-          />
+          unreachable || loadError ? null : (
+            <EmptyState
+              size="inline"
+              kind={needle ? "filtered" : "empty"}
+              description={needle ? t("No matching branches") : t("No branches")}
+            />
+          )
         ) : (
           <ul className="min-h-0 overflow-y-auto">
             {section(t("Local"), localRows)}

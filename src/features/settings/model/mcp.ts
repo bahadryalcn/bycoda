@@ -153,8 +153,22 @@ export type ManagedMcpConfig =
   | {
       command: string;
       args?: string[];
+      cwd?: string;
       type?: "stdio";
     };
+export type ManagedMcpImportIssueReason =
+  | "templated"
+  | "empty"
+  | "reserved"
+  | "invalid"
+  | "storageFailed"
+  | "insecureEndpoint"
+  | "unsupportedCwd";
+export type ManagedMcpImportWarning = {
+  setting: "header" | "env" | "cwd";
+  name?: string;
+  reason: ManagedMcpImportIssueReason;
+};
 export type ManagedMcpImportResult = {
   name: string;
   hubName: string;
@@ -162,7 +176,44 @@ export type ManagedMcpImportResult = {
   config: ManagedMcpConfig;
   kind: "http" | "stdio";
   needsSignIn: boolean;
+  needsCredentials?: boolean;
+  warnings?: ManagedMcpImportWarning[];
 };
+
+/** Safe user-facing summary of skipped settings after an import (setting names only, never values). */
+export function formatMcpImportNotice(
+  name: string,
+  result: Pick<ManagedMcpImportResult, "needsCredentials" | "warnings">,
+  translate: typeof t = t,
+): string | undefined {
+  const warnings = result.warnings ?? [];
+  if (!result.needsCredentials && warnings.length === 0) return undefined;
+  const names = [
+    ...new Set(
+      warnings.flatMap((warning) =>
+        warning.name
+          ? [warning.name]
+          : warning.setting === "cwd"
+            ? [translate("working directory")]
+            : [],
+      ),
+    ),
+  ];
+  if (result.needsCredentials) {
+    return names.length
+      ? translate("Imported {p0}, but some credentials still need to be set ({p1}).", {
+          p0: name,
+          p1: names.join(", "),
+        })
+      : translate("Imported {p0}, but some credentials still need to be set.", { p0: name });
+  }
+  return names.length
+    ? translate("Imported {p0}, but some settings were skipped ({p1}).", {
+        p0: name,
+        p1: names.join(", "),
+      })
+    : translate("Imported {p0}, but some settings were skipped.", { p0: name });
+}
 export type ManagedMcpRequest =
   | { action: "get"; name: string }
   | { action: "add"; name: string; config: unknown; oauthClientSecret?: string | null }

@@ -1,6 +1,5 @@
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 import { Badge } from "../../../shared/ui/Badge";
-import { InlineError } from "../../../shared/ui/InlineError";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { Skeleton } from "../../../shared/ui/Skeleton";
 import { Text } from "../../../shared/ui/Text";
@@ -27,6 +26,7 @@ import { diffLineCount, resolveDiffLayout, type DiffLayoutChoice } from "../mode
 import { JsonViewer } from "../../../shared/ui/JsonViewer";
 import { AnsiText } from "../../../shared/ui/AnsiText";
 import { stripAnsi } from "../../../shared/lib/ansi";
+import { RemoteBlockLoadError } from "./RemoteBlockLoadError";
 import { useRemoteBlockLoad, type RemoteBlockLoader } from "./useRemoteBlockLoad";
 import "./chat-controls.css";
 
@@ -228,6 +228,7 @@ export function ToolInspectionPanel({
   const {
     remote,
     status: remoteStatus,
+    error: remoteError,
     canLoad: canLoadRemote,
     retry: retryRemote,
   } = useRemoteBlockLoad(block, { active, onLoadRemoteBlock });
@@ -445,15 +446,11 @@ export function ToolInspectionPanel({
           <Skeleton lines={3} label={t("Loading full output…")} className="px-3 py-2" />
         ) : remoteStatus === "failed" ? (
           <div className="px-3 py-2">
-            <InlineError
-              retry={
-                canLoadRemote
-                  ? { onRetry: retryRemote, label: t("Retry"), pending: false }
-                  : undefined
-              }
-            >
-              {t("Could not load the full output.")}
-            </InlineError>
+            <RemoteBlockLoadError
+              error={remoteError}
+              canRetry={canLoadRemote}
+              onRetry={retryRemote}
+            />
           </div>
         ) : !canLoadRemote ? (
           <Text as="p" size="caption" tone="secondary" className="px-3 pt-1">

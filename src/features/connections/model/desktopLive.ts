@@ -40,8 +40,13 @@ export type DesktopLivePayload = {
   projectDirectory?: DesktopProjectDirectory;
   /** Omit directory contents only after the host acknowledges this revision. */
   projectDirectoryRevision?: string;
-  /** Phone unlock verdicts, and the epoch whose change ends every phone's unlock. */
-  groupLock?: { version: 1; epoch: string; replies: RemoteGroupLockReply[] };
+  /** Phone unlock verdicts, and the epoch/lifetime whose change ends every phone's unlock. */
+  groupLock?: {
+    version: 1;
+    epoch: string;
+    lifetimeId?: string;
+    replies: RemoteGroupLockReply[];
+  };
   clientId?: string;
   inbox?: DesktopInboxPayload;
   /** Someone is using this window now; the Host holds phone pushes meanwhile. */
@@ -126,6 +131,7 @@ export async function runDesktopLiveTick(deps: {
     results: Map<string, RemoteGroupLockReply>;
     running: Set<string>;
     epoch: () => string;
+    lifetimeId?: () => string | undefined;
     run: (job: RemoteGroupLockJob) => Promise<RemoteGroupLockReply>;
   };
 }): Promise<void> {
@@ -186,6 +192,7 @@ export async function runDesktopLiveTick(deps: {
           groupLock: {
             version: 1 as const,
             epoch: deps.groupLock.epoch(),
+            ...(deps.groupLock.lifetimeId?.() ? { lifetimeId: deps.groupLock.lifetimeId() } : {}),
             replies: [...deps.groupLock.results.values()].slice(0, 20),
           },
         }

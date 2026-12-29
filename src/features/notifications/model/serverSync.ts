@@ -52,16 +52,19 @@ export function createServerSync(deps: ServerSyncDeps) {
       });
       const announced: string[] = [];
       const readLater: string[] = [];
-      for (const item of plan.show) {
-        if (await deps.announce(item)) {
-          announced.push(item.dedupeKey);
-          readLater.push(item.id);
-          announcedItems.set(item.id, item);
+      try {
+        for (const item of plan.show) {
+          if (await deps.announce(item)) {
+            announced.push(item.dedupeKey);
+            readLater.push(item.id);
+            announcedItems.set(item.id, item);
+          }
         }
-      }
-      store.rememberShown([...announced, ...plan.handled.map((item) => item.dedupeKey)]);
-      if (readLater.length > 0) {
-        store.savePendingRead([...store.loadPendingRead(), ...readLater]);
+      } finally {
+        store.rememberShown([...announced, ...plan.handled.map((item) => item.dedupeKey)]);
+        if (readLater.length > 0) {
+          store.savePendingRead([...store.loadPendingRead(), ...readLater]);
+        }
       }
       return announced.length;
     } finally {

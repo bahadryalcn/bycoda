@@ -4,30 +4,17 @@ import { resolve } from "node:path";
 import { themeByWidth } from "../support/uiLayoutAssertions";
 
 for (const { theme, width } of themeByWidth([1280, 800])) {
-  test(`locks Word on open and after save at ${width}px in ${theme}`, async ({ page }) => {
+  test(`shows Word without editing controls at ${width}px in ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`/tests/browser/chat/generated-file-links.html?theme=${theme}&docx`);
     const preview = page.locator('[contenteditable="false"]');
     await expect(preview).toContainText("Word preview");
-    const unlock = page.getByRole("button", { name: "Unlock Word" });
-    const save = page.getByRole("button", { name: "Save", exact: true });
-    await expect(unlock).toBeVisible();
-    await expect(save).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Unlock Word" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+    await expect(page.locator('[contenteditable="true"]')).toHaveCount(0);
     const directory = resolve("temp/verification/udf-and-file-links");
     await mkdir(directory, { recursive: true });
-    await page.screenshot({ path: resolve(directory, `word-locked-${theme}-${width}.png`) });
-    await unlock.click();
-    const editor = page.getByRole("textbox", { name: "Document preview" });
-    await editor.fill("Word draft");
-    await page.getByRole("button", { name: "Lock Word" }).click();
-    await expect(preview).toContainText("Word draft");
-    await expect(save).toHaveCount(0);
-    await unlock.click();
-    await expect(editor).toContainText("Word draft");
-    await save.click();
-    await expect(preview).toContainText("Word draft");
-    await expect(unlock).toBeVisible();
-    await expect(save).toHaveCount(0);
+    await page.screenshot({ path: resolve(directory, `word-view-${theme}-${width}.png`) });
   });
 
   test(`shows five remote conversation images at ${width}px in ${theme}`, async ({ page }) => {

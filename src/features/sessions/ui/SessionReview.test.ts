@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   status: vi.fn(),
   reviewSupport: vi.fn(),
   keep: vi.fn(),
+  undo: vi.fn(),
   reveal: vi.fn(async () => {}),
   openDefault: vi.fn(async () => {}),
   copy: vi.fn(async () => {}),
@@ -24,7 +25,7 @@ vi.mock("../model/checkpoint", () => ({
   sessionCheckpointStatus: mocks.status,
   subscribeReviewChanged: () => () => {},
   keepSessionChanges: mocks.keep,
-  undoSessionChanges: vi.fn(),
+  undoSessionChanges: mocks.undo,
 }));
 vi.mock("../../connections/public/remoteCapabilities", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../connections/public/remoteCapabilities")>()),
@@ -173,6 +174,95 @@ it("retains the saved change list after a failed refresh and requires recovery b
   expect(container.querySelector('[role="alert"]')).toBeNull();
   expect(row()).not.toBeNull();
   expect(keep.disabled).toBe(false);
+});
+
+it("offers status-only Refresh for retained rows on non-transient failure with accessible Undo reason, and avoids external-change hint while Keep runs", async () => {
+  mocks.status.mockResolvedValue({
+    files: [
+      {
+        path: "/repo/src/main.ts",
+        relative: "src/main.ts",
+        status: "modified",
+        additions: 1,
+        deletions: 0,
+        exact: true,
+        undoable: true,
+      },
+    ],
+  });
+  await act(async () =>
+    root.render(
+      createElement(SessionReview, {
+        sessionId: "undoable-refresh",
+        cwd: "/repo",
+        onOpenDiff,
+        onOpenFile,
+      }),
+    ),
+  );
+  mocks.status.mockRejectedValueOnce(new Error("EACCES: /private/project"));
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((resolve) => setTimeout(resolve, 240));
+  });
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "Could not load the changes.",
+  );
+  expect(row()).not.toBeNull();
+
+  const undo = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Undo",
+  )!;
+  expect(undo.disabled).toBe(false);
+  expect(undo.getAttribute("aria-disabled")).toBe("true");
+  await act(async () => {
+    undo.focus();
+  });
+  const staleTip = document.querySelector('[role="tooltip"]')?.textContent ?? "";
+  expect(staleTip).toContain("Could not load the changes.");
+  expect(staleTip).not.toContain("changed outside this session");
+  await act(async () => {
+    undo.blur();
+  });
+
+  // Status-only Refresh recovers retained rows without running Keep or Undo mutations.
+  const refresh = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Refresh",
+  )!;
+  expect(refresh).toBeDefined();
+  await act(async () => refresh.click());
+  expect(mocks.keep).not.toHaveBeenCalled();
+  expect(mocks.undo).not.toHaveBeenCalled();
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(undo.getAttribute("aria-disabled")).toBeNull();
+
+  // While Keep is pending, Undo explains the active action (not external file changes) and blocks duplicate mutations.
+  let resolveKeep!: (value: { files: [] }) => void;
+  mocks.keep.mockReturnValueOnce(
+    new Promise((done) => {
+      resolveKeep = done;
+    }),
+  );
+  const keep = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Keep",
+  )!;
+  await act(async () => {
+    keep.click();
+  });
+  expect(undo.getAttribute("aria-disabled")).toBe("true");
+  await act(async () => {
+    undo.focus();
+  });
+  const actingTip = document.querySelector('[role="tooltip"]')?.textContent ?? "";
+  expect(actingTip).toContain("Wait for the current action to finish.");
+  expect(actingTip).not.toContain("changed outside this session");
+  await act(async () => {
+    undo.click();
+    keep.click();
+  });
+  expect(mocks.keep).toHaveBeenCalledTimes(1);
+  expect(mocks.undo).not.toHaveBeenCalled();
+  await act(async () => resolveKeep({ files: [] }));
 });
 
 it("keeps focus and progress on Keep until its operation settles", async () => {
@@ -715,11 +805,21 @@ it("explains that an orchestration run locks Undo", async () => {
     (button) => button.textContent?.trim() === "Undo",
   );
   expect(undo).not.toBeNull();
-  expect(undo?.disabled).toBe(true);
-  const anchor = undo!.closest<HTMLElement>("span[data-tooltip-owner]")!;
-  expect(anchor.hasAttribute("title")).toBe(false);
+  expect(undo?.disabled).toBe(false);
+  expect(undo?.getAttribute("aria-disabled")).toBe("true");
+  expect(undo!.hasAttribute("data-tooltip-owner")).toBe(true);
+  expect(undo!.hasAttribute("title")).toBe(false);
   await act(async () => {
-    anchor.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+    undo!.focus();
+  });
+  expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(
+    "Undo is unavailable while an orchestration run is active or paused",
+  );
+  await act(async () => {
+    undo!.blur();
+  });
+  await act(async () => {
+    undo!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
     await new Promise((resolve) => setTimeout(resolve, 500));
   });
   expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(

@@ -4,7 +4,7 @@ import { integrationServer } from "../../../shared/model/managedIntegrations";
 import { allIntegrations, enabledIntegrations } from "./integrations/IntegrationsSettings";
 import { useServiceSummaries } from "./integrations/useServiceSummaries";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { t, useLocale } from "../../../shared/i18n";
+import { t, useLocale, useT } from "../../../shared/i18n";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { pathKey } from "../../../shared/lib/paths";
 import { observeResize } from "../../../shared/lib/observeResize";
@@ -39,6 +39,7 @@ import { useMcpHub } from "../hooks/useMcpHub";
 import { useRemoteManagedIntegrations } from "../hooks/useRemoteManagedIntegrations";
 import {
   canSignInMcp,
+  formatMcpImportNotice,
   isMcpConnected,
   MCP_PROVIDER_LABELS,
   needsMcpSignIn,
@@ -323,6 +324,7 @@ function McpConnections({
   remote?: RemoteMcpConfigTarget;
   machineName: string;
 }) {
+  const translate = useT();
   useLocale();
   const cached = getCachedMcpSettings(cwd, globalOnly, remote);
   const [servers, setServers] = useState<McpServerRow[]>(cached?.servers ?? []);
@@ -334,6 +336,7 @@ function McpConnections({
   const [selected, setSelected] = useState<McpCatalogEntry | null>(null);
   const [added, setAdded] = useState<AddedMcpServer | null>(null);
   const [actionError, setActionError] = useState("");
+  const [importNotice, setImportNotice] = useState("");
   const [loading, setLoading] = useState(!cached);
   const [busy, setBusy] = useState("");
   const [importingName, setImportingName] = useState("");
@@ -553,11 +556,21 @@ function McpConnections({
     busyRef.current = true;
     setImportingName(entry.name);
     setActionError("");
+    setImportNotice("");
     try {
-      const result = await hub.importServer(globalOnly ? "user" : "project", entry.hub.name);
+      const scope = globalOnly ? "user" : "project";
+      const result = await hub.importServer(scope, entry.hub.name);
       setSignInOnly(false);
       selectServerTab("managed");
-      if (result.needsSignIn) void hub.signIn(result.hubName);
+      const notice = formatMcpImportNotice(entry.name, result, translate);
+      if (notice) setImportNotice(notice);
+      if (result.needsCredentials) {
+        setSelected(null);
+        setAdded({ provider: "hub", name: result.name, scope });
+        setRepairName(result.hubName);
+      } else if (result.needsSignIn) {
+        void hub.signIn(result.hubName);
+      }
     } catch (cause) {
       setActionError(errorText(cause));
     } finally {
@@ -1118,6 +1131,14 @@ function McpConnections({
           })}
         </SettingsFeedback>
       ) : null}
+      {importNotice ? (
+        <SettingsFeedback
+          state="warning"
+          action={{ label: t("Dismiss"), onClick: () => setImportNotice("") }}
+        >
+          {importNotice}
+        </SettingsFeedback>
+      ) : null}
       {actionError && !removeTarget ? (
         <InlineError
           details={actionError}
@@ -1259,7 +1280,7 @@ function McpConnections({
       {open ? (
         <McpServerDetail
           entry={open}
-          repairCredentials={repairName === open.name}
+          repairCredentials={repairName === open.name || repairName === open.hub?.name}
           status={statusOf(open)}
           cwd={cwd}
           globalOnly={globalOnly}

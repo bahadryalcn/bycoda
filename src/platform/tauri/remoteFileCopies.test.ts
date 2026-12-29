@@ -73,6 +73,76 @@ it("streams a versioned snapshot and publishes it only after the final version c
   expect(invoke).not.toHaveBeenCalledWith("cancel_remote_file_copy", expect.anything());
 });
 
+it("retries transient finish failures on the same transfer ID with one chunk read and cleans up on abort or final failure", async () => {
+  vi.useFakeTimers();
+  try {
+    remote.mockImplementation(async (command) =>
+      command === "read_file_info"
+        ? { size: 3, version: "v1" }
+        : { data: "YWJj", offset: 0, length: 3 },
+    );
+    let finishCalls = 0;
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "cached_remote_file_copy") return null;
+      if (command === "begin_remote_file_copy") return "transfer";
+      if (command === "finish_remote_file_copy") {
+        finishCalls++;
+        if (finishCalls === 1) throw new Error("transient manifest write error");
+        return "C:/cache/report.pdf";
+      }
+      return undefined;
+    });
+
+    const pending = prepareLocalFileCopy(path);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(await pending).toBe("C:/cache/report.pdf");
+    expect(finishCalls).toBe(2);
+    expect(remote.mock.calls.filter(([command]) => command === "read_file_chunk")).toHaveLength(1);
+    expect(invoke).not.toHaveBeenCalledWith("cancel_remote_file_copy", expect.anything());
+
+    // Final failure after bounded retries cancels and cleans up.
+    vi.mocked(invoke).mockClear();
+    remote.mockClear();
+    finishCalls = 0;
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "cached_remote_file_copy") return null;
+      if (command === "begin_remote_file_copy") return "transfer-fail";
+      if (command === "finish_remote_file_copy") {
+        finishCalls++;
+        throw new Error("disk busy");
+      }
+      return undefined;
+    });
+    const failing = prepareLocalFileCopy(path);
+    const caught = failing.catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(String(await caught)).toContain("disk busy");
+    expect(finishCalls).toBe(4);
+    expect(remote.mock.calls.filter(([command]) => command === "read_file_chunk")).toHaveLength(1);
+    expect(invoke).toHaveBeenCalledWith("cancel_remote_file_copy", { id: "transfer-fail" });
+
+    // Abort during finish retry cancels immediately without waiting for remaining retries.
+    vi.mocked(invoke).mockClear();
+    remote.mockClear();
+    const controller = new AbortController();
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "cached_remote_file_copy") return null;
+      if (command === "begin_remote_file_copy") return "transfer-abort";
+      if (command === "finish_remote_file_copy") {
+        queueMicrotask(() => controller.abort());
+        throw new Error("disk busy");
+      }
+      return undefined;
+    });
+    await expect(prepareLocalFileCopy(path, { signal: controller.signal })).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(invoke).toHaveBeenCalledWith("cancel_remote_file_copy", { id: "transfer-abort" });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("cancels and removes a partial copy when the remote file changes", async () => {
   remote
     .mockResolvedValueOnce({ size: 3, version: "v1" })

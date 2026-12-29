@@ -112,12 +112,13 @@ export class CuaDriverClient {
         if (this.proc === proc) this.close();
       }
     });
-    proc.once("error", () => {
+    const closeIfCurrent = () => {
       if (this.proc === proc) this.close();
-    });
-    proc.once("exit", () => {
-      if (this.proc === proc) this.close();
-    });
+    };
+    proc.stdin?.on("error", closeIfCurrent);
+    proc.stdout?.on("error", closeIfCurrent);
+    proc.on("error", closeIfCurrent);
+    proc.once("exit", closeIfCurrent);
     const handshake = AbortSignal.any([signal, AbortSignal.timeout(HANDSHAKE_TIMEOUT_MS)]);
     this.ready = this.request(
       "initialize",
@@ -128,13 +129,17 @@ export class CuaDriverClient {
       },
       handshake,
     ).then(() => {
-      proc.stdin?.write(
-        `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`,
-      );
+      if (this.proc !== proc) throw new Error("cua-driver stopped; delivery is unknown.");
+      try {
+        proc.stdin?.write(
+          `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`,
+        );
+      } catch {
+        closeIfCurrent();
+      }
+      if (this.proc !== proc) throw new Error("cua-driver stopped; delivery is unknown.");
     });
-    this.ready.catch(() => {
-      if (this.proc === proc) this.close();
-    });
+    this.ready.catch(closeIfCurrent);
     return this.ready;
   }
 
@@ -179,7 +184,11 @@ export class CuaDriverClient {
           reject(error);
         },
       });
-      proc.stdin!.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+      try {
+        proc.stdin!.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+      } catch {
+        if (this.proc === proc) this.close();
+      }
     });
   }
 }

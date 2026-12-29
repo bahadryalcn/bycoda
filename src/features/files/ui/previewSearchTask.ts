@@ -24,20 +24,32 @@ export function startPreviewSearch(texts: string[], query: string, options: Prev
     worker?.terminate();
     resolveResult(value);
   };
-  const unavailable: PreviewTextResult = {
+  const timedOut: PreviewTextResult = {
     matches: [],
     capped: false,
     invalid: false,
     timedOut: true,
   };
+  const failed: PreviewTextResult = {
+    matches: [],
+    capped: false,
+    invalid: false,
+    failed: true,
+  };
+  const cancelled: PreviewTextResult = {
+    matches: [],
+    capped: false,
+    invalid: false,
+    cancelled: true,
+  };
   try {
     worker = new Worker(new URL("./previewRegex.worker.ts", import.meta.url), { type: "module" });
     worker.onmessage = (event: MessageEvent<PreviewTextResult>) => finish(event.data);
-    worker.onerror = () => finish(unavailable);
-    timer = setTimeout(() => finish(unavailable), PREVIEW_REGEX_DEADLINE_MS);
+    worker.onerror = () => finish(failed);
+    timer = setTimeout(() => finish(timedOut), PREVIEW_REGEX_DEADLINE_MS);
     worker.postMessage([texts, query, options]);
   } catch {
-    finish(unavailable);
+    finish(failed);
   }
-  return { result, cancel: () => finish(unavailable) };
+  return { result, cancel: () => finish(cancelled) };
 }

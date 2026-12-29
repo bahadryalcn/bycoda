@@ -19,7 +19,7 @@ import { confirmCloseTerminal } from "../../terminal/model/terminalClose";
 import { ArrowLeft, Terminal, X } from "../../../shared/ui/icons";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { t, useLocale } from "../../../shared/i18n";
-import type { ServerRecord, SshEndpoint } from "../model/serverInventory";
+import { usableSshEndpoint, type ServerRecord, type SshEndpoint } from "../model/serverInventory";
 import { errorText } from "../../../shared/lib/errors";
 import { sanitizeConnectionError } from "../model/remoteConnection";
 import { serverTerminalRestoreState } from "../model/serverTerminalRestoreState";
@@ -257,7 +257,7 @@ export function ServersTerminalWorkspace({
     endpoint?: SshEndpoint,
     shellIntegration?: "auto" | "bash" | "zsh" | "powershell",
   ) => {
-    const target = endpoint ?? server?.effectiveSshEndpoint ?? server?.sshEndpoint;
+    const target = endpoint ?? usableSshEndpoint(server);
     return target?.httpProxy
       ? proxyApproval.request({
           connectionId: server?.id,
@@ -306,6 +306,7 @@ export function ServersTerminalWorkspace({
     replacingPendingId?: string,
   ): Promise<SshTerminalOpenResult> => {
     if (mobileReviewBusy.current) return "cancelled";
+    if (server.configurationError) throw new Error(server.configurationError);
     if (server.metadata.sshInheritance)
       return new Promise<SshTerminalOpenResult>((resolve, reject) => {
         if (
@@ -532,11 +533,7 @@ export function ServersTerminalWorkspace({
                       target={terminal.server?.machine?.ssh?.target}
                       port={terminal.server?.machine?.ssh?.port}
                       identityFile={terminal.server?.machine?.ssh?.identityFile}
-                      endpoint={
-                        terminal.endpoint ??
-                        terminal.server?.effectiveSshEndpoint ??
-                        terminal.server?.sshEndpoint
-                      }
+                      endpoint={terminal.endpoint ?? usableSshEndpoint(terminal.server)}
                     >
                       {(fontSize, onFontSizeChange, lineHeight, toolbarTarget) => (
                         <TerminalView
@@ -561,6 +558,8 @@ export function ServersTerminalWorkspace({
                                     (item) => item.id === terminal.server!.id,
                                   );
                                   if (!server) throw new Error(t("Server not found"));
+                                  if (server.configurationError)
+                                    throw new Error(server.configurationError);
                                   if (server.metadata.sshInheritance)
                                     requestConfigurationReview({ server, startupEligible: false });
                                   else

@@ -115,6 +115,7 @@ describe("tool access", () => {
     expect(pins.pin("s", "fs", "list", "read")).toBe("write");
     expect(pins.pin("other", "fs", "list", "read")).toBe("read");
     expect(pins.pin("other", "fs", "list", "write")).toBe("write");
+    expect(pins.pin("other", "fs", "list", "read")).toBe("write");
   });
 
   it("counts a tool beyond the pin limit as a write", () => {

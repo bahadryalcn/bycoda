@@ -1,6 +1,6 @@
 import type { MobileAccessStatus } from "../../../integrations/mobile-access";
 import type { MobileAccessMode } from "../../../integrations/mobile-lan";
-import { phonePairingCode } from "./phonePairingContract";
+import { phonePairingCode, rejectedListenerReason } from "./phonePairingContract";
 import type { PhoneAccess, PhonePairingApi, PhonePairingCreated } from "./phonePairingTypes";
 import type { RemoteMachine } from "./protocol";
 
@@ -10,15 +10,29 @@ const MODES: readonly MobileAccessMode[] = ["lan", "tailscale"];
 /** What both listeners report after a step, and why it failed on one of them, if it did. */
 type BothListeners = { access: PhoneAccess; failure?: PromiseRejectedResult };
 
-/** Runs one step on both listeners. A failure on one leaves the other's result in place. */
+/** Runs one step on both listeners. On enable (`failClosed`), a rejected mode cannot keep a stale ready route. */
 async function onBoth(
   previous: PhoneAccess,
   step: (mode: MobileAccessMode) => Promise<MobileAccessStatus | undefined>,
+  options: { failClosed?: boolean } = {},
 ): Promise<BothListeners> {
   const results = await Promise.allSettled(MODES.map(step));
   const access: PhoneAccess = { ...previous };
   results.forEach((result, index) => {
-    if (result.status === "fulfilled" && result.value) access[MODES[index]!] = result.value;
+    const mode = MODES[index]!;
+    if (result.status === "fulfilled" && result.value) {
+      access[mode] = result.value;
+    } else if (result.status === "rejected" && options.failClosed) {
+      const prior = previous[mode];
+      const reason = rejectedListenerReason(result.reason);
+      access[mode] = {
+        mode,
+        state: "unavailable",
+        ...(prior?.addresses ? { addresses: prior.addresses } : {}),
+        ...(prior?.addressInterfaces ? { addressInterfaces: prior.addressInterfaces } : {}),
+        ...(reason ? { reason } : {}),
+      };
+    }
   });
   return { access, failure: results.find((result) => result.status === "rejected") };
 }
@@ -45,8 +59,10 @@ export function switchPhoneAccess(
   lanAddress?: string,
 ): Promise<BothListeners> {
   if (on)
-    return onBoth(access, (mode) =>
-      api.enable(machine, mode, mode === "lan" ? lanAddress : undefined),
+    return onBoth(
+      access,
+      (mode) => api.enable(machine, mode, mode === "lan" ? lanAddress : undefined),
+      { failClosed: true },
     );
   // The Host looks at the Tailscale listener again when the home network one closes, so that
   // choice is saved first and cannot open it once more.

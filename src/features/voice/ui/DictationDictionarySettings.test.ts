@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { clearRetainedVoiceDrafts } from "../model/voiceSettingsDrafts";
 import { DictationDictionarySettings } from "./DictationDictionarySettings";
 import { loadVoiceSettings, saveVoiceSettings, useVoiceSettings } from "../model/voiceSettings";
+import { saveVoiceSettingsPatch } from "../model/voiceSettingsSave";
 import { projectKey } from "../../../shared/lib/paths";
 import { hideGroup, restoreHiddenGroup } from "../../group-lock/model/groupLock";
 import { saveProjectGroupAssignments, saveProjectGroups } from "../../projects/model/projectGroups";
@@ -159,6 +160,135 @@ it("retains a new draft if concurrent changes fill the dictionary limit", async 
   expect(
     [...container.querySelectorAll("input")].some((input) => input.value === "My pending term"),
   ).toBe(true);
+});
+
+it("rereads storage on save before pending storage events so sibling additions survive, edits conflict, and full/duplicate saves keep draft and stored list", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  function ProductionHarness() {
+    const settings = useVoiceSettings();
+    return createElement(DictationDictionarySettings, {
+      settings,
+      change: saveVoiceSettingsPatch,
+    });
+  }
+  const writeSilent = (dictationDictionary: { term: string; aliases: string[] }[]) => {
+    localStorage.setItem(
+      "bycoda.voice",
+      JSON.stringify({ ...loadVoiceSettings(), dictationDictionary }),
+    );
+  };
+
+  // 1. New term save while a sibling wrote to storage without firing a storage event.
+  saveVoiceSettings({
+    ...loadVoiceSettings(),
+    dictationDictionary: [{ term: "Existing", aliases: [] }],
+  });
+  await act(async () => root!.render(createElement(ProductionHarness)));
+  await click("Add term");
+  await input("Preferred spelling", "Mine");
+  writeSilent([
+    { term: "Existing", aliases: [] },
+    { term: "Sibling", aliases: [] },
+  ]);
+  await click("Save");
+  expect(loadVoiceSettings().dictationDictionary).toEqual([
+    { term: "Existing", aliases: [] },
+    { term: "Sibling", aliases: [] },
+    { term: "Mine", aliases: [] },
+  ]);
+
+  // 2. Edit save conflicts against an unnotified storage change, then Add as new term appends to latest storage.
+  await rowAction("Edit", 0);
+  await input("Preferred spelling", "Existing Edited");
+  writeSilent([
+    { term: "Existing", aliases: [] },
+    { term: "Sibling", aliases: [] },
+    { term: "Mine", aliases: [] },
+    { term: "Sibling2", aliases: [] },
+  ]);
+  await click("Save");
+  expect(container.textContent).toContain("The dictionary changed while you were editing.");
+  expect(loadVoiceSettings().dictationDictionary.map((e) => e.term)).toEqual([
+    "Existing",
+    "Sibling",
+    "Mine",
+    "Sibling2",
+  ]);
+  writeSilent([
+    { term: "Existing", aliases: [] },
+    { term: "Sibling", aliases: [] },
+    { term: "Mine", aliases: [] },
+    { term: "Sibling2", aliases: [] },
+    { term: "Sibling3", aliases: [] },
+  ]);
+  await click("Add as new term");
+  expect(loadVoiceSettings().dictationDictionary.map((e) => e.term)).toEqual([
+    "Existing",
+    "Sibling",
+    "Mine",
+    "Sibling2",
+    "Sibling3",
+    "Existing Edited",
+  ]);
+
+  // 3. Duplicate added silently in storage rejects Save and preserves both draft and stored list.
+  await click("Add term");
+  await input("Preferred spelling", "DupTerm");
+  const beforeDup = [...loadVoiceSettings().dictationDictionary, { term: "dupterm", aliases: [] }];
+  writeSilent(beforeDup);
+  await click("Save");
+  expect(loadVoiceSettings().dictationDictionary).toEqual(beforeDup);
+  expect([...container.querySelectorAll("input")].some((i) => i.value === "DupTerm")).toBe(true);
+  expect(container.textContent).toContain("This term is already saved in this scope.");
+  await click("Cancel");
+
+  // 4. Dictionary filled silently to 500 entries rejects Save and preserves both draft and stored list.
+  await click("Add term");
+  await input("Preferred spelling", "OverflowTerm");
+  const fullList = Array.from({ length: 500 }, (_, index) => ({
+    term: `LimitTerm_${index + 1}`,
+    aliases: [],
+  }));
+  writeSilent(fullList);
+  await click("Save");
+  expect(loadVoiceSettings().dictationDictionary).toEqual(fullList);
+  expect([...container.querySelectorAll("input")].some((i) => i.value === "OverflowTerm")).toBe(
+    true,
+  );
+  expect(container.textContent).toContain("The dictionary is full at 500 terms.");
+});
+
+it("aborts save without wiping stored entries when reading storage throws before save", async () => {
+  const existing = [
+    { term: "FHIR", aliases: ["fire"] },
+    { term: "Bycoda", aliases: ["by coda"] },
+  ];
+  saveVoiceSettings({
+    ...loadVoiceSettings(),
+    dictationDictionary: existing,
+  });
+  await render();
+  await click("Add term");
+  await input("Preferred spelling", "NewTerm");
+
+  const originalGetItem = localStorage.getItem.bind(localStorage);
+  let failedOnce = false;
+  vi.spyOn(localStorage, "getItem").mockImplementation((key: string) => {
+    if (!failedOnce && key === "bycoda.voice") {
+      failedOnce = true;
+      throw new Error("Storage read error");
+    }
+    return originalGetItem(key);
+  });
+
+  await click("Save");
+  expect(failedOnce).toBe(true);
+  expect(loadVoiceSettings().dictationDictionary).toEqual(existing);
+  expect([...container.querySelectorAll("input")].some((i) => i.value === "NewTerm")).toBe(true);
+  expect(container.textContent).toContain("The term could not be saved. Your draft is kept.");
 });
 
 it("retains existing aliases, scope and conflict baseline across navigation; Cancel clears retained state", async () => {

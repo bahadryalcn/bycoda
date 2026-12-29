@@ -10,6 +10,7 @@ type Kind = InventoryDefinition["kind"];
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const HEADER_NAME = /^[!#$%&'*+.\x2d^_`|~0-9A-Za-z]+$/;
+const TEMPLATE_PATTERN = /\$\{[^}]+\}|\{env:[^}]+\}/;
 const RESERVED_HEADERS = new Set([
   "accept",
   "connection",
@@ -98,13 +99,90 @@ export function permitsPrivateHeaders(url: string): boolean {
   );
 }
 
+export type SkippedMcpCredential = {
+  /** Safe header or env variable name; never a credential value. */
+  name?: string;
+  reason: "templated" | "empty" | "reserved" | "invalid" | "insecureEndpoint";
+};
+
+/** Splits discovered headers or env vars into vault-storable entries and safe skipped metadata. */
+export function partitionImportCredentials(
+  kind: Kind,
+  rawValues: Record<string, string>,
+  url?: string,
+): { storable: Record<string, string>; skipped: SkippedMcpCredential[] } {
+  const header = kind === "http";
+  const endpointPermitted = !header || (Boolean(url) && permitsPrivateHeaders(url!));
+  const storable: Record<string, string> = {};
+  const skipped: SkippedMcpCredential[] = [];
+  const seen = new Set<string>();
+  let count = 0;
+
+  for (const [key, value] of Object.entries(rawValues)) {
+    const validKeySyntax =
+      key.length > 0 && key.length <= 128 && (header ? HEADER_NAME.test(key) : ENV_NAME.test(key));
+    const safeName = validKeySyntax ? key : undefined;
+    const normalized = header || process.platform === "win32" ? key.toLowerCase() : key;
+
+    if (header && validKeySyntax && RESERVED_HEADERS.has(normalized)) {
+      skipped.push({ name: safeName, reason: "reserved" });
+      continue;
+    }
+    if (typeof value !== "string" || value.length === 0) {
+      skipped.push({ ...(safeName ? { name: safeName } : {}), reason: "empty" });
+      continue;
+    }
+    if (TEMPLATE_PATTERN.test(value)) {
+      skipped.push({ ...(safeName ? { name: safeName } : {}), reason: "templated" });
+      continue;
+    }
+    if (!endpointPermitted) {
+      skipped.push({ ...(safeName ? { name: safeName } : {}), reason: "insecureEndpoint" });
+      continue;
+    }
+    const validValue =
+      value.length <= 8192 &&
+      !["\0", "\r", "\n"].some((ch) => value.includes(ch)) &&
+      (!header || !/[^\t\x20-\x7e\x80-\xff]/.test(value));
+    if (!validKeySyntax || !validValue || seen.has(normalized) || count >= 32) {
+      skipped.push({ ...(safeName ? { name: safeName } : {}), reason: "invalid" });
+      continue;
+    }
+    seen.add(normalized);
+    storable[key] = value;
+    count++;
+  }
+  return { storable, skipped };
+}
+
+function credentialKey(kind: Kind, name: string): string {
+  return kind === "http" || process.platform === "win32" ? name.toLowerCase() : name;
+}
+
+function mergeCredentialValues(
+  kind: Kind,
+  existing: Record<string, string>,
+  incoming: Record<string, string>,
+): Record<string, string> {
+  const incomingKeys = new Set(Object.keys(incoming).map((key) => credentialKey(kind, key)));
+  const merged: Record<string, string> = {};
+  for (const [key, value] of Object.entries(existing)) {
+    if (!incomingKeys.has(credentialKey(kind, key))) merged[key] = value;
+  }
+  Object.assign(merged, incoming);
+  if (Object.keys(merged).length > 32) throw new Error("Enter between 1 and 32 values.");
+  return validate(kind, merged);
+}
+
 export class ProjectMcpCredentials {
   private writing: Promise<void> = Promise.resolve();
 
   constructor(private readonly vault: SecretValueStore) {}
 
-  async get(cwd: string | undefined, def: InventoryDefinition): Promise<Credential | undefined> {
-    await this.writing.catch(() => undefined);
+  private async readUnlocked(
+    cwd: string | undefined,
+    def: InventoryDefinition,
+  ): Promise<Credential | undefined> {
     const raw = await this.vault.get(credentialRef(cwd, def));
     if (raw === undefined) return undefined;
     try {
@@ -126,12 +204,30 @@ export class ProjectMcpCredentials {
     }
   }
 
-  async set(cwd: string | undefined, def: InventoryDefinition, values: unknown): Promise<void> {
+  async get(cwd: string | undefined, def: InventoryDefinition): Promise<Credential | undefined> {
+    await this.writing.catch(() => undefined);
+    return this.readUnlocked(cwd, def);
+  }
+
+  async set(
+    cwd: string | undefined,
+    def: InventoryDefinition,
+    values: unknown,
+    options?: { merge?: boolean },
+  ): Promise<void> {
     if (def.kind === "http" && (!def.url || !permitsPrivateHeaders(def.url)))
       throw new Error("Private MCP headers require HTTPS or a loopback IP.");
-    const entry = { revision: randomUUID(), kind: def.kind, values: validate(def.kind, values) };
+    const incoming = validate(def.kind, values);
     const ref = credentialRef(cwd, def);
-    await this.write(() => this.vault.set(ref, JSON.stringify(entry)));
+    await this.write(async () => {
+      let nextValues = incoming;
+      if (options?.merge) {
+        const existing = await this.readUnlocked(cwd, def);
+        if (existing) nextValues = mergeCredentialValues(def.kind, existing.values, incoming);
+      }
+      const entry = { revision: randomUUID(), kind: def.kind, values: nextValues };
+      await this.vault.set(ref, JSON.stringify(entry));
+    });
   }
 
   clear(cwd: string | undefined, def: InventoryDefinition): Promise<void> {

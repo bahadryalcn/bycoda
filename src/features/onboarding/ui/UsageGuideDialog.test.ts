@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ACTIONS, EVENTS, STATUS, type Controls, type EventData, type Props } from "react-joyride";
+import GuidedTour from "./GuidedTour";
 import UsageGuideDialog from "./UsageGuideDialog";
 import { saveKeybindingOverride } from "../../settings/model/settings";
 import { setLanguagePreference } from "../../../shared/i18n";
-import { hasActiveOverlay } from "../../../shared/ui/overlay";
+import { Modal } from "../../../shared/ui/Modal";
+import { hasActiveOverlay, overlayContainsTarget, useOverlay } from "../../../shared/ui/overlay";
 
 let joyride: Props;
 vi.mock("react-joyride", async (importOriginal) => {
@@ -16,7 +19,16 @@ vi.mock("react-joyride", async (importOriginal) => {
     Joyride: (props: Props) => {
       joyride = props;
       const current = props.steps[props.stepIndex ?? 0];
-      return createElement("div", null, current.title, current.content);
+      const node = createElement(
+        "div",
+        { "data-testid": "joyride-tooltip" },
+        current.title,
+        current.content,
+      );
+      if (props.portalElement instanceof HTMLElement) {
+        return createPortal(node, props.portalElement);
+      }
+      return node;
     },
   };
 });
@@ -148,4 +160,193 @@ it("registers the overlay and consumes Escape before session listeners", async (
   await act(async () => root.unmount());
   expect(hasActiveOverlay()).toBe(false);
   root = createRoot(container);
+});
+
+it("scopes overlay and Joyride portal to the tour root and restores focus across triggers, fallbacks, hub return, and unrelated overlays", async () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  // 1. Real portal containment: UsageGuideDialog passes its own tour root to Joyride.
+  const tourRoot = container.querySelector<HTMLElement>('[data-usage-guide-running="true"]')!;
+  expect(tourRoot).toBeTruthy();
+  expect(joyride.portalElement).toBe(tourRoot);
+  expect(joyride.portalElement).not.toBe(document.body);
+  expect(tourRoot.contains(document.querySelector('[data-testid="joyride-tooltip"]'))).toBe(true);
+  expect(joyride.options?.disableFocusTrap).toBe(true);
+  expect(joyride.options?.dismissKeyAction).toBe(false);
+
+  // Unmount default render before mounting interactive harness.
+  await act(async () => root.unmount());
+  root = createRoot(container);
+
+  // 2. Surviving trigger + disappearing menu trigger with surviving fallback + unrelated overlay ownership.
+  let openGuide!: () => void;
+  let openFromMenu!: () => void;
+  let openSpotlight!: () => void;
+  let openTour!: () => void;
+  let openUnrelated!: () => void;
+  let unrelatedId: symbol | null = null;
+  function TestMenu({ onClose, onLaunch }: { onClose: () => void; onLaunch: () => void }) {
+    const ref = useRef<HTMLDivElement | null>(null);
+    useOverlay(ref, false, onClose, true);
+    return createElement(
+      "div",
+      { ref },
+      createElement("button", { id: "menu-launch", onClick: onLaunch }, "Launch guide"),
+    );
+  }
+  function TestPopover({ onClose }: { onClose: () => void }) {
+    const ref = useRef<HTMLDivElement | null>(null);
+    unrelatedId = useOverlay(ref, false, onClose, true);
+    return createElement(
+      "div",
+      { ref, id: "unrelated-popover" },
+      createElement("button", { id: "unrelated-btn" }, "Inside unrelated"),
+    );
+  }
+  function Harness() {
+    const [menuOpen, setMenuOpen] = useState(false);
+    const [view, setView] = useState<"idle" | "guide" | "hub" | "spotlight" | "tour">("idle");
+    const [unrelated, setUnrelated] = useState(false);
+    openGuide = () => setView("guide");
+    openFromMenu = () => setMenuOpen(true);
+    openSpotlight = () => setView("hub");
+    openTour = () => setView("tour");
+    openUnrelated = () => setUnrelated(true);
+    return createElement(
+      "div",
+      null,
+      createElement("button", { id: "direct-trigger", onClick: () => setView("guide") }, "Direct"),
+      createElement(
+        "button",
+        { id: "menu-trigger", onClick: () => setMenuOpen(true) },
+        "Menu trigger",
+      ),
+      createElement(
+        "button",
+        { id: "unrelated-trigger", onClick: () => setUnrelated(true) },
+        "Unrelated",
+      ),
+      menuOpen &&
+        createElement(TestMenu, {
+          onClose: () => setMenuOpen(false),
+          onLaunch: () => {
+            setMenuOpen(false);
+            setView("guide");
+          },
+        }),
+      unrelated && createElement(TestPopover, { onClose: () => setUnrelated(false) }),
+      view === "guide" && createElement(UsageGuideDialog, { onClose: () => setView("idle") }),
+      view === "hub" &&
+        createElement(Modal, {
+          title: "Guide hub",
+          onClose: () => setView("idle"),
+          children: createElement(
+            "button",
+            { id: "hub-show-me", onClick: () => setView("spotlight") },
+            "Show me",
+          ),
+        }),
+      view === "spotlight" &&
+        createElement(UsageGuideDialog, {
+          stepId: "chat-start",
+          onClose: () => setView("hub"),
+        }),
+      view === "tour" &&
+        createElement(GuidedTour, {
+          steps: [{ id: "step-1", title: "Step 1", body: "Welcome", targets: [] }],
+          projectCwd: "/workspace",
+          onEnd: () => setView("idle"),
+        }),
+    );
+  }
+
+  await act(async () => root.render(createElement(Harness)));
+
+  // 2a. Surviving trigger: Escape returns focus to #direct-trigger.
+  const direct = container.querySelector<HTMLButtonElement>("#direct-trigger")!;
+  direct.focus();
+  await act(async () => openGuide());
+  expect(joyride.portalElement).toBe(container.querySelector('[data-usage-guide-running="true"]'));
+  await act(async () =>
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    ),
+  );
+  expect(document.activeElement).toBe(direct);
+
+  // 2b. Disappearing menu item with surviving menu trigger fallback.
+  const menuTrigger = container.querySelector<HTMLButtonElement>("#menu-trigger")!;
+  menuTrigger.focus();
+  await act(async () => openFromMenu());
+  const menuLaunch = container.querySelector<HTMLButtonElement>("#menu-launch")!;
+  menuLaunch.focus();
+  await act(async () => menuLaunch.click());
+  expect(container.querySelector("#menu-launch")).toBeNull();
+  // Done closes the guide and returns focus to menuTrigger (surviving fallback).
+  await event({ status: STATUS.FINISHED, type: EVENTS.TOUR_END });
+  expect(document.activeElement).toBe(menuTrigger);
+
+  // 2c. Spotlight return to GuideHub keeps focus inside reopened hub modal.
+  direct.focus();
+  await act(async () => openSpotlight());
+  const showMe = document.querySelector<HTMLButtonElement>("#hub-show-me")!;
+  showMe.focus();
+  await act(async () => showMe.click());
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await act(async () =>
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    ),
+  );
+  const reopenedHub = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(reopenedHub).toBeTruthy();
+  expect(reopenedHub.contains(document.activeElement)).toBe(true);
+  await act(async () =>
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    ),
+  );
+
+  // 2d. GuidedTour also scopes portalElement and overlay root, and does not capture unrelated overlays.
+  direct.focus();
+  await act(async () => openTour());
+  const guidedRoot = container.querySelector<HTMLElement>('[data-usage-guide-running="true"]')!;
+  expect(guidedRoot).toBeTruthy();
+  expect(joyride.portalElement).toBe(guidedRoot);
+  expect(joyride.portalElement).not.toBe(document.body);
+  expect(guidedRoot.contains(document.querySelector('[data-testid="joyride-tooltip"]'))).toBe(true);
+
+  const unrelatedTrigger = container.querySelector<HTMLButtonElement>("#unrelated-trigger")!;
+  unrelatedTrigger.focus();
+  await act(async () => openUnrelated());
+  expect(overlayContainsTarget(unrelatedId!, container.querySelector("#unrelated-btn")!)).toBe(
+    true,
+  );
+  expect(overlayContainsTarget(unrelatedId!, guidedRoot)).toBe(false);
+  // Closing unrelated overlay returns focus to unrelatedTrigger (not stolen by tour).
+  await act(async () =>
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    ),
+  );
+  expect(document.activeElement).toBe(unrelatedTrigger);
+
+  // Closing GuidedTour via Escape returns focus to direct trigger (if focus is inside tour).
+  const tourEl = guidedRoot.querySelector<HTMLElement>('[data-testid="joyride-tooltip"]')!;
+  tourEl.tabIndex = -1;
+  tourEl.focus();
+  await act(async () =>
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    ),
+  );
+  expect(document.activeElement).toBe(direct);
+
+  vi.unstubAllGlobals();
 });

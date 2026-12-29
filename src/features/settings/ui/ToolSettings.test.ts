@@ -22,7 +22,8 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
 
 const emptyBykitSnapshot = { status: null, checking: false, updating: false };
 
-vi.mock("../model/hostBykitStatus", () => ({
+vi.mock("../model/hostBykitStatus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../model/hostBykitStatus")>()),
   loadHostBykitStatus: () => mockBykit.loadHostBykitStatus(),
   checkHostBykitUpdate: () => mockBykit.checkHostBykitUpdate(),
   installHostBykitUpdate: () => mockBykit.installHostBykitUpdate(),
@@ -449,8 +450,13 @@ it("keeps bykit readiness unknown without querying the Host outside Tauri", asyn
     const row = container.querySelector('[data-setting-id="bykit-status"]')!;
     expect(row.textContent).toContain("bycoda bykit status");
     expect(row.textContent).toContain("Unknown");
-    expect(row.textContent).toContain("bycoda readiness could not be verified.");
+    expect(row.textContent).toContain("Host bykit status is only available in the desktop app.");
     expect(row.querySelector('[data-status="queued"]')).not.toBeNull();
+    const autoRow = container.querySelector('[data-setting-id="bykit-auto-update"]')!;
+    expect(autoRow.getAttribute("data-disabled")).toBe("true");
+    expect(autoRow.textContent).toContain(
+      "Host bykit status is only available in the desktop app.",
+    );
     expect(mockBykit.loadHostBykitStatus).not.toHaveBeenCalled();
   } finally {
     act(() => root.unmount());
@@ -551,7 +557,14 @@ it("renders ready without version, unavailable, older Host null, and error state
   const olderHost = await renderPage();
   try {
     expect(olderHost.row.querySelector('[data-status="queued"]')?.textContent).toBe("Unknown");
-    expect(olderHost.row.textContent).toContain("bycoda readiness could not be verified.");
+    expect(olderHost.row.textContent).toContain("This Host does not report bykit status yet.");
+    const autoRow = olderHost.row.parentElement!.querySelector(
+      '[data-setting-id="bykit-auto-update"]',
+    )!;
+    expect(autoRow.getAttribute("data-disabled")).toBe("true");
+    expect(autoRow.textContent).toContain(
+      "This Host does not support automatic bykit updates yet.",
+    );
   } finally {
     olderHost.dispose();
   }
@@ -560,7 +573,46 @@ it("renders ready without version, unavailable, older Host null, and error state
   const failed = await renderPage();
   try {
     expect(failed.row.querySelector('[data-status="warning"]')?.textContent).toBe("Unknown");
-    expect(failed.row.textContent).toContain("bycoda readiness could not be verified.");
+    expect(failed.row.textContent).toContain("Could not read Host bykit status.");
+    const autoRow = failed.row.parentElement!.querySelector(
+      '[data-setting-id="bykit-auto-update"]',
+    )!;
+    expect(autoRow.getAttribute("data-disabled")).toBe("true");
+    expect(autoRow.textContent).toContain(
+      "Retry Host bykit status above to change automatic updates.",
+    );
+    expect(autoRow.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled).toBe(true);
+
+    // Retry reads status without remounting and recovers management controls without running updates.
+    mockBykit.loadHostBykitStatus.mockResolvedValueOnce({
+      available: true,
+      enabled: true,
+      source: "managed",
+      version: "0.4.7",
+      platform: "windows",
+      missingTools: [],
+      latestVersion: null,
+      updateAvailable: false,
+      autoUpdate: true,
+      checking: false,
+      updating: false,
+      updateError: null,
+      checkedAt: null,
+    });
+    const retryButton = [...failed.row.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent?.trim() === "Try again",
+    )!;
+    expect(retryButton).toBeTruthy();
+    await act(async () => {
+      retryButton.click();
+    });
+    expect(mockBykit.loadHostBykitStatus).toHaveBeenCalledTimes(5);
+    expect(mockBykit.checkHostBykitUpdate).not.toHaveBeenCalled();
+    expect(mockBykit.installHostBykitUpdate).not.toHaveBeenCalled();
+    expect(failed.row.querySelector('[data-status="done"]')?.textContent).toBe("Ready v0.4.7");
+    expect(failed.row.querySelector('button[aria-label="Check for updates"]')).not.toBeNull();
+    expect(autoRow.getAttribute("data-disabled")).toBeNull();
+    expect(autoRow.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled).toBe(false);
   } finally {
     failed.dispose();
   }
@@ -919,6 +971,10 @@ it.each([
       await act(async () => root.render(createElement(BykitSettingsPage)));
       const statusRow = container.querySelector('[data-setting-id="bykit-status"]')!;
       expect(statusRow.textContent).toContain(title);
+      expect(statusRow.textContent).toContain(
+        "The downloaded file failed verification. Try again.",
+      );
+      expect(statusRow.textContent).not.toContain("checksum mismatch");
       const retry = [...statusRow.querySelectorAll("button")].find(
         (button) => button.textContent?.trim() === "Try again",
       )!;
@@ -931,3 +987,95 @@ it.each([
     }
   },
 );
+
+it("does not infer rate limiting from a generic HTTP 403 on older Hosts", async () => {
+  mockBykit.isTauri.mockReturnValue(true);
+  mockBykit.loadHostBykitStatus.mockResolvedValueOnce({
+    available: true,
+    enabled: true,
+    source: "managed",
+    version: "0.4.6",
+    platform: "windows",
+    missingTools: [],
+    latestVersion: "0.4.9",
+    updateAvailable: true,
+    autoUpdate: false,
+    checking: false,
+    updating: false,
+    updateError: "bykit latest release check failed: HTTP 403",
+    updateErrorOperation: "check",
+    checkedAt: 1_700_000_000_000,
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(BykitSettingsPage)));
+    const statusRow = container.querySelector('[data-setting-id="bykit-status"]')!;
+    expect(statusRow.textContent).toContain("Could not download the release from GitHub.");
+    expect(statusRow.textContent).not.toContain("rate-limited");
+    expect(statusRow.textContent).not.toContain("HTTP 403");
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});
+
+it("uses the Host status cause after a rejected bykit install RPC (rate-limited HTTP 403) and falls back on older Hosts", async () => {
+  mockBykit.isTauri.mockReturnValue(true);
+  mockBykit.installHostBykitUpdate
+    .mockReset()
+    .mockRejectedValueOnce(new Error("bykit latest release check failed: HTTP 403"))
+    .mockRejectedValueOnce(new Error("bykit v0.4.9 checksum mismatch for bykit.zip"));
+  const baseStatus: HostBykitStatus = {
+    available: true,
+    enabled: true,
+    source: "managed",
+    version: "0.4.6",
+    platform: "windows",
+    missingTools: [],
+    latestVersion: "0.4.9",
+    updateAvailable: true,
+    autoUpdate: false,
+    checking: false,
+    updating: false,
+    checkedAt: 1_700_000_000_000,
+  };
+  mockBykit.loadHostBykitStatus
+    .mockResolvedValueOnce(baseStatus)
+    .mockResolvedValueOnce({
+      ...baseStatus,
+      updateError: "bykit latest release check failed: HTTP 403",
+      updateErrorOperation: "install",
+      updateErrorCause: "rate_limit",
+    })
+    .mockResolvedValueOnce(null);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(BykitSettingsPage)));
+    const statusRow = () => container.querySelector('[data-setting-id="bykit-status"]')!;
+    const updateBtn = [...statusRow().querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Update",
+    )!;
+    await act(async () => updateBtn.click());
+    expect(statusRow().textContent).toContain(
+      "GitHub rate-limited the request. Wait a few minutes and try again.",
+    );
+    expect(statusRow().textContent).not.toContain("HTTP 403");
+
+    // Retry on an older Host without structured status still infers checksum guidance from the error text.
+    const retryBtn = [...statusRow().querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Try again",
+    )!;
+    await act(async () => retryBtn.click());
+    expect(statusRow().textContent).toContain(
+      "The downloaded file failed verification. Try again.",
+    );
+    expect(statusRow().textContent).not.toContain("checksum mismatch");
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});

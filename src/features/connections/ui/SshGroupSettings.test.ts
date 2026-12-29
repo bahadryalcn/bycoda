@@ -188,3 +188,47 @@ it("ignores initial read replies after unmount without applying or losing retain
   expect(native.save).not.toHaveBeenCalled();
   root = createRoot(host);
 });
+
+it("allows explicit unbinding when the saved inherited group is missing or over budget", async () => {
+  const brokenBinding = {
+    groupId: "missing-group",
+    fields: ["user" as const],
+    environment: true,
+  };
+  const brokenServer = {
+    ...server,
+    configurationError: "Selected SSH group no longer exists; review inheritance before connecting",
+    metadata: { ...server.metadata, sshInheritance: brokenBinding },
+  };
+  native.list.mockResolvedValue([group]);
+  native.preview.mockImplementation(
+    async (_id: string, inheritance: typeof brokenBinding | null, useSaved: boolean) => {
+      if (useSaved || inheritance?.groupId === "missing-group") {
+        throw new Error(
+          "Selected SSH group no longer exists; review inheritance before connecting",
+        );
+      }
+      return preview(inheritance);
+    },
+  );
+  await act(async () => {
+    root.render(createElement(SshGroupSettings, { server: brokenServer, onClose: vi.fn() }));
+  });
+  expect(document.body.textContent).toContain("Selected SSH group no longer exists");
+
+  // Switch the group picker to "No inherited group" and apply unbinding.
+  const trigger = document.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+  await act(async () => trigger.click());
+  const noneOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) =>
+    item.textContent?.includes("No inherited group"),
+  )!;
+  await act(async () => noneOption.click());
+  expect(native.preview).toHaveBeenLastCalledWith(brokenServer.id, null, false);
+  await act(async () => button("Apply inheritance").click());
+  expect(native.apply).toHaveBeenCalledExactlyOnceWith(
+    brokenServer.id,
+    null,
+    brokenBinding,
+    "fresh-digest",
+  );
+});

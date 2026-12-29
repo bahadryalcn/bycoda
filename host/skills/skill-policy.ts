@@ -152,10 +152,24 @@ export async function readSkillPolicyAsync(home = homedir()): Promise<SkillPolic
   }
 }
 
+type PolicyChangeListener = (names?: readonly string[]) => void;
+const policyChangeListeners = new Set<PolicyChangeListener>();
+
+/** Subscribes to skill policy or feature-switch changes (`names` omitted means any skill). */
+export function onSkillPolicyChange(listener: PolicyChangeListener): () => void {
+  policyChangeListeners.add(listener);
+  return () => policyChangeListeners.delete(listener);
+}
+
+function notifySkillPolicyChange(names?: readonly string[]): void {
+  for (const listener of policyChangeListeners) listener(names);
+}
+
 /** Skills of a bycoda feature that has its own switch in Settings, while that switch is off. */
 let switchedOffFeatures: (() => Promise<string[]>) | undefined;
 export function configureFeatureSkills(read: (() => Promise<string[]>) | undefined): void {
   switchedOffFeatures = read;
+  notifySkillPolicyChange();
 }
 export const featureSkillsOff = async (): Promise<string[]> =>
   (await switchedOffFeatures?.()) ?? [];
@@ -177,13 +191,19 @@ export function saveSkillPolicy(value: unknown, home = homedir()): SkillPolicy {
   const policy = parseSkillPolicy(value);
   mkdirSync(policyDir(home), { recursive: true });
   writeFileAtomicSync(policyFile(home), JSON.stringify(policy), { mode: 0o600 });
+  notifySkillPolicyChange();
   return policy;
 }
 
-async function saveSkillPolicyAsync(value: unknown, home: string): Promise<SkillPolicy> {
+async function saveSkillPolicyAsync(
+  value: unknown,
+  home: string,
+  changedNames?: readonly string[],
+): Promise<SkillPolicy> {
   const policy = parseSkillPolicy(value);
   await mkdir(policyDir(home), { recursive: true });
   await writeFileAtomic(policyFile(home), JSON.stringify(policy), { mode: 0o600 });
+  notifySkillPolicyChange(changedNames);
   return policy;
 }
 
@@ -211,7 +231,7 @@ export async function setSkillEnabled(
         policy.disabledPaths = policy.disabledPaths.filter(
           (path) => !cleared.includes(skillNameForPath(path)),
         );
-      return saveSkillPolicyAsync(policy, home);
+      return saveSkillPolicyAsync(policy, home, [...new Set([name, shared])]);
     }),
   );
 }

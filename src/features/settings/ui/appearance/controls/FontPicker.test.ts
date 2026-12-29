@@ -4,32 +4,41 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { FontPicker } from "./FontPicker";
 
-const state = vi.hoisted(() => ({ locale: "en" }));
+const state = vi.hoisted(() => ({
+  locale: "en",
+  close: vi.fn(),
+  retry: vi.fn(async () => undefined),
+  installed: {
+    status: "ready" as "loading" | "ready" | "unavailable" | "error",
+    all: ["Cascadia Code", "Segoe UI"],
+    monospace: ["Cascadia Code"],
+  },
+}));
 vi.mock("../../../../../shared/i18n", () => ({
   useLocale: () => state.locale,
   t: (key: string) => `${state.locale}:${key}`,
   useT: () => (key: string) => `${state.locale}:${key}`,
 }));
 vi.mock("../../../model/installedFonts", () => ({
-  useInstalledFonts: () => ({
-    status: "ready",
-    all: ["Cascadia Code", "Segoe UI"],
-    monospace: ["Cascadia Code"],
-  }),
+  useInstalledFonts: () => state.installed,
+  retryInstalledFonts: () => state.retry(),
 }));
 vi.mock("../../../../../shared/ui/SearchableSelect", () => ({
   SearchableSelect: ({
     options,
+    emptyLabel,
     footer,
   }: {
     options: { value: string; label: string; group?: string }[];
+    emptyLabel?: string;
     footer?: (menu: { close: () => void }) => unknown;
   }) =>
     createElement(
       "div",
       null,
       JSON.stringify(options),
-      typeof footer === "function" ? (footer({ close: vi.fn() }) as React.ReactNode) : null,
+      createElement("span", { "data-empty-label": "" }, emptyLabel ?? ""),
+      typeof footer === "function" ? (footer({ close: state.close }) as React.ReactNode) : null,
     ),
 }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -39,6 +48,13 @@ const root = createRoot(host);
 afterEach(() => {
   act(() => root.render(null));
   state.locale = "en";
+  state.close.mockReset();
+  state.retry.mockReset();
+  state.installed = {
+    status: "ready",
+    all: ["Cascadia Code", "Segoe UI"],
+    monospace: ["Cascadia Code"],
+  };
 });
 
 const rows = () =>
@@ -115,4 +131,111 @@ it("replaces the system default with the leading choice", () => {
     "Source Code Pro",
     "Cascadia Code",
   ]);
+});
+
+it("ignores IME composition Enter and keyCode 229 in the custom font input, then applies on ordinary Enter", () => {
+  const onChange = vi.fn();
+  act(() => {
+    root.render(createElement(FontPicker, { label: "Interface font", value: "System", onChange }));
+  });
+  const input = host.querySelector<HTMLInputElement>("input")!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  act(() => {
+    setter.call(input, "Noto Sans CJK");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  const composingEnter = new KeyboardEvent("keydown", {
+    key: "Enter",
+    isComposing: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  act(() => {
+    input.dispatchEvent(composingEnter);
+  });
+  expect(composingEnter.defaultPrevented).toBe(false);
+  expect(onChange).not.toHaveBeenCalled();
+  expect(state.close).not.toHaveBeenCalled();
+
+  const keyCode229 = new KeyboardEvent("keydown", {
+    key: "Enter",
+    keyCode: 229,
+    bubbles: true,
+    cancelable: true,
+  });
+  act(() => {
+    input.dispatchEvent(keyCode229);
+  });
+  expect(keyCode229.defaultPrevented).toBe(false);
+  expect(onChange).not.toHaveBeenCalled();
+  expect(state.close).not.toHaveBeenCalled();
+
+  const plainEnter = new KeyboardEvent("keydown", {
+    key: "Enter",
+    bubbles: true,
+    cancelable: true,
+  });
+  act(() => {
+    input.dispatchEvent(plainEnter);
+  });
+  expect(plainEnter.defaultPrevented).toBe(true);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith("Noto Sans CJK");
+  expect(state.close).toHaveBeenCalledOnce();
+});
+
+it("distinguishes ready, unavailable, and error font enumeration while preserving fallbacks, retry, and manual entry", () => {
+  const onChange = vi.fn();
+  const emptyLabel = () => host.querySelector("[data-empty-label]")?.textContent ?? "";
+
+  // Ready state uses genuine no-matches copy without availability notice.
+  act(() => {
+    root.render(createElement(FontPicker, { label: "Interface font", value: "System", onChange }));
+  });
+  expect(emptyLabel()).toBe("en:No matching fonts");
+  expect(host.textContent).not.toContain("en:Installed fonts are unavailable.");
+  expect(host.textContent).not.toContain("en:Could not load installed fonts.");
+
+  // Unavailable state explains unavailability without offering a pointless retry, while keeping built-in & custom entry.
+  state.installed = { status: "unavailable", all: [], monospace: [] };
+  act(() => {
+    root.render(createElement(FontPicker, { label: "Interface font", value: "System", onChange }));
+  });
+  expect(emptyLabel()).toBe("en:Installed fonts are unavailable.");
+  expect(host.textContent).toContain("en:Installed fonts are unavailable.");
+  expect(host.textContent).not.toContain("en:Try again");
+  expect(rows().map((row) => row.value)).toEqual([
+    "System",
+    "Inter",
+    "Geist",
+    "DM Sans",
+    "Plus Jakarta Sans",
+  ]);
+
+  // Error state offers retry and keeps manual entry working.
+  state.installed = { status: "error", all: [], monospace: [] };
+  act(() => {
+    root.render(createElement(FontPicker, { label: "Interface font", value: "System", onChange }));
+  });
+  expect(emptyLabel()).toBe("en:Could not load installed fonts.");
+  expect(host.textContent).toContain("en:Could not load installed fonts.");
+  const retryButton = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent?.trim() === "en:Try again",
+  );
+  expect(retryButton).toBeTruthy();
+  act(() => retryButton!.click());
+  expect(state.retry).toHaveBeenCalledOnce();
+
+  // Manual custom font entry still works when installed enumeration failed.
+  const input = host.querySelector<HTMLInputElement>("input")!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  act(() => {
+    setter.call(input, "IBM Plex Sans");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const useButton = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent?.trim() === "en:Use",
+  )!;
+  act(() => useButton.click());
+  expect(onChange).toHaveBeenCalledExactlyOnceWith("IBM Plex Sans");
 });

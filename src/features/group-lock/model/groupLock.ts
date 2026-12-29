@@ -151,9 +151,9 @@ let privacyRevision = 0;
 let remoteGrantCount = 0;
 // Created on first use: importing this module must not need WebCrypto (tests stub it, sync imports this).
 let remoteGrantNonce: string | undefined;
-export function getRemoteGrantEpoch(): string {
-  remoteGrantNonce ??= crypto.randomUUID();
-  return `${remoteGrantNonce}:${remoteGrantCount}`;
+export function getRemoteGrantEpoch(lifetimeId?: string): string {
+  const prefix = lifetimeId || (remoteGrantNonce ??= crypto.randomUUID());
+  return `${prefix}:${remoteGrantCount}`;
 }
 let stateRequest: { id: string; revision: number } | undefined;
 
@@ -276,6 +276,7 @@ function dispatch(action: LockAction) {
     type: "state",
     groupIds: [...unlocked],
     visibleHiddenIds: [...temporarilyVisible],
+    remoteGrantCount,
   });
   invalidate();
 }
@@ -317,6 +318,7 @@ function saveSettings(next: GroupLockSettings, requirePersistence = false): bool
   if (recordChanged) {
     hiddenGroupsAuthorized = false;
     remoteGrantCount += 1;
+    channel?.postMessage({ type: "grant-epoch", remoteGrantCount });
   }
   persistUnlocked();
   invalidate();
@@ -804,6 +806,7 @@ export function retryGroupLockStorage(): boolean {
   temporarilyVisible.clear();
   hiddenGroupsAuthorized = false;
   remoteGrantCount += 1;
+  channel?.postMessage({ type: "grant-epoch", remoteGrantCount });
   invalidate();
   return storageAvailable;
 }
@@ -821,12 +824,20 @@ function onStorage(event: StorageEvent) {
   }
   if (key === SETTINGS_KEY) {
     hiddenGroupsAuthorized = false;
-    remoteGrantCount += 1;
-    storageAvailable = groupLockSettingsReadable(event.newValue);
-    if (storageAvailable) {
-      settings = parseGroupLockSettings(event.newValue);
+    const nextReadable = groupLockSettingsReadable(event.newValue);
+    const wasAvailable = storageAvailable;
+    storageAvailable = nextReadable;
+    let revoke = !nextReadable || !wasAvailable;
+    if (nextReadable) {
+      const next = parseGroupLockSettings(event.newValue);
+      if (JSON.stringify(settings.record) !== JSON.stringify(next.record)) revoke = true;
+      settings = next;
       unsavedOptions = [];
       clearPrivacyOptionFailures();
+    }
+    if (revoke) {
+      remoteGrantCount += 1;
+      channel?.postMessage({ type: "grant-epoch", remoteGrantCount });
     }
     if (!settings.record) {
       unlocked = new Set();
@@ -841,6 +852,8 @@ function onStorage(event: StorageEvent) {
       hiddenGroups = new Set(ids);
     } catch {
       storageAvailable = false;
+      remoteGrantCount += 1;
+      channel?.postMessage({ type: "grant-epoch", remoteGrantCount });
     }
     temporarilyVisible = new Set([...temporarilyVisible].filter((id) => hiddenGroups.has(id)));
     hiddenGroupsAuthorized = false;
@@ -863,14 +876,28 @@ function onStorage(event: StorageEvent) {
 
 function onChannelMessage(event: MessageEvent) {
   const message = event.data as
-    | { type?: string; groupIds?: unknown; visibleHiddenIds?: unknown; requestId?: unknown }
+    | {
+        type?: string;
+        groupIds?: unknown;
+        visibleHiddenIds?: unknown;
+        requestId?: unknown;
+        remoteGrantCount?: unknown;
+      }
     | undefined;
+  if (
+    typeof message?.remoteGrantCount === "number" &&
+    Number.isInteger(message.remoteGrantCount) &&
+    message.remoteGrantCount > remoteGrantCount
+  ) {
+    remoteGrantCount = message.remoteGrantCount;
+  }
   if (message?.type === "hello-v2" && typeof message.requestId === "string") {
     channel?.postMessage({
       type: "state-v2",
       requestId: message.requestId,
       groupIds: [...unlocked],
       visibleHiddenIds: [...temporarilyVisible],
+      remoteGrantCount,
     });
   } else if (
     (message?.type === "state" ||

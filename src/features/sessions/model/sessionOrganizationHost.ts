@@ -24,9 +24,11 @@ import {
   type SessionLayout,
 } from "../../../shared/model/host-contracts/session-layout";
 import {
+  allGroupPaths,
   announceLayout,
   cacheKey,
   cachedCopy,
+  hasRegisteredGroup,
   combinedLayout,
   draftPlacements,
   finishFolderDraft,
@@ -38,6 +40,7 @@ import {
   setLayoutSupport,
 } from "./sessionOrganizationCache";
 import { layoutEdits, sharedLayout } from "./sessionOrganizationEdits";
+import { errorText } from "../../../shared/lib/errors";
 import { validateLayout } from "../../../shared/model/sessionLayout";
 import { parseFolders, saveSessionFolders, type SessionFolder } from "./sessionFolders";
 import { parseSessionOrder, type SessionOrder } from "./sessionOrder";
@@ -76,11 +79,19 @@ async function exchange(
   let result;
   try {
     result = SessionLayoutResultSchema.parse(await send());
-  } catch (error) {
-    if (!request) throw error;
+  } catch (applyError) {
+    if (!request) throw applyError;
     // A missing reply is not permission to issue a second gesture.
-    result = SessionLayoutResultSchema.parse(await send(request.operationId));
-    if (!result.applied) throw error;
+    try {
+      result = SessionLayoutResultSchema.parse(await send(request.operationId));
+    } catch (receiptError) {
+      const primary = errorText(applyError);
+      const detail = errorText(receiptError);
+      throw new Error(`${primary} (receipt check failed: ${detail})`, {
+        cause: { applyError, receiptError },
+      });
+    }
+    if (!result.applied) throw applyError;
   }
   validateLayout(result);
   const previous = cachedCopy(cwd);
@@ -122,20 +133,52 @@ export function legacyPaths() {
   ];
 }
 
-async function handover(cwd: string, target: Owner, linked: boolean) {
+type HandoverOutcome = "ok" | "blocked" | "failed";
+export type SyncLayoutOutcome = boolean | "blocked";
+
+const blockedByStorage = new WeakMap<object, Map<string, string>>();
+const fallbackBlocked = new Map<string, string>();
+function blockedHandovers(): Map<string, string> {
+  if (typeof localStorage !== "object" || !localStorage) return fallbackBlocked;
+  let map = blockedByStorage.get(localStorage);
+  if (!map) {
+    map = new Map<string, string>();
+    blockedByStorage.set(localStorage, map);
+  }
+  return map;
+}
+
+async function handover(cwd: string, target: Owner, linked: boolean): Promise<HandoverOutcome> {
   const folders = legacy("bycoda.sessionFolders");
   const order = legacy("bycoda.sessionOrder");
+  const blocked = blockedHandovers();
   const keys = new Set([normalizeProjectPath(cwd), rowKey(cwd)]);
+  let outcome: HandoverOutcome = "ok";
   for (const key of new Set([...Object.keys(folders), ...Object.keys(order)])) {
     if (![...keys].some((entry) => sameProjectPath(entry, key))) continue;
     const marker = handoverKey(target.environmentId, cwd, key);
     const prior = localStorage.getItem(marker);
     if (prior === "done" || prior === "partial") continue;
     const raw = folders[key];
+    const payloadDigest = JSON.stringify([raw ?? null, order[key] ?? null]);
+    if (blocked.get(marker) === payloadDigest) {
+      if (outcome === "ok") outcome = "blocked";
+      continue;
+    }
+    blocked.delete(marker);
     const items = parseFolders(raw, true);
     const skipped = raw !== undefined && (!Array.isArray(raw) || raw.length !== items.length);
     saveCollapse(cwd, items, true);
-    const layout = SessionLayoutSchema.parse(sharedLayout(items, parseSessionOrder(order[key])));
+    let layout: SessionLayout;
+    try {
+      layout = SessionLayoutSchema.parse(sharedLayout(items, parseSessionOrder(order[key])));
+      validateLayout(layout);
+    } catch (error) {
+      blocked.set(marker, payloadDigest);
+      console.warn("Legacy session layout import blocked", { cwd, key, error });
+      if (outcome === "ok") outcome = "blocked";
+      continue;
+    }
     if (!layout.folders.length && !Object.keys(layout.order).length) continue;
     if (isRemoteProjectPath(cwd)) {
       const hostId = (id: string) => remoteSessionFor(id) ?? id;
@@ -152,44 +195,76 @@ async function handover(cwd: string, target: Owner, linked: boolean) {
       // Keep the original untouched for other linked Hosts and rollback.
       localStorage.setItem(marker, skipped ? "partial" : "done");
     };
-    if (typeof navigator !== "undefined" && navigator.locks)
-      await navigator.locks.request(marker, transfer);
-    else await transfer();
+    try {
+      if (typeof navigator !== "undefined" && navigator.locks)
+        await navigator.locks.request(marker, transfer);
+      else await transfer();
+    } catch {
+      outcome = "failed";
+    }
   }
+  return outcome;
 }
 
-const reading = new Map<string, Promise<boolean>>();
-export function syncLayout(cwd: string, linked: boolean) {
+const reading = new Map<string, Promise<SyncLayoutOutcome>>();
+export function syncLayout(cwd: string, linked: boolean): Promise<SyncLayoutOutcome> {
   const key = cacheKey(cwd);
   const inflight = reading.get(key);
   if (inflight) return inflight;
   const read = owner(cwd)
-    .then(async (target) => {
+    .then(async (target): Promise<SyncLayoutOutcome> => {
       if (!target.supported) return true;
-      const transferred = await handover(cwd, target, linked).then(
-        () => true,
-        () => false,
+      const handoverStatus = await handover(cwd, target, linked).catch(
+        (): HandoverOutcome => "failed",
       );
-      if (!(await exchange(cwd, target, undefined, { preserveLocal: !transferred }))) return false;
+      if (!(await exchange(cwd, target, undefined, { preserveLocal: handoverStatus !== "ok" }))) {
+        return handoverStatus === "blocked" ? "blocked" : false;
+      }
       for (const draft of draftPlacements(cwd)) {
         const id = isRemoteProjectPath(cwd)
           ? remoteSessionFor(draft.sessionId)
           : localHostSessionRow(draft.sessionId)?.summary.id;
         if (!id) continue;
+        const allPaths = allGroupPaths(cwd);
         const paths = groupPaths(cwd);
         if (!paths.length) continue;
-        const { layout } = combinedLayout(paths);
+        const { layout, aliases } = combinedLayout(paths);
         if (!layout) continue;
         const next = structuredClone(layout);
-        const folder = next.folders.find((entry) => entry.id === draft.folderId);
-        if (!folder) continue;
-        if (!next.folders.some((item) => item.sessionIds.includes(id))) {
-          folder.sessionIds.push(id);
-          await writeLayout(cwd, paths, layout, next, draft.operationId);
+        if (next.folders.some((item) => item.sessionIds.includes(id))) {
+          finishFolderDraft(cwd, draft.operationId);
+          continue;
         }
+        let targetFolderId = next.folders.some((entry) => entry.id === draft.folderId)
+          ? draft.folderId
+          : undefined;
+        if (!targetFolderId) {
+          for (const map of aliases.values()) {
+            const mapped = map.get(draft.folderId);
+            if (mapped && next.folders.some((entry) => entry.id === mapped)) {
+              targetFolderId = mapped;
+              break;
+            }
+          }
+        }
+        const folder = targetFolderId
+          ? next.folders.find((entry) => entry.id === targetFolderId)
+          : undefined;
+        if (!folder) {
+          const fullCopiesKnown = !linked || (hasRegisteredGroup(cwd) && allPaths.length > 1);
+          const allCopiesConfirmed =
+            fullCopiesKnown &&
+            allPaths.length > 0 &&
+            allPaths.length === paths.length &&
+            allPaths.every((path) => aliases.has(path));
+          if (allCopiesConfirmed) finishFolderDraft(cwd, draft.operationId);
+          continue;
+        }
+        folder.sessionIds.push(id);
+        await writeLayout(cwd, paths, layout, next, draft.operationId);
         finishFolderDraft(cwd, draft.operationId);
       }
-      return transferred;
+      return handoverStatus === "blocked" ? "blocked" : handoverStatus === "ok";
     })
     .finally(() => reading.delete(key));
   reading.set(key, read);

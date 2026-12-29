@@ -78,7 +78,17 @@ mockIPC(
     if (command !== "remote_request") throw new Error(`Unsupported fixture command: ${command}`);
     if (args.method === "projects.list")
       return [{ id: "project", name: "Local project", cwd: "/fixture" }];
-    if (args.method === "mcp.tokens.list") return { tokens, hubScope: true, oauthClients };
+    if (args.method === "mcp.tokens.list") {
+      const lists = Number(document.body.dataset.lists ?? 0) + 1;
+      document.body.dataset.lists = String(lists);
+      if (document.body.dataset.failList === "once") {
+        delete document.body.dataset.failList;
+        throw new Error("synthetic-secret-list-error");
+      }
+      if (document.body.dataset.failList === "always")
+        throw new Error("synthetic-secret-list-error");
+      return { tokens, hubScope: true, oauthClients };
+    }
     if (args.method === "mcp.oauth.consents.list") return { consents };
     if (args.method === "mcp.oauth.consents.decide") {
       const decision = args.params as {
@@ -143,6 +153,8 @@ mockIPC(
         throw new Error("synthetic-secret-do-not-render");
       const grant = { ...params, id: `token-${creates}`, createdAt: Date.now() };
       tokens.unshift(grant as (typeof tokens)[number]);
+      if (document.body.dataset.fail === "create-after-save")
+        throw new Error("synthetic-secret-do-not-render");
       return { ...grant, token: "synthetic-secret-do-not-render" };
     }
     if (args.method === "mcp.tokens.revoke") {

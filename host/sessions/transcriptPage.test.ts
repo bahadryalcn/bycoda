@@ -289,6 +289,98 @@ it("keeps who wrote a message in its preview, however long the text is", () => {
     agentText: true,
     remoteContent: { revision: 1 },
   });
+
+  // Large structured automation author (e.g. PR watch) must not exhaust the budget and drop
+  // sender attribution or exceed the 64 KiB cap after stamping remoteContent + digest.
+  const largePrWatchAuthor = {
+    kind: "automation" as const,
+    id: "watch-link-1",
+    name: "PR watch",
+    reason: "pr-watch",
+    pullRequests: Array.from({ length: 40 }, (_, index) => ({
+      version: 1 as const,
+      number: index + 1,
+      repo: "owner/repo",
+      title: `Pull request ${index + 1} ${"d".repeat(1_800)}`,
+      url: `https://github.com/owner/repo/pull/${index + 1}`,
+      summary: "s".repeat(500),
+      changes: [{ kind: "comment" as const, summary: "c".repeat(400) }],
+    })),
+  };
+  const largeAuthorBlock: Block = {
+    id: "u-pr-watch",
+    role: "user",
+    text: "Watch wake body " + "w".repeat(1_100_000),
+    author: largePrWatchAuthor as never,
+    agentText: true,
+  };
+  const shrunk = previewBlock(largeAuthorBlock, 999_999, true);
+  expect(Buffer.byteLength(JSON.stringify(shrunk))).toBeLessThanOrEqual(64 * 1024);
+  expect(shrunk.author).toMatchObject({
+    kind: "automation",
+    id: "watch-link-1",
+    name: "PR watch",
+    reason: "pr-watch",
+  });
+  expect(shrunk.agentText).toBe(true);
+  expect(shrunk.text.startsWith("Watch wake body ")).toBe(true);
+  expect(shrunk.remoteContent).toMatchObject({
+    revision: 999_999,
+    digest: expect.any(String),
+  });
+
+  // Forced page shrink path: a block under 1 MiB alone that exceeds remaining page budget.
+  const forcedValue = snapshot();
+  forcedValue.revision = 42;
+  forcedValue.session.title = "t".repeat(120_000);
+  forcedValue.session.blocks = [
+    {
+      id: "u-forced",
+      role: "user",
+      text: "Forced page wake " + "f".repeat(860_000),
+      author: largePrWatchAuthor as never,
+      agentText: true,
+    },
+  ];
+  const page = transcriptPage(forcedValue, undefined, undefined, true, true);
+  const pageBlock = page.value.session.blocks[0]!;
+  expect(Buffer.byteLength(JSON.stringify(pageBlock))).toBeLessThanOrEqual(64 * 1024);
+  expect(pageBlock.author).toMatchObject({
+    kind: "automation",
+    id: "watch-link-1",
+    name: "PR watch",
+    reason: "pr-watch",
+  });
+  expect(pageBlock.agentText).toBe(true);
+  expect(pageBlock.text.startsWith("Forced page wake ")).toBe(true);
+  expect(pageBlock.remoteContent).toMatchObject({
+    revision: 42,
+    digest: expect.any(String),
+  });
+  expect(pageBlock.author).not.toHaveProperty("pullRequests");
+
+  // Even a pathological identifying author field stays within the 64 KiB cap after stamping.
+  const hugeNameBlock: Block = {
+    id: "u-huge-author",
+    role: "user",
+    text: "Keep me " + "k".repeat(1_100_000),
+    author: {
+      kind: "automation",
+      id: "auto-1",
+      name: "N".repeat(100_000),
+      reason: "scheduled",
+    },
+    agentText: true,
+  };
+  const boundedHugeAuthor = previewBlock(hugeNameBlock, 7, true);
+  expect(Buffer.byteLength(JSON.stringify(boundedHugeAuthor))).toBeLessThanOrEqual(64 * 1024);
+  expect(boundedHugeAuthor.author).toMatchObject({ kind: "automation", id: "auto-1" });
+  expect(boundedHugeAuthor.agentText).toBe(true);
+  expect(boundedHugeAuthor.text.startsWith("Keep me ")).toBe(true);
+  expect(boundedHugeAuthor.remoteContent).toMatchObject({
+    revision: 7,
+    digest: expect.any(String),
+  });
 });
 
 it("preserves durable stopped-turn markers in bounded block previews", () => {

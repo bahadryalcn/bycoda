@@ -183,6 +183,55 @@ it("keeps a service failure and its local retry in the Work tab", async () => {
   expect(refetch).toHaveBeenCalledOnce();
 });
 
+it("routes catalog and list retries independently for empty and populated crew work", async () => {
+  const definition = { id: "definition", name: "Product team", agents: [] };
+  const run = {
+    id: "run",
+    title: "Build game",
+    status: "active",
+    updatedAt: 1,
+    definition,
+    tasks: [],
+    messages: [],
+    assignments: [],
+  };
+  for (const runs of [[], [run]]) {
+    const refreshCatalog = vi.fn();
+    const data = {
+      machine: {
+        id: "local",
+        name: "Local",
+        endpoint: "http://127.0.0.1:3776",
+        environmentId: "local-env",
+        localHost: true,
+      },
+      project: { id: "project", cwd, name: "project" },
+      definitions: [definition],
+      runs,
+      agents: [],
+      catalog: { models: {}, errors: {} },
+      catalogError: "Model catalog could not be loaded",
+    } as unknown as NonNullable<CrewState["data"]>;
+    const refetch = await renderManager({
+      data,
+      refreshCatalog,
+      ...visibleFailure(new Error("Host rejected request: Crew storage unavailable")),
+    });
+    const retries = [...container.querySelectorAll("button")].filter(
+      (button) => button.textContent === "Retry",
+    );
+    expect(retries).toHaveLength(2);
+
+    await act(async () => retries[0]!.click());
+    expect(refreshCatalog).toHaveBeenCalledOnce();
+    expect(refetch).not.toHaveBeenCalled();
+
+    await act(async () => retries[1]!.click());
+    expect(refreshCatalog).toHaveBeenCalledOnce();
+    expect(refetch).toHaveBeenCalledOnce();
+  }
+});
+
 it("shows the presented Host failure as visible text and keeps the raw message behind Details", async () => {
   const raw = "Host rejected request: Crew storage unavailable";
   const failure = visibleFailure(new Error(raw));

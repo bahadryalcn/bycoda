@@ -261,3 +261,69 @@ it("keeps background workspace discovery quiet until the workspace result", asyn
   await act(async () => resolve([workspace] as never));
   expect(container.textContent).toContain("Resume");
 });
+
+it("explains busy-session restrictions and missing lifecycle capability without duplicating visible state", async () => {
+  const activeWorkspace: ManagedWorkspace = {
+    ...workspace,
+    state: "active",
+    directoryState: "present",
+  };
+  vi.mocked(workspaceRequest).mockImplementation(
+    async (method) => (method === "workspaces.list" ? [activeWorkspace] : activeWorkspace) as never,
+  );
+  setSessions([
+    {
+      ...newSession("codex", "/project"),
+      id: "session",
+      worktreeCwd: activeWorkspace.path,
+      busy: true,
+    },
+  ]);
+  await act(async () =>
+    root.render(createElement(SessionWorkspaceActions, { sessionId: "session", cwd: "/project" })),
+  );
+  const reviewBtn = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (node) => node.textContent?.trim() === "Review changes",
+  )!;
+  const actionsBtn = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Workspace actions"]',
+  )!;
+  expect(reviewBtn.getAttribute("aria-disabled")).toBe("true");
+  expect(reviewBtn.getAttribute("aria-description")).toBe(
+    "Wait for this conversation to finish before changing worktrees.",
+  );
+  expect(actionsBtn.getAttribute("aria-disabled")).toBe("true");
+  expect(actionsBtn.getAttribute("aria-description")).toBe(
+    "Wait for this conversation to finish before changing worktrees.",
+  );
+
+  // Idle session on a Host without workspaces.lifecycle.v1 explains disabled worktree deletion.
+  vi.mocked(getWorkspaceCapabilities).mockResolvedValue([
+    "workspaces.managed.v1",
+    "workspaces.delivery.v1",
+  ]);
+  await act(async () => {
+    setSessions([
+      {
+        ...newSession("codex", "/project"),
+        id: "session",
+        worktreeCwd: activeWorkspace.path,
+        busy: false,
+      },
+    ]);
+    root.render(
+      createElement(SessionWorkspaceActions, { sessionId: "session", cwd: "/project-2" }),
+    );
+  });
+  const idleActions = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Workspace actions"]',
+  )!;
+  await act(async () => idleActions.click());
+  const removeItem = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+    (node) => node.textContent?.includes("Delete worktree directory"),
+  )!;
+  expect(removeItem.getAttribute("aria-disabled")).toBe("true");
+  expect(removeItem.getAttribute("aria-description")).toBe(
+    "Update bycoda on the computer running the work to inspect storage and safely remove managed directories.",
+  );
+});

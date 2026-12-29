@@ -2,11 +2,12 @@ import { useState } from "react";
 import { formatDate, formatNumber, useT } from "../../../shared/i18n";
 import type { BykitUsageAudit } from "../../../shared/model/host-contracts/usage-ledger";
 import { Button } from "../../../shared/ui/Button";
+import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { Disclosure } from "../../../shared/ui/Disclosure";
+import { InlineError } from "../../../shared/ui/InlineError";
 import { StatRow, StatTile } from "../../../shared/ui/StatTile";
 import { Text } from "../../../shared/ui/Text";
 import { SortableDataTable } from "../../../shared/ui/SortableDataTable";
-import { LiveText } from "../../../shared/ui/LiveText";
 import { checkBykitUsage } from "../data/usageSources";
 import { formatUsagePercent } from "./UsageCharts";
 
@@ -14,19 +15,19 @@ export function BykitUsage() {
   const t = useT();
   const [report, setReport] = useState<BykitUsageAudit>();
   const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [issue, setIssue] = useState<"error" | "unavailable" | null>(null);
   const [open, setOpen] = useState(false);
   async function check() {
     setOpen(true);
     setLoading(true);
-    setFailed(false);
+    setIssue(null);
     try {
       const next = await checkBykitUsage();
       setReport(next);
-      setFailed(!next);
+      setIssue(next ? null : "unavailable");
     } catch {
       setReport(undefined);
-      setFailed(true);
+      setIssue("error");
     } finally {
       setLoading(false);
     }
@@ -38,6 +39,7 @@ export function BykitUsage() {
   const total = mcp ? mcp.calls : (report?.batches ?? 0);
   const transcriptFull = mcp ? mcp.transcriptFull : report?.transcriptFull;
   const transcriptPartial = mcp ? mcp.transcriptPartial : report?.transcriptPartial;
+  const byteDifference = report ? report.raw - report.printed : 0;
   return (
     <Disclosure
       size="sm"
@@ -52,7 +54,16 @@ export function BykitUsage() {
         </Button>
       }
     >
-      {failed && <LiveText mode="assertive" text={t("Unavailable")} />}
+      {issue === "error" && (
+        <InlineError>
+          {t("Could not run the Bykit usage check. Choose Verify to try again.")}
+        </InlineError>
+      )}
+      {issue === "unavailable" && (
+        <InlineError>
+          {t("Bykit usage report is unavailable right now. Choose Verify to try again.")}
+        </InlineError>
+      )}
       {report && (
         <>
           <StatRow label={label}>
@@ -63,43 +74,44 @@ export function BykitUsage() {
             <StatTile label={t("Recorded turns")} value={formatNumber(report.turns)} />
             <StatTile label={t("Runs")} value={formatNumber(report.measured)} />
             <StatTile
-              label={`${t("Raw")} − ${t("Output")} (B)`}
-              value={report.measured ? formatNumber(report.raw - report.printed) : "—"}
+              label={t("Bytes saved (input − output)")}
+              value={report.measured ? t("{p0} bytes", { p0: formatNumber(byteDifference) }) : "—"}
             />
           </StatRow>
-          <LiveText
-            size="caption"
-            tone="muted"
-            text={[
-              "Bykit " + report.version,
-              transcriptFull !== undefined && transcriptPartial !== undefined
-                ? [
-                    t("{p0}: {p1}", { p0: `Codex ${scope}`, p1: t("Transcript") }),
-                    [t("Full"), t("Partial"), t("Unverified")].join(" / "),
-                    [
-                      transcriptFull,
-                      transcriptPartial,
-                      matched - transcriptFull - transcriptPartial,
-                    ]
-                      .map((n) => formatNumber(n))
-                      .join(" / "),
-                  ].join(", ")
-                : null,
-              formatDate(report.sampledAt, { hour: "2-digit", minute: "2-digit" }),
-              report.partial ? t("Partial") : null,
-              report.raw > 0
-                ? `${t("Raw")} − ${t("Output")}, ${formatUsagePercent(((report.raw - report.printed) / report.raw) * 100)}`
-                : null,
-              report.measured
-                ? t("{p0}: {p1}", { p0: t("Raw"), p1: formatNumber(report.raw) + " B" })
-                : null,
-              report.measured
-                ? t("{p0}: {p1}", { p0: t("Output"), p1: formatNumber(report.printed) + " B" })
-                : null,
-            ]
-              .filter(Boolean)
-              .join(", ")}
-          />
+          <DescriptionList size="sm">
+            <DescriptionItem term="Bykit">{report.version}</DescriptionItem>
+            <DescriptionItem term={t("Checked")}>
+              {[
+                formatDate(report.sampledAt, { hour: "2-digit", minute: "2-digit" }),
+                report.partial ? t("Partial") : null,
+              ]
+                .filter(Boolean)
+                .join(", ")}
+            </DescriptionItem>
+            {transcriptFull !== undefined && transcriptPartial !== undefined ? (
+              <DescriptionItem term={t("Codex {p0} transcript coverage", { p0: scope })}>
+                {t("{p0} full, {p1} partial, {p2} unverified", {
+                  p0: formatNumber(transcriptFull),
+                  p1: formatNumber(transcriptPartial),
+                  p2: formatNumber(matched - transcriptFull - transcriptPartial),
+                })}
+              </DescriptionItem>
+            ) : null}
+            {report.measured ? (
+              <DescriptionItem term={t("Measured bytes")}>
+                {report.raw > 0
+                  ? t("Input {p0} bytes, output {p1} bytes ({p2})", {
+                      p0: formatNumber(report.raw),
+                      p1: formatNumber(report.printed),
+                      p2: formatUsagePercent((byteDifference / report.raw) * 100),
+                    })
+                  : t("Input {p0} bytes, output {p1} bytes", {
+                      p0: formatNumber(report.raw),
+                      p1: formatNumber(report.printed),
+                    })}
+              </DescriptionItem>
+            ) : null}
+          </DescriptionList>
           {report.activity && (
             <>
               <Text as="p" tone="muted">
@@ -123,7 +135,11 @@ export function BykitUsage() {
                     key: "sessionId",
                     label: t("Session ID"),
                     sortable: true,
-                    render: (_, row) => row.sessionId.slice(0, 8),
+                    render: (_, row) => (
+                      <Text as="span" family="mono" wrap="anywhere">
+                        {row.sessionId}
+                      </Text>
+                    ),
                   },
                   {
                     key: "calls",

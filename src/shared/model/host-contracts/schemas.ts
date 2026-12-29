@@ -57,6 +57,10 @@ export const ConnectionHelloParamsSchema = z.strictObject({
   workAttachments: z.literal(true).optional(),
   /** This phone reads automations that run on post events. */
   postEvents: z.literal(true).optional(),
+  /** This phone reads `truncated` and `previewTruncated` flags on crew messages. */
+  crewMessageTruncation: z.literal(true).optional(),
+  /** This phone reads `no_eligible_model` on automation run reasons. */
+  automationNoEligibleModelReason: z.literal(true).optional(),
 });
 export type ConnectionHelloParams = z.infer<typeof ConnectionHelloParamsSchema>;
 export const ConnectionHelloResultSchema = z.strictObject({

@@ -59,7 +59,7 @@ const storageStatus = (materializedBytes: number) => ({
 let container: HTMLDivElement;
 let root: Root;
 let hostPolicy = policyAt(1, "current");
-let storageFails = false;
+let storageFails: boolean | Error = false;
 let storageBytes = 2 * GIB;
 let inventory: ManagedWorkspace[] = [];
 beforeEach(() => {
@@ -75,7 +75,8 @@ beforeEach(() => {
     if (method === "workspaces.list") return inventory;
     if (method === "projects.workspacePolicy.get") return hostPolicy;
     if (method === "workspaces.storage.status") {
-      if (storageFails) throw new Error("storage probe failed");
+      if (storageFails)
+        throw storageFails instanceof Error ? storageFails : new Error("storage probe failed");
       return storageStatus(storageBytes);
     }
     throw new Error(`unexpected ${method}`);
@@ -147,6 +148,31 @@ it("labels stale storage on its own section and retries it without touching the 
   // The last good storage reading and the unsaved edit both survive.
   expect(container.textContent).toContain("2.0 GiB / 10.0 GiB");
   expect(pinBox().getAttribute("aria-checked")).toBe("true");
+
+  storageFails = false;
+  storageBytes = 1 * GIB;
+  await act(async () => button("Retry")!.click());
+  expect(container.textContent).not.toContain(stale);
+  expect(container.textContent).toContain("1.0 GiB / 10.0 GiB");
+  expect(pinBox().getAttribute("aria-checked")).toBe("true");
+});
+
+it("shows localized timeout guidance for a timed-out stage while keeping raw diagnostics in Details", async () => {
+  await mount();
+  await act(async () => pinBox().click());
+  storageFails = new Error("RPC_WS_DEADLINE: storage probe timed out");
+  await act(async () => button("Refresh workspace status")!.click());
+
+  const stale = "Couldn’t refresh Workspace storage. Showing last loaded data.";
+  expect(container.textContent).toContain(stale);
+  expect(container.textContent).toContain(
+    "This computer didn’t answer in time. Try again in a moment.",
+  );
+  expect(container.textContent).not.toContain("RPC_WS_DEADLINE");
+  await act(async () => button("Details")!.click());
+  expect(document.querySelector("pre")?.textContent).toContain(
+    "RPC_WS_DEADLINE: storage probe timed out",
+  );
 
   storageFails = false;
   storageBytes = 1 * GIB;

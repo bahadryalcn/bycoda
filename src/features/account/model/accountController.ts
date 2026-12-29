@@ -61,6 +61,7 @@ export function createAccountController(deps: AccountControllerDeps) {
   const listeners = new Set<() => void>();
   let state: AccountState = INITIAL_ACCOUNT_STATE;
   let authProvider: NativeAuthProvider = "clerk";
+  let statusKnown = false;
   let storageScope: string | null = null;
   let baseUrl: string | null = null;
   let deviceId: string | null = null;
@@ -286,12 +287,12 @@ export function createAccountController(deps: AccountControllerDeps) {
 
   async function finishDirectSignIn(authenticate: () => Promise<void>): Promise<void> {
     if (state.phase !== "signed-out") return;
+    if ((await ensureStatusBeforeSignIn()) === "handled") return;
     if (authProvider !== "supabase") {
       dispatch({ type: "sign-in-requested" });
       dispatch({ type: "sign-in-failed", message: WRONG_PROVIDER_MESSAGE });
       return;
     }
-    unverifiedSession = false;
     dispatch({ type: "sign-in-requested" });
     const flow = { handle: null as string | null, cancelled: false };
     activeSignIn = flow;
@@ -299,6 +300,7 @@ export function createAccountController(deps: AccountControllerDeps) {
     try {
       await authenticate();
       authenticated = true;
+      unverifiedSession = false;
       if (flow.cancelled) {
         await deps.native.signOut().catch(() => undefined);
         return;
@@ -329,7 +331,6 @@ export function createAccountController(deps: AccountControllerDeps) {
     start: () => Promise<{ handle: string; authorizeUrl: string }>,
     cleanupOnReject: boolean,
   ): Promise<void> {
-    unverifiedSession = false;
     dispatch({ type: "sign-in-requested" });
     const flow = { handle: null as string | null, cancelled: false };
     activeSignIn = flow;
@@ -350,6 +351,7 @@ export function createAccountController(deps: AccountControllerDeps) {
         if (poll.status === "done") {
           flow.handle = null;
           authenticated = true;
+          unverifiedSession = false;
           break;
         }
         if (poll.status === "denied") dispatch({ type: "sign-in-declined" });
@@ -391,6 +393,82 @@ export function createAccountController(deps: AccountControllerDeps) {
     }
   }
 
+  /**
+   * Reads native configuration and session state, updates provider/scope/API URL and hydrates any
+   * scoped cache. Returns true when a stored session should be verified with the service.
+   */
+  async function initializeFromStatus(epoch: number): Promise<boolean> {
+    const status = await deps.native.status();
+    if (epoch !== sessionEpoch) return false;
+    statusKnown = true;
+    if (!status.configured) {
+      unverifiedSession = false;
+      dispatch({ type: "unavailable" });
+      return false;
+    }
+    authProvider = status.authProvider ?? "clerk";
+    storageScope = status.storageScope ?? null;
+    if (baseUrl !== status.apiBaseUrl) {
+      baseUrl = status.apiBaseUrl;
+      api = null;
+    }
+    if (!status.signedIn) {
+      unverifiedSession = false;
+      clearAccountCache(storage, storageScope);
+      dispatch({ type: "no-session" });
+      return false;
+    }
+    const cached = readAccountCache(now(), storage, storageScope);
+    if (cached) {
+      deviceId = cached.deviceId;
+      dispatch({ type: "cached", ...cached });
+    }
+    return true;
+  }
+
+  /**
+   * When startup status failed, the build's auth provider and stored session are still unknown.
+   * Re-read status before starting a sign-in so an existing session is recovered instead of
+   * launching the default Clerk flow against a Supabase build.
+   */
+  async function ensureStatusBeforeSignIn(): Promise<"proceed" | "handled"> {
+    if (statusKnown) return "proceed";
+    const epoch = sessionEpoch;
+    dispatch({ type: "sign-in-requested" });
+    const flow = { handle: null as string | null, cancelled: false };
+    activeSignIn = flow;
+    try {
+      const shouldVerify = await initializeFromStatus(epoch);
+      if (epoch !== sessionEpoch || flow.cancelled) return "handled";
+      if (!shouldVerify) {
+        return getPhase() === "signed-out" ? "proceed" : "handled";
+      }
+      await verify(false);
+      if (epoch === sessionEpoch) unverifiedSession = false;
+      return "handled";
+    } catch (error) {
+      await handleFailure(error);
+      if (epoch !== sessionEpoch || flow.cancelled) return "handled";
+      if (getPhase() === "signed-in") {
+        unverifiedSession = false;
+      } else {
+        unverifiedSession = true;
+        const native = toNativeError(error);
+        if (getPhase() === "signing-in") {
+          dispatch({
+            type: "sign-in-failed",
+            message: error instanceof AccountApiError ? error.message : native.message,
+          });
+        } else if (getPhase() === "starting") {
+          dispatch({ type: "no-session" });
+        }
+      }
+      return "handled";
+    } finally {
+      if (activeSignIn === flow) activeSignIn = null;
+    }
+  }
+
   return {
     getState: (): AccountState => state,
     getAuthProvider: (): NativeAuthProvider => authProvider,
@@ -404,31 +482,18 @@ export function createAccountController(deps: AccountControllerDeps) {
 
     /** Reads the native session and the cache, then confirms with the service when it can. */
     async start(): Promise<void> {
+      const epoch = sessionEpoch;
       try {
-        const status = await deps.native.status();
-        if (!status.configured) {
-          dispatch({ type: "unavailable" });
-          return;
-        }
-        authProvider = status.authProvider ?? "clerk";
-        storageScope = status.storageScope ?? null;
-        baseUrl = status.apiBaseUrl;
-        if (!status.signedIn) {
-          clearAccountCache(storage, storageScope);
-          dispatch({ type: "no-session" });
-          return;
-        }
-        const cached = readAccountCache(now(), storage, storageScope);
-        if (cached) {
-          deviceId = cached.deviceId;
-          dispatch({ type: "cached", ...cached });
-        }
+        const shouldVerify = await initializeFromStatus(epoch);
+        if (!shouldVerify || epoch !== sessionEpoch) return;
         await verify(false);
+        if (epoch === sessionEpoch) unverifiedSession = false;
       } catch (error) {
         await handleFailure(error);
+        if (epoch !== sessionEpoch) return;
         // Offline with no cached view: stay usable signed out; `revalidate` retries the
         // stored session when the window is focused or the network returns.
-        if (state.phase === "starting") {
+        if (getPhase() === "starting") {
           unverifiedSession = true;
           dispatch({ type: "no-session" });
         }
@@ -438,6 +503,7 @@ export function createAccountController(deps: AccountControllerDeps) {
     /** Runs the browser sign-in (Clerk OIDC) and resolves when it ends, successfully or not. */
     async signIn(): Promise<void> {
       if (state.phase !== "signed-out") return;
+      if ((await ensureStatusBeforeSignIn()) === "handled") return;
       if (authProvider !== "clerk") {
         dispatch({ type: "sign-in-requested" });
         dispatch({ type: "sign-in-failed", message: WRONG_PROVIDER_MESSAGE });
@@ -449,6 +515,7 @@ export function createAccountController(deps: AccountControllerDeps) {
     /** Runs opt-in Supabase PKCE browser OAuth for an allowlisted provider (Google, Apple, GitHub). */
     async signInWithProvider(provider: SupabaseOAuthProvider): Promise<void> {
       if (state.phase !== "signed-out") return;
+      if ((await ensureStatusBeforeSignIn()) === "handled") return;
       if (authProvider !== "supabase" || !SUPABASE_OAUTH_PROVIDERS.includes(provider)) {
         dispatch({ type: "sign-in-requested" });
         dispatch({ type: "sign-in-failed", message: WRONG_PROVIDER_MESSAGE });
@@ -541,6 +608,8 @@ export function createAccountController(deps: AccountControllerDeps) {
         const epoch = sessionEpoch;
         dispatch({ type: "restore-requested" });
         try {
+          const shouldVerify = statusKnown ? true : await initializeFromStatus(epoch);
+          if (!shouldVerify || epoch !== sessionEpoch) return;
           await verify(false);
         } catch (error) {
           await handleFailure(error);

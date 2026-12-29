@@ -4,6 +4,7 @@ import { DescriptionItem, DescriptionList } from "../../../shared/ui/Description
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { t } from "../../../shared/i18n";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { ConfirmMorph } from "../../../shared/ui/ConfirmMorph";
@@ -26,6 +27,7 @@ import { connectionProblem } from "../model/connectionReason";
 import {
   SSH_INHERITED_FIELDS,
   sshGroupDraft,
+  sshGroupDraftError,
   sshGroupProfileFromDraft,
   sshInheritedFieldLabel,
   listSshGroupDefaults,
@@ -115,6 +117,7 @@ export function SshGroupSettings({
       if (mounted.current) setBusy(false);
     }
   };
+  const savedInheritance = useStableCallback(() => server.metadata.sshInheritance);
   const load = useCallback(async () => {
     const generation = ++loadEpoch.current;
     setLoading(true);
@@ -140,13 +143,25 @@ export function SshGroupSettings({
         initializedRef.current = true;
         setInitialized(true);
       }
+    } else if (savedInheritance()) {
+      // Allow explicit unbinding or group replacement even when the currently saved group
+      // can no longer resolve (e.g. deleted group or over-budget environment).
+      const inheritance = savedInheritance()!;
+      setExpected(inheritance);
+      if (!initializedRef.current) {
+        setSelected(inheritance.groupId);
+        setFields(inheritance.fields);
+        setEnvironment(inheritance.environment);
+        initializedRef.current = true;
+        setInitialized(true);
+      }
     }
     const failed = results.find((result) => result.status === "rejected");
     if (failed?.status === "rejected")
       setProblem(connectionProblem(t("Could not load the SSH group settings."), failed.reason));
     setPreview(undefined);
     setLoading(false);
-  }, [server.id]);
+  }, [server.id, savedInheritance]);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- loads native SSH group inventory while this settings panel is mounted
   useEffect(() => {
     mounted.current = true;
@@ -174,6 +189,7 @@ export function SshGroupSettings({
           setProblem({ title: t("SSH configuration changed.") });
           return;
         }
+        setProblem(undefined);
         setPreview({ value, scope, reviewed: true });
       },
       (reason) => {
@@ -200,6 +216,7 @@ export function SshGroupSettings({
         : t("Choose a group first.");
   const busyReason = busy ? t("Wait for the current action to finish.") : undefined;
   const profile = draft ? sshGroupProfileFromDraft(draft.value) : undefined;
+  const draftError = draft ? sshGroupDraftError(draft.value) : undefined;
   const effectiveValue = (field: string) => {
     const value = (
       activePreview?.value.configuration.endpoint as Record<string, unknown> | undefined
@@ -400,7 +417,11 @@ export function SshGroupSettings({
           </Disclosure>
           {!profile ? (
             <InlineError live="polite">
-              {t("Enter valid group defaults and literal environment values.")}
+              {draftError === "powershell-budget"
+                ? t(
+                    "Remote environment exceeds the PowerShell command budget. Shorten values or use POSIX.",
+                  )
+                : t("Enter valid group defaults and literal environment values.")}
             </InlineError>
           ) : null}
         </div>
@@ -462,6 +483,9 @@ export function SshGroupSettings({
               disabled={busy || loading}
               options={[
                 { value: "none", label: t("No inherited group") },
+                ...(selected && !groups.some((group) => group.id === selected)
+                  ? [{ value: selected, label: selected }]
+                  : []),
                 ...groups.map((group) => ({ value: group.id, label: group.name })),
               ]}
             />

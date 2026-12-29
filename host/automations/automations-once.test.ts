@@ -279,6 +279,7 @@ it("records an exhausted one-time run as skipped and rearms it at the quota rese
   await f.automations.tick();
   expect((await f.automations.runs("once"))[0]).toMatchObject({
     status: "skipped",
+    reason: "no_eligible_model",
     error: expect.stringContaining("belowLimit"),
   });
   expect((await f.automations.list())[0]).toMatchObject({

@@ -207,3 +207,23 @@ fn xoauth2_failure_challenge_is_answered_and_reported() {
     assert!(seen[0].starts_with("A1 AUTHENTICATE XOAUTH2 "));
     assert_eq!(seen[1], "");
 }
+
+#[test]
+fn xoauth2_missing_capability_reports_provider_neutral_oauth_error() {
+    let (port, server) = serve(vec![]);
+    let mut imap = loopback(port, &["IMAP4rev1", "AUTH=PLAIN"]);
+    let credential = Credential::OAuth {
+        user: "ada@gmail.com".into(),
+        token: "secret-token".into(),
+    };
+    let error = imap.login(&credential, " Sign in again.").unwrap_err();
+    assert!(
+        error.contains("does not support OAuth sign-in (XOAUTH2)"),
+        "{error}"
+    );
+    assert!(!error.contains("Microsoft"), "{error}");
+    assert!(!error.contains("secret-token"), "{error}");
+    drop(imap);
+    let seen = server.join().unwrap();
+    assert!(seen.is_empty(), "{seen:?}");
+}

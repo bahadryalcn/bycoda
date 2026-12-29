@@ -438,4 +438,61 @@ describe("path relations", () => {
     );
     expect(displayPath("remote://PC//G:/repo/README.md", "remote://PC/G:/repo")).toBe("README.md");
   });
+
+  it("normalizes drive-only extended Windows prefixes for comparison while preserving UNC, machine IDs and POSIX", () => {
+    expect(pathKey("\\\\?\\G:\\Repo")).toBe("g:/repo");
+    expect(pathKey("//?/G:/Repo")).toBe("g:/repo");
+    expect(pathKey("G:\\Repo")).toBe("g:/repo");
+    expect(pathKey("\\\\?\\G:\\")).toBe("g:");
+    expect(pathKey("//?/G:/")).toBe("g:");
+    expect(pathKey("G:/")).toBe("g:");
+
+    // remotePath consumes one leading slash of `//?/G:/Repo` -> `remote://PC//?/G:/Repo`.
+    const remotePlain = "remote://PC/G:/Repo";
+    const remoteExtended = "remote://PC//?/G:/Repo";
+    const remoteExtendedRaw = "remote://PC/\\\\?\\G:\\Repo";
+    expect(pathKey(remoteExtended)).toBe(pathKey(remotePlain));
+    expect(pathKey(remoteExtendedRaw)).toBe(pathKey(remotePlain));
+    expect(pathKey("remote://PC//?/G:/")).toBe(pathKey("remote://PC/G:/"));
+    expect(pathKey(remoteExtended)).not.toBe(pathKey("remote://pc/G:/Repo"));
+    expect(pathKey(remoteExtended)).not.toBe(pathKey("remote://Other/G:/Repo"));
+
+    // UNC extended prefixes, plain UNC shares, and POSIX paths remain distinct.
+    expect(pathKey("\\\\?\\UNC\\Server\\Share")).not.toBe(pathKey("\\\\Server\\Share"));
+    expect(pathKey("\\\\?\\UNC\\Server\\Share")).toBe("//?/unc/server/share");
+    expect(pathKey("//Server/Share")).toBe("//server/share");
+    expect(pathKey("/?/G:/Repo")).toBe("/?/G:/Repo");
+    expect(pathKey("remote://mac/?/G:/Repo")).toBe("remote://mac/?/G:/Repo");
+
+    // Containment, rebase, document image resolution and display across mixed spellings.
+    expect(isEqualOrInside("\\\\?\\G:\\Repo\\src\\a.ts", "G:/repo")).toBe(true);
+    expect(isEqualOrInside("G:/Repo/src/a.ts", "\\\\?\\G:\\repo")).toBe(true);
+    expect(isEqualOrInside("remote://PC//?/G:/Repo/src/a.ts", "remote://PC/g:/repo")).toBe(true);
+    expect(isEqualOrInside("remote://PC/G:/Repo/src/a.ts", "remote://PC//?/g:/repo")).toBe(true);
+    expect(isEqualOrInside("remote://Other//?/G:/Repo/src/a.ts", "remote://PC/g:/repo")).toBe(
+      false,
+    );
+
+    expect(rebasePath("\\\\?\\G:\\Repo\\src\\A.ts", "G:/repo", "D:/New")).toBe("D:/New/src/A.ts");
+    expect(rebasePath("G:/Repo/src/A.ts", "\\\\?\\G:\\repo", "D:/New")).toBe("D:/New/src/A.ts");
+    expect(
+      rebasePath("remote://PC//?/G:/Repo/src/A.ts", "remote://PC/g:/repo", "remote://PC/D:/New"),
+    ).toBe("remote://PC/D:/New/src/A.ts");
+    expect(rebasePath("\\\\?\\G:\\İ\\src\\a.ts", "G:/İ/src", "G:/İ/lib")).toBe("G:/İ/lib/a.ts");
+
+    expect(displayPath("\\\\?\\G:\\Repo\\src\\A.ts", "G:/repo")).toBe("src/A.ts");
+    expect(displayPath("G:/Repo/src/A.ts", "\\\\?\\G:\\repo")).toBe("src/A.ts");
+    expect(displayPath("\\\\?\\G:\\Repo", "G:/repo")).toBe("Repo");
+    expect(displayPath("remote://PC//?/G:/Repo/src/A.ts", "remote://PC/g:/repo")).toBe("src/A.ts");
+    expect(displayPath("remote://PC/G:/Repo/src/A.ts", "remote://PC//?/g:/repo")).toBe("src/A.ts");
+
+    expect(resolveDocumentImage("logo.png", "\\\\?\\G:\\Repo\\docs\\guide.md", "G:/repo")).toEqual({
+      path: "//?/G:/Repo/docs/logo.png",
+      relative: "docs/logo.png",
+    });
+    expect(resolveDocumentImage("logo.png", "G:/Repo/docs/guide.md", "\\\\?\\G:\\repo")).toEqual({
+      path: "G:/Repo/docs/logo.png",
+      relative: "docs/logo.png",
+    });
+  });
 });

@@ -1,4 +1,3 @@
-import { errorText } from "../../../shared/lib/errors";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
@@ -6,6 +5,7 @@ import { ActionHost } from "../../../shared/ui/ActionHost";
 import { Surface } from "../../../shared/ui/Surface";
 import { Button } from "../../../shared/ui/Button";
 import { Checkbox } from "../../../shared/ui/Checkbox";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { FilterTrigger } from "../../../shared/ui/FilterTrigger";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { Popover } from "../../../shared/ui/Popover";
@@ -35,6 +35,7 @@ import {
   type SessionImportContext,
 } from "../import/importModel";
 import {
+  ImportRunError,
   previewProjectGroups,
   runSessionImport,
   type ImportProgress,
@@ -108,9 +109,10 @@ async function performImport({
     setRun({ status: "done", summary });
   } catch (error) {
     const reached = lastProgress as ImportProgress | null;
+    const partial = error instanceof ImportRunError ? error.summary : null;
     setRun({
       status: "done",
-      summary: {
+      summary: partial ?? {
         imported: reached?.imported ?? 0,
         skipped: reached?.skipped ?? 0,
         failed: reached ? [...reached.failed] : [],
@@ -120,7 +122,9 @@ async function performImport({
         projects: 0,
         groups: [],
       },
-      runError: presentRemoteError(error, { explicit: true }),
+      runError: presentRemoteError(error instanceof ImportRunError ? error.cause : error, {
+        explicit: true,
+      }),
     });
   } finally {
     abort.current = null;
@@ -144,6 +148,7 @@ export function SessionImportDialog({ onClose, onImported, initialContext }: Pro
   const t = useT();
   const locale = useLocale();
   const [load, setLoad] = useState<Load>({ status: "loading" });
+  const [scanAttempt, setScanAttempt] = useState(0);
   const [text, setText] = useState("");
   const deferredText = useDeferredValue(text);
   // "" means every folder.
@@ -157,6 +162,7 @@ export function SessionImportDialog({ onClose, onImported, initialContext }: Pro
   const [run, setRun] = useState<Run>({ status: "idle" });
   const abort = useRef<AbortController | null>(null);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- scans local provider transcripts and stored import keys on open or explicit retry
   useEffect(() => {
     let cancelled = false;
     Promise.all([discoverImportableSessions(), importedSessionKeys()])
@@ -189,15 +195,17 @@ export function SessionImportDialog({ onClose, onImported, initialContext }: Pro
         if (!cancelled) {
           setLoad({
             status: "error",
-            message: errorText(error),
+            message: presentRemoteError(error, { explicit: true }),
           });
         }
       });
     return () => {
       cancelled = true;
-      abort.current?.abort();
     };
-  }, [initialContext]);
+  }, [initialContext, scanAttempt]);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- aborts any in-flight import run when the dialog unmounts
+  useEffect(() => () => abort.current?.abort(), []);
 
   const report = load.status === "ready" ? load.report : null;
   const stored = load.status === "ready" ? load.stored : EMPTY;
@@ -355,6 +363,22 @@ export function SessionImportDialog({ onClose, onImported, initialContext }: Pro
               {t("Done")}
             </Button>
           </ModalActions>
+        ) : load.status === "error" ? (
+          <ModalActions>
+            <Button variant="ghost" type="button" onClick={onClose}>
+              {t("Close")}
+            </Button>
+            <Button
+              variant="primary"
+              type="button"
+              onClick={() => {
+                setLoad({ status: "loading" });
+                setScanAttempt((attempt) => attempt + 1);
+              }}
+            >
+              {t("Retry")}
+            </Button>
+          </ModalActions>
         ) : undefined
       }
     >
@@ -373,10 +397,12 @@ export function SessionImportDialog({ onClose, onImported, initialContext }: Pro
           />
         ) : null}
         {load.status === "error" ? (
-          <Text as="p" size="secondary" tone="danger" className="py-10 text-center">
-            {t("Could not read the history: ")}
-            {load.message}
-          </Text>
+          <ErrorNotice
+            variant="state"
+            context="panel"
+            title={t("Could not read this computer’s conversation history.")}
+            detail={load.message}
+          />
         ) : null}
 
         {report && run.status === "idle" ? (

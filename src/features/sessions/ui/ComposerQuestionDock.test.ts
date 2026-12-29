@@ -24,7 +24,7 @@ import { Composer } from "./Composer";
 import { latestTrailingChoices } from "../model/inlineChoiceOptions";
 import type { ComposerInlineChoices } from "./ComposerQuestionDock";
 import { clearComposerDraft } from "../model/draftCache";
-import { discardQuestionDraft } from "../model/questionDrafts";
+import { discardQuestionDraft, writeQuestionDraft } from "../model/questionDrafts";
 import type { Attachment, ComposerTurnOptions } from "../model/session";
 import type { UserQuestionPrompt, UserQuestionReply } from "../model/userQuestion";
 
@@ -516,6 +516,135 @@ describe("Composer unified question dock — live pendingQuestion", () => {
       custom: { detail: "step 2 custom answer" },
     });
     discardQuestionDraft(sessionId, multiPrompt);
+  });
+
+  it("shows step-1 missing attachment notice in the dock when restored on step 2, and allows Back repair and submit", async () => {
+    const onQuestionReply = vi.fn<(requestId: number, reply: UserQuestionReply) => void>();
+    const multiPrompt = makePrompt({
+      requestId: 56,
+      callId: "call-56",
+      questions: [
+        {
+          id: "scope",
+          prompt: "Which scope?",
+          multiSelect: false,
+          allowCustom: true,
+          options: [
+            { id: "small", label: "Small" },
+            { id: "large", label: "Large" },
+          ],
+        },
+        {
+          id: "detail",
+          prompt: "Anything else?",
+          multiSelect: false,
+          allowCustom: true,
+          options: [],
+        },
+      ],
+    });
+    const missingFile: Attachment = {
+      id: "missing-dock-1",
+      name: "report.pdf",
+      kind: "file",
+      mimeType: "application/pdf",
+      size: 10,
+      path: "C:/tmp/report.pdf",
+      missing: true,
+    };
+    writeQuestionDraft(sessionId, multiPrompt, {
+      step: 1,
+      answers: { scope: ["small"], detail: ["__custom__"] },
+      custom: { detail: "step 2 answer" },
+      attachments: { scope: [missingFile] },
+    });
+    await renderComposer({ question: multiPrompt, onQuestionReply, busy: true });
+
+    expect(container.textContent).toContain("2 / 2");
+    expect(container.textContent).toContain(
+      "An attachment on step 1 is missing. Remove or re-attach it before sending.",
+    );
+    const sendButton = buttonByText("Send answer")!;
+    expect(sendButton.getAttribute("aria-disabled")).toBe("true");
+    expect(sendButton.getAttribute("aria-description")).toContain(
+      "An attachment on step 1 is missing.",
+    );
+
+    // Go Back to step 1, remove the missing attachment, advance to step 2, and submit.
+    act(() => {
+      buttonByText("Back")!.click();
+    });
+    expect(container.textContent).toContain("1 / 2");
+    const removeAttachment = container.querySelector<HTMLButtonElement>(
+      'button[aria-label*="report.pdf"], button[aria-label*="Remove"]',
+    )!;
+    act(() => {
+      removeAttachment.click();
+    });
+    act(() => {
+      buttonByText("Next")!.click();
+    });
+    expect(container.textContent).toContain("2 / 2");
+    expect(buttonByText("Send answer")!.getAttribute("aria-disabled")).toBeNull();
+    act(() => {
+      buttonByText("Send answer")!.click();
+    });
+    expect(onQuestionReply).toHaveBeenCalledWith(56, {
+      kind: "answered",
+      answers: { scope: ["small"], detail: ["__custom__"] },
+      custom: { detail: "step 2 answer" },
+    });
+    discardQuestionDraft(sessionId, multiPrompt);
+  });
+
+  it("explains question-specific attachment restrictions in the composer add menu", async () => {
+    const onQuestionReply = vi.fn<(requestId: number, reply: UserQuestionReply) => void>();
+    const choiceOnlyPrompt = makePrompt({
+      requestId: 57,
+      callId: "call-57",
+      questions: [
+        {
+          id: "choice-only",
+          prompt: "Pick one option",
+          multiSelect: false,
+          allowCustom: false,
+          options: [{ id: "a", label: "Option A" }],
+        },
+      ],
+    });
+    await renderComposer({ question: choiceOnlyPrompt, onQuestionReply, busy: true });
+    const uploadButton = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Upload file"]',
+    )!;
+    expect(uploadButton.getAttribute("aria-disabled")).toBe("true");
+    expect(uploadButton.getAttribute("aria-description")).toContain(
+      "This question accepts only the listed choices, not file attachments.",
+    );
+    discardQuestionDraft(sessionId, choiceOnlyPrompt);
+
+    const typedPrompt = makePrompt({
+      requestId: 58,
+      callId: "call-58",
+      questions: [
+        {
+          id: "typed-only",
+          prompt: "Enter exact identifier",
+          multiSelect: false,
+          allowCustom: true,
+          preserveCustomWhitespace: true,
+          options: [],
+        },
+      ],
+    });
+    await renderComposer({ question: typedPrompt, onQuestionReply, busy: true });
+    const uploadButtonTyped = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Upload file"]',
+    )!;
+    expect(uploadButtonTyped.getAttribute("aria-disabled")).toBe("true");
+    expect(uploadButtonTyped.getAttribute("aria-description")).toContain(
+      "This question expects typed text only and does not accept file attachments.",
+    );
+    discardQuestionDraft(sessionId, typedPrompt);
   });
 
   it("preserves the owner's normal chat draft while answering a question and restores it after", async () => {

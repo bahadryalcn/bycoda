@@ -8,7 +8,7 @@ import { HARNESS_TITLE } from "../../../../shared/model/harnessIdentity";
 import { DescriptionItem, DescriptionList } from "../../../../shared/ui/DescriptionList";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { InfoTooltip } from "../../../../shared/ui/InfoPopover";
-import { InlineError } from "../../../../shared/ui/InlineError";
+import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
 import { LoadingText } from "../../../../shared/ui/LoadingText";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Text } from "../../../../shared/ui/Text";
@@ -127,11 +127,31 @@ export function PlanShareList({
   if (share.loading) return <LoadingText>{t("Loading…")}</LoadingText>;
   if (share.error)
     return <InlineError details={share.error}>{t("Could not estimate plan usage.")}</InlineError>;
+  const coverage = share.result?.coverage;
+  const truncated = coverage?.truncated === true;
   // An account without jobs would be a bare header; it is dropped, "no usage" is said once.
   const shown = (share.result?.accounts ?? []).filter((account) => account.jobs.length > 0);
-  if (shown.length === 0) return <EmptyState size="inline" title={t("No usage in this window")} />;
+  const builtInPricing =
+    coverage?.pricing === "built-in" &&
+    shown.some((account) => account.calibration.basis === "costUsd");
+  if (shown.length === 0) {
+    if (!truncated) return <EmptyState size="inline" title={t("No usage in this window")} />;
+    return (
+      <div className="flex min-w-0 flex-col gap-2">
+        <InlineMessage tone="warning">
+          {t("Log scan reached its limit. Usage in this window may be incomplete.")}
+        </InlineMessage>
+        <EmptyState size="inline" title={t("No usage found in the scanned logs")} />
+      </div>
+    );
+  }
   return (
     <div className="flex min-w-0 flex-col gap-3">
+      {truncated ? (
+        <InlineMessage tone="warning">
+          {t("Log scan reached its limit. Usage in this window may be incomplete.")}
+        </InlineMessage>
+      ) : null}
       {shown.map((account) => (
         <AccountShare
           key={account.account}
@@ -140,6 +160,11 @@ export function PlanShareList({
           host={host}
         />
       ))}
+      {builtInPricing ? (
+        <Text size="caption" tone="muted">
+          {t("Weighted using built-in model prices because live list prices were unavailable.")}
+        </Text>
+      ) : null}
     </div>
   );
 }

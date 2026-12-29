@@ -1,13 +1,18 @@
 import type { BadgeTone } from "../../../shared/ui/Badge";
 import type { CrewRunView } from "./crewClient";
-import { crewHasRunningWork, crewRunAttention, type CrewAttention } from "./crewPresentation";
+import {
+  crewHasRunningWork,
+  crewIsWaitingForModel,
+  crewRunAttention,
+  type CrewAttention,
+} from "./crewPresentation";
 
 /** Execution state only; what needs the owner is `CrewAttention`. */
-export type CrewExecution = "working" | "paused" | "active";
+export type CrewExecution = "working" | "waiting" | "paused" | "active";
 
 // Most urgent first: a crew shows the strongest signal across its ongoing work.
 const ATTENTION_RANK: CrewAttention[] = ["decision", "review", "blocked"];
-const EXECUTION_RANK: CrewExecution[] = ["working", "paused", "active"];
+const EXECUTION_RANK: CrewExecution[] = ["working", "waiting", "paused", "active"];
 
 /** A crew's signal: attention (decision, review, blocker) is independent of paused or working. */
 export function crewSignal(runs: readonly CrewRunView[]) {
@@ -17,7 +22,13 @@ export function crewSignal(runs: readonly CrewRunView[]) {
     .sort((a, b) => ATTENTION_RANK.indexOf(a) - ATTENTION_RANK.indexOf(b))[0];
   const execution = runs
     .map((run): CrewExecution =>
-      run.status === "paused" ? "paused" : crewHasRunningWork(run) ? "working" : "active",
+      run.status === "paused"
+        ? "paused"
+        : crewHasRunningWork(run)
+          ? "working"
+          : crewIsWaitingForModel(run)
+            ? "waiting"
+            : "active",
     )
     .sort((a, b) => EXECUTION_RANK.indexOf(a) - EXECUTION_RANK.indexOf(b))[0];
   return { attention, execution };
@@ -30,6 +41,7 @@ export const CREW_ATTENTION_TONE: Record<CrewAttention, BadgeTone> = {
   blocked: "danger",
 };
 export const CREW_EXECUTION_TONE: Record<Exclude<CrewExecution, "working">, BadgeTone> = {
+  waiting: "warning",
   paused: "neutral",
   active: "neutral",
 };

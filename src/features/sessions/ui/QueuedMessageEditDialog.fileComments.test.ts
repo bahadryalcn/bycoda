@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { QueuedMessageEditDialog } from "./QueuedMessageEditDialog";
+import { beginParentInputClosure } from "../data/parentInputClosure";
 import { visibleSessionTestText } from "./sessionUiTestText";
 import {
   extractChatCitations,
@@ -180,5 +181,57 @@ describe("QueuedMessageEditDialog file comments", () => {
     const saved = extractChatCitations(text);
     expect(saved.text).toBe("fix  end [quote1]");
     expect(saved.citations).toMatchObject([{ comment: "rename this", file: comment.file }]);
+  });
+
+  it("explains a temporary session checkpoint on citation controls and keeps the draft", async () => {
+    const parentSessionId = "queued-edit-checkpoint";
+    await act(async () =>
+      root.render(
+        createElement(QueuedMessageEditDialog, {
+          parentSessionId,
+          message: { id: "q", text: withChatCitations("fix [quote1]", [comment]), attachments: [] },
+          canAttach: true,
+          onSave: vi.fn(),
+          onRemove: vi.fn(),
+          onCancel: vi.fn(),
+        }),
+      ),
+    );
+    const field = document.body.querySelector("textarea")!;
+    await userEdit(field, "fix [quote1] draft");
+    let closure!: ReturnType<typeof beginParentInputClosure>;
+    await act(async () => {
+      closure = beginParentInputClosure(parentSessionId, { owner: {}, timeoutMs: 5_000 });
+    });
+    try {
+      const disabledButtons = [
+        ...document.body.querySelectorAll<HTMLButtonElement>('button[aria-disabled="true"]'),
+      ];
+      const citationControls = disabledButtons.filter((button) => {
+        const label = button.getAttribute("aria-label") ?? "";
+        return (
+          label.includes("Remove") ||
+          label.includes("comment") ||
+          label.includes("quote") ||
+          label.includes("Edit")
+        );
+      });
+      expect(citationControls.length).toBeGreaterThan(0);
+      for (const control of citationControls) {
+        expect(control.getAttribute("aria-description")).toBe(
+          "Preparing session checkpoint. Your draft is kept.",
+        );
+      }
+      expect(
+        disabledButtons.some((button) =>
+          button.getAttribute("aria-description")?.includes("no longer available"),
+        ),
+      ).toBe(false);
+      expect(field.value).toBe("fix [quote1] draft");
+    } finally {
+      await act(async () => {
+        closure.release();
+      });
+    }
   });
 });

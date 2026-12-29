@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { getDomainLanguagePreference, setDomainLanguagePreference } from "../../../shared/i18n";
+import { HOST_UPDATE_NOTICE } from "../../connections/public/remoteCapabilities";
 import type { ExplorerMenuItem } from "../../files/ui/ExplorerMenu";
 import { commitMenuOptions, gitActionsMenuItems, type GitMenuState } from "./gitActionsMenu";
 
@@ -130,6 +132,35 @@ describe("gitActionsMenuItems layout", () => {
   it("offers no force push anywhere", () => {
     const labels = flatten(gitActionsMenuItems(state())).map((item) => item.label);
     expect(labels.some((label) => /force/i.test(label))).toBe(false);
+  });
+
+  it("translates nested and restricted-Host labels in Turkish while keeping action IDs", async () => {
+    const previous = getDomainLanguagePreference("git");
+    await setDomainLanguagePreference("git", "tr");
+    try {
+      const full = flatten(gitActionsMenuItems(state({ stashCount: 1 })));
+      const byId = Object.fromEntries(full.map((item) => [item.id, item.label]));
+      expect(byId["checkout"]).toBe("Dala geç…");
+      expect(byId["commit-staged"]).toBe("Hazırlananları commit’le");
+      expect(byId["abort-operation"]).toBe("İşlemi iptal et");
+      expect(byId["discard-all"]).toBe("Tüm Değişiklikleri Sil");
+      expect(byId["stash-drop-all"]).toBe("Tüm zulaları sil…");
+      expect(full.some((item) => item.path === "commit-menu/commit-staged")).toBe(true);
+      expect(full.some((item) => item.path === "stash-menu/stash-drop-all")).toBe(true);
+
+      const restricted = gitActionsMenuItems(
+        state({ actions: false, updateNotice: HOST_UPDATE_NOTICE }),
+      );
+      expect(restricted[2]).toMatchObject({
+        id: "host-update",
+        label: "Diğer işlemler için daha yeni bir Bycoda Host gerekir",
+      });
+      expect(restricted[2]?.kind === "item" ? restricted[2].description : "").not.toBe(
+        HOST_UPDATE_NOTICE,
+      );
+    } finally {
+      await setDomainLanguagePreference("git", previous);
+    }
   });
 });
 

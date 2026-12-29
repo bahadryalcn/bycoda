@@ -19,7 +19,13 @@ import type { DiscoveredSkill } from "../../src/platform/tauri/fs";
 import { skillInvocationFlags } from "../../src/integrations/harness/core/skillPolicy";
 import { forEachConcurrent } from "../../src/shared/lib/concurrent";
 import { readStateFile, readStateFileSync } from "../storage/atomic-write";
-import { claudePluginSettings, installedPluginScope, pluginEnabled } from "./claude-plugins";
+import {
+  claudePluginSettings,
+  installedPluginScope,
+  pluginEnabled,
+  resolveSyncedPlugin,
+  syncedManifestEntries,
+} from "./claude-plugins";
 
 /**
  * The file skills on this machine for a project, found the way the desktop
@@ -369,28 +375,20 @@ export function slugName(raw: string): string {
   return slug;
 }
 
-/** Skill folders of enabled Claude Code plugins, project ones first. */
+/** Skill folders of enabled Claude Code plugins (installed and synced), project ones first. */
 export function claudePluginRoots(
   home: string,
   project: string | null,
 ): { root: string; scope: string; namespace: string }[] {
-  let registry: unknown;
-  try {
-    registry = JSON.parse(
-      readFileSync(join(home, ".claude/plugins/installed_plugins.json"), "utf8"),
-    );
-  } catch {
-    return [];
-  }
-  const plugins = (registry as { plugins?: Record<string, unknown> })?.plugins;
-  if (!plugins || typeof plugins !== "object") return [];
-  const settings = claudePluginSettings(project, join(home, ".claude")).map((path) => {
+  const claudeDir = join(home, ".claude");
+  const readJsonSync = (path: string): unknown => {
     try {
       return JSON.parse(readFileSync(path, "utf8")) as unknown;
     } catch {
-      return undefined; // no such settings file
+      return undefined;
     }
-  });
+  };
+  const settings = claudePluginSettings(project, claudeDir).map(readJsonSync);
   const resolveHome = (raw: string) =>
     raw === "~"
       ? home
@@ -400,20 +398,47 @@ export function claudePluginRoots(
           ? raw
           : join(home, raw);
   const roots: { root: string; scope: string; namespace: string }[] = [];
-  for (const [id, installed] of Object.entries(plugins)) {
-    if (!pluginEnabled(settings, id)) continue;
-    const namespace = id.includes("@") ? id.slice(0, id.lastIndexOf("@")) : id;
-    if (!validName(namespace)) continue;
-    const entries = Array.isArray(installed)
-      ? installed
-      : installed && typeof installed === "object"
-        ? [installed]
-        : [];
-    for (const entry of entries as Record<string, unknown>[]) {
-      if (typeof entry?.installPath !== "string") continue;
-      const scope = installedPluginScope(entry, project, resolveHome);
-      if (!scope) continue;
-      roots.push({ root: join(resolveHome(entry.installPath), "skills"), scope, namespace });
+  const registry = readJsonSync(join(claudeDir, "plugins/installed_plugins.json"));
+  const plugins = (registry as { plugins?: Record<string, unknown> } | undefined)?.plugins;
+  if (plugins && typeof plugins === "object") {
+    for (const [id, installed] of Object.entries(plugins)) {
+      if (!pluginEnabled(settings, id)) continue;
+      const namespace = id.includes("@") ? id.slice(0, id.lastIndexOf("@")) : id;
+      if (!validName(namespace)) continue;
+      const entries = Array.isArray(installed)
+        ? installed
+        : installed && typeof installed === "object"
+          ? [installed]
+          : [];
+      for (const entry of entries as Record<string, unknown>[]) {
+        if (typeof entry?.installPath !== "string") continue;
+        const scope = installedPluginScope(entry, project, resolveHome);
+        if (!scope) continue;
+        roots.push({ root: join(resolveHome(entry.installPath), "skills"), scope, namespace });
+      }
+    }
+  }
+  const synced = join(claudeDir, "plugins/synced");
+  let buckets: string[] = [];
+  try {
+    buckets = readdirSync(synced)
+      .filter((name) => !name.startsWith("."))
+      .sort();
+  } catch {
+    /* no synced plugins directory */
+  }
+  for (const bucket of buckets) {
+    const bucketDir = join(synced, bucket);
+    const manifest = readJsonSync(join(bucketDir, "manifest.json"));
+    for (const entry of syncedManifestEntries(bucketDir, manifest)) {
+      const declared = readJsonSync(join(entry.dir, ".claude-plugin/plugin.json"));
+      const plugin = resolveSyncedPlugin(entry, declared, settings);
+      if (plugin)
+        roots.push({
+          root: join(plugin.dir, "skills"),
+          scope: plugin.scope,
+          namespace: plugin.namespace,
+        });
     }
   }
   return roots.sort((a, b) => (a.scope === "project" ? 0 : 1) - (b.scope === "project" ? 0 : 1));
@@ -681,24 +706,19 @@ async function claudePluginRootsAsync(
   project: string | null,
   budget: DiscoveryBudget,
 ): Promise<{ root: string; scope: string; namespace: string }[]> {
-  let registry: unknown;
-  try {
-    const registryPath = join(home, ".claude/plugins/installed_plugins.json");
-    await discoveryStat(registryPath, budget);
-    registry = JSON.parse(await readFile(registryPath, "utf8"));
-  } catch {
-    return [];
-  }
-  const plugins = (registry as { plugins?: Record<string, unknown> })?.plugins;
-  if (!plugins || typeof plugins !== "object") return [];
-  const settings: unknown[] = [];
-  for (const path of claudePluginSettings(project, join(home, ".claude"))) {
+  const claudeDir = join(home, ".claude");
+  const readJsonAsync = async (path: string): Promise<unknown> => {
+    await discoveryStat(path, budget);
     try {
-      await discoveryStat(path, budget);
-      settings.push(JSON.parse(await readFile(path, "utf8")));
+      return JSON.parse(await readFile(path, "utf8")) as unknown;
     } catch {
-      /* no such settings file */
+      return undefined;
     }
+  };
+  const settings: unknown[] = [];
+  for (const path of claudePluginSettings(project, claudeDir)) {
+    const value = await readJsonAsync(path);
+    if (value !== undefined) settings.push(value);
   }
   const resolveHome = (raw: string) =>
     raw === "~"
@@ -709,24 +729,55 @@ async function claudePluginRootsAsync(
           ? raw
           : join(home, raw);
   const roots: { root: string; scope: string; namespace: string }[] = [];
-  for (const [id, installed] of Object.entries(plugins)) {
+  const registry = await readJsonAsync(join(claudeDir, "plugins/installed_plugins.json"));
+  const plugins = (registry as { plugins?: Record<string, unknown> } | undefined)?.plugins;
+  if (plugins && typeof plugins === "object") {
+    for (const [id, installed] of Object.entries(plugins)) {
+      if (budget.remaining-- <= 0) {
+        budget.truncated = true;
+        break;
+      }
+      if (!pluginEnabled(settings, id)) continue;
+      const namespace = id.includes("@") ? id.slice(0, id.lastIndexOf("@")) : id;
+      if (!validName(namespace)) continue;
+      const entries = Array.isArray(installed)
+        ? installed
+        : installed && typeof installed === "object"
+          ? [installed]
+          : [];
+      for (const entry of entries as Record<string, unknown>[]) {
+        if (typeof entry?.installPath !== "string") continue;
+        const scope = installedPluginScope(entry, project, resolveHome);
+        if (!scope) continue;
+        roots.push({ root: join(resolveHome(entry.installPath), "skills"), scope, namespace });
+      }
+    }
+  }
+  const synced = join(claudeDir, "plugins/synced");
+  await discoveryStat(synced, budget);
+  const buckets = (await readdir(synced).catch(() => []))
+    .filter((name) => !name.startsWith("."))
+    .sort();
+  for (const bucket of buckets) {
     if (budget.remaining-- <= 0) {
       budget.truncated = true;
       break;
     }
-    if (!pluginEnabled(settings, id)) continue;
-    const namespace = id.includes("@") ? id.slice(0, id.lastIndexOf("@")) : id;
-    if (!validName(namespace)) continue;
-    const entries = Array.isArray(installed)
-      ? installed
-      : installed && typeof installed === "object"
-        ? [installed]
-        : [];
-    for (const entry of entries as Record<string, unknown>[]) {
-      if (typeof entry?.installPath !== "string") continue;
-      const scope = installedPluginScope(entry, project, resolveHome);
-      if (!scope) continue;
-      roots.push({ root: join(resolveHome(entry.installPath), "skills"), scope, namespace });
+    const bucketDir = join(synced, bucket);
+    const manifest = await readJsonAsync(join(bucketDir, "manifest.json"));
+    for (const entry of syncedManifestEntries(bucketDir, manifest)) {
+      if (budget.remaining-- <= 0) {
+        budget.truncated = true;
+        break;
+      }
+      const declared = await readJsonAsync(join(entry.dir, ".claude-plugin/plugin.json"));
+      const plugin = resolveSyncedPlugin(entry, declared, settings);
+      if (plugin)
+        roots.push({
+          root: join(plugin.dir, "skills"),
+          scope: plugin.scope,
+          namespace: plugin.namespace,
+        });
     }
   }
   return roots.sort((a, b) => (a.scope === "project" ? 0 : 1) - (b.scope === "project" ? 0 : 1));

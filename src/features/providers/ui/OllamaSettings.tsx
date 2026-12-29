@@ -1,10 +1,11 @@
+import { redactDiagnosticText } from "@bycoda/account-contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { refreshHarnessCatalogsStrict } from "../../../integrations/harness/core/registry";
 import { openExternal } from "../../../platform/tauri/openExternal";
 import { errorText } from "../../../shared/lib/errors";
 import { formatBytes } from "../../../shared/i18n/format";
-import { t, useLocale } from "../../../shared/i18n";
+import { t, useLocale, useT } from "../../../shared/i18n";
 import type { OllamaModel, OllamaStatus } from "../../../shared/model/host-contracts/ollama";
 import { Button } from "../../../shared/ui/Button";
 import { Checkbox } from "../../../shared/ui/Checkbox";
@@ -24,6 +25,20 @@ const STATUS_KEY = ["providers", "ollama", "status"] as const;
 type Busy = "" | "start" | "pull" | "cancel" | "save" | "port";
 /** The action a failure names; `refresh` is reading the model list again after a saved choice. */
 type Failed = Busy | "refresh";
+/** Pending user delta against the OpenCode model list so refreshes keep external changes. */
+type ModelDraft = {
+  base: ReadonlySet<string>;
+  add: ReadonlySet<string>;
+  remove: ReadonlySet<string>;
+};
+
+function applyModelDraft(saved: readonly string[], draft?: ModelDraft): Set<string> {
+  const next = new Set(saved);
+  if (!draft) return next;
+  for (const name of draft.add) next.add(name);
+  for (const name of draft.remove) next.delete(name);
+  return next;
+}
 
 /** The action-specific headline above the technical details of a failed Ollama action. */
 function failureTitle(kind: Failed) {
@@ -136,6 +151,7 @@ function modelDetails(model: OllamaModel): string {
  * they appear in OpenCode's model list. Installing Ollama or OpenCode stays with the owner.
  */
 export function OllamaSettings({ opencodeAvailable }: { opencodeAvailable: boolean }) {
+  const translate = useT();
   useLocale();
   const queryClient = useQueryClient();
   // The Host downloads in the background, so the status is polled only while a download runs.
@@ -150,46 +166,84 @@ export function OllamaSettings({ opencodeAvailable }: { opencodeAvailable: boole
   const status = query.data;
   const loadError = query.error ? errorText(query.error) : "";
   const load = () => void query.refetch();
-  const [failure, setFailure] = useState<{ kind: Failed; detail: string } | null>(null);
+  const [failure, setFailure] = useState<{ kind: Exclude<Failed, "save">; detail: string } | null>(
+    null,
+  );
+  const [draftError, setDraftError] = useState<string | null>(null);
   const error = failure?.detail ?? "";
   const [busy, setBusy] = useState<Busy>("");
-  /** The owner's unsaved choice; undefined follows the models saved in the OpenCode config. */
-  const [draft, setDraft] = useState<Set<string>>();
+  const busyRef = useRef(false);
+  /** The owner's unsaved delta; undefined follows the models saved in the OpenCode config. */
+  const [draft, setDraft] = useState<ModelDraft>();
   const [modelName, setModelName] = useState("");
-  const selected = draft ?? new Set(status?.opencode.models ?? []);
+  const selected = applyModelDraft(status?.opencode.models ?? [], draft);
   const pulling = status?.pull?.state === "running";
 
   const run = async (kind: Busy, action: () => Promise<OllamaStatus>) => {
-    if (busy) return false;
+    if (busyRef.current) return false;
+    busyRef.current = true;
     setBusy(kind);
-    setFailure(null);
+    if (kind === "save") setDraftError(null);
+    else setFailure(null);
     try {
       queryClient.setQueryData(STATUS_KEY, await action());
       return true;
     } catch (reason) {
-      setFailure({ kind, detail: errorText(reason) });
+      if (kind === "save") setDraftError(errorText(reason));
+      else setFailure({ kind, detail: errorText(reason) });
       return false;
     } finally {
+      busyRef.current = false;
       setBusy("");
     }
   };
 
-  // Each tick saves at once; a failed save keeps the unsaved choice visible beside the error.
+  // Each tick saves at once; a failed save keeps the unsaved delta visible beside retry/discard.
   const toggle = (name: string, on: boolean) => {
-    const next = new Set(selected);
-    if (on) next.add(name);
-    else next.delete(name);
-    setDraft(next);
-    void save(next);
+    if (busyRef.current) return;
+    const savedList =
+      queryClient.getQueryData<OllamaStatus>(STATUS_KEY)?.opencode.models ??
+      status?.opencode.models ??
+      [];
+    const base = draft?.base ?? new Set(savedList);
+    const add = new Set(draft?.add);
+    const remove = new Set(draft?.remove);
+    if (on) {
+      remove.delete(name);
+      if (!base.has(name) && !savedList.includes(name)) add.add(name);
+    } else {
+      add.delete(name);
+      if (base.has(name) || savedList.includes(name)) remove.add(name);
+    }
+    if (add.size === 0 && remove.size === 0) {
+      setDraft(undefined);
+      setDraftError(null);
+      return;
+    }
+    const nextDraft: ModelDraft = { base, add, remove };
+    setDraft(nextDraft);
+    void save(nextDraft);
   };
 
-  const save = async (models: ReadonlySet<string>) => {
+  const save = async (nextDraft: ModelDraft) => {
+    const latest =
+      queryClient.getQueryData<OllamaStatus>(STATUS_KEY)?.opencode.models ??
+      status?.opencode.models ??
+      [];
+    const models = applyModelDraft(latest, nextDraft);
     if (!(await run("save", () => ollamaClient.saveOpencode([...models])))) return;
     setDraft(undefined);
+    setDraftError(null);
     // OpenCode reloads its config by itself; the app's cached model list is read again.
     void refreshHarnessCatalogsStrict(["opencode"], { force: true }).catch((reason: unknown) =>
       setFailure({ kind: "refresh", detail: errorText(reason) }),
     );
+  };
+
+  const discardDraft = () => {
+    if (busyRef.current) return;
+    setDraft(undefined);
+    setDraftError(null);
   };
 
   const download = () => {
@@ -219,35 +273,59 @@ export function OllamaSettings({ opencodeAvailable }: { opencodeAvailable: boole
       return loadError ? null : (
         <SettingsFeedback state="loading">{t("Checking Ollama…")}</SettingsFeedback>
       );
+    const configBlocked = status.opencode.config !== "ready";
+    const draftRecovery =
+      draft && busy !== "save" ? (
+        <InlineError
+          details={draftError ?? undefined}
+          retry={{
+            label: translate("Retry"),
+            onRetry: () => void save(draft),
+            disabled: !!busy || configBlocked || !opencodeAvailable,
+          }}
+          secondaryAction={{
+            label: translate("Discard"),
+            onClick: discardDraft,
+            disabled: !!busy,
+          }}
+        >
+          {translate("Could not save the OpenCode models.")}
+        </InlineError>
+      ) : undefined;
     if (status.runtime === "missing")
       return (
-        <SettingsFeedback
-          state="warning"
-          action={{ label: t("Download Ollama"), onClick: () => void openExternal(DOWNLOAD_URL) }}
-          secondaryAction={{ label: t("Check again"), onClick: () => void load() }}
-        >
-          {t("Ollama is not installed on this computer. Install it, then check again.")}
-        </SettingsFeedback>
+        <>
+          <SettingsFeedback
+            state="warning"
+            action={{ label: t("Download Ollama"), onClick: () => void openExternal(DOWNLOAD_URL) }}
+            secondaryAction={{ label: t("Check again"), onClick: () => void load() }}
+          >
+            {t("Ollama is not installed on this computer. Install it, then check again.")}
+          </SettingsFeedback>
+          {draftRecovery}
+        </>
       );
     if (status.runtime === "stopped")
       return (
-        <SettingsFeedback
-          state="warning"
-          action={{
-            label: t("Start Ollama"),
-            pending: busy === "start",
-            onClick: () => void run("start", ollamaClient.start),
-          }}
-        >
-          {t("Ollama is installed but not running.")}
-        </SettingsFeedback>
+        <>
+          <SettingsFeedback
+            state="warning"
+            action={{
+              label: t("Start Ollama"),
+              pending: busy === "start",
+              onClick: () => void run("start", ollamaClient.start),
+            }}
+          >
+            {t("Ollama is installed but not running.")}
+          </SettingsFeedback>
+          {draftRecovery}
+        </>
       );
     const chatModels = status.models.filter((model) => model.chat);
     // Models already in the config but no longer in Ollama stay listed, so they can be removed.
     const missing = status.opencode.models.filter(
       (name) => !chatModels.some((model) => model.name === name),
     );
-    const configBlocked = status.opencode.config !== "ready";
     const pull = status.pull;
     const modelsBlockedReason = !opencodeAvailable
       ? t("Install OpenCode first.")
@@ -256,18 +334,35 @@ export function OllamaSettings({ opencodeAvailable }: { opencodeAvailable: boole
         : t("Wait for the current action to finish.");
     const notice = !opencodeAvailable ? (
       <SettingsFeedback state="warning">
-        {t("Install OpenCode above to use these models.")}
+        {translate("Install OpenCode above to use these models.")}
       </SettingsFeedback>
     ) : configBlocked ? (
       <SettingsFeedback state="warning">
         {status.opencode.config === "comments"
-          ? t("The OpenCode config file has comments. Add the models to it by hand to keep them.")
-          : t("The OpenCode config file could not be read. Fix it, then check again.")}
+          ? translate(
+              "The OpenCode config file has comments. Add the models to it by hand to keep them.",
+            )
+          : translate("The OpenCode config file could not be read. Fix it, then check again.")}
       </SettingsFeedback>
-    ) : undefined;
+    ) : (
+      draftRecovery
+    );
     return (
       <>
-        <Row label={t("Ollama models")} stacked feedback={notice}>
+        <Row
+          label={translate("Ollama models")}
+          stacked
+          feedback={
+            draftRecovery && notice !== draftRecovery ? (
+              <div className="flex flex-col gap-2">
+                {notice}
+                {draftRecovery}
+              </div>
+            ) : (
+              notice
+            )
+          }
+        >
           <div className="flex min-w-0 flex-col gap-2">
             {chatModels.length || missing.length ? (
               <div
@@ -414,35 +509,37 @@ export function OllamaSettings({ opencodeAvailable }: { opencodeAvailable: boole
 }
 
 function PullState({ pull }: { pull: NonNullable<OllamaStatus["pull"]> }) {
+  const translate = useT();
   if (pull.state === "running")
     return pull.total > 0 ? (
       <Progress
         value={Math.min(pull.completed, pull.total)}
         max={pull.total}
-        label={t("Downloading {p0}: {p1} of {p2}", {
+        label={translate("Downloading {p0}: {p1} of {p2}", {
           p0: pull.model,
           p1: formatBytes(pull.completed),
           p2: formatBytes(pull.total),
         })}
       />
     ) : (
-      <Progress label={t("Downloading {p0}…", { p0: pull.model })} />
+      <Progress label={translate("Downloading {p0}…", { p0: pull.model })} />
     );
   if (pull.state === "done")
     return (
       <SettingsFeedback state="success">
-        {t("{p0} is downloaded. Select it above.", { p0: pull.model })}
+        {translate("{p0} is downloaded. Select it above.", { p0: pull.model })}
       </SettingsFeedback>
     );
   if (pull.state === "cancelled")
     return (
       <SettingsFeedback state="warning">
-        {t("Download of {p0} was cancelled.", { p0: pull.model })}
+        {translate("Download of {p0} was cancelled.", { p0: pull.model })}
       </SettingsFeedback>
     );
+  const redacted = pull.error ? redactDiagnosticText(pull.error).trim() : "";
   return (
-    <SettingsFeedback state="error">
-      {t("Could not download {p0}: {p1}", { p0: pull.model, p1: pull.error ?? t("Unknown error") })}
-    </SettingsFeedback>
+    <InlineError details={redacted || undefined}>
+      {translate("Could not download {p0}.", { p0: pull.model })}
+    </InlineError>
   );
 }

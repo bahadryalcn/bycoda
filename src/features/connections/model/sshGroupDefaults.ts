@@ -67,16 +67,56 @@ export function sshGroupDraft(profile?: SshGroupDefaults): SshGroupDraft {
     shellKind: profile?.shellKind ?? "posix",
   };
 }
-/** Friendly form checks only. Native policy and revision checks are authoritative. */
-export function sshGroupProfileFromDraft(draft: SshGroupDraft): SshGroupDefaults | undefined {
+const POWERSHELL_COMMAND_BUDGET = 8000;
+const POWERSHELL_PROLOGUE_PREFIX =
+  "$__bycodaEnv=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('";
+const POWERSHELL_PROLOGUE_SUFFIX =
+  "'))|Microsoft.PowerShell.Utility\\ConvertFrom-Json;foreach($__bycodaEntry in $__bycodaEnv.PSObject.Properties){[Environment]::SetEnvironmentVariable([string]$__bycodaEntry.Name,[string]$__bycodaEntry.Value,'Process')};\n";
+const POWERSHELL_WRAPPER_PREFIX =
+  "pwsh -NoLogo -NoExit -Command \"[ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('";
+const POWERSHELL_WRAPPER_SUFFIX = "'))).Invoke()\"";
+
+function base64EncodedLength(byteLength: number): number {
+  return Math.ceil(byteLength / 3) * 4;
+}
+
+/** Exact byte length of the standalone PowerShell command rendered natively by `ssh_environment.rs`. */
+export function powershellEnvironmentCommandBytes(
+  environment: readonly { name: string; value: string }[],
+): number {
+  if (!environment.length) return 0;
+  const sorted = [...environment].sort((left, right) =>
+    left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
+  );
+  const record: Record<string, string> = Object.create(null);
+  for (const entry of sorted) record[entry.name] = entry.value;
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(record)).length;
+  const prologueBytes =
+    POWERSHELL_PROLOGUE_PREFIX.length +
+    base64EncodedLength(jsonBytes) +
+    POWERSHELL_PROLOGUE_SUFFIX.length;
+  return (
+    POWERSHELL_WRAPPER_PREFIX.length +
+    base64EncodedLength(prologueBytes) +
+    POWERSHELL_WRAPPER_SUFFIX.length
+  );
+}
+
+export type SshGroupDraftError = "powershell-budget" | "invalid";
+
+function validateDraft(
+  draft: SshGroupDraft,
+):
+  | { profile: SshGroupDefaults; error?: undefined }
+  | { profile?: undefined; error: SshGroupDraftError } {
   if (
     !draft.name.trim() ||
     new TextEncoder().encode(draft.name).length > 200 ||
     draft.environment.length > 32
   )
-    return undefined;
+    return { error: "invalid" };
   // oxlint-disable-next-line no-control-regex -- mirrors native public profile-name bounds
-  if (/[\x00-\x1f\x7f-\x9f]/.test(draft.name)) return undefined;
+  if (/[\x00-\x1f\x7f-\x9f]/.test(draft.name)) return { error: "invalid" };
   if (
     !validSshEndpointPreview({
       host: "validation.invalid",
@@ -86,28 +126,28 @@ export function sshGroupProfileFromDraft(draft: SshGroupDraft): SshGroupDefaults
       certificateFile: draft.certificateFile || undefined,
     })
   )
-    return undefined;
+    return { error: "invalid" };
   if (
     [draft.identityFile, draft.certificateFile].some(
       (value) => value.includes("-----BEGIN") || value.includes("-----END"),
     )
   )
-    return undefined;
+    return { error: "invalid" };
   if (
     draft.user &&
     (!/^[a-zA-Z0-9._-]+$/.test(draft.user) || draft.user.startsWith("-") || draft.user.length > 128)
   )
-    return undefined;
+    return { error: "invalid" };
   if (
     draft.port &&
     (!/^\d+$/.test(draft.port) || Number(draft.port) < 1 || Number(draft.port) > 65535)
   )
-    return undefined;
+    return { error: "invalid" };
   if (
     !validSshJumpFileReference(draft.identityFile) ||
     !validSshJumpFileReference(draft.certificateFile)
   )
-    return undefined;
+    return { error: "invalid" };
   const names = new Set<string>();
   let total = 0;
   const reserved = new Set(
@@ -134,9 +174,9 @@ export function sshGroupProfileFromDraft(draft: SshGroupDraft): SshGroupDefaults
       new TextEncoder().encode(entry.value).length > 4096 ||
       names.has(draft.shellKind === "powershell" ? entry.name.toUpperCase() : entry.name)
     )
-      return undefined;
+      return { error: "invalid" };
     // oxlint-disable-next-line no-control-regex -- environment entries are literal, single-line values
-    if (/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(entry.value)) return undefined;
+    if (/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(entry.value)) return { error: "invalid" };
     const name = entry.name.toUpperCase();
     if (
       reserved.has(name) ||
@@ -145,30 +185,48 @@ export function sshGroupProfileFromDraft(draft: SshGroupDraft): SshGroupDefaults
       entry.value.includes("-----BEGIN") ||
       entry.value.includes("-----END")
     )
-      return undefined;
+      return { error: "invalid" };
     try {
       const url = new URL(entry.value);
-      if (url.username || url.password) return undefined;
+      if (url.username || url.password) return { error: "invalid" };
     } catch {
       /* Literal non-URL values are supported. */
     }
     total += new TextEncoder().encode(entry.name + entry.value).length;
-    if (total > 16 * 1024) return undefined;
+    if (total > 16 * 1024) return { error: "invalid" };
     names.add(draft.shellKind === "powershell" ? name : entry.name);
   }
+  if (
+    draft.shellKind === "powershell" &&
+    powershellEnvironmentCommandBytes(draft.environment) >= POWERSHELL_COMMAND_BUDGET
+  ) {
+    return { error: "powershell-budget" };
+  }
   return {
-    id: draft.id,
-    revision: draft.revision,
-    name: draft.name.trim(),
-    defaults: {
-      ...(draft.user ? { user: draft.user } : {}),
-      ...(draft.port ? { port: Number(draft.port) } : {}),
-      ...(draft.identityFile ? { identityFile: draft.identityFile } : {}),
-      ...(draft.certificateFile ? { certificateFile: draft.certificateFile } : {}),
+    profile: {
+      id: draft.id,
+      revision: draft.revision,
+      name: draft.name.trim(),
+      defaults: {
+        ...(draft.user ? { user: draft.user } : {}),
+        ...(draft.port ? { port: Number(draft.port) } : {}),
+        ...(draft.identityFile ? { identityFile: draft.identityFile } : {}),
+        ...(draft.certificateFile ? { certificateFile: draft.certificateFile } : {}),
+      },
+      environment: draft.environment.map((entry) => ({ ...entry })),
+      shellKind: draft.shellKind,
     },
-    environment: draft.environment.map((entry) => ({ ...entry })),
-    shellKind: draft.shellKind,
   };
+}
+
+/** Specific form validation error, if any, before submit. */
+export function sshGroupDraftError(draft: SshGroupDraft): SshGroupDraftError | undefined {
+  return validateDraft(draft).error;
+}
+
+/** Friendly form checks only. Native policy and revision checks are authoritative. */
+export function sshGroupProfileFromDraft(draft: SshGroupDraft): SshGroupDefaults | undefined {
+  return validateDraft(draft).profile;
 }
 export const listSshGroupDefaults = () => invoke<SshGroupDefaults[]>("ssh_group_defaults_list");
 export async function saveSshGroupDefaults(

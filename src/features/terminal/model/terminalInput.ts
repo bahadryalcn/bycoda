@@ -1,3 +1,5 @@
+import { t } from "../../../shared/i18n";
+
 /** Serial, bounded writes. Failed or superseded input is never replayed. */
 export function terminalInput(
   write: (data: string) => Promise<void>,
@@ -20,7 +22,7 @@ export function terminalInput(
       if (paused || disposed) return Promise.resolve(false);
       const bytes = data.length * 2;
       if (pendingBytes + bytes > maxPendingBytes) {
-        pause(new Error("Terminal input is backed up."));
+        pause(new Error(t("Terminal input is backed up.")));
         return Promise.resolve(false);
       }
       pendingBytes += bytes;

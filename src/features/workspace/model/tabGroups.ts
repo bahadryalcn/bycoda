@@ -2,7 +2,12 @@ import { TAB_GROUP_COLORS } from "./tabGroupColors";
 import { subscribePreferenceChanges } from "../../../shared/lib/storedSetting";
 import { createObservedSnapshot } from "../../../shared/lib/store";
 import type { Tab } from "../../../app/shell/TitleBar";
-import { isRemoteProjectPath, projectKey, projectName } from "../../../shared/lib/paths";
+import {
+  isRemoteProjectPath,
+  normalizeLegacyExtendedPathKey,
+  projectKey,
+  projectName,
+} from "../../../shared/lib/paths";
 import {
   knownProjectPaths,
   notifyProjectPathsChanged,
@@ -87,12 +92,13 @@ function readRecord(key: string): Record<string, string> {
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== "object") return {};
-    return Object.fromEntries(
-      Object.entries(parsed).filter(
-        (entry): entry is [string, string] =>
-          typeof entry[0] === "string" && typeof entry[1] === "string",
-      ),
-    );
+    const out: Record<string, string> = {};
+    for (const [rawKey, value] of Object.entries(parsed)) {
+      if (typeof rawKey !== "string" || typeof value !== "string") continue;
+      const key = normalizeLegacyExtendedPathKey(rawKey);
+      if (!(key in out) || rawKey === key) out[key] = value;
+    }
+    return out;
   } catch {
     return {};
   }
@@ -183,8 +189,16 @@ function migrateNow(): boolean {
     for (const [name, value] of Object.entries(record)) {
       const keys = byName.get(name);
       if (keys) {
-        for (const key of keys) next[key] = value;
-        changed = true;
+        for (const key of keys) {
+          if (
+            key === name ||
+            (!Object.prototype.hasOwnProperty.call(record, key) &&
+              !Object.prototype.hasOwnProperty.call(next, key))
+          ) {
+            next[key] = value;
+          }
+        }
+        changed ||= keys.some((key) => key !== name);
         continue;
       }
       // A name nothing claims stays put, and keeps the pass unfinished.

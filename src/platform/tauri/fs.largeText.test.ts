@@ -4,6 +4,7 @@ import {
   isFileChangedError,
   readTextFileVersioned,
   setRemoteCommandRunner,
+  writeBinaryFile,
   writeTextFileChecked,
 } from "./fs";
 
@@ -23,6 +24,7 @@ function fakeHost({ modern = true }: { modern?: boolean } = {}) {
     revision: 1,
     calls: [] as string[],
     staged: undefined as Buffer | undefined,
+    beginBaseVersion: undefined as string | undefined,
     onChunk: undefined as undefined | ((index: number) => void),
     onCommit: undefined as undefined | (() => void),
     chunkReads: 0,
@@ -64,6 +66,7 @@ function fakeHost({ modern = true }: { modern?: boolean } = {}) {
         if (!modern) throw new Error(OLD_SAVE_REFUSAL);
         if (args.baseVersion && args.baseVersion !== host.version)
           throw new Error("FILE_CHANGED: The file changed on disk after it was opened.");
+        host.beginBaseVersion = args.baseVersion as string | undefined;
         host.staged = Buffer.alloc(0);
         return { uploadId: "u1", chunkBytes: 512 * 1024 };
       case "write_file_chunk":
@@ -73,6 +76,8 @@ function fakeHost({ modern = true }: { modern?: boolean } = {}) {
         return { received: host.staged.length };
       case "write_file_commit":
         host.onCommit?.();
+        if (host.beginBaseVersion && host.beginBaseVersion !== host.version)
+          throw new Error("FILE_CHANGED: The file changed on disk after it was opened.");
         host.set(host.staged!);
         return { version: host.version };
       case "write_file_abort":
@@ -227,4 +232,21 @@ it("keeps an older Host's 1 MB save limit and message", async () => {
   // A save that fits one message still works on the older Host.
   await writeTextFileChecked(PATH, "small", host.version);
   expect(host.bytes.toString()).toBe("small");
+});
+
+it("refuses remote binary upload with FILE_CHANGED when the target changes mid-upload (#2160)", async () => {
+  const host = fakeHost();
+  host.set(Buffer.from("original-sheet-bytes"));
+  const initialVersion = host.version;
+  const payload = new Uint8Array(700 * 1024).fill(0x41);
+  // Another program saves over the remote file between the first chunk and commit.
+  host.onChunk = (index) => {
+    if (index === 0) host.set(Buffer.from("concurrent-remote-edit"));
+  };
+  const error = await writeBinaryFile("remote://machine/project/report.xlsx", payload, {
+    baseVersion: initialVersion,
+  }).catch((cause: unknown) => cause);
+  expect(isFileChangedError(error)).toBe(true);
+  expect(host.bytes.toString()).toBe("concurrent-remote-edit");
+  expect(host.calls).toContain("write_file_abort");
 });

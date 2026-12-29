@@ -13,7 +13,7 @@ import { Button } from "../../../shared/ui/Button";
 import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
 import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
 import { Minus, Plus, Undo2 } from "../../../shared/ui/icons";
-import { t, useLocale } from "../../../shared/i18n/git";
+import { useT } from "../../../shared/i18n/git";
 import { relativeDirname as dirname } from "../../../shared/lib/paths";
 import { FileTypeIcon } from "../../files/public/FileTypeIcon";
 import type { TreeSelectionModifiers } from "../../files";
@@ -63,7 +63,7 @@ export const ChangeRow = memo(function ChangeRow({
   onOpenFile: (path: string, kind: GitFileDiffKind, pin?: boolean) => void;
   onAction: (file: GitChangedFile, action: "stage" | "unstage" | "discard") => void;
 }) {
-  useLocale();
+  const t = useT();
   const selection = useContext(ChangeSelectionCtx);
   const perform = (action: "stage" | "unstage" | "discard") =>
     selection ? selection.action(file, action) : onAction(file, action);
@@ -96,7 +96,7 @@ export const ChangeRow = memo(function ChangeRow({
     actions: [
       {
         id: "index",
-        label: kind === "staged" ? "Unstage Changes" : "Stage Changes",
+        label: kind === "staged" ? t("Unstage Changes") : t("Stage Changes"),
         icon:
           kind === "staged" ? (
             <Minus className="icon-sm" strokeWidth={1.5} />
@@ -110,9 +110,7 @@ export const ChangeRow = memo(function ChangeRow({
         ? [
             {
               id: "discard",
-              get label() {
-                return t("Discard Changes");
-              },
+              label: t("Discard Changes"),
               icon: <Undo2 className="icon-sm" strokeWidth={1.5} />,
               danger: true,
               disabled: busy,
@@ -234,7 +232,7 @@ export const ChangeRow = memo(function ChangeRow({
           ) : null}
           <span className={`flex items-center gap-1.5 ${busy ? "invisible" : ""}`}>
             <DiffStat additions={file.additions} deletions={file.deletions} />
-            <Tooltip label={statusLabel(file.status)} asChild>
+            <Tooltip label={statusLabel(file.status, t)} asChild>
               <Text
                 size="inherit"
                 tone={statusTone(file.status)}
@@ -315,7 +313,7 @@ function statusLetter(status: string): string {
   return "M";
 }
 
-function statusLabel(status: string): string {
+function statusLabel(status: string, t: ReturnType<typeof useT>): string {
   if (status === "untracked") return t("Untracked");
   if (status === "added") return t("Added");
   if (status === "deleted") return t("Deleted");

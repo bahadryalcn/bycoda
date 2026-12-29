@@ -10,6 +10,11 @@ import type { HostSession, RemoteAttachment } from "../../src/features/connectio
 import type { RuntimeLogSubjectPrincipal } from "../execution/runtime-log-tools";
 import { assertPoolExecution, type ModelPoolSource } from "./conversation-model-pool-guard";
 
+const runtimeModeRank = (mode: string) =>
+  SessionRuntimeModeSchema.options.indexOf(
+    mode as (typeof SessionRuntimeModeSchema.options)[number],
+  );
+
 const identity = z.string().min(1).max(300);
 const revision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const modelSettings = z
@@ -178,6 +183,18 @@ export async function dispatchSessionManagement(
       },
       await ports.modelPool(),
     );
+    if (action === "sessions.configure" && "runtimeMode" in input) {
+      const requestedMode = (input as { runtimeMode: string }).runtimeMode;
+      const rowMode = chosen.runtimeMode;
+      if (
+        requestedMode !== source.session.runtimeMode &&
+        runtimeModeRank(requestedMode) > runtimeModeRank(rowMode)
+      ) {
+        throw new Error(
+          `Permission mode ${requestedMode} is broader than the model pool row's mode (${rowMode}).`,
+        );
+      }
+    }
     input = {
       ...input,
       harness: chosen.harness,

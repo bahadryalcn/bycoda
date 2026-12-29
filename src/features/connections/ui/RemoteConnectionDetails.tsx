@@ -10,7 +10,7 @@ import {
   type ConnectionPhase,
   type RemoteFeature,
 } from "../model/remoteLifecycle";
-import { connectionIndicator, type RemoteConnectionStatus } from "../model/remoteConnection";
+import type { RemoteConnectionStatus } from "../model/remoteConnection";
 
 const phaseLabel = (phase: ConnectionPhase) =>
   ({
@@ -29,14 +29,18 @@ const featureLabel = (feature: RemoteFeature) =>
     git: t("Git"),
     sessions: t("Sessions"),
   })[feature];
-const reasonLabel = (reason: RemoteConnectionStatus) => {
-  const { tone } = connectionIndicator({ status: reason }, false);
-  return tone === "connected"
-    ? t("Connected")
-    : tone === "connecting"
-      ? t("Connecting")
-      : t("Not connected");
-};
+const reasonLabel = (reason: RemoteConnectionStatus) =>
+  ({
+    connected: t("Connected"),
+    connecting: t("Connecting"),
+    unreachable: t("Machine unreachable"),
+    "needs-auth": t("SSH sign-in required"),
+    "host-key": t("SSH host key review required"),
+    "identity-mismatch": t("Pairing or identity mismatch"),
+    "connection-blocked": t("Connection blocked"),
+    "host-not-running": t("Host not running"),
+    "outdated-host": t("Host update required"),
+  })[reason];
 
 /** Bounded metadata only. No addresses, credentials, commands or terminal output. */
 export function RemoteConnectionDetails({ environmentId }: { environmentId: string }) {

@@ -19,7 +19,7 @@ import { Group, Row } from "../../../shared/ui/settings";
 import { useDecisionModels } from "../hooks/useDecisionModels";
 import type { DecisionModelsClient } from "../model/decisionModelsClient";
 import type { DecisionSource, DiscoveryCandidate } from "../model/decisionTypes";
-import { candidateSourceInput, errorDetail } from "../model/decisionView";
+import { candidateSourceInput, errorDetail, sourceTestFailureText } from "../model/decisionView";
 import { AddMenu, type AddPath } from "./AddMenu";
 import { ApiProviderDialog } from "./ApiProviderDialog";
 import { CustomEndpointDialog, type CustomPrefill } from "./CustomEndpointDialog";
@@ -178,7 +178,11 @@ export function DecisionModelsSettings({
       await forEachConcurrent(list, TEST_ALL_CONCURRENCY, async (source) => {
         try {
           const result = await actions.testSource(source.id);
-          if (!result.ok) failed.push({ name: source.name, detail: result.error });
+          if (!result.ok)
+            failed.push({
+              name: source.name,
+              detail: sourceTestFailureText(source.kind, result.error),
+            });
         } catch (error: unknown) {
           failed.push({ name: source.name, detail: errorDetail(error) });
         }

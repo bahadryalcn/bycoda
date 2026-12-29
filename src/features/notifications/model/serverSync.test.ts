@@ -135,6 +135,33 @@ describe("server sync", () => {
     expect(await sync.poll()).toBe(1);
   });
 
+  it("persists earlier announced items and retries only the failed item if announce rejects mid-batch", async () => {
+    const first = announcement("d5");
+    const second = announcement("d6");
+    const { sync, port, deps } = setup({ items: [first, second], focused: true });
+    vi.mocked(deps.announce)
+      .mockResolvedValueOnce(true)
+      .mockRejectedValueOnce(new Error("native bridge crashed"))
+      .mockResolvedValueOnce(true);
+
+    await expect(sync.poll()).rejects.toThrow("native bridge crashed");
+    // The first item was already shown and queued for read receipt before retry.
+    expect(deps.store.loadPendingRead()).toEqual([first.id]);
+    expect(deps.store.loadShown().has(first.dedupeKey)).toBe(true);
+    expect(deps.store.loadShown().has(second.dedupeKey)).toBe(false);
+
+    // Retry announces only the second item, not the first again.
+    expect(await sync.poll()).toBe(1);
+    expect(deps.announce).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(deps.announce).mock.calls[2]?.[0]).toEqual(second);
+
+    // Focused flush marks each successful item read once.
+    await sync.flushRead();
+    expect(port.markRead).toHaveBeenCalledExactlyOnceWith([first.id, second.id]);
+    await sync.flushRead();
+    expect(port.markRead).toHaveBeenCalledTimes(1);
+  });
+
   it("sends a local setting the account lacks and remembers what both sides now hold", async () => {
     const { sync, port, deps } = setup();
     await sync.syncSettings();

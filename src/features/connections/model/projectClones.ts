@@ -172,6 +172,8 @@ async function cancelOnHost(
   target: ProjectCloneTarget,
   host: { machineId: string; environmentId: string },
   operationId: string,
+  name: string,
+  reportUnconfirmed: boolean,
 ) {
   for (const delay of [0, 1_000, 2_000, 4_000]) {
     if (delay) await new Promise<void>((resolve) => setTimeout(resolve, delay));
@@ -190,6 +192,16 @@ async function cancelOnHost(
     } catch {
       // Best effort only. The Host also enforces its own deadline.
     }
+  }
+  if (reportUnconfirmed) {
+    toast.show({
+      tone: "warning",
+      message: t(
+        "Could not confirm cancelling the clone of {p0} on {p1}. It may still be running there.",
+        { p0: name, p1: target.label },
+      ),
+      durationMs: null,
+    });
   }
 }
 
@@ -267,7 +279,8 @@ async function run(job: Job) {
       ),
     });
   }
-  if (host && attempted && !job.clonedPath) await cancelOnHost(target, host, operationId);
+  if (host && attempted && !job.clonedPath)
+    await cancelOnHost(target, host, operationId, job.row.name, job.cancel);
 }
 
 const initial = {

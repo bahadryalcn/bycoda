@@ -7,6 +7,7 @@ import {
   cp,
   lstat,
   mkdir,
+  mkdtemp,
   open,
   readFile,
   readdir,
@@ -16,6 +17,7 @@ import {
   rm,
   stat,
 } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import type { WorktreeRemovalReview } from "../../src/features/source-control/model/worktrees";
@@ -155,7 +157,7 @@ export async function materializeManagedWorkspace(
   // creating, the marker above proves this workspace owns the path, so clear it and add again.
   if (creating && registered && !registered.isMain && registered.branch === branch) {
     if (registered.locked) {
-      await clearBrokenCheckout(cwd, path);
+      await clearBrokenCheckout(cwd, path, branch);
       return materializeManagedWorkspace(cwd, workspace, creating, observer);
     }
   }
@@ -222,9 +224,11 @@ export type HostWorktree = {
 };
 export type HostWorktrees = { worktrees: HostWorktree[]; defaultRoot: string };
 
-function parse(text: string): HostWorktree[] {
-  const trees: HostWorktree[] = [];
-  let tree: HostWorktree | undefined;
+type RegisteredWorktree = HostWorktree & { lockReason?: string };
+
+function parseRegistrations(text: string): RegisteredWorktree[] {
+  const trees: RegisteredWorktree[] = [];
+  let tree: RegisteredWorktree | undefined;
   for (const field of text.split("\0")) {
     if (field.startsWith("worktree ")) {
       tree = {
@@ -237,6 +241,7 @@ function parse(text: string): HostWorktree[] {
       trees.push(tree);
     } else if (tree && (field === "locked" || field.startsWith("locked "))) {
       tree.locked = true;
+      tree.lockReason = field.startsWith("locked ") ? field.slice("locked ".length) : "";
     } else if (tree && field.startsWith("HEAD ")) {
       tree.head = field.slice(5);
     } else if (tree && field.startsWith("branch refs/heads/")) {
@@ -246,10 +251,14 @@ function parse(text: string): HostWorktree[] {
   return trees;
 }
 
+function parse(text: string): HostWorktree[] {
+  return parseRegistrations(text).map(({ lockReason: _lockReason, ...tree }) => tree);
+}
+
 /** Raw registrations of `repository` with a real `missing`: Git lists a deleted folder until it is pruned. */
-async function registrations(repository: string): Promise<HostWorktree[]> {
+async function registrations(repository: string): Promise<RegisteredWorktree[]> {
   return Promise.all(
-    parse((await creationGit(repository, LIST_ARGS)).stdout).map(async (tree) => ({
+    parseRegistrations((await creationGit(repository, LIST_ARGS)).stdout).map(async (tree) => ({
       ...tree,
       missing: !(await stat(tree.path).then(
         (info) => info.isDirectory(),
@@ -730,6 +739,18 @@ export async function inspectHostWorktreeRemoval(
   return { ...review, state, hasReparsePoints, reparseBlocked, junctions, gone: false as const };
 }
 
+type ArchivedEvidenceReceipt = {
+  worktreePath: string;
+  worktreeRealpath: string;
+  worktreeDev: number;
+  worktreeIno: number;
+  worktreeBirthMs: number;
+  archiveDir: string;
+  evidencePath: string;
+  destination: string;
+  relativeLocation: string;
+};
+
 /**
  * Moves the worktree's `temp` folder (logs, screenshots, reports) into the repository, as managed
  * cleanup and the removed native removal do. A failure stops the removal.
@@ -738,11 +759,15 @@ async function archiveWorktreeEvidence(
   cwd: string,
   path: string,
   beforeCopy: () => Promise<() => Promise<void>>,
-) {
+): Promise<ArchivedEvidenceReceipt | undefined> {
   const evidence = join(path, "temp");
-  if (await entryMissing(evidence)) return;
+  if (await entryMissing(evidence)) return undefined;
   // The link's target is not part of the worktree, and Git removes only the link.
-  if ((await lstat(evidence)).isSymbolicLink()) return;
+  if ((await lstat(evidence)).isSymbolicLink()) return undefined;
+  const worktreeStat = await lstat(path);
+  if (!worktreeStat.isDirectory() || worktreeStat.isSymbolicLink())
+    throw new Error("The worktree path is not a regular directory.");
+  const worktreeRealpath = await realpath(path);
   const { stdout } = await hostGitExec.exec(
     "git",
     ["rev-parse", "--git-common-dir"],
@@ -752,9 +777,21 @@ async function archiveWorktreeEvidence(
   const archive = assertNoFollowPath(common, join(common, "bycoda-worktree-evidence")).target;
   if (inside(path, archive)) throw new Error("The evidence archive is inside the worktree.");
   await mkdir(archive, { recursive: true, mode: 0o700 });
-  const destination = join(archive, randomUUID());
+  const id = randomUUID();
+  const destination = join(archive, id);
   try {
     await rename(evidence, destination);
+    return {
+      worktreePath: path,
+      worktreeRealpath,
+      worktreeDev: worktreeStat.dev,
+      worktreeIno: worktreeStat.ino,
+      worktreeBirthMs: worktreeStat.birthtimeMs,
+      archiveDir: archive,
+      evidencePath: evidence,
+      destination,
+      relativeLocation: `bycoda-worktree-evidence/${id}`,
+    };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
     // The worktree is on another volume. A copy can take minutes, in which files may change.
@@ -766,6 +803,38 @@ async function archiveWorktreeEvidence(
       await rm(destination, { recursive: true, force: true });
       throw reason;
     }
+    return undefined;
+  }
+}
+
+async function restoreArchivedWorktreeEvidence(receipt: ArchivedEvidenceReceipt): Promise<boolean> {
+  try {
+    const currentStat = await lstat(receipt.worktreePath);
+    if (
+      !currentStat.isDirectory() ||
+      currentStat.isSymbolicLink() ||
+      currentStat.dev !== receipt.worktreeDev ||
+      currentStat.ino !== receipt.worktreeIno ||
+      currentStat.birthtimeMs !== receipt.worktreeBirthMs
+    )
+      return false;
+    const currentRealpath = await realpath(receipt.worktreePath);
+    if (currentRealpath !== receipt.worktreeRealpath) return false;
+    assertNoFollowPath(receipt.worktreePath, receipt.worktreePath);
+    // Only restore when temp is proven absent (ENOENT); unreadable or existing entries stay untouched.
+    try {
+      await lstat(receipt.evidencePath);
+      return false;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
+    }
+    assertNoFollowPath(receipt.archiveDir, receipt.archiveDir);
+    const archivedStat = await lstat(receipt.destination);
+    if (archivedStat.isSymbolicLink()) return false;
+    await rename(receipt.destination, receipt.evidencePath);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -779,23 +848,38 @@ export async function removeHostWorktreeDirectory(
   force: boolean,
   beforeCopy: () => Promise<() => Promise<void>>,
 ) {
+  let movedEvidence: ArchivedEvidenceReceipt | undefined;
   try {
-    if (force) await archiveWorktreeEvidence(cwd, path, beforeCopy);
-    await hostGitExec.exec(
-      "git",
-      [
-        "-c",
-        "core.longpaths=true",
-        "-c",
-        "status.showUntrackedFiles=normal",
-        "worktree",
-        "remove",
-        ...(force ? ["--force"] : []),
-        "--",
-        path,
-      ],
-      bufferedOptions(cwd, true),
-    );
+    if (force) movedEvidence = await archiveWorktreeEvidence(cwd, path, beforeCopy);
+    try {
+      await hostGitExec.exec(
+        "git",
+        [
+          "-c",
+          "core.longpaths=true",
+          "-c",
+          "status.showUntrackedFiles=normal",
+          "worktree",
+          "remove",
+          ...(force ? ["--force"] : []),
+          "--",
+          path,
+        ],
+        bufferedOptions(cwd, true),
+      );
+    } catch (gitError) {
+      if (movedEvidence) {
+        const restored = await restoreArchivedWorktreeEvidence(movedEvidence);
+        if (!restored) {
+          const detail = gitError instanceof Error ? gitError.message : String(gitError);
+          throw new Error(
+            `${detail} The moved temp folder was preserved in the repository common directory at ${movedEvidence.relativeLocation}.`,
+            { cause: gitError },
+          );
+        }
+      }
+      throw gitError;
+    }
   } finally {
     invalidateHostWorktrees();
   }
@@ -1164,10 +1248,10 @@ async function siblingIntact(repository: string, tree: HostWorktree, branch: str
   }
 }
 
-/** Removes an earlier attempt's worktree even when a killed add left it locked, then its branch. */
+/** Removes an earlier attempt's worktree only when proven unfinished, then its branch. */
 async function removeBrokenSibling(repository: string, path: string, branch: string, base: string) {
   try {
-    await clearBrokenCheckout(repository, path);
+    await clearBrokenCheckout(repository, path, branch);
     // A branch that moved off its creation commit holds someone's work: keep it, the add then refuses.
     if ((await creationRevision(repository, `refs/heads/${branch}`)) === base)
       await creationGit(repository, ["branch", "-D", "--", branch]);
@@ -1176,36 +1260,141 @@ async function removeBrokenSibling(repository: string, path: string, branch: str
   }
 }
 
-/** `worktree remove -f -f` overrides the lock a killed `worktree add` leaves; prune drops dangling rows. */
-async function clearBrokenCheckout(repository: string, path: string) {
+/**
+ * Clears an unfinished checkout left by a killed `worktree add` using the same lock and content
+ * checks as rollback, then prunes any dangling registrations.
+ */
+async function clearBrokenCheckout(repository: string, path: string, expectedBranch?: string) {
   try {
-    await creationGit(repository, ["worktree", "prune"]).catch(() => undefined);
-    const listed = parse((await creationGit(repository, LIST_ARGS)).stdout);
-    if (
-      listed.some((tree) => !tree.isMain && workspacePathKey(tree.path) === workspacePathKey(path))
-    )
-      await creationGit(repository, ["worktree", "remove", "-f", "-f", "--", path]);
+    const listed = await registrations(repository);
+    const registered = listed.find(
+      (tree) => !tree.isMain && workspacePathKey(tree.path) === workspacePathKey(path),
+    );
+    if (registered) {
+      if (expectedBranch !== undefined && registered.branch !== expectedBranch)
+        throw new Error(`Worktree is not a clean checkout of ${expectedBranch}: ${path}`);
+      await removeOwnedWorktree(repository, registered);
+    }
     await creationGit(repository, ["worktree", "prune"]).catch(() => undefined);
   } finally {
     invalidateHostWorktrees(repository);
   }
 }
 
+const INITIALIZING_STATUS_MAX_BUFFER = 16 * 1024 * 1024;
+
 /**
- * Forced removal is only for a checkout a killed `worktree add` left locked; anything else must
- * be clean, so work someone put there is never destroyed by a rollback.
+ * Compares an `initializing` worktree directly against its HEAD commit using a temporary index so
+ * neither the missing/locked worktree index nor any files on disk are touched. Allows only missing
+ * tracked files (` D`), files identical to HEAD, and at most one partly written file (` M`) whose
+ * on-disk bytes are empty or a strict prefix of what `git cat-file --filters` would check out.
  */
-async function removeOwnedWorktree(repository: string, registered: HostWorktree): Promise<void> {
+async function isCleanInitializingCheckout(worktreePath: string): Promise<boolean> {
+  const headCommit = await creationRevision(worktreePath, "HEAD");
+  if (!headCommit || !/^[0-9a-f]{40,64}$/i.test(headCommit)) {
+    const entries = await readdir(worktreePath).catch(() => null);
+    return entries !== null && entries.length === 0;
+  }
+  let tempDir: string | undefined;
+  try {
+    tempDir = await mkdtemp(join(tmpdir(), "bycoda-wt-index-"));
+    const tempEnv = { ...process.env, ...gitEnv, GIT_INDEX_FILE: join(tempDir, "index") };
+    await hostGitExec.exec("git", ["read-tree", headCommit], {
+      cwd: worktreePath,
+      windowsHide: true,
+      env: tempEnv,
+      timeout: 60_000,
+      maxBuffer: 1024 * 1024,
+    });
+    const status = await hostGitExec.exec(
+      "git",
+      ["status", "--porcelain=v1", "-z", "-uall", "--ignored"],
+      {
+        cwd: worktreePath,
+        windowsHide: true,
+        env: tempEnv,
+        timeout: 60_000,
+        maxBuffer: INITIALIZING_STATUS_MAX_BUFFER,
+      },
+    );
+    const modifiedPaths: string[] = [];
+    for (const entry of status.stdout.split("\0")) {
+      if (!entry) continue;
+      if (entry.startsWith(" D ")) continue;
+      if (entry.startsWith(" M ")) {
+        modifiedPaths.push(entry.slice(3));
+        continue;
+      }
+      return false;
+    }
+    if (modifiedPaths.length === 0) return true;
+    if (modifiedPaths.length > 1) return false;
+    const relPath = modifiedPaths[0];
+    const filePath = join(worktreePath, relPath);
+    const info = await lstat(filePath);
+    if (!info.isFile() || info.isSymbolicLink()) return false;
+    const diskBytes = await readFile(filePath);
+    const expected = await hostGitExec.exec(
+      "git",
+      ["cat-file", "--filters", `${headCommit}:${relPath}`],
+      {
+        cwd: worktreePath,
+        windowsHide: true,
+        env: tempEnv,
+        encoding: "buffer",
+        timeout: 30_000,
+        maxBuffer: Math.max(INITIALIZING_STATUS_MAX_BUFFER, diskBytes.length + 1024 * 1024),
+      },
+    );
+    const expectedBytes = expected.stdout;
+    return (
+      diskBytes.length < expectedBytes.length &&
+      expectedBytes.subarray(0, diskBytes.length).equals(diskBytes)
+    );
+  } catch {
+    return false;
+  } finally {
+    if (tempDir) await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/**
+ * Forced removal is only for a checkout a killed `worktree add` left locked (`initializing`) and
+ * holding no files the checkout did not write (missing tracked files and at most one truncated
+ * prefix file are fine; edited, staged, untracked or ignored user files are not). User-locked or
+ * dirty checkouts are never destroyed.
+ */
+async function removeOwnedWorktree(
+  repository: string,
+  registered: RegisteredWorktree,
+): Promise<void> {
+  if (registered.missing) {
+    if (registered.locked) {
+      if (registered.lockReason !== "initializing")
+        throw new Error(`Worktree is locked and was kept: ${registered.path}`);
+      await creationGit(repository, ["worktree", "remove", "-f", "-f", "--", registered.path]);
+    }
+    return;
+  }
   if (registered.locked) {
+    if (registered.lockReason !== "initializing")
+      throw new Error(`Worktree is locked and was kept: ${registered.path}`);
+    if (!(await isCleanInitializingCheckout(registered.path)))
+      throw new Error(`Worktree has uncommitted changes and was kept: ${registered.path}`);
     await creationGit(repository, ["worktree", "remove", "-f", "-f", "--", registered.path]);
     return;
   }
-  if (registered.missing) return;
-  const status = await creationGit(registered.path, ["status", "--porcelain"]).then(
-    ({ stdout }) => stdout.trim(),
-    () => "unreadable",
+  const status = await creationGit(registered.path, [
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "-uall",
+  ]).then(
+    ({ stdout }) => ({ ok: true as const, stdout }),
+    () => ({ ok: false as const, stdout: "" }),
   );
-  if (status) throw new Error(`Worktree has uncommitted changes and was kept: ${registered.path}`);
+  if (!status.ok || status.stdout.length > 0)
+    throw new Error(`Worktree has uncommitted changes and was kept: ${registered.path}`);
   await creationGit(repository, ["worktree", "remove", "--", registered.path]);
 }
 

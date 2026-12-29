@@ -2,7 +2,7 @@ import { Text } from "../../../shared/ui/Text";
 import { taskStopText } from "../../../shared/model/taskStopSummary";
 import { Heading } from "../../../shared/ui/Heading";
 import { LiveText } from "../../../shared/ui/LiveText";
-import { t, useLocale } from "../../../shared/i18n";
+import { useT } from "../../../shared/i18n";
 import { Alert } from "../../../shared/ui/Alert";
 import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
@@ -14,12 +14,16 @@ import type { CrewActionError } from "../model/crewActionError";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import {
   crewActivityKnown,
+  crewAssignmentWaitText,
   crewCanStop,
   crewHasRunningWork,
+  crewOpenOwnerRequests,
+  crewOpenRoutingWaits,
   crewProgressLabel,
   crewRequestInfo,
 } from "../model/crewPresentation";
 import { crewRunTitle } from "../model/crewRoster";
+import { CrewMessagePreviewNotice, useCrewFullMessages } from "./CrewMessagePreview";
 import { CrewWorkOwnerActions, type CrewOwnerTools } from "./CrewWorkOwnerActions";
 import { CrewWorkSessions } from "./CrewWorkSessions";
 import { CrewWorkSummary } from "./CrewWorkSummary";
@@ -66,10 +70,12 @@ export function CrewWorkDetail({
   onStop: () => void;
   onDelete: () => void;
 }) {
-  useLocale();
+  const t = useT();
   const { confirm, dialog } = useConfirm();
+  const fullMessages = useCrewFullMessages(run.id, ownerTools);
   const title = crewRunTitle(run);
-  const requests = run.messages.filter((message) => !message.resolvedAt);
+  const requests = crewOpenOwnerRequests(run);
+  const routingWaits = run.status === "finished" ? [] : crewOpenRoutingWaits(run);
   const blocked = run.tasks.filter((task) => task.status === "blocked");
   const awaiting =
     run.status === "finished" ? [] : run.tasks.filter((task) => task.status === "review");
@@ -165,12 +171,27 @@ export function CrewWorkDetail({
       ) : null}
       <CrewWorkSummary run={run} />
       {/* What needs the owner comes first: decisions, acceptance and blockers lead the actions. */}
-      {requests.length || blocked.length || awaiting.length ? (
+      {requests.length || routingWaits.length || blocked.length || awaiting.length ? (
         <div className="mt-3 flex flex-col gap-2">
-          {requests.map((message) => (
-            <Alert key={message.id} tone="warning" action={openCoordinator(`answer:${message.id}`)}>
+          {requests.map((message) => {
+            const { message: displayed } = fullMessages.resolve(message);
+            return (
+              <Alert
+                key={message.id}
+                tone="warning"
+                action={openCoordinator(`answer:${message.id}`)}
+              >
+                <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                  {t("Needs decision: {p0}", { p0: displayed.text })}
+                </p>
+                <CrewMessagePreviewNotice message={displayed} fullMessages={fullMessages} />
+              </Alert>
+            );
+          })}
+          {routingWaits.map((message) => (
+            <Alert key={message.id} tone="info">
               <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                {t("Needs decision: {p0}", { p0: message.text })}
+                {crewAssignmentWaitText(run, message)}
               </p>
             </Alert>
           ))}
@@ -211,7 +232,7 @@ export function CrewWorkDetail({
       />
       <CrewWorkTeam run={run} savedCrew={savedCrew} />
       {ownerTools ? <CrewWorkOwnerActions run={run} tools={ownerTools} /> : null}
-      <CrewWorkTimeline run={run} />
+      <CrewWorkTimeline run={run} fullMessages={fullMessages} />
       {canDelete ? (
         <div className="mt-5">
           <Button

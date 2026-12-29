@@ -98,6 +98,37 @@ describe("MarkdownEditablePreview", () => {
     expect(source).toBe("---\ntitle: Spec\n---\n\n# Hello\n\nUpdated body text\n");
   });
 
+  it("keeps angle-bracket link labels intact when editing another paragraph", () => {
+    let source =
+      "Use [List<String>](https://example.com/list) and [Result<T, E>](https://example.com/result) and [`Vec<u8>`](https://example.com/vec).\n\nSecond paragraph.\n";
+    const onReplaceRange = vi.fn((from: number, to: number, insert: string) => {
+      source = source.slice(0, from) + insert + source.slice(to);
+    });
+
+    act(() => {
+      root.render(
+        createElement(MarkdownEditablePreview, {
+          text: source,
+          metadataLabel: "Properties",
+          onReplaceRange,
+        }),
+      );
+    });
+
+    const editor = container.querySelector<HTMLElement>("[data-markdown-wysiwyg]")!;
+    const paragraphs = editor.querySelectorAll("p");
+    paragraphs[1]!.textContent = "Second paragraph!";
+
+    act(() => {
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    expect(onReplaceRange).toHaveBeenCalledTimes(1);
+    expect(source).toBe(
+      "Use [List<String>](https://example.com/list) and [Result<T, E>](https://example.com/result) and [`Vec<u8>`](https://example.com/vec).\n\nSecond paragraph!\n",
+    );
+  });
+
   it("toggles task list checkboxes directly into canonical Markdown", () => {
     let source = "- [ ] First task\n- [x] Done task\n";
     const onReplaceRange = vi.fn((from: number, to: number, insert: string) => {

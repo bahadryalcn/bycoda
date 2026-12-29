@@ -285,7 +285,10 @@ function MenuSurface({
     return observeResize(node, measure);
   }, [anchor, width]);
   const actions = actionsOf(items);
+  const isExplainedDisabled = (action: DropdownMenuAction) =>
+    Boolean(action.disabled && action.disabledReason?.trim());
   const enabled = actions.filter((action) => !action.disabled);
+  const navigable = actions.filter((action) => !action.disabled || isExplainedDisabled(action));
   // Windowing keeps DOM focus on the mounted rows, so a state-highlight menu always mounts every row.
   const virtual =
     windowed &&
@@ -295,7 +298,7 @@ function MenuSurface({
   // With a search field or `highlight="state"` the highlight is state (aria-activedescendant);
   // otherwise it is DOM focus.
   const highlighted = stateHighlight
-    ? (enabled.find((a) => a.id === activeId) ?? enabled[0])
+    ? (navigable.find((a) => a.id === activeId) ?? enabled[0] ?? navigable[0])
     : undefined;
   const rowId = (id: string) => `${uid}-${id}`;
   const rows = () =>
@@ -324,10 +327,11 @@ function MenuSurface({
   useEffect(() => {
     if (!takesFocus) return;
     openingFocus.current = document.activeElement;
-    // A flyout of radio rows opens on the current choice.
+    // A flyout of radio rows opens on the current choice; otherwise prefer the first enabled row.
     const first = () =>
       (initialActiveId ? rowOf(initialActiveId) : undefined) ??
       (depth > 0 ? rows().find((row) => row.getAttribute("aria-checked") === "true") : undefined) ??
+      rows().find((row) => row.getAttribute("aria-disabled") !== "true") ??
       rows()[0];
     if (!stateHighlight) first()?.focus({ preventScroll: true });
     // Popover measures its first pass with visibility:hidden. Browsers cannot
@@ -402,7 +406,7 @@ function MenuSurface({
     } else if (id !== undefined) setActiveId(id);
   };
   const step = (key: string, index: number) => {
-    const options = stateHighlight || virtual ? enabled : rows();
+    const options = stateHighlight || virtual ? navigable : rows();
     const count = options.length;
     if (!count) return undefined;
     const next =
@@ -446,7 +450,7 @@ function MenuSurface({
     const current = stateHighlight
       ? searchIndex()
       : virtual
-        ? enabled.findIndex(
+        ? navigable.findIndex(
             (action) => action.id === (document.activeElement as HTMLElement)?.dataset.menuId,
           )
         : rows().indexOf(document.activeElement as HTMLButtonElement);
@@ -458,6 +462,14 @@ function MenuSurface({
     if (stateHighlight && !field && activateHighlight(event.key)) {
       event.preventDefault();
       return;
+    }
+    if (event.key === "Enter" || event.key === " ") {
+      const row = (target as Element).closest<HTMLElement>("[data-menu-id]");
+      const action = actions.find((a) => a.id === row?.dataset.menuId);
+      if (action?.disabled) {
+        event.preventDefault();
+        return;
+      }
     }
     if (event.key === openBranchKey) {
       const row = (target as Element).closest<HTMLElement>("[data-menu-id]");
@@ -484,7 +496,7 @@ function MenuSurface({
       !event.metaKey &&
       !field
     ) {
-      const list = virtual ? enabled : rows();
+      const list = virtual ? navigable : rows();
       const now = performance.now();
       const {
         buffer,
@@ -516,13 +528,14 @@ function MenuSurface({
       activate(highlighted, row, true);
     }
   };
-  const searchIndex = () => (highlighted ? enabled.indexOf(highlighted) : -1);
+  const searchIndex = () => (highlighted ? navigable.indexOf(highlighted) : -1);
 
   // One leading icon slot for the whole menu, so rows without an icon keep the label column.
   const hasIcons = actions.some((action) => action.icon != null);
   const renderAction = (item: DropdownMenuAction, windowIndex?: number) => {
     const hasBranch = Boolean(item.submenu || item.panel);
     const isHighlighted = highlighted?.id === item.id;
+    const explained = isExplainedDisabled(item);
     return (
       <MenuRow
         key={item.id}
@@ -540,15 +553,13 @@ function MenuSurface({
         aria-setsize={windowIndex === undefined ? undefined : actions.length}
         onFocus={virtual ? () => setActiveId(item.id) : undefined}
         aria-label={item.label}
-        aria-description={
-          item.disabled && item.disabledReason
-            ? item.disabledReason
-            : (item.description ?? item.value)
-        }
+        aria-description={explained ? item.disabledReason : (item.description ?? item.value)}
+        aria-disabled={explained ? "true" : undefined}
         aria-haspopup={hasBranch ? "menu" : undefined}
         aria-expanded={hasBranch ? branch?.id === item.id : undefined}
-        disabled={item.disabled}
-        title={item.title ?? (item.disabled ? item.disabledReason : undefined)}
+        disabled={item.disabled && !explained}
+        disabledReason={explained ? item.disabledReason : undefined}
+        title={explained ? undefined : item.title}
         destructive={item.danger}
         data-menu-id={item.id}
         data-menu-label={item.label}
@@ -560,16 +571,22 @@ function MenuSurface({
         // must not pull it away.
         onMouseDown={stateHighlight ? (event) => event.preventDefault() : undefined}
         onPointerMove={(event) => {
-          if (item.disabled) return;
+          if (item.disabled && !explained) return;
           const row = event.currentTarget;
-          if (hasBranch) openBranch(item, row, false);
+          if (hasBranch && !item.disabled) openBranch(item, row, false);
           else if (branch) scheduleClose();
           if (stateHighlight) setActiveId(item.id);
           else if (!isField(document.activeElement) && document.activeElement !== row) {
             row.focus({ preventScroll: true });
           }
         }}
-        onClick={(event) => activate(item, event.currentTarget, event.detail === 0)}
+        onClick={(event) => {
+          if (item.disabled) {
+            event.preventDefault();
+            return;
+          }
+          activate(item, event.currentTarget, event.detail === 0);
+        }}
       >
         {hasIcons ? (
           <span className={slot.icon} aria-hidden="true">
@@ -774,10 +791,11 @@ function MenuSurface({
             activeOptionId={highlighted ? rowId(highlighted.id) : undefined}
             onKeyDown={searchKeyboard}
             onMove={(direction) => {
+              if (!navigable.length) return;
               const to =
-                enabled[
-                  (searchIndex() + (direction === "next" ? 1 : -1) + enabled.length) %
-                    enabled.length
+                navigable[
+                  (searchIndex() + (direction === "next" ? 1 : -1) + navigable.length) %
+                    navigable.length
                 ];
               if (to) move(to);
             }}

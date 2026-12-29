@@ -112,8 +112,13 @@ it("keeps the form and reports a creation failure without a success notice", asy
 });
 
 it("keeps the created identity when the start fails and retries only the start", async () => {
+  const second = Promise.withResolvers<typeof task>();
+  const third = Promise.withResolvers<typeof task>();
   h.saveTask.mockResolvedValue(task);
-  h.startTask.mockRejectedValueOnce(new Error("lost connection")).mockResolvedValueOnce(task);
+  h.startTask
+    .mockRejectedValueOnce(new Error("lost connection"))
+    .mockImplementationOnce(() => second.promise)
+    .mockImplementationOnce(() => third.promise);
   const onClose = render();
   await click("submit");
   expect(text()).toContain("could not be started");
@@ -121,9 +126,46 @@ it("keeps the created identity when the start fails and retries only the start",
   expect(onClose).not.toHaveBeenCalled();
 
   await click("Retry");
+  const retryButton = button("Retry");
+  const closeButton = button("Close");
+  const modalCloseButton = [...document.querySelectorAll("button")].find(
+    (entry) => entry.getAttribute("aria-label") === "Close",
+  );
+  expect(retryButton?.getAttribute("aria-busy")).toBe("true");
+  expect(retryButton?.getAttribute("aria-disabled")).toBe("true");
+  expect(closeButton?.disabled).toBe(true);
+
+  // Both close paths and duplicate retries are guarded while the start retry is in flight.
+  await act(async () => {
+    retryButton?.click();
+    closeButton?.click();
+    modalCloseButton?.click();
+  });
   expect(h.saveTask).toHaveBeenCalledTimes(1);
   expect(h.startTask).toHaveBeenCalledTimes(2);
   expect(h.startTask.mock.calls[1][0]).toBe(task);
+  expect(onClose).not.toHaveBeenCalled();
+
+  // After a second failure, controls are restored and the same receipt is preserved.
+  await act(async () => {
+    second.reject(new Error("still offline"));
+    await Promise.resolve();
+  });
+  expect(text()).toContain("still offline");
+  expect(button("Retry")?.getAttribute("aria-busy")).not.toBe("true");
+  expect(button("Retry")?.getAttribute("aria-disabled")).not.toBe("true");
+  expect(button("Close")?.disabled).toBe(false);
+  expect(onClose).not.toHaveBeenCalled();
+
+  // Retrying again uses the exact same receipt and closes once on completion.
+  await click("Retry");
+  expect(h.startTask).toHaveBeenCalledTimes(3);
+  expect(h.startTask.mock.calls[2][0]).toBe(task);
+  await act(async () => {
+    third.resolve(task);
+    await Promise.resolve();
+  });
+  expect(h.saveTask).toHaveBeenCalledTimes(1);
   expect(h.refetch).toHaveBeenCalledTimes(1);
   expect(onClose).toHaveBeenCalledTimes(1);
 });

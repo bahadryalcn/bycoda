@@ -1,8 +1,12 @@
 import { createHash } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { mkdir, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { SecretValueStore } from "../../../secrets/secret-store";
-import { readStateFile, writeFileAtomic } from "../../../storage/atomic-write";
+import {
+  AtomicWritePublishedError,
+  readStateFile,
+  writeFileAtomic,
+} from "../../../storage/atomic-write";
 import type { AuthServer } from "./discovery";
 import type { OAuthClient, OAuthTokens } from "./tokens";
 
@@ -75,17 +79,56 @@ function parseCredential(text: string): StoredCredential {
   return value;
 }
 
+const sameEntry = (a: OAuthIndexEntry, b: OAuthIndexEntry) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+type DiskIndexState =
+  | { status: "ok"; value: OAuthIndexEntry[] }
+  | { status: "missing" }
+  | { status: "unreadable" };
+
+type PendingVaultCleanup = {
+  version: 1;
+  deletes: string[];
+  restoreFailed?: string[];
+};
+
+function parsePendingCleanup(text: string): PendingVaultCleanup {
+  const value = JSON.parse(text) as Partial<PendingVaultCleanup>;
+  if (value?.version !== 1 || !Array.isArray(value.deletes))
+    throw new Error("Invalid pending OAuth cleanup record.");
+  return {
+    version: 1,
+    deletes: value.deletes.filter((item): item is string => typeof item === "string" && !!item),
+    ...(Array.isArray(value.restoreFailed)
+      ? {
+          restoreFailed: value.restoreFailed.filter(
+            (item): item is string => typeof item === "string" && !!item,
+          ),
+        }
+      : {}),
+  };
+}
+
 /** Index in `<dataDir>/mcp-hub/oauth/index.json`; credentials in the OS-backed secrets vault. */
 export class OAuthStore {
   private readonly file: string;
+  private readonly cleanupFile: string;
   private queue: Promise<unknown> = Promise.resolve();
   private cache?: OAuthIndexEntry[];
+  private pendingLoaded = false;
+  private cleanupUnreadable = false;
+  private cleanupCorrupt = false;
+  private readonly pendingDeletes = new Set<string>();
+  private readonly restoreFailed = new Set<string>();
+  private readonly diskPendingDeletes = new Set<string>();
 
   constructor(
     dataDir: string,
     private readonly values: SecretValueStore,
   ) {
     this.file = join(dataDir, "mcp-hub", "oauth", "index.json");
+    this.cleanupFile = join(dataDir, "mcp-hub", "oauth", "pending-cleanup.json");
   }
 
   private locked<T>(task: () => Promise<T>): Promise<T> {
@@ -94,7 +137,203 @@ export class OAuthStore {
     return run;
   }
 
+  private async loadPendingCleanup(forceReload = false): Promise<void> {
+    if (this.pendingLoaded && !forceReload && !this.cleanupUnreadable) return;
+    this.pendingLoaded = true;
+    try {
+      const result = await readStateFile(this.cleanupFile, parsePendingCleanup, {
+        quarantine: false,
+      });
+      if (result.status === "ok") {
+        this.cleanupUnreadable = false;
+        this.cleanupCorrupt = false;
+        this.diskPendingDeletes.clear();
+        for (const ref of result.value.deletes) {
+          this.pendingDeletes.add(ref);
+          this.diskPendingDeletes.add(ref);
+        }
+        for (const ref of result.value.restoreFailed ?? []) this.restoreFailed.add(ref);
+      } else if (result.status === "missing") {
+        this.cleanupUnreadable = false;
+        this.cleanupCorrupt = false;
+        this.diskPendingDeletes.clear();
+      } else {
+        this.cleanupUnreadable = false;
+        this.diskPendingDeletes.clear();
+        if (!this.cleanupCorrupt) {
+          this.cleanupCorrupt = true;
+          console.warn(
+            "Pending MCP OAuth credential cleanup record on disk is corrupt; ignoring it and replacing or removing on next save.",
+          );
+        }
+      }
+    } catch (error) {
+      this.cleanupUnreadable = true;
+      console.warn(
+        "Failed to read pending MCP OAuth credential cleanup record:",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  private async savePendingCleanup(options?: { throwOnError?: boolean }): Promise<void> {
+    if (!this.pendingDeletes.size && !this.restoreFailed.size) {
+      try {
+        await unlink(this.cleanupFile);
+        this.diskPendingDeletes.clear();
+        this.cleanupUnreadable = false;
+        this.cleanupCorrupt = false;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") {
+          this.diskPendingDeletes.clear();
+          this.cleanupUnreadable = false;
+          this.cleanupCorrupt = false;
+          return;
+        }
+        console.warn(
+          "Failed to remove pending MCP OAuth credential cleanup record:",
+          error instanceof Error ? error.message : String(error),
+        );
+        if (options?.throwOnError) throw error;
+      }
+      return;
+    }
+    const payload: PendingVaultCleanup = {
+      version: 1,
+      deletes: [...this.pendingDeletes],
+      ...(this.restoreFailed.size ? { restoreFailed: [...this.restoreFailed] } : {}),
+    };
+    try {
+      await mkdir(dirname(this.cleanupFile), { recursive: true, mode: 0o700 });
+      await writeFileAtomic(this.cleanupFile, JSON.stringify(payload), { mode: 0o600 });
+      this.diskPendingDeletes.clear();
+      for (const ref of this.pendingDeletes) this.diskPendingDeletes.add(ref);
+      this.cleanupUnreadable = false;
+      this.cleanupCorrupt = false;
+    } catch (error) {
+      if (error instanceof AtomicWritePublishedError) {
+        this.diskPendingDeletes.clear();
+        for (const ref of this.pendingDeletes) this.diskPendingDeletes.add(ref);
+        this.cleanupUnreadable = false;
+        this.cleanupCorrupt = false;
+        console.warn(
+          "Pending MCP OAuth credential cleanup record published with post-rename warning:",
+          error.message,
+        );
+        return;
+      }
+      console.warn(
+        "Failed to persist pending MCP OAuth credential cleanup record:",
+        error instanceof Error ? error.message : String(error),
+      );
+      if (options?.throwOnError) throw error;
+    }
+  }
+
+  private async clearPendingRef(ref: string): Promise<void> {
+    await this.loadPendingCleanup();
+    if (this.cleanupUnreadable) {
+      await this.loadPendingCleanup(true);
+      if (this.cleanupUnreadable)
+        throw new Error(
+          "Cannot save MCP sign-in while pending credential cleanup record on disk is unreadable; retry shortly.",
+        );
+    }
+    const hadDelete = this.pendingDeletes.has(ref);
+    const hadRestore = this.restoreFailed.has(ref);
+    if (!hadDelete && !hadRestore && !this.diskPendingDeletes.has(ref)) return;
+    this.pendingDeletes.delete(ref);
+    this.restoreFailed.delete(ref);
+    try {
+      await this.savePendingCleanup({ throwOnError: true });
+    } catch (error) {
+      if (hadDelete) this.pendingDeletes.add(ref);
+      if (hadRestore) this.restoreFailed.add(ref);
+      throw new Error(
+        "Cannot save MCP sign-in until pending credential cleanup is cancelled on disk; retry shortly.",
+        { cause: error },
+      );
+    }
+  }
+
+  private async readDiskEntries(): Promise<DiskIndexState> {
+    try {
+      const result = await readStateFile(this.file, parseIndex, { quarantine: false });
+      if (result.status === "ok") return { status: "ok", value: result.value };
+      if (result.status === "missing") return { status: "missing" };
+      return { status: "unreadable" };
+    } catch {
+      return { status: "unreadable" };
+    }
+  }
+
+  private async deleteVaultRecoverable(ref: string): Promise<void> {
+    await this.loadPendingCleanup();
+    try {
+      await this.values.delete(ref);
+      const changed = this.pendingDeletes.delete(ref) || this.restoreFailed.delete(ref);
+      if (changed) await this.savePendingCleanup();
+    } catch (error) {
+      this.pendingDeletes.add(ref);
+      await this.savePendingCleanup();
+      console.warn(
+        "Deferred MCP OAuth credential cleanup failed; will retry on next change:",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  private async restoreVaultRecoverable(ref: string, priorRaw: string): Promise<void> {
+    await this.loadPendingCleanup();
+    try {
+      await this.values.set(ref, priorRaw);
+      if (this.restoreFailed.delete(ref)) await this.savePendingCleanup();
+    } catch (error) {
+      const restored =
+        error instanceof AtomicWritePublishedError ||
+        (await this.values.get(ref).catch(() => undefined)) === priorRaw;
+      if (restored) {
+        if (this.restoreFailed.delete(ref)) await this.savePendingCleanup();
+        return;
+      }
+      this.restoreFailed.add(ref);
+      await this.savePendingCleanup();
+      console.warn(
+        "Failed to restore prior MCP OAuth credential after unpublished change:",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  private async drainPendingDeletes(): Promise<void> {
+    await this.loadPendingCleanup();
+    if (!this.pendingDeletes.size) {
+      if (!this.restoreFailed.size && (this.diskPendingDeletes.size || this.cleanupCorrupt))
+        await this.savePendingCleanup();
+      return;
+    }
+    let changed = false;
+    for (const ref of this.pendingDeletes) {
+      try {
+        await this.values.delete(ref);
+        this.pendingDeletes.delete(ref);
+        this.restoreFailed.delete(ref);
+        changed = true;
+      } catch {
+        // Keep queued on disk for the next operation or restart.
+      }
+    }
+    if (
+      changed ||
+      (!this.pendingDeletes.size &&
+        !this.restoreFailed.size &&
+        (this.diskPendingDeletes.size || this.cleanupCorrupt))
+    )
+      await this.savePendingCleanup();
+  }
+
   private async load(): Promise<OAuthIndexEntry[]> {
+    await this.drainPendingDeletes();
     if (this.cache) return this.cache;
     const result = await readStateFile(this.file, parseIndex);
     // A corrupt index reads as signed out; the evidence copy stays beside it.
@@ -104,8 +343,16 @@ export class OAuthStore {
 
   private async save(entries: OAuthIndexEntry[]): Promise<void> {
     await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
-    await writeFileAtomic(this.file, JSON.stringify({ version: 1, entries }), { mode: 0o600 });
-    this.cache = entries;
+    try {
+      await writeFileAtomic(this.file, JSON.stringify({ version: 1, entries }), { mode: 0o600 });
+      this.cache = entries;
+    } catch (error) {
+      const disk = await this.readDiskEntries();
+      if (disk.status === "ok") this.cache = disk.value;
+      else if (disk.status === "missing") this.cache = [];
+      else this.cache = undefined;
+      throw error;
+    }
   }
 
   entries(): Promise<OAuthIndexEntry[]> {
@@ -128,14 +375,60 @@ export class OAuthStore {
 
   /** Vault first, then the index, so a listed entry always has a credential behind it. */
   async put(entry: OAuthIndexEntry, credential: StoredCredential): Promise<void> {
-    await this.locked(() => this.write(entry, credential));
+    await this.locked(() => this.write(entry, credential, { preserveOnFailure: false }));
   }
 
-  private async write(entry: OAuthIndexEntry, credential: StoredCredential): Promise<void> {
-    await this.values.set(vaultRef(entry.id), JSON.stringify(credential));
-    const others = (await this.load()).filter((item) => item.id !== entry.id);
+  private async write(
+    entry: OAuthIndexEntry,
+    credential: StoredCredential,
+    options: { preserveOnFailure: boolean },
+  ): Promise<void> {
+    const current = await this.load();
+    const others = current.filter((item) => item.id !== entry.id);
     if (others.length >= MAX_ENTRIES) throw new Error("Too many MCP sign-ins.");
-    await this.save([...others, entry]);
+    const priorEntry = current.find((item) => item.id === entry.id);
+    const ref = vaultRef(entry.id);
+    const priorVaultRaw = options.preserveOnFailure ? undefined : await this.values.get(ref);
+    const serialized = JSON.stringify(credential);
+    await this.clearPendingRef(ref);
+    try {
+      await this.values.set(ref, serialized);
+    } catch (setError) {
+      // The vault writes atomically too: set() may throw after publishing the new value.
+      if (!options.preserveOnFailure) {
+        const vaultPublished =
+          setError instanceof AtomicWritePublishedError ||
+          (await this.values.get(ref).catch(() => undefined)) === serialized;
+        if (vaultPublished) {
+          if (priorVaultRaw === undefined) await this.deleteVaultRecoverable(ref);
+          else await this.restoreVaultRecoverable(ref, priorVaultRaw);
+        }
+      }
+      throw setError;
+    }
+    try {
+      await this.save([...others, entry]);
+      await this.drainPendingDeletes();
+    } catch (error) {
+      if (!options.preserveOnFailure && !(error instanceof AtomicWritePublishedError)) {
+        const disk = await this.readDiskEntries();
+        const published =
+          disk.status === "ok" &&
+          disk.value.some((item) => sameEntry(item, entry)) &&
+          (!priorEntry || !sameEntry(priorEntry, entry));
+        if (!published) {
+          const provenNonPublished = !priorEntry
+            ? (disk.status === "missing" && current.length === 0) ||
+              (disk.status === "ok" && !disk.value.some((item) => item.id === entry.id))
+            : disk.status === "ok" && disk.value.some((item) => sameEntry(item, priorEntry));
+          if (provenNonPublished) {
+            if (priorVaultRaw === undefined) await this.deleteVaultRecoverable(ref);
+            else await this.restoreVaultRecoverable(ref, priorVaultRaw);
+          }
+        }
+      }
+      throw error;
+    }
   }
 
   /**
@@ -160,7 +453,8 @@ export class OAuthStore {
   ): Promise<boolean> {
     return await this.locked(async () => {
       if (!(await this.unchanged(entry.id, from))) return false;
-      await this.write(entry, credential);
+      // Preserve rotated refresh credentials in the vault even if index publication fails.
+      await this.write(entry, credential, { preserveOnFailure: true });
       return true;
     });
   }
@@ -173,6 +467,7 @@ export class OAuthStore {
     return await this.locked(async () => {
       if (!(await this.unchanged(entry.id, from))) return false;
       const others = (await this.load()).filter((item) => item.id !== entry.id);
+      if (others.length >= MAX_ENTRIES) throw new Error("Too many MCP sign-ins.");
       await this.save([...others, entry]);
       return true;
     });
@@ -186,23 +481,57 @@ export class OAuthStore {
       const old = entries.find((item) => item.id === previous);
       if (!old || old.name !== name || old.account !== account || id === previous) return;
       const remaining = entries.filter((item) => item !== old);
+      let copiedTarget = false;
       if (!remaining.some((item) => item.id === id)) {
+        if (remaining.length >= MAX_ENTRIES) throw new Error("Too many MCP sign-ins.");
         if (old.state !== "none") {
           const credential = await this.credential(previous);
           if (!credential)
             throw new Error("MCP sign-in credential unavailable during profile adoption.");
-          await this.values.set(vaultRef(id), JSON.stringify(credential));
+          const targetRef = vaultRef(id);
+          const serialized = JSON.stringify(credential);
+          await this.clearPendingRef(targetRef);
+          try {
+            await this.values.set(targetRef, serialized);
+          } catch (setError) {
+            const vaultPublished =
+              setError instanceof AtomicWritePublishedError ||
+              (await this.values.get(targetRef).catch(() => undefined)) === serialized;
+            if (vaultPublished) await this.deleteVaultRecoverable(targetRef);
+            throw setError;
+          }
+          copiedTarget = true;
         }
         remaining.push({ ...old, id });
       }
-      await this.save(remaining);
-      if (old.state !== "none") await this.values.delete(vaultRef(previous)).catch(() => undefined);
+      try {
+        await this.save(remaining);
+      } catch (error) {
+        const disk = await this.readDiskEntries();
+        const published =
+          error instanceof AtomicWritePublishedError ||
+          (disk.status === "ok" && !disk.value.some((item) => item.id === previous));
+        if (published) {
+          if (old.state !== "none") await this.deleteVaultRecoverable(vaultRef(previous));
+        } else if (
+          copiedTarget &&
+          disk.status === "ok" &&
+          disk.value.some((item) => item.id === previous) &&
+          !disk.value.some((item) => item.id === id)
+        ) {
+          await this.deleteVaultRecoverable(vaultRef(id));
+        }
+        throw error;
+      }
+      if (old.state !== "none") await this.deleteVaultRecoverable(vaultRef(previous));
+      await this.drainPendingDeletes();
     });
   }
 
   async mark(entry: OAuthIndexEntry): Promise<void> {
     await this.locked(async () => {
       const others = (await this.load()).filter((item) => item.id !== entry.id);
+      if (others.length >= MAX_ENTRIES) throw new Error("Too many MCP sign-ins.");
       await this.save([...others, entry]);
     });
   }
@@ -225,8 +554,20 @@ export class OAuthStore {
 
   async remove(id: string): Promise<void> {
     await this.locked(async () => {
-      await this.values.delete(vaultRef(id));
-      await this.save((await this.load()).filter((item) => item.id !== id));
+      const current = await this.load();
+      const next = current.filter((item) => item.id !== id);
+      try {
+        await this.save(next);
+      } catch (error) {
+        const disk = await this.readDiskEntries();
+        const published =
+          error instanceof AtomicWritePublishedError ||
+          (disk.status === "ok" && !disk.value.some((item) => item.id === id));
+        if (published) await this.deleteVaultRecoverable(vaultRef(id));
+        throw error;
+      }
+      await this.deleteVaultRecoverable(vaultRef(id));
+      await this.drainPendingDeletes();
     });
   }
 
@@ -235,9 +576,22 @@ export class OAuthStore {
       const entries = await this.load();
       const others = entries.filter((item) => item.id !== entry.id);
       if (others.length >= MAX_ENTRIES) throw new Error("Too many MCP sign-ins.");
-      if (entries.some((item) => item.id === entry.id && item.state !== "none"))
-        await this.values.delete(vaultRef(entry.id));
-      await this.save([...others, entry]);
+      const needsDelete = entries.some((item) => item.id === entry.id && item.state !== "none");
+      try {
+        await this.save([...others, entry]);
+      } catch (error) {
+        if (needsDelete) {
+          const disk = await this.readDiskEntries();
+          const published =
+            error instanceof AtomicWritePublishedError ||
+            (disk.status === "ok" &&
+              disk.value.some((item) => item.id === entry.id && item.state === "none"));
+          if (published) await this.deleteVaultRecoverable(vaultRef(entry.id));
+        }
+        throw error;
+      }
+      if (needsDelete) await this.deleteVaultRecoverable(vaultRef(entry.id));
+      await this.drainPendingDeletes();
     });
   }
 }

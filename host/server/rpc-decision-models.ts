@@ -10,6 +10,7 @@ import {
   DecisionRoutingSetParamsSchema,
   DecisionSourceIdParamsSchema,
   DecisionSourcesAddParamsSchema,
+  DecisionSourcesListParamsSchema,
   DecisionSourcesUpdateParamsSchema,
 } from "../../src/shared/model/host-contracts/decision-models";
 import type { ServerBindings } from "./bindings";
@@ -27,9 +28,15 @@ export async function handleDecisionModelsRpc(
 ): Promise<void> {
   const service = dependencies.decisionModels;
   switch (request.input.method) {
-    case "decisionModels.sources.list":
-      request.result = { sources: await service.listSources() };
+    case "decisionModels.sources.list": {
+      const params = DecisionSourcesListParamsSchema.parse(request.params);
+      request.result = {
+        sources: await service.listSources(
+          params.includeManaged === true ? { includeManaged: true } : undefined,
+        ),
+      };
       break;
+    }
 
     case "decisionModels.sources.add": {
       const params = DecisionSourcesAddParamsSchema.parse(request.params);

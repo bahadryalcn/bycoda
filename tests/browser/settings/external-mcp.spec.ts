@@ -146,16 +146,70 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
 test("RPC errors cannot reveal secrets and the form can recover", async ({ page }) => {
   await page.goto("/tests/browser/settings/external-mcp.html");
   await page.getByRole("button", { name: "Create token", exact: true }).click();
-  await page.getByRole("textbox", { name: "Token name" }).fill("Client");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox", { name: "Token name" }).fill("Client");
   await page.evaluate(() => {
     document.body.dataset.fail = "create";
+    document.body.dataset.failList = "once";
   });
-  await page.getByRole("dialog").getByRole("button", { name: "Create token" }).click();
-  await expect(page.getByRole("alert")).toContainText("Token creation failed");
+  await dialog.getByRole("button", { name: "Create token" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Token creation failed");
   await expect(page.locator("body")).not.toContainText("synthetic-secret");
-  await expect(
-    page.getByRole("dialog").getByRole("button", { name: "Create token" }),
-  ).not.toHaveAttribute("aria-busy", "true");
+  await expect(dialog.getByRole("button", { name: "Create token" })).not.toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+  await expect(dialog.getByRole("button", { name: "Create token" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await expect(dialog.getByRole("textbox", { name: "Token name" })).toHaveValue("Client");
+
+  // Failed in-dialog refresh keeps create blocked and retains the draft without leaking payloads.
+  await dialog.getByRole("button", { name: "Refresh tokens" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Could not refresh the token list");
+  await expect(page.locator("body")).not.toContainText("synthetic-secret");
+  await expect(dialog.getByRole("button", { name: "Create token" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await expect(dialog.getByRole("textbox", { name: "Token name" })).toHaveValue("Client");
+  await expect(page.locator("body")).toHaveAttribute("data-creates", "1");
+
+  // Successful in-dialog refresh unlocks deliberate retry without replaying create automatically.
+  await dialog.getByRole("button", { name: "Refresh tokens" }).click();
+  await expect(dialog).toContainText('No new token was created for "Client"');
+  await expect(page.locator("body")).toHaveAttribute("data-creates", "1");
+  await expect(dialog.getByRole("button", { name: "Create token" })).not.toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+
+  // Lost reply after creation: refresh surfaces the created token and prevents an accidental duplicate.
+  await page.evaluate(() => {
+    document.body.dataset.fail = "create-after-save";
+  });
+  await dialog.getByRole("button", { name: "Create token" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-creates", "2");
+  await expect(page.locator("body")).not.toContainText("synthetic-secret");
+  await dialog.getByRole("button", { name: "Refresh tokens" }).click();
+  await expect(dialog).toContainText('"Client" was already created on this host');
+  await expect(page.locator("body")).not.toContainText("synthetic-secret");
+  await expect(dialog.getByRole("button", { name: "Create token" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+
+  // Changing the details allows creating a separate token intentionally.
+  await page.evaluate(() => {
+    delete document.body.dataset.fail;
+  });
+  await dialog.getByRole("textbox", { name: "Token name" }).fill("Client 2");
+  await dialog.getByRole("button", { name: "Create token" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-creates", "3");
+  await expect(dialog.getByRole("textbox", { name: "Token", exact: true })).toHaveValue(
+    "synthetic-secret-do-not-render",
+  );
 });
 
 test("scope choices, Turkish copy and keyboard selection", async ({ page }) => {

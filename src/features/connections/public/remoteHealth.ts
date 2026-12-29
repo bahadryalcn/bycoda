@@ -6,6 +6,7 @@ export {
   reportRemoteConnection,
   reportRemoteLoad,
   subscribeChanges as subscribeRemoteConnections,
+  subscribeBackgroundPollingState,
   subscribeRemoteRecovered,
   useRemoteLoadFailure,
 } from "../model/remoteHealth";

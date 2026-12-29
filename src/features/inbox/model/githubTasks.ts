@@ -12,7 +12,7 @@ import {
   forgetMissingGithubCheckout,
 } from "./githubRepositories";
 export { githubRepo, githubRepositories } from "./githubRepositories";
-import { pathKey } from "../../../shared/lib/paths";
+import { isRemoteProjectPath, pathKey } from "../../../shared/lib/paths";
 import { monotonicNow } from "../../../shared/lib/time/timestamps";
 import { isReadFresh } from "../../../shared/lib/readPolicy";
 import { isInboxProviderEnabled } from "../../settings/public/experimentalFeatures";
@@ -180,7 +180,7 @@ export type GithubWorkItemQuery = {
 };
 
 export type InboxQuery = Omit<GithubWorkItemQuery, "kind"> & {
-  githubKinds?: GithubTaskKind[];
+  githubKinds?: readonly GithubTaskKind[];
   linearHiddenTeamIds?: string[];
   jiraHiddenProjectIds?: string[];
   jiraAssignees?: string[];
@@ -274,6 +274,7 @@ type InboxListCache = InboxListResult & {
   /** Last background refresh, which may have left repositories out. */
   polledAt?: number;
   githubSources?: Map<string, GithubInboxSource>;
+  repoSources?: RepoInboxSources;
 };
 
 const inboxListCaches = new Map<string, InboxListCache>();
@@ -284,9 +285,18 @@ type GithubInboxSource = {
   /** When these rows were read. */
   readAt?: number;
 };
+type RepoInboxSource = {
+  items: InboxItem[];
+  error?: string;
+  limited?: boolean;
+};
+type RepoInboxSources = Partial<Record<"gitlab" | "azuredevops", Map<string, RepoInboxSource>>>;
 // Query-scoped source receipts let a failed repository retain its own rows without
 // reviving removed rows from a repository that refreshed successfully.
-type InboxFetchResult = InboxListResult & { githubSources?: Map<string, GithubInboxSource> };
+type InboxFetchResult = InboxListResult & {
+  githubSources?: Map<string, GithubInboxSource>;
+  repoSources?: RepoInboxSources;
+};
 let inboxCacheGeneration = 0;
 const inboxListInflight = new Map<string, Promise<InboxListResult>>();
 const inboxProgressStores = new Map<string, ReturnType<typeof createStore<[InboxListResult]>>>();
@@ -968,17 +978,23 @@ export async function listInboxItems(
       progressStore!.notify(result);
     },
   })
-    .then(({ githubSources, ...publicResult }) => {
+    .then(({ githubSources, repoSources, ...publicResult }) => {
       let result = publicResult;
       if (generation === inboxCacheGeneration) {
         const previous = inboxListCaches.get(cacheKey);
         // The Inbox was opened meanwhile and read everything: keep its newer rows.
         if (background && previous && previous.fetchedAt > now)
           return peekInboxList(projects, query)!;
-        // GitHub retains failures per source below; a provider-wide merge would
-        // also resurrect deleted/closed rows from healthy repositories.
+        // GitHub, GitLab and Azure DevOps retain failures per source when their
+        // jobs ran; a provider-wide merge would also resurrect deleted/closed
+        // rows from healthy repositories or sibling kinds.
+        const scopedProviders = new Set<InboxProvider>(["github"]);
+        if (repoSources?.gitlab) scopedProviders.add("gitlab");
+        if (repoSources?.azuredevops) scopedProviders.add("azuredevops");
         const failed = new Set(
-          Object.keys(result.errors).filter((provider) => provider !== "github"),
+          Object.keys(result.errors).filter(
+            (provider) => !scopedProviders.has(provider as InboxProvider),
+          ),
         );
         const items = dedupeInboxItems(
           [...result.items, ...(previous?.items.filter((item) => failed.has(item.provider)) ?? [])],
@@ -995,6 +1011,7 @@ export async function listInboxItems(
           key: cacheKey,
           ...result,
           githubSources,
+          repoSources,
           // Both keep rows of an earlier read, and only `oldest` tells how old they are.
           fetchedAt: background || options?.retryFailedOnly ? oldest : readAt,
           ...(background ? { polledAt: readAt } : {}),
@@ -1032,7 +1049,9 @@ async function fetchInboxItems(
   const unique = uniqueInboxProjects(projects);
   const preferredPaths = unique.map((project) => project.path);
   const cacheKey = inboxListCacheKey(projects, query);
-  const previousSources = inboxListCaches.get(cacheKey)?.githubSources;
+  const currentCache = () => inboxListCaches.get(cacheKey);
+  const previousCache = currentCache();
+  const previousSources = previousCache?.githubSources;
 
   // Providers are independent, so a slow one does not hold the others back.
   // Each reports its own error; the merge below keeps the fixed provider order.
@@ -1120,11 +1139,22 @@ async function fetchInboxItems(
             sources.delete(key);
             return;
           }
+          const current = currentCache();
+          const latestPrevious = current?.githubSources?.get(key) ?? previous;
+          const retained =
+            latestPrevious?.items ??
+            current?.items.filter(
+              (item) =>
+                item.provider === "github" &&
+                item.repo.toLowerCase() === project.repo.toLowerCase() &&
+                item.kind === kind,
+            ) ??
+            [];
           sources.set(key, {
-            items: previous?.items ?? [],
+            items: retained,
             error: `${project.repo} (${kind}): ${message}`,
-            readAt: previous?.readAt,
-            ...(previous?.limited ? { limited: true } : {}),
+            readAt: latestPrevious?.readAt,
+            ...(latestPrevious?.limited ? { limited: true } : {}),
           });
         }
       }),
@@ -1138,8 +1168,25 @@ async function fetchInboxItems(
       // Discovery failure is not evidence that a formerly visible repository
       // was deleted. Preserve only receipts owned by that exact checkout.
       const prefix = `${normalizeProjectPath(path)}:`;
-      for (const [key, previous] of previousSources ?? []) {
-        if (key.startsWith(prefix) && !sources.has(key)) sources.set(key, previous);
+      const current = currentCache();
+      const latestSources = current?.githubSources ?? previousSources;
+      let retainedFromSources = false;
+      for (const [key, previous] of latestSources ?? []) {
+        if (key.startsWith(prefix) && !sources.has(key)) {
+          sources.set(key, previous);
+          retainedFromSources = true;
+        }
+      }
+      if (!retainedFromSources) {
+        const retained =
+          current?.items.filter(
+            (item) =>
+              item.provider === "github" &&
+              item.projectPath &&
+              sameProjectPath(item.projectPath, path),
+          ) ?? [];
+        if (retained.length)
+          sources.set(`discovery:${normalizeProjectPath(path)}`, { items: retained });
       }
     });
     const errors = [
@@ -1157,10 +1204,14 @@ async function fetchInboxItems(
     };
   };
 
-  const fetchLinear = async (): Promise<{ items: InboxItem[]; error?: string }> => {
+  const fetchLinear = async (): Promise<{
+    items: InboxItem[];
+    error?: string;
+    limited?: boolean;
+  }> => {
     if (!(await linearConnected()).connected) return { items: [] };
     try {
-      return { items: await fetchLinearInboxItems(query) };
+      return await fetchLinearInboxItems(query);
     } catch (error) {
       return { items: [], error: inboxErrorMessage(error) };
     }
@@ -1184,9 +1235,20 @@ async function fetchInboxItems(
   const fetchRepositoryProvider = async (
     provider: "gitlab" | "azuredevops",
     connected: () => Promise<{ connected: boolean }>,
-  ): Promise<{ items: InboxItem[]; error?: string }> =>
+  ): Promise<{
+    items: InboxItem[];
+    error?: string;
+    limited?: boolean;
+    repoSources?: Map<string, RepoInboxSource>;
+  }> =>
     (await connected()).connected
-      ? fetchRepositoryInboxItems(provider, unique, query, preferredPaths)
+      ? fetchRepositoryInboxItems(provider, unique, query, preferredPaths, () => {
+          const cache = currentCache();
+          return {
+            sources: cache?.repoSources?.[provider],
+            items: cache?.items.filter((item) => item.provider === provider) ?? [],
+          };
+        })
       : { items: [] };
 
   type ProviderRead = {
@@ -1195,6 +1257,7 @@ async function fetchInboxItems(
     error?: string;
     limited?: boolean;
     sources?: Map<string, GithubInboxSource>;
+    repoSources?: Map<string, RepoInboxSource>;
   };
   const only = query.onlyProviders;
   const skipped = async (): Promise<ProviderRead> => ({ items: [] });
@@ -1229,19 +1292,20 @@ async function fetchInboxItems(
       ready.set(provider, value);
       const errors: InboxProviderErrors = {};
       for (const [name, result] of ready) if (result.error) errors[name] = result.error;
+      const latestPrevious = currentCache() ?? previous;
       const items = dedupeInboxItems(
         [
           ...jobs.flatMap(([name]) => ready.get(name)?.items ?? []),
-          ...(previous?.items.filter(
-            (item) =>
-              !ready.has(item.provider) ||
-              (item.provider !== "github" && ready.get(item.provider)?.error),
-          ) ?? []),
+          ...(latestPrevious?.items.filter((item) => {
+            if (!ready.has(item.provider)) return true;
+            const entry = ready.get(item.provider);
+            return Boolean(entry?.error && item.provider !== "github" && !entry.repoSources);
+          }) ?? []),
         ],
         preferredPaths,
       );
-      if (items.length || Object.keys(errors).length) {
-        const limited = jobs.map(([name]) => name).filter((name) => ready.get(name)?.limited);
+      const limited = jobs.map(([name]) => name).filter((name) => ready.get(name)?.limited);
+      if (items.length || Object.keys(errors).length || limited.length) {
         options?.onProgress?.({
           items,
           errors,
@@ -1261,9 +1325,15 @@ async function fetchInboxItems(
   if (azuredevops.error) errors.azuredevops = azuredevops.error;
   const limited = jobs.map(([name]) => name).filter((name) => ready.get(name)?.limited);
 
+  const repoSources: RepoInboxSources = {};
+  if (gitlab.repoSources) repoSources.gitlab = gitlab.repoSources;
+  if (azuredevops.repoSources) repoSources.azuredevops = azuredevops.repoSources;
+
+  const latestPrevious = currentCache() ?? previous;
   return {
-    jiraPage: jira.jiraPage ?? (jira.error ? previous?.jiraPage : undefined),
+    jiraPage: jira.jiraPage ?? (jira.error ? latestPrevious?.jiraPage : undefined),
     githubSources: github.sources,
+    ...(Object.keys(repoSources).length ? { repoSources } : {}),
     items: dedupeInboxItems(
       [...github.items, ...linear.items, ...jira.items, ...gitlab.items, ...azuredevops.items],
       preferredPaths,
@@ -1273,12 +1343,49 @@ async function fetchInboxItems(
   };
 }
 
+function isExpectedRepoDiscoveryNonMatch(
+  provider: "gitlab" | "azuredevops",
+  error: unknown,
+): boolean {
+  const message = inboxErrorMessage(error).trim();
+  const lower = message.toLowerCase();
+  if (provider === "gitlab" && lower === "no gitlab remote matches the configured host")
+    return true;
+  if (
+    provider === "azuredevops" &&
+    lower === "no azure devops remote matches the configured organization"
+  )
+    return true;
+  // Stale recents (deleted folders) and non-Git folders must stay quiet like GitHub discovery.
+  if (
+    /^cannot open working directory: [^\r\n]+(?:\(os error [23]\)|not a directory)\s*$/i.test(
+      message,
+    )
+  )
+    return true;
+  if (
+    /not a git repository|^no git remotes found\s*$|\(os error 267\)/i.test(message) &&
+    !/executable|program|command not found|failed to (?:spawn|start)/i.test(message)
+  )
+    return true;
+  return false;
+}
+
 async function fetchRepositoryInboxItems(
   provider: "gitlab" | "azuredevops",
   projects: readonly { path: string }[],
   query: InboxQuery,
   preferredPaths: readonly string[],
-): Promise<{ items: InboxItem[]; error?: string }> {
+  readPrevious: () => {
+    sources?: Map<string, RepoInboxSource>;
+    items: readonly InboxItem[];
+  },
+): Promise<{
+  items: InboxItem[];
+  error?: string;
+  limited?: boolean;
+  repoSources: Map<string, RepoInboxSource>;
+}> {
   const { findRepo, listTodos, listWorkItems, toInboxItem } =
     provider === "gitlab"
       ? {
@@ -1293,58 +1400,153 @@ async function fetchRepositoryInboxItems(
           listWorkItems: listAzureDevOpsWorkItems,
           toInboxItem: azureDevOpsWorkItemToInboxItem,
         };
-  const resolved = (
-    await settleWithLimit(
-      projects.map((project) => async () => {
-        try {
-          return {
-            path: project.path,
-            repo: (await findRepo(project.path)).trim(),
-          };
-        } catch {
-          return { path: project.path, repo: "" };
-        }
-      }),
-    )
-  ).flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
-  const grouped = groupProjectsByRepo(resolved.filter((project) => project.repo.length > 0));
+  const localProjects = projects.filter(
+    (project) => !isRemoteProjectPath(project.path) && !/^remote:/i.test(project.path),
+  );
+  const discovery = await settleWithLimit(
+    localProjects.map((project) => async () => ({
+      path: project.path,
+      repo: (await findRepo(project.path)).trim(),
+    })),
+  );
+  const resolved = discovery.flatMap((result) =>
+    result.status === "fulfilled" && result.value.repo.length > 0 ? [result.value] : [],
+  );
+  const grouped = groupProjectsByRepo(resolved);
+  const sources = new Map<string, RepoInboxSource>();
 
   if (query.assignedToMe) {
+    // Assigned todos are account-wide; local repository lookup only fills projectPath mapping.
     const localPathByRepo = new Map(
       grouped.map((project) => [project.repo.toLowerCase(), project.path]),
     );
-    const jobs = (["issue", "pr"] as const).map((kind) => async () => {
-      const items = await listTodos({
-        kind,
-        limit: query.state === "all" ? INBOX_ALL_LIMIT : undefined,
-      });
-      return items.map((item) =>
-        toInboxItem(item, localPathByRepo.get(item.repo.toLowerCase()) ?? "", item.repo),
-      );
-    });
-    return collectInboxResults(await settleWithLimit(jobs), preferredPaths);
+    const jobs = (["issue", "pr"] as const).map((kind) => ({
+      key: `assigned:${kind}`,
+      kind,
+    }));
+    for (const { key } of jobs) sources.set(key, { items: [] });
+    await settleWithLimit(
+      jobs.map(({ key, kind }) => async () => {
+        try {
+          const items = await listTodos({
+            kind,
+            limit: query.state === "all" ? INBOX_ALL_LIMIT : undefined,
+          });
+          sources.set(key, {
+            items: items.map((item) =>
+              toInboxItem(item, localPathByRepo.get(item.repo.toLowerCase()) ?? "", item.repo),
+            ),
+            ...(inboxReadReachedLimit(items.length, query) ? { limited: true } : {}),
+          });
+        } catch (error) {
+          const { sources: previousSources, items: previousItems } = readPrevious();
+          const previous = previousSources?.get(key);
+          const retained = previous?.items ?? previousItems.filter((item) => item.kind === kind);
+          sources.set(key, {
+            items: retained,
+            error: `Assigned (${kind}): ${inboxErrorMessage(error)}`,
+            ...(previous?.limited ? { limited: true } : {}),
+          });
+        }
+      }),
+    );
+    const errors = [...sources.values()].flatMap((source) => (source.error ? [source.error] : []));
+    return {
+      repoSources: sources,
+      items: dedupeInboxItems(
+        [...sources.values()].flatMap((source) => source.items),
+        preferredPaths,
+      ),
+      ...([...sources.values()].some((source) => source.limited) ? { limited: true } : {}),
+      ...(errors.length ? { error: [...new Set(errors)].join("\n") } : {}),
+    };
   }
 
   const jobs = grouped.flatMap((project) =>
-    (["issue", "pr"] as const).map((kind) => async () => {
-      const items = await listWorkItems(project.path, {
-        kind,
-        assignedToMe: false,
-        state: query.state,
-        limit: query.state === "all" ? INBOX_ALL_LIMIT : undefined,
-      });
-      return items.map((item) => toInboxItem(item, project.path, project.repo));
+    (["issue", "pr"] as const).map((kind) => ({
+      key: `${normalizeProjectPath(project.path)}:${project.repo.toLowerCase()}:${kind}`,
+      project,
+      kind,
+    })),
+  );
+  for (const { key } of jobs) sources.set(key, { items: [] });
+  await settleWithLimit(
+    jobs.map(({ key, project, kind }) => async () => {
+      try {
+        const items = await listWorkItems(project.path, {
+          kind,
+          assignedToMe: false,
+          state: query.state,
+          limit: query.state === "all" ? INBOX_ALL_LIMIT : undefined,
+        });
+        sources.set(key, {
+          items: items.map((item) => toInboxItem(item, project.path, project.repo)),
+          ...(inboxReadReachedLimit(items.length, query) ? { limited: true } : {}),
+        });
+      } catch (error) {
+        const { sources: previousSources, items: previousItems } = readPrevious();
+        const previous = previousSources?.get(key);
+        const retained =
+          previous?.items ??
+          previousItems.filter(
+            (item) => item.repo.toLowerCase() === project.repo.toLowerCase() && item.kind === kind,
+          );
+        sources.set(key, {
+          items: retained,
+          error: `${project.repo} (${kind}): ${inboxErrorMessage(error)}`,
+          ...(previous?.limited ? { limited: true } : {}),
+        });
+      }
     }),
   );
-  return collectInboxResults(await settleWithLimit(jobs), preferredPaths);
+
+  const discoveryErrors: string[] = [];
+  discovery.forEach((result, index) => {
+    if (result.status !== "rejected") return;
+    if (isExpectedRepoDiscoveryNonMatch(provider, result.reason)) return;
+    const path = localProjects[index]!.path;
+    discoveryErrors.push(`${path}: ${inboxErrorMessage(result.reason)}`);
+    const prefix = `${normalizeProjectPath(path)}:`;
+    const { sources: previousSources, items: previousItems } = readPrevious();
+    let retainedFromSources = false;
+    for (const [key, previous] of previousSources ?? []) {
+      if (key.startsWith(prefix) && !sources.has(key)) {
+        sources.set(key, previous);
+        retainedFromSources = true;
+      }
+    }
+    if (!retainedFromSources) {
+      const retained = previousItems.filter(
+        (item) => item.projectPath && sameProjectPath(item.projectPath, path),
+      );
+      if (retained.length)
+        sources.set(`discovery:${normalizeProjectPath(path)}`, { items: retained });
+    }
+  });
+
+  const errors = [
+    ...discoveryErrors,
+    ...[...sources.values()].flatMap((source) => (source.error ? [source.error] : [])),
+  ];
+  return {
+    repoSources: sources,
+    items: dedupeInboxItems(
+      [...sources.values()].flatMap((source) => source.items),
+      preferredPaths,
+    ),
+    ...([...sources.values()].some((source) => source.limited) ? { limited: true } : {}),
+    ...(errors.length ? { error: [...new Set(errors)].join("\n") } : {}),
+  };
 }
 
-async function fetchLinearInboxItems(query: InboxQuery): Promise<InboxItem[]> {
+async function fetchLinearInboxItems(
+  query: InboxQuery,
+): Promise<{ items: InboxItem[]; limited?: boolean }> {
   const hiddenIds = query.linearHiddenTeamIds ?? requireHiddenLinearTeamIds();
   let teamIds: string[] | null = null;
   if (hiddenIds.length > 0) {
     teamIds = linearTeamIdsForFetch(await listLinearTeams(), hiddenIds);
-    if (teamIds?.length === 0) return [];
+    if (teamIds?.length === 0) return { items: [] };
   }
   const issues = await listLinearIssues({
     assignedToMe: query.assignedToMe,
@@ -1352,10 +1554,15 @@ async function fetchLinearInboxItems(query: InboxQuery): Promise<InboxItem[]> {
     teamIds: teamIds ?? [],
     limit: query.state === "all" ? INBOX_ALL_LIMIT : undefined,
   });
+  // Evaluate truncation on the raw Linear response before hidden-team filtering.
+  const limited = inboxReadReachedLimit(issues.length, query);
   const hidden = new Set(hiddenIds);
-  return issues
-    .filter((issue) => hidden.size === 0 || !hidden.has(issue.teamId))
-    .map(linearIssueToInboxItem);
+  return {
+    items: issues
+      .filter((issue) => hidden.size === 0 || !hidden.has(issue.teamId))
+      .map(linearIssueToInboxItem),
+    ...(limited ? { limited: true } : {}),
+  };
 }
 
 async function fetchJiraInboxItems(query: InboxQuery) {
@@ -1408,15 +1615,15 @@ export function collectInboxResults(
   preferredPaths: readonly string[] = [],
 ): { items: InboxItem[]; error?: string } {
   const batches: InboxItem[][] = [];
-  const errors: unknown[] = [];
+  const errors: string[] = [];
   for (const result of settled) {
     if (result.status === "fulfilled") batches.push(result.value);
-    else errors.push(result.reason);
+    else errors.push(inboxErrorMessage(result.reason));
   }
-  if (batches.length === 0 && errors.length > 0) {
-    return { items: [], error: inboxErrorMessage(errors[0]) };
-  }
-  return { items: dedupeInboxItems(batches.flat(), preferredPaths) };
+  return {
+    items: dedupeInboxItems(batches.flat(), preferredPaths),
+    ...(errors.length > 0 ? { error: [...new Set(errors)].join("\n") } : {}),
+  };
 }
 
 function inboxErrorMessage(error: unknown): string {

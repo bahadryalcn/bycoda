@@ -34,6 +34,29 @@ pub fn duplicate(host: &HostPreview, record: &Value) -> bool {
         && existing["port"].as_u64() == Some(u64::from(host.endpoint.port))
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct PrepareFailure {
+    pub message: String,
+    pub may_have_written: bool,
+}
+
+impl PrepareFailure {
+    fn pre_write(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            may_have_written: false,
+        }
+    }
+
+    fn may_have_written(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            may_have_written: true,
+        }
+    }
+}
+
+#[cfg(test)]
 pub fn prepare(
     scan: &Scan,
     existing: &[Value],
@@ -41,13 +64,35 @@ pub fn prepare(
     import_keys: bool,
     key_dir: &Path,
     validate: impl Fn(&Value) -> Result<(), String>,
-) -> Result<(Vec<Value>, Outcome), String> {
+) -> Result<(Vec<Value>, Outcome), PrepareFailure> {
+    prepare_with_saver(
+        scan,
+        existing,
+        selected,
+        import_keys,
+        key_dir,
+        validate,
+        crate::termius_keys::save,
+    )
+}
+
+pub fn prepare_with_saver(
+    scan: &Scan,
+    existing: &[Value],
+    selected: &HashSet<String>,
+    import_keys: bool,
+    key_dir: &Path,
+    validate: impl Fn(&Value) -> Result<(), String>,
+    mut save_key: impl FnMut(&Path, &str) -> Result<std::path::PathBuf, String>,
+) -> Result<(Vec<Value>, Outcome), PrepareFailure> {
     if selected.is_empty()
         || selected
             .iter()
             .any(|id| !scan.hosts.iter().any(|h| &h.preview.source_id == id))
     {
-        return Err("Select valid records from the migration preview".into());
+        return Err(PrepareFailure::pre_write(
+            "Select valid records from the migration preview",
+        ));
     }
     let mut records = existing.to_vec();
     let mut planned = Vec::new();
@@ -63,7 +108,9 @@ pub fn prepare(
     {
         let p = &host.preview;
         if p.name.trim().is_empty() || p.name.len() > 200 || p.name.chars().any(char::is_control) {
-            return Err("Termius contains an invalid server name".into());
+            return Err(PrepareFailure::pre_write(
+                "Termius contains an invalid server name",
+            ));
         }
         if p.tags.len() > 32
             || p.tags
@@ -73,17 +120,21 @@ pub fn prepare(
                 .as_ref()
                 .is_some_and(|g| g.len() > 100 || g.chars().any(char::is_control))
         {
-            return Err("Server metadata is too large or invalid".into());
+            return Err(PrepareFailure::pre_write(
+                "Server metadata is too large or invalid",
+            ));
         }
         if p.requires_review {
-            return Err("Review proxy or host-chain settings before importing this record".into());
+            return Err(PrepareFailure::pre_write(
+                "Review proxy or host-chain settings before importing this record",
+            ));
         }
         if records.iter().any(|r| duplicate(p, r)) {
             result.skipped += 1;
             continue;
         }
         let value = serde_json::json!({"id":uuid::Uuid::new_v4().to_string(),"kind":"ssh","name":p.name.trim(),"sshEndpoint":p.endpoint,"metadata":{"group":p.group,"tags":p.tags,"favorite":false}});
-        validate(&value)?;
+        validate(&value).map_err(PrepareFailure::pre_write)?;
         planned.push((records.len(), host));
         records.push(value);
     }
@@ -93,7 +144,7 @@ pub fn prepare(
     for (index, host) in planned {
         if import_keys {
             if let Some(key) = &host.key {
-                let path = crate::termius_keys::save(key_dir, key)?;
+                let path = save_key(key_dir, key).map_err(PrepareFailure::may_have_written)?;
                 records[index]["sshEndpoint"]["identityFile"] =
                     Value::String(path.to_string_lossy().into_owned());
                 key_paths.insert(path);
@@ -181,7 +232,43 @@ mod tests {
                 }
             },
         );
-        assert!(result.is_err());
+        let err = result.err().expect("invalid row must fail");
+        assert!(!err.may_have_written);
+        assert_eq!(err.message, "invalid");
         assert!(!Path::new("must-not-be-created").exists());
+    }
+
+    #[test]
+    fn key_save_failure_marks_possible_partial_write() {
+        let mut scan = scan(&["first.test", "second.test"]);
+        scan.hosts[0].key = Some(String::from("key-one").into());
+        scan.hosts[1].key = Some(String::from("key-two").into());
+        let selected = scan
+            .hosts
+            .iter()
+            .map(|h| h.preview.source_id.clone())
+            .collect();
+        let mut saved = 0usize;
+        let err = prepare_with_saver(
+            &scan,
+            &[],
+            &selected,
+            true,
+            Path::new("unused"),
+            |_| Ok(()),
+            |dir, _| {
+                saved += 1;
+                if saved == 1 {
+                    Ok(dir.join("k1"))
+                } else {
+                    Err("disk full".into())
+                }
+            },
+        )
+        .err()
+        .expect("second key save fails");
+        assert_eq!(saved, 2);
+        assert!(err.may_have_written);
+        assert_eq!(err.message, "disk full");
     }
 }

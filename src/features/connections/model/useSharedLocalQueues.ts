@@ -78,8 +78,23 @@ export const QUEUE_SYNC_DEADLINE_MS = 20_000;
 export const HUNG_CLAIM_MS = 30_000;
 /** Queues another computer changed, to be read at once even if idle or hidden. */
 const woken = new Set<string>();
+/** Open queued-message editors in this window, so even a row already marked edited elsewhere registers. */
+const localEditIntents = new Map<string, string>();
 let wakeAll = false;
 let runTick: (() => void) | undefined;
+/** Records whether this window itself opened or closed a queued-message edit dialog. */
+export function noteLocalQueuedEdit(sessionId: string, messageId?: string): void {
+  if (messageId) localEditIntents.set(sessionId, messageId);
+  else localEditIntents.delete(sessionId);
+  const entry = localQueues.get(sessionId);
+  if (entry) {
+    if (messageId) entry.client.beginLocalEdit(messageId);
+    else entry.client.endLocalEdit();
+    entry.nextIdleSyncAt = 0;
+  }
+  if (localQueues.has(sessionId) || woken.size < 256) woken.add(sessionId);
+  runTick?.();
+}
 /** The host saw another computer change these shared queues (`undefined`: any). */
 export function wakeSharedLocalQueues(ids?: string[]): void {
   if (ids && ids.length === 0) return;
@@ -725,6 +740,8 @@ export function useSharedLocalQueues(
               session.id,
               desktopQueueClientId,
             );
+            const openEdit = localEditIntents.get(session.id);
+            if (openEdit) client.beginLocalEdit(openEdit);
             client.allowAutomaticLease = () => !!sessionById(sessionsRef.current, session.id);
             entry = {
               client,
@@ -911,20 +928,37 @@ export function useSharedLocalQueues(
       if (retryTimer !== undefined) clearTimeout(retryTimer);
       leaseTimer = retryTimer = undefined;
       let leaseAt: number | undefined;
+      const leaseWatch = new Set<string>();
       let failed = preparationFailed;
       for (const id of owned) {
         const client = localQueues.get(id)?.client;
         if (!client) continue;
         const end = client.foreignLeaseEnds();
-        if (end !== undefined) leaseAt = Math.min(leaseAt ?? end, end);
+        if (end !== undefined) {
+          leaseAt = Math.min(leaseAt ?? end, end);
+          leaseWatch.add(id);
+        }
+        const editAt = client.editRenewAt();
+        if (editAt !== undefined) {
+          leaseAt = Math.min(leaseAt ?? editAt, editAt);
+          leaseWatch.add(id);
+        }
         if (client.snapshot().error) failed = true;
       }
       if (leaseAt !== undefined)
         leaseTimer = setTimeout(
           () => {
-            for (const id of owned) {
-              const end = localQueues.get(id)?.client.foreignLeaseEnds();
-              if (end === undefined || end - Date.now() < 1_000) woken.add(id);
+            for (const id of leaseWatch) {
+              const client = localQueues.get(id)?.client;
+              if (!client) continue;
+              const end = client.foreignLeaseEnds();
+              const editAt = client.editRenewAt();
+              if (
+                (end === undefined && editAt === undefined) ||
+                (end !== undefined && end - Date.now() < 1_000) ||
+                (editAt !== undefined && editAt - Date.now() < 1_000)
+              )
+                woken.add(id);
             }
             void tick();
           },

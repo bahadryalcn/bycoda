@@ -176,7 +176,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     });
     await copyLink.click();
     await expect(page.getByRole("menu", { name: "Copy", exact: true })).toContainText(
-      "Could not copy text. Please try again.",
+      "Could not copy. Try again.",
     );
     await page.screenshot({
       path: `${captures}/${theme}-${width}-clipboard-error.png`,

@@ -22,9 +22,11 @@ export function readProjectKinds(): Record<string, ModelRoutingScope> | undefine
     const parsed: unknown = JSON.parse(localStorage.getItem(KINDS_KEY) ?? "{}");
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
     const kinds: Record<string, ModelRoutingScope> = {};
-    for (const [key, value] of Object.entries(parsed)) {
+    for (const [rawKey, value] of Object.entries(parsed)) {
       const kind = ModelRoutingScopeSchema.safeParse(value);
-      if (kind.success) kinds[key] = kind.data;
+      if (!kind.success) continue;
+      const key = pathKey(rawKey);
+      if (!(key in kinds) || rawKey === key) kinds[key] = kind.data;
     }
     return kinds;
   } catch {

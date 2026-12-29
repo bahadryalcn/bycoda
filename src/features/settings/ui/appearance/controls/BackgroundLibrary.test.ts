@@ -161,7 +161,7 @@ it.each([false, true])("opens the naming dialog from the card menu (named=%s)", 
   const name = menuItem(named ? "Rename" : "Name")!;
   expect(name).toBeDefined();
   const remove = menuItem("Delete")!;
-  expect(remove.hasAttribute("disabled")).toBe(named);
+  expect(remove.getAttribute("aria-disabled")).toBe(named ? "true" : null);
   await act(async () => name.click());
   expect(prepareBackgroundName).toHaveBeenCalledWith(fixture.path, fixture, undefined);
   expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe(

@@ -83,6 +83,103 @@ describe("notes in host.db", () => {
     expect(await notes.search("rocket")).toEqual([]);
     expect(await notes.search("comet")).toEqual(["a"]);
   });
+
+  it("folds Turkish and circumflex letters for deep FTS queries, short scans, old databases, updates and deletes", async () => {
+    const { store, notes } = fixture();
+    const deepBody = `${"x".repeat(510)} Işıklı İstanbul`;
+    const saved = await notes.save(
+      { id: "tr-deep", title: "Gezi notu", body: deepBody, tags: ["şehir"] },
+      0,
+    );
+    // Display text stays intact.
+    expect((await notes.get("tr-deep"))?.body).toBe(deepBody);
+
+    for (const query of [
+      "istanbul",
+      "Istanbul",
+      "İSTANBUL",
+      "ışıklı",
+      "IŞIKLI",
+      "isikli",
+      "sehir",
+      "is",
+      "ış",
+    ]) {
+      expect(await notes.search(query), query).toEqual(["tr-deep"]);
+    }
+
+    // Updates and deletions keep the folded index consistent.
+    await notes.save({ ...saved, body: `${"y".repeat(510)} Ankara` }, saved.updatedAt);
+    expect(await notes.search("istanbul")).toEqual([]);
+    expect(await notes.search("ışıklı")).toEqual([]);
+    expect(await notes.search("ankara")).toEqual(["tr-deep"]);
+    const updated = (await notes.get("tr-deep"))!;
+    await notes.delete("tr-deep", updated.updatedAt);
+    expect(await notes.search("ankara")).toEqual([]);
+
+    // Existing database created with the old raw FTS triggers is backfilled once without losing notes.
+    const legacyStore = new HostStore(":memory:");
+    stores.push(legacyStore);
+    await legacyStore.db.exec(`CREATE TABLE notes (
+      id TEXT PRIMARY KEY,
+      slug TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL DEFAULT '',
+      tags_json TEXT NOT NULL DEFAULT '[]',
+      source_session_id TEXT,
+      source_cwd TEXT,
+      slug_pending INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      content_updated_at INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE VIRTUAL TABLE notes_search_index USING fts5(
+      title, body, slug, source_cwd, tags_json,
+      content='notes', content_rowid='rowid', tokenize='trigram'
+    );
+    CREATE TRIGGER notes_search_insert AFTER INSERT ON notes BEGIN
+      INSERT INTO notes_search_index(rowid, title, body, slug, source_cwd, tags_json)
+      VALUES (new.rowid, new.title, new.body, new.slug, new.source_cwd, new.tags_json);
+    END;
+    CREATE TRIGGER notes_search_delete AFTER DELETE ON notes BEGIN
+      INSERT INTO notes_search_index(notes_search_index, rowid, title, body, slug, source_cwd, tags_json)
+      VALUES ('delete', old.rowid, old.title, old.body, old.slug, old.source_cwd, old.tags_json);
+    END;
+    CREATE TRIGGER notes_search_update AFTER UPDATE ON notes BEGIN
+      INSERT INTO notes_search_index(notes_search_index, rowid, title, body, slug, source_cwd, tags_json)
+      VALUES ('delete', old.rowid, old.title, old.body, old.slug, old.source_cwd, old.tags_json);
+      INSERT INTO notes_search_index(rowid, title, body, slug, source_cwd, tags_json)
+      VALUES (new.rowid, new.title, new.body, new.slug, new.source_cwd, new.tags_json);
+    END;`);
+    await legacyStore.db
+      .prepare(
+        "INSERT INTO notes(id,slug,title,body,tags_json,slug_pending,created_at,updated_at,content_updated_at) VALUES(?,?,?,?,?,0,1,1,1)",
+      )
+      .run("legacy-1", "legacy-1", "Eski not", deepBody, '["gezi"]');
+
+    const migrated = new HostNotes(legacyStore);
+    expect((await migrated.get("legacy-1"))?.body).toBe(deepBody);
+    expect(await migrated.search("istanbul")).toEqual(["legacy-1"]);
+    expect(await migrated.search("IŞIKLI")).toEqual(["legacy-1"]);
+    expect(await migrated.search("ış")).toEqual(["legacy-1"]);
+
+    // Reopening an already-migrated database keeps working without losing data.
+    const reopened = new HostNotes(legacyStore);
+    expect(await reopened.search("istanbul")).toEqual(["legacy-1"]);
+
+    // Updating and deleting the migrated row works cleanly without FTS5 errors.
+    const legacyNote = (await reopened.get("legacy-1"))!;
+    const revised = await reopened.save(
+      { ...legacyNote, body: `${"z".repeat(510)} İzmir` },
+      legacyNote.updatedAt,
+    );
+    expect(await reopened.search("istanbul")).toEqual([]);
+    expect(await reopened.search("ışıklı")).toEqual([]);
+    expect(await reopened.search("izmir")).toEqual(["legacy-1"]);
+    await reopened.delete("legacy-1", revised.updatedAt);
+    expect(await reopened.search("izmir")).toEqual([]);
+    expect(await store.db.prepare("SELECT count(*) AS n FROM notes").get()).toMatchObject({ n: 0 });
+  });
   it("invalidates stale writers on project and slug-only changes without reordering content", async () => {
     const { notes } = fixture();
     const original = await notes.save(

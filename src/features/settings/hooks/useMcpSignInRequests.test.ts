@@ -13,7 +13,10 @@ const mock = vi.hoisted(() => ({
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mock.invoke }));
 vi.mock("../../../platform/tauri/openExternal", () => ({ openExternal: mock.open }));
-vi.mock("../../../shared/ui/ToastRegion", () => ({ toast: { show: mock.toast } }));
+vi.mock("../../../shared/ui/ToastRegion", () => ({
+  toast: { show: mock.toast },
+  ToastSlot: ({ children }: { children: import("react").ReactNode }) => children,
+}));
 vi.mock("../../connections/public/connections", () => ({
   remoteRequest: mock.remote,
   useRemoteMachines: () => ({ machines: mock.machines }),
@@ -33,6 +36,7 @@ import {
   type McpSignInRequest,
 } from "../model/mcpDeviceSignIn";
 import { useMcpSignInRequests, type McpSignInRequests } from "./useMcpSignInRequests";
+import { McpSignInRequests as McpSignInRequestsNotice } from "../ui/McpSignInRequests";
 
 const REQUEST = {
   id: "7c4b1f0e-2f61-4c0b-9d7e-3f3a1d2c5b6a",
@@ -212,13 +216,41 @@ it("dismisses a request on its Host and hides it before the next read", async ()
   expect(calls("mcp.oauth.start")).toEqual([]);
 });
 
-it("keeps a request listed when its Host refuses the dismissal", async () => {
+it("reports refusal, keeps the request listed, and allows retrying decline", async () => {
   mock.machines = [
     { id: "local", environmentId: "local-env", endpoint: "http://127.0.0.1:1", name: "This" },
   ];
   await mount();
   mock.remote.mockRejectedValueOnce(new Error("Host offline"));
   await act(async () => signIns.dismiss(signIns.requests[0]));
+  expect(mock.toast).toHaveBeenCalledWith({
+    tone: "danger",
+    title: "linear",
+    message: "Could not decline this sign-in request. Try again.",
+  });
   expect(signIns.requests.map((request) => request.id)).toEqual([REQUEST.id]);
   expect(signIns.dismissing).toBe("");
+
+  await act(async () => signIns.dismiss(signIns.requests[0]));
+  expect(signIns.requests).toEqual([]);
+});
+
+it("labels the cross-device decline action explicitly in the sign-in notice", async () => {
+  mock.machines = [
+    { id: "local", environmentId: "local-env", endpoint: "http://127.0.0.1:1", name: "This" },
+  ];
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  });
+  await act(async () => root.render(createElement(McpSignInRequestsNotice)));
+  await act(async () => Promise.resolve());
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>("button")];
+  expect(buttons.some((button) => button.textContent?.trim() === "Decline on all devices")).toBe(
+    true,
+  );
+  expect(buttons.some((button) => button.textContent?.trim() === "Dismiss")).toBe(false);
 });

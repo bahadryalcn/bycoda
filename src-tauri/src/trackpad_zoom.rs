@@ -1,4 +1,7 @@
 //! Route native macOS magnification only while an image surface claims it.
+
+use std::collections::HashMap;
+
 #[tauri::command]
 pub fn set_trackpad_zoom_enabled(
     window: tauri::WebviewWindow,
@@ -18,8 +21,25 @@ pub fn set_trackpad_zoom_enabled(
     }
 }
 
+/// Adds a delta to a window's pending total. Returns true only on the
+/// empty-to-nonempty transition so one flush task serves every pending window.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn push_magnify(pending: &mut HashMap<String, f64>, label: String, delta: f64) -> bool {
+    let opened = pending.is_empty();
+    *pending.entry(label).or_insert(0.0) += delta;
+    opened
+}
+
+/// Drains pending totals for one frame, dropping zero net deltas.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn drain_magnify(pending: &mut HashMap<String, f64>) -> Vec<(String, f64)> {
+    // A zero net delta (zoom in and out within one frame) has no effect.
+    pending.drain().filter(|(_, delta)| *delta != 0.0).collect()
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
+    use super::{drain_magnify, push_magnify};
     use block2::RcBlock;
     use objc2_app_kit::{NSEvent, NSEventMask};
     use std::collections::HashMap;
@@ -34,17 +54,9 @@ mod mac {
     /// Pinch events arrive at display rate. Deltas are summed per window and
     /// emitted once per frame, because each `emit` is a JS eval.
     const MAGNIFY_FRAME: Duration = Duration::from_millis(16);
-    /// Deltas waiting for the next flush, keyed by window label. A present key
-    /// means a flush is already scheduled for that window.
+    /// Deltas waiting for the next flush, keyed by window label. A non-empty map
+    /// means a single flush task is already scheduled for all pending windows.
     static PENDING: Mutex<Option<HashMap<String, f64>>> = Mutex::new(None);
-
-    /// Adds a delta to a window's pending total. Returns true when the window
-    /// had nothing pending, so the caller schedules its flush.
-    fn push_magnify(pending: &mut HashMap<String, f64>, label: String, delta: f64) -> bool {
-        let opened = !pending.contains_key(&label);
-        *pending.entry(label).or_insert(0.0) += delta;
-        opened
-    }
 
     fn queue_magnify(app: &AppHandle, label: String, delta: f64) {
         let opened = match PENDING.lock() {
@@ -53,21 +65,20 @@ mod mac {
         };
         if opened {
             let app = app.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(MAGNIFY_FRAME);
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(MAGNIFY_FRAME).await;
                 flush_magnify(&app);
             });
         }
     }
 
     fn flush_magnify(app: &AppHandle) {
-        let due: Vec<(String, f64)> = match PENDING.lock() {
-            Ok(mut pending) => pending.get_or_insert_with(HashMap::new).drain().collect(),
+        let due = match PENDING.lock() {
+            Ok(mut pending) => drain_magnify(pending.get_or_insert_with(HashMap::new)),
             Err(_) => return,
         };
         for (label, delta) in due {
-            // A zero net delta (zoom in and out within one frame) has no effect.
-            if delta != 0.0 && app.get_webview_window(&label).is_some() {
+            if app.get_webview_window(&label).is_some() {
                 let _ = app.emit_to(label.as_str(), "trackpad_magnify", delta);
             }
         }
@@ -114,39 +125,53 @@ mod mac {
             });
         }
     }
+}
 
-    #[cfg(test)]
-    mod tests {
-        use super::*;
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-        #[test]
-        fn same_window_sums_signed_deltas_and_schedules_one_flush() {
-            let mut pending = HashMap::new();
-            assert!(push_magnify(&mut pending, "main".into(), 0.1));
-            assert!(!push_magnify(&mut pending, "main".into(), -0.3));
-            assert!(!push_magnify(&mut pending, "main".into(), 0.05));
-            let total = pending["main"];
-            assert!(
-                (total - -0.15).abs() < 1e-9,
-                "net direction and total kept, got {total}"
-            );
-        }
+    #[test]
+    fn same_window_sums_signed_deltas_and_schedules_one_flush() {
+        let mut pending = HashMap::new();
+        assert!(push_magnify(&mut pending, "main".into(), 0.1));
+        assert!(!push_magnify(&mut pending, "main".into(), -0.3));
+        assert!(!push_magnify(&mut pending, "main".into(), 0.05));
+        let total = pending["main"];
+        assert!(
+            (total - -0.15).abs() < 1e-9,
+            "net direction and total kept, got {total}"
+        );
+    }
 
-        #[test]
-        fn windows_keep_their_own_totals() {
-            let mut pending = HashMap::new();
-            assert!(push_magnify(&mut pending, "a".into(), 0.1));
-            assert!(push_magnify(&mut pending, "b".into(), 0.2));
-            assert!((pending["a"] - 0.1).abs() < 1e-9);
-            assert!((pending["b"] - 0.2).abs() < 1e-9);
-        }
+    #[test]
+    fn windows_keep_their_own_totals_and_share_one_scheduled_flush() {
+        let mut pending = HashMap::new();
+        assert!(push_magnify(&mut pending, "a".into(), 0.1));
+        assert!(!push_magnify(&mut pending, "b".into(), 0.2));
+        assert!((pending["a"] - 0.1).abs() < 1e-9);
+        assert!((pending["b"] - 0.2).abs() < 1e-9);
+    }
 
-        #[test]
-        fn a_drained_window_schedules_again() {
-            let mut pending = HashMap::new();
-            assert!(push_magnify(&mut pending, "main".into(), 0.1));
-            pending.clear();
-            assert!(push_magnify(&mut pending, "main".into(), 0.2));
-        }
+    #[test]
+    fn a_drained_map_schedules_again_without_losing_deltas_across_frames() {
+        let mut pending = HashMap::new();
+        assert!(push_magnify(&mut pending, "a".into(), 0.1));
+        assert!(!push_magnify(&mut pending, "b".into(), -0.25));
+        assert!(!push_magnify(&mut pending, "a".into(), 0.05));
+
+        let first: HashMap<String, f64> = drain_magnify(&mut pending).into_iter().collect();
+        assert!(pending.is_empty());
+        assert!((first["a"] - 0.15).abs() < 1e-9);
+        assert!((first["b"] - -0.25).abs() < 1e-9);
+
+        assert!(push_magnify(&mut pending, "b".into(), 0.3));
+        assert!(!push_magnify(&mut pending, "a".into(), 0.1));
+        assert!(!push_magnify(&mut pending, "a".into(), -0.1));
+
+        let second: HashMap<String, f64> = drain_magnify(&mut pending).into_iter().collect();
+        assert!(pending.is_empty());
+        assert!(!second.contains_key("a"));
+        assert!((second["b"] - 0.3).abs() < 1e-9);
     }
 }

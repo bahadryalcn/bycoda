@@ -13,6 +13,7 @@ vi.mock("../../source-control/hooks/useProjectBranches", () => ({
 }));
 vi.mock("../model/chatCitationHighlight", () => ({ highlightChatCitation: vi.fn(() => true) }));
 import { Composer } from "./Composer";
+import { ComposerCitations } from "./ComposerCitations";
 import {
   extractChatCitations,
   serializeChatCitation,
@@ -353,5 +354,64 @@ describe("composer citations", () => {
     expect(input.value).toBe("/clear");
     expect(container.textContent).toContain(citation.comment);
     expect(container.textContent).toContain("Remove quoted replies before running this command.");
+  });
+
+  it("explains why citation row and dialog controls are disabled instead of showing generic unavailable copy", async () => {
+    const reason = "This queued message is no longer available.";
+    const comment: ComposerCitation = {
+      version: 1,
+      id: "f-disabled",
+      text: "const x = 1;",
+      comment: "Check x",
+      file: { path: "src/app.ts", line: 10, kind: "add" },
+    };
+    const anchor = document.createElement("button");
+    document.body.append(anchor);
+    try {
+      await act(async () =>
+        root.render(
+          createElement(ComposerCitations, {
+            citations: [comment],
+            disabled: true,
+            disabledReason: reason,
+            onChange: vi.fn(),
+          }),
+        ),
+      );
+      const editBtn = container.querySelector<HTMLButtonElement>(
+        '[aria-label="Edit citation comment"]',
+      )!;
+      const removeBtn = container.querySelector<HTMLButtonElement>(
+        '[aria-label="Remove citation"]',
+      )!;
+      expect(editBtn.getAttribute("aria-disabled")).toBe("true");
+      expect(editBtn.getAttribute("aria-description")).toBe(reason);
+      expect(removeBtn.getAttribute("aria-disabled")).toBe("true");
+      expect(removeBtn.getAttribute("aria-description")).toBe(reason);
+
+      await act(async () =>
+        root.render(
+          createElement(ComposerCitations, {
+            key: "dialog",
+            citations: [comment],
+            disabled: true,
+            disabledReason: reason,
+            openFileComment: { id: comment.id, anchor },
+            onChange: vi.fn(),
+          }),
+        ),
+      );
+      const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+      const dialogRemove = dialog.querySelector<HTMLButtonElement>(
+        '[aria-label="Remove citation"]',
+      )!;
+      const saveBtn = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent?.trim() === "Save comment",
+      )!;
+      expect(dialogRemove.getAttribute("aria-description")).toBe(reason);
+      expect(saveBtn.getAttribute("aria-description")).toBe(reason);
+    } finally {
+      anchor.remove();
+    }
   });
 });

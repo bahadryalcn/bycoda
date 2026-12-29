@@ -5,7 +5,7 @@ import {
   encodeConnectScheme,
   type ConnectSchemePayload,
 } from "./connectScheme";
-import { createShareLink, redeemConnectScheme } from "./connectSchemePairing";
+import { createShareLink, redeemConnectScheme, ShareCleanupError } from "./connectSchemePairing";
 import type { InternetProvider } from "./hostInternetAddress";
 import type { RemoteMachine } from "./protocol";
 
@@ -65,6 +65,7 @@ function hostAnswers(answers: Record<string, unknown>) {
   const all: Record<string, unknown> = {
     "environment.describe": { name: "Studio" },
     "mobile.pairing.create": { pairingId: "pairing", environmentId: "studio", ticket, expiresAt },
+    "mobile.pairing.cancel": { state: "cancelled" },
     ...answers,
   };
   remoteRequest.mockImplementation(async (_machineId: string, method: string) => {
@@ -191,10 +192,12 @@ describe("computer connect links", () => {
       const first = await make();
       const decoded = decodeConnectScheme(first.url);
       expect(decoded.ok && decoded.payload.routes.map((route) => route.url)).toContain(url);
-      const input = { provider: "tailscale", target: "host" };
+      const input = { provider: "tailscale", target: "host", holder: expect.any(String) };
       expect(params("tunnels.start")).toEqual([input, { ...input, automatic: true }]);
       await first.cancel();
-      expect(params("tunnels.stop")).toEqual([{ id: overview([funnel]).tunnels[0]!.id }]);
+      expect(params("tunnels.stop")).toEqual([
+        { id: overview([funnel]).tunnels[0]!.id, holder: expect.any(String) },
+      ]);
 
       // The computer that used the link needs the address; one that was open already is not ours.
       const second = await make();
@@ -203,6 +206,55 @@ describe("computer connect links", () => {
       used = false;
       await (await make()).cancel();
       expect(params("tunnels.stop")).toHaveLength(1);
+
+      // Redemption racing cancel: status was pending, but cancel reports paired so the tunnel stays open.
+      tunnels = [];
+      const raced = await make();
+      const baseAnswer = remoteRequest.getMockImplementation()!;
+      remoteRequest.mockImplementation(async (id: string, method: string, p: any) => {
+        if (method === "mobile.pairing.status") return { state: "pending" };
+        if (method === "mobile.pairing.cancel") return { state: "paired", deviceName: "Office" };
+        return baseAnswer(id, method, p);
+      });
+      await raced.cancel();
+      expect(params("tunnels.stop")).toHaveLength(1);
+
+      // Failed cancel rejects without stopping tunnels; retrying once cancel confirms only stops
+      // failed tunnels on subsequent cleanup retry.
+      tunnels = [];
+      let failCancel = true;
+      let failStop = true;
+      let cancelCalls = 0;
+      const stopAttempts: string[] = [];
+      remoteRequest.mockImplementation(async (id: string, method: string, p: any) => {
+        if (method === "mobile.pairing.cancel") {
+          cancelCalls += 1;
+          if (failCancel) throw new Error("host unreachable");
+          return { state: "cancelled" };
+        }
+        if (method === "tunnels.stop") {
+          stopAttempts.push(p.id);
+          if (failStop) throw new Error("stop timed out");
+          tunnels = [];
+          return { ...funnel, state: "stopped" };
+        }
+        return baseAnswer(id, method, p);
+      });
+      const retried = await make();
+      await expect(retried.cancel()).rejects.toThrow("host unreachable");
+      expect(stopAttempts).toEqual([]);
+      failCancel = false;
+      await expect(retried.cancel()).rejects.toBeInstanceOf(ShareCleanupError);
+      expect(stopAttempts).toEqual([overview([funnel]).tunnels[0]!.id]);
+      expect(cancelCalls).toBe(2);
+      failStop = false;
+      await retried.cancel();
+      expect(cancelCalls).toBe(2);
+      expect(stopAttempts).toEqual([
+        overview([funnel]).tunnels[0]!.id,
+        overview([funnel]).tunnels[0]!.id,
+      ]);
+      remoteRequest.mockImplementation(baseAnswer);
 
       // Tailscale asks its owner once, on its own page.
       tunnels = [];
@@ -270,6 +322,325 @@ describe("computer connect links", () => {
       await vi.advanceTimersByTimeAsync(2_000);
       await failed;
       expect(stopped).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rolls back all owned addresses when ticket creation or keep fails, even if one stop rejects", async () => {
+    vi.useFakeTimers();
+    try {
+      const url = "https://studio.tail.ts.net";
+      const tailscaleId = "11111111-1111-4111-8111-111111111110";
+      const cloudflareId = "11111111-1111-4111-8111-111111111111";
+      const existingId = "11111111-1111-4111-8111-111111111119";
+      const open: Record<string, ExternalTunnel> = {
+        tailscale: { ...ready, id: tailscaleId, provider: "tailscale", publicUrl: url },
+        cloudflare: { ...ready, id: cloudflareId },
+      };
+      let tunnels: ExternalTunnel[] = [];
+      let failKeepFor: InternetProvider | undefined;
+      let failTicket = false;
+      const stopped: string[] = [];
+      const rejectStop = new Set<string>();
+      const overviewExact = (items: ExternalTunnel[]): TunnelOverview => ({
+        ...overview([]),
+        tunnels: items.map((tunnel) => ({ canStop: true, ...tunnel })),
+      });
+      remoteRequest.mockImplementation(async (_id: string, method: string, params: any) => {
+        if (method === "desktop.access.status") return direct;
+        if (method === "tunnels.status") return overviewExact(tunnels);
+        if (method === "tunnels.start") {
+          if (params.automatic) {
+            if (params.provider === failKeepFor) throw new Error("keep-failed");
+            return open[params.provider];
+          }
+          const created = open[params.provider]!;
+          if (!tunnels.some((entry) => entry.id === created.id)) tunnels = [...tunnels, created];
+          return created;
+        }
+        if (method === "tunnels.stop") {
+          stopped.push(params.id);
+          if (rejectStop.has(params.id)) throw new Error(`stop-failed:${params.id}`);
+          tunnels = tunnels.filter((entry) => entry.id !== params.id);
+          return { ...ready, id: params.id, state: "stopped" };
+        }
+        if (method === "mobile.pairing.create") {
+          if (failTicket) throw new Error("ticket-failed");
+          return { pairingId: "pairing", environmentId: "studio", ticket, expiresAt };
+        }
+        return { name: "Studio" };
+      });
+
+      // Rejected ticket rolls back every owned tunnel once even when the first stop rejects.
+      failTicket = true;
+      rejectStop.add(tailscaleId);
+      const ticketFailure = expect(share("tailscale", "cloudflare")).rejects.toThrow(
+        "ticket-failed",
+      );
+      await vi.advanceTimersByTimeAsync(2_000);
+      await ticketFailure;
+      expect(stopped).toEqual([tailscaleId, cloudflareId]);
+
+      // Rejected keep rolls back the newly opened tunnel and every other owned tunnel, never pre-existing ones.
+      stopped.length = 0;
+      rejectStop.clear();
+      failTicket = false;
+      failKeepFor = "cloudflare";
+      tunnels = [{ ...ready, id: existingId, provider: "tailscale", publicUrl: url }];
+      const keepFailure = expect(share("tailscale", "cloudflare")).rejects.toThrow("keep-failed");
+      await vi.advanceTimersByTimeAsync(2_000);
+      await keepFailure;
+      expect(stopped).toEqual([cloudflareId]);
+
+      // A concurrently started (reused) tunnel is not owned and survives rollback.
+      stopped.length = 0;
+      tunnels = [];
+      const reusedId = "11111111-1111-4111-8111-111111111118";
+      const prev = remoteRequest.getMockImplementation()!;
+      remoteRequest.mockImplementation(async (id: string, method: string, params: any) => {
+        if (method === "tunnels.start" && !params.automatic && params.provider === "tailscale") {
+          const joined: ExternalTunnel = {
+            ...ready,
+            id: reusedId,
+            provider: "tailscale",
+            publicUrl: url,
+            reused: true,
+          };
+          tunnels = [...tunnels, joined];
+          return joined;
+        }
+        return prev(id, method, params);
+      });
+      const joinedFailure = expect(share("tailscale", "cloudflare")).rejects.toThrow("keep-failed");
+      await vi.advanceTimersByTimeAsync(2_000);
+      await joinedFailure;
+      expect(stopped).toEqual([cloudflareId]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a shared tunnel open when window A's ticket fails while window B joined it", async () => {
+    vi.useFakeTimers();
+    try {
+      const tunnelId = "11111111-1111-4111-8111-111111111120";
+      const holders = new Set<string>();
+      let tunnel: ExternalTunnel | undefined;
+      let stoppedCount = 0;
+      let pairingAttempt = 0;
+      const overviewExact = (): TunnelOverview => ({
+        ...overview([]),
+        tunnels: tunnel ? [{ canStop: tunnel.state === "ready", ...tunnel }] : [],
+      });
+      remoteRequest.mockImplementation(async (_id: string, method: string, params: any) => {
+        if (method === "desktop.access.status") return direct;
+        if (method === "tunnels.status") return overviewExact();
+        if (method === "tunnels.start") {
+          const holder =
+            typeof params.holder === "string" && params.holder ? params.holder : "manual";
+          const reused = Boolean(tunnel && tunnel.state !== "stopped");
+          if (!reused) {
+            tunnel = { ...ready, id: tunnelId, state: "starting", publicUrl: undefined };
+            setTimeout(() => {
+              if (tunnel && tunnel.id === tunnelId && tunnel.state === "starting") {
+                tunnel = { ...ready, id: tunnelId };
+              }
+            }, 1_000);
+          }
+          holders.add(holder);
+          return { ...tunnel!, ...(reused ? { reused: true } : {}), leased: true };
+        }
+        if (method === "tunnels.stop") {
+          const holder =
+            typeof params.holder === "string" && params.holder ? params.holder : undefined;
+          if (holder) {
+            holders.delete(holder);
+            if (holders.size > 0) return { ...tunnel!, retained: true };
+          } else {
+            holders.clear();
+          }
+          stoppedCount += 1;
+          tunnel = { ...ready, id: params.id, state: "stopped", publicUrl: undefined };
+          return tunnel;
+        }
+        if (method === "mobile.pairing.create") {
+          pairingAttempt += 1;
+          if (pairingAttempt === 1) throw new Error("ticket-refused");
+          return {
+            pairingId: `pairing-${pairingAttempt}`,
+            environmentId: "studio",
+            ticket,
+            expiresAt,
+          };
+        }
+        if (method === "mobile.pairing.status") return { state: "pending" };
+        if (method === "mobile.pairing.cancel") return { state: "cancelled" };
+        return { name: "Studio" };
+      });
+
+      // Window A starts the tunnel; Window B joins it before readiness.
+      const windowA = share("cloudflare");
+      const windowB = share("cloudflare");
+      const expectA = expect(windowA).rejects.toThrow("ticket-refused");
+      await vi.advanceTimersByTimeAsync(2_000);
+      await expectA;
+      const linkB = await windowB;
+
+      // Window A's rollback released only A's lease; the tunnel stays ready for Window B.
+      expect(stoppedCount).toBe(0);
+      expect(tunnel?.state).toBe("ready");
+      expect(holders.size).toBe(1);
+
+      // Once Window B cancels its unused link, the last lease releases and the tunnel stops.
+      await linkB.cancel();
+      expect(stoppedCount).toBe(1);
+      expect(tunnel?.state).toBe("stopped");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("treats a resolved stop-failed reply as a cleanup failure and preserves another window's lease on cancel", async () => {
+    vi.useFakeTimers();
+    try {
+      const tunnelId = "11111111-1111-4111-8111-111111111121";
+      const holders = new Set<string>();
+      let tunnel: ExternalTunnel | undefined;
+      let failStopReply = true;
+      let stopCalls = 0;
+      let cancelCalls = 0;
+      const overviewExact = (): TunnelOverview => ({
+        ...overview([]),
+        tunnels: tunnel ? [{ canStop: tunnel.state !== "stopped", ...tunnel }] : [],
+      });
+      remoteRequest.mockImplementation(async (_id: string, method: string, params: any) => {
+        if (method === "desktop.access.status") return direct;
+        if (method === "tunnels.status") return overviewExact();
+        if (method === "tunnels.start") {
+          const holder =
+            typeof params.holder === "string" && params.holder ? params.holder : "manual";
+          const reused = Boolean(tunnel && tunnel.state !== "stopped");
+          if (!reused) tunnel = { ...ready, id: tunnelId };
+          holders.add(holder);
+          return { ...tunnel!, ...(reused ? { reused: true } : {}), leased: true };
+        }
+        if (method === "tunnels.stop") {
+          stopCalls += 1;
+          const holder =
+            typeof params.holder === "string" && params.holder ? params.holder : undefined;
+          if (holder) {
+            holders.delete(holder);
+            if (holders.size > 0) return { ...tunnel!, retained: true };
+          } else {
+            holders.clear();
+          }
+          if (failStopReply) {
+            tunnel = {
+              ...ready,
+              id: params.id,
+              state: "error",
+              issue: "stop-failed",
+              publicUrl: undefined,
+            };
+            return tunnel;
+          }
+          tunnel = { ...ready, id: params.id, state: "stopped", publicUrl: undefined };
+          return tunnel;
+        }
+        if (method === "mobile.pairing.create") {
+          return { pairingId: "pairing-stop-reply", environmentId: "studio", ticket, expiresAt };
+        }
+        if (method === "mobile.pairing.status") return { state: "pending" };
+        if (method === "mobile.pairing.cancel") {
+          cancelCalls += 1;
+          return { state: "cancelled" };
+        }
+        return { name: "Studio" };
+      });
+
+      // Window A opens, Window B joins the ready tunnel, then A cancels without closing B's tunnel.
+      const linkA = await (async () => {
+        const pending = share("cloudflare");
+        await vi.advanceTimersByTimeAsync(2_000);
+        return pending;
+      })();
+      const linkB = await share("cloudflare");
+      expect(holders.size).toBe(2);
+      await linkA.cancel();
+      expect(tunnel?.state).toBe("ready");
+      expect(holders.size).toBe(1);
+
+      // Window B cancels: Host resolves with { state: "error", issue: "stop-failed" } (real Host shape).
+      await expect(linkB.cancel()).rejects.toBeInstanceOf(ShareCleanupError);
+      expect(tunnel).toMatchObject({ state: "error", issue: "stop-failed" });
+      expect(cancelCalls).toBe(2);
+
+      // Retry stops the remaining tunnel without cancelling the pairing again.
+      failStopReply = false;
+      await linkB.cancel();
+      expect(tunnel?.state).toBe("stopped");
+      expect(cancelCalls).toBe(2);
+      expect(stopCalls).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops a pending install crossing the deadline and a late completion, once each", async () => {
+    vi.useFakeTimers();
+    try {
+      const pendingId = "11111111-1111-4111-8111-111111111112";
+      const lateId = "11111111-1111-4111-8111-111111111113";
+      let tunnels: ExternalTunnel[] = [];
+      let resolveStart!: (value: ExternalTunnel) => void;
+      const stopped: string[] = [];
+      const overviewExact = (items: ExternalTunnel[]): TunnelOverview => ({
+        ...overview([]),
+        tunnels: items.map((tunnel) => ({ canStop: true, ...tunnel })),
+      });
+      remoteRequest.mockImplementation(async (_id: string, method: string, params: any) => {
+        if (method === "desktop.access.status") return direct;
+        if (method === "tunnels.status") return overviewExact(tunnels);
+        if (method === "tunnels.start") {
+          return await new Promise<ExternalTunnel>((resolve) => {
+            resolveStart = resolve;
+          });
+        }
+        if (method === "tunnels.stop") {
+          stopped.push(params.id);
+          tunnels = [];
+          return { ...ready, id: params.id, state: "stopped" };
+        }
+        return { name: "Studio" };
+      });
+
+      // Pending install visible in status crosses the 90 s deadline; late resolution does not double-stop.
+      const pendingAttempt = share("cloudflare");
+      const pendingExpect = expect(pendingAttempt).rejects.toThrow(
+        "could not get an internet address",
+      );
+      tunnels = [{ ...ready, id: pendingId, state: "starting", publicUrl: undefined }];
+      await vi.advanceTimersByTimeAsync(95_000);
+      await pendingExpect;
+      expect(stopped).toEqual([pendingId]);
+      resolveStart({ ...ready, id: pendingId, state: "ready" });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(stopped).toEqual([pendingId]);
+
+      // Start hidden from status until after the deadline is still stopped once it completes late.
+      stopped.length = 0;
+      tunnels = [];
+      const lateAttempt = share("cloudflare");
+      const lateExpect = expect(lateAttempt).rejects.toThrow("could not get an internet address");
+      await vi.advanceTimersByTimeAsync(95_000);
+      await lateExpect;
+      expect(stopped).toEqual([]);
+      resolveStart({ ...ready, id: lateId, state: "ready" });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(stopped).toEqual([lateId]);
     } finally {
       vi.useRealTimers();
     }

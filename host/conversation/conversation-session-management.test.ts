@@ -1,5 +1,7 @@
 import { expect, it, vi } from "vitest";
 import type { HostSession } from "../../src/features/connections/model/protocol";
+import { RUNTIME_MODES } from "../../src/features/sessions/model/session";
+import { SessionRuntimeModeSchema } from "../../src/shared/model/host-contracts/session-commands";
 import { dispatchSessionManagement } from "./conversation-session-management";
 
 function setup() {
@@ -290,5 +292,100 @@ it("applies pool row settings when the assistant thread configures a pool model"
   await dispatchSessionManagement("sessions.configure", configure, principal, authorized, ports);
   expect(ports.dispatch).toHaveBeenCalledWith(
     expect.objectContaining({ model: "claude:sonnet", modelSettings: { effort: "high" } }),
+  );
+});
+
+it("pins SessionRuntimeModeSchema order to RUNTIME_MODES from narrow to broad", () => {
+  expect(SessionRuntimeModeSchema.options).toEqual(RUNTIME_MODES);
+  expect(SessionRuntimeModeSchema.options).toEqual([
+    "supervised",
+    "auto-accept-edits",
+    "auto",
+    "full-access",
+  ]);
+});
+
+it("configures an assistant thread's runtime mode from its pool row", async () => {
+  const { source, ports, principal, authorized, configure } = setup();
+  const pool = await ports.modelPool();
+  const rowPorts = {
+    ...ports,
+    modelPool: async () => ({
+      rows: pool.rows.map((row) => ({ ...row, runtimeMode: "auto-accept-edits" as const })),
+    }),
+  };
+
+  await expect(
+    dispatchSessionManagement(
+      "sessions.configure",
+      { ...configure, runtimeMode: "auto" },
+      principal,
+      authorized,
+      rowPorts,
+    ),
+  ).rejects.toThrow("auto-accept-edits");
+  await expect(
+    dispatchSessionManagement(
+      "sessions.configure",
+      { ...configure, runtimeMode: "full-access" },
+      principal,
+      authorized,
+      rowPorts,
+    ),
+  ).rejects.toThrow("auto-accept-edits");
+  expect(ports.dispatch).not.toHaveBeenCalled();
+
+  await dispatchSessionManagement(
+    "sessions.configure",
+    { ...configure, runtimeMode: "auto-accept-edits" },
+    principal,
+    authorized,
+    rowPorts,
+  );
+  await dispatchSessionManagement(
+    "sessions.configure",
+    { ...configure, runtimeMode: "supervised" },
+    principal,
+    authorized,
+    rowPorts,
+  );
+  expect(ports.dispatch).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({ runtimeMode: "auto-accept-edits" }),
+  );
+  expect(ports.dispatch).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({ runtimeMode: "supervised" }),
+  );
+
+  source.session.runtimeMode = "full-access";
+  await dispatchSessionManagement(
+    "sessions.configure",
+    { ...configure, runtimeMode: "full-access" },
+    principal,
+    authorized,
+    rowPorts,
+  );
+  expect(ports.dispatch).toHaveBeenNthCalledWith(
+    3,
+    expect.objectContaining({ runtimeMode: "full-access" }),
+  );
+
+  source.session.runtimeMode = "supervised";
+  const sessionPrincipal = {
+    kind: "session" as const,
+    sessionId: "target",
+    projectId: "project",
+  };
+  await dispatchSessionManagement(
+    "sessions.configure",
+    { ...configure, runtimeMode: "full-access" },
+    sessionPrincipal as never,
+    authorized,
+    rowPorts,
+  );
+  expect(ports.dispatch).toHaveBeenNthCalledWith(
+    4,
+    expect.objectContaining({ runtimeMode: "full-access" }),
   );
 });

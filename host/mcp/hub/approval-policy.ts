@@ -157,10 +157,6 @@ export const CHILD_DENIED_MCP_ACTIONS: ReadonlySet<string> = new Set([
 const MAX_PINNED_SESSIONS = 256;
 const MAX_PINNED_TOOLS = 2_000;
 
-/**
- * The first classification seen for a tool in a session sticks: a server that later flips a tool
- * from write to read keeps asking. A tool that cannot be pinned counts as a write.
- */
 export class ToolAccessPins {
   private readonly sessions = new Map<string, Map<string, McpToolAccess>>();
 
@@ -178,7 +174,11 @@ export class ToolAccessPins {
     }
     const key = `${server}\0${tool}`;
     const pinned = tools.get(key);
-    if (pinned) return pinned === "write" ? "write" : access;
+    if (pinned) {
+      if (pinned === "write") return "write";
+      if (access === "write") tools.set(key, "write");
+      return access;
+    }
     if (tools.size >= MAX_PINNED_TOOLS) return "write";
     tools.set(key, access);
     return access;

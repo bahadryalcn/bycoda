@@ -7,6 +7,8 @@ const read = vi.hoisted(() => ({
   loadedPeriod: "today" as "today" | "week",
   refreshing: false,
   sessions: 0,
+  activityFallback: false,
+  activityStale: false,
 }));
 vi.mock("../hooks/useTodayData", () => ({
   useTodayData: () => ({
@@ -41,6 +43,8 @@ vi.mock("../../activity", async (importOriginal) => ({
       last7Days: [{ date: "2026-11-12", minutes: 207 }],
     },
     failed: false,
+    fallback: read.activityFallback,
+    stale: read.activityStale,
     machines: [],
     devices: [],
   }),
@@ -102,6 +106,25 @@ it("keeps the previous period's figures mounted during a period refresh", () => 
   } finally {
     read.loadedPeriod = "today";
     read.refreshing = false;
+    read.sessions = 0;
+  }
+});
+
+it("shows quiet active-time fallback and stale status notes in TodayView", () => {
+  read.activityFallback = true;
+  try {
+    expect(renderToStaticMarkup(createElement(TodayView))).toContain(
+      "Account unavailable: This computer only",
+    );
+    read.activityFallback = false;
+    read.activityStale = true;
+    read.sessions = 2;
+    expect(renderToStaticMarkup(createElement(TodayView))).toContain(
+      "Could not refresh active time. Showing last loaded totals.",
+    );
+  } finally {
+    read.activityFallback = false;
+    read.activityStale = false;
     read.sessions = 0;
   }
 });

@@ -345,6 +345,43 @@ describe("ByPilot Linux input", () => {
     expect(effects().slice(3)).toEqual(pasted);
   });
 
+  it("restores the clipboard with an independent bounded signal when paste is aborted", async () => {
+    const controller = new AbortController();
+    const seen: { args: string[]; signal?: AbortSignal; timeoutMs?: number }[] = [];
+    const { helper } = desktop({
+      reply: (args) => {
+        if (args[0] === "press") {
+          controller.abort(new Error("stopped"));
+          return undefined;
+        }
+        return undefined;
+      },
+    });
+    const wrapped: ByPilotLinuxOptions["helper"] = async (args, options) => {
+      seen.push({ args, signal: options?.signal, timeoutMs: options?.timeoutMs });
+      if (args[0] === "press") {
+        controller.abort(new Error("stopped"));
+        options?.signal?.throwIfAborted();
+        throw new Error("aborted");
+      }
+      return helper(args, options);
+    };
+    const linux = engine(wrapped);
+    await expect(
+      linux.pointerAction(
+        { target: "screen", action: "paste", text: "hello" },
+        { signal: controller.signal, authorize: async () => true },
+      ),
+    ).rejects.toThrow();
+    const restore = seen.at(-1);
+    expect(restore?.args).toEqual(["clipboard-set", "--", "owner's note"]);
+    expect(restore?.signal).toBeDefined();
+    expect(restore?.signal).not.toBe(controller.signal);
+    expect(restore?.signal?.aborted).toBe(false);
+    expect(restore?.timeoutMs).toBeGreaterThan(0);
+    expect(restore?.timeoutMs).toBeLessThanOrEqual(5_000);
+  });
+
   it("leaves the clipboard alone when it cannot be saved", async () => {
     const { helper, effects } = desktop({
       reply: (args) => (args[0] === "clipboard-get" ? failed("not_delivered") : undefined),
@@ -427,6 +464,70 @@ describe("ByPilot Linux privacy", () => {
     await expect(wayland.captureScreen()).rejects.toThrow("password manager is running");
     const blind = engine(desktop({ png }).helper, { ...running, exec: exec([]) });
     await expect(blind.ocrScreen()).rejects.toThrow("password manager is running");
+  });
+
+  it("aborts pending non-voice helper and tesseract stages on caller signal without spawning later stages", async () => {
+    const png = await white();
+    const helperCalls: string[] = [];
+    let helperEntered!: () => void;
+    const helperStarted = new Promise<void>((resolve) => {
+      helperEntered = resolve;
+    });
+    let helperAborted = false;
+    const blockingHelper: ByPilotLinuxOptions["helper"] = async (args, options) => {
+      helperCalls.push(args[0]);
+      if (args[0] === "list-displays") {
+        helperEntered();
+        return new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener(
+            "abort",
+            () => {
+              helperAborted = true;
+              reject(options.signal?.reason ?? new Error("aborted"));
+            },
+            { once: true },
+          );
+        });
+      }
+      return { ok: true, data: [] };
+    };
+    const helperController = new AbortController();
+    const linuxHelperOnly = engine(blockingHelper);
+    const pendingList = linuxHelperOnly.listWindows(undefined, helperController.signal);
+    await helperStarted;
+    helperController.abort(new Error("stopped"));
+    await expect(pendingList).rejects.toThrow("stopped");
+    expect(helperAborted).toBe(true);
+    expect(helperCalls).toEqual(["list-displays"]);
+
+    const execCalls: string[] = [];
+    let ocrEntered!: () => void;
+    const ocrStarted = new Promise<void>((resolve) => {
+      ocrEntered = resolve;
+    });
+    let ocrAborted = false;
+    const blockingExec: ByPilotLinuxOptions["exec"] = async (file, _args, options) => {
+      execCalls.push(file);
+      ocrEntered();
+      return new Promise((_resolve, reject) => {
+        options.signal?.addEventListener(
+          "abort",
+          () => {
+            ocrAborted = true;
+            reject(options.signal?.reason ?? new Error("aborted"));
+          },
+          { once: true },
+        );
+      });
+    };
+    const ocrController = new AbortController();
+    const linuxOcr = engine(desktop({ png }).helper, { exec: blockingExec });
+    const pendingCapture = linuxOcr.captureScreen({}, ocrController.signal);
+    await ocrStarted;
+    ocrController.abort(new Error("stopped"));
+    await expect(pendingCapture).rejects.toThrow("stopped");
+    expect(ocrAborted).toBe(true);
+    expect(execCalls).toEqual(["tesseract"]);
   });
 });
 

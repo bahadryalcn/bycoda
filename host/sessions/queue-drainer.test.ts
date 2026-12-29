@@ -255,6 +255,72 @@ it("gives up on the claim of a sender that is gone and never sends that row agai
   expect((await queues.get("chat")).messages[0]).toMatchObject({ id: "a", deliveryUnknown: true });
 });
 
+it("reaps an expired non-holder edit without a claim and wakes automatic drain", async () => {
+  const { world, queues } = setup();
+  const initial = await queues.serve(
+    "change",
+    "chat",
+    "remote:b",
+    { leaseAware: true },
+    {
+      before: { messages: [] },
+      after: { messages: [row("a"), row("b")], status: "active", editingId: "a" },
+    },
+  );
+  expect(initial.editingId).toBe("a");
+  await settle();
+  expect(world.sent).toEqual([]);
+  expect(await timerCount(queues)).toBe(1);
+
+  // B renews halfway through: the edit still holds back automatic drain.
+  await advance(queues, QUEUE_LEASE_TTL_MS / 2);
+  expect((await queues.serve("get", "chat", "remote:b", { leaseAware: true })).editingId).toBe("a");
+  await advance(queues, QUEUE_LEASE_TTL_MS / 2 + 1_000);
+  expect(world.sent).toEqual([]);
+
+  // B disappears: once its edit expires, the drainer reaps editingId and sends automatically.
+  await advance(queues, QUEUE_LEASE_TTL_MS / 2 + 1_000);
+  await settle();
+  expect(world.sent).toEqual(["a"]);
+  expect((await queues.get("chat")).editingId).toBeUndefined();
+});
+
+it("reaps a disconnected editor's edit even while another desktop renews its drain lease", async () => {
+  const { world, queues } = setup();
+  const queued = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true },
+    {
+      before: { messages: [] },
+      after: { messages: [row("a")], status: "active" },
+    },
+  );
+  const leaseA = await queues.serve("lease", "chat", "desktop:a", { leaseAware: true });
+  await queues.serve(
+    "change",
+    "chat",
+    "remote:b",
+    { leaseAware: true },
+    { before: leaseA, after: { ...leaseA, editingId: "a" } },
+  );
+  await settle();
+  expect(world.sent).toEqual([]);
+  expect(queued.messages).toHaveLength(1);
+
+  // Desktop A keeps renewing its lease while B disappears.
+  await advance(queues, QUEUE_LEASE_TTL_MS / 2);
+  expect(await queues.renew("chat", "desktop:a", leaseA.drain!.epoch)).not.toBeNull();
+  expect((await queues.get("chat")).editingId).toBe("a");
+  await advance(queues, QUEUE_LEASE_TTL_MS / 2 + 2_000);
+  await settle();
+  expect((await queues.get("chat")).editingId).toBeUndefined();
+  // Desktop A still holds its lease so the Host does not steal drain, while A can now send.
+  expect(world.sent).toEqual([]);
+  expect(queues.live(await queues.get("chat"))).toBe(true);
+});
+
 it("turns a queued row into the host's own commands", () => {
   const session = { harness: "codex", model: "gpt", runtimeMode: "supervised", modelSettings: {} };
   expect(queueRowCommands("s", row("r", { intent: "plan" }) as never, session)).toEqual([

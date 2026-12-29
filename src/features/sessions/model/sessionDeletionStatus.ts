@@ -7,6 +7,10 @@ export type SessionDeletionStage =
   | "checkpoint"
   | "deleting"
   | "worktree";
+export type SessionDeletionWarningKind =
+  | "provider-cleanup"
+  | "worktree-skipped"
+  | "worktree-failed";
 export type SessionDeletionStatus = {
   sessionId: string;
   cwd: string;
@@ -14,6 +18,7 @@ export type SessionDeletionStatus = {
   stage: SessionDeletionStage;
   startedAt: number;
   outcome?: "deleted" | "failed";
+  warning?: SessionDeletionWarningKind;
   error?: string;
 };
 
@@ -29,7 +34,7 @@ export function setSessionDeletionStatus(status: SessionDeletionStatus) {
   // replaces them or the owner dismisses them.
   snapshot = [
     ...snapshot.filter((entry) => entry.sessionId !== status.sessionId),
-    ...(status.outcome === "deleted" && !status.error ? [] : [status]),
+    ...(status.outcome === "deleted" && !status.warning && !status.error ? [] : [status]),
   ];
   store.notify();
 }

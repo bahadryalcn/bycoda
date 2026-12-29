@@ -3,7 +3,7 @@ import { connectedCandidate } from "../model/presentation";
 import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
 import { Text } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { t } from "../../../shared/i18n";
+import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Progress } from "../../../shared/ui/Progress";
@@ -35,6 +35,7 @@ export function FoundList({
   busy: boolean;
   onAdd: (candidate: DiscoveryCandidate) => void;
 }) {
+  const t = useT();
   const target = useDecisionTarget();
   // What is already connected is listed under Connected models, not here.
   const items = (found ?? []).filter((candidate) => !connectedCandidate(candidate, sources));
@@ -51,7 +52,9 @@ export function FoundList({
       {incomplete && !scanning ? (
         <div className="px-4 py-2.5">
           <InlineMessage tone="info">
-            {t("The scan is incomplete. Choose a smaller model folder or scan again.")}
+            {t(
+              "The scan is incomplete. Some models or services may be missing. Scan again to check.",
+            )}
           </InlineMessage>
         </div>
       ) : null}

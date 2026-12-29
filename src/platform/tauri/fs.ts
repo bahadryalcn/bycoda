@@ -1,5 +1,10 @@
 import { createWorkspacePathMutations } from "./fs/pathMutations";
-import { downloadRemoteChunks, retryTransient, type RemoteChunk } from "./fs/remoteFileCopy";
+import {
+  downloadRemoteChunks,
+  isTransientFinishError,
+  retryTransient,
+  type RemoteChunk,
+} from "./fs/remoteFileCopy";
 export type { MovePathResult } from "./fs/pathMutations";
 import { invoke as invokeLocal } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -738,9 +743,9 @@ export function gitStash(cwd: string, message?: string, mode?: GitStashMode): Pr
   });
 }
 
-/** Delete every stash entry. */
-export function gitStashClear(cwd: string): Promise<void> {
-  return invoke<void>("git_stash_clear", { cwd });
+/** Delete every stash entry matching the reviewed ordered snapshot. */
+export function gitStashClear(cwd: string, expectedShas: string[]): Promise<void> {
+  return invoke<void>("git_stash_clear", { cwd, expectedShas });
 }
 
 /** Check out a commit without moving any branch. */
@@ -918,12 +923,13 @@ export function gitBlame(cwd: string, relative: string, sha?: string): Promise<G
   return invoke<GitBlameLine[]>("git_blame", { cwd, relative, ...(sha ? { sha } : {}) });
 }
 
-/** Git refused a checkout because the working tree would be overwritten. */
+/** Git refused a checkout because the working tree has blocking local changes. */
 export function isCheckoutBlockedByChanges(message: string): boolean {
   const text = message.toLowerCase();
   return (
     text.includes("would be overwritten") ||
     text.includes("commit your changes or stash") ||
+    text.includes("commit or stash changes") ||
     text.includes("please move or remove them before")
   );
 }
@@ -1441,7 +1447,10 @@ async function downloadRemoteFileCopy(
     if (current.version !== info.version || current.size !== info.size)
       throw new Error("The file changed while downloading. Try again.");
     signal.throwIfAborted();
-    return await invokeLocal<string>("finish_remote_file_copy", { id });
+    return await retryTransient(() => invokeLocal<string>("finish_remote_file_copy", { id }), {
+      signal,
+      isTransient: isTransientFinishError,
+    });
   } catch (error) {
     await invokeLocal<void>("cancel_remote_file_copy", { id }).catch(() => undefined);
     throw error;
@@ -1780,16 +1789,40 @@ export function writeTextFile(path: string, content: string): Promise<void> {
   return invoke<void>("write_text_file", { path, content });
 }
 
+export type WriteBinaryFileOptions = {
+  /** Refuse with `FILE_CHANGED` if the current local file bytes no longer match this SHA-256 hex digest. */
+  expectedSha256?: string;
+  /** Refuse with `FILE_CHANGED` if the remote target's Host version no longer matches at begin or commit. */
+  baseVersion?: string;
+};
+
+/** Reads the Host's current version token for a remote file, or `undefined` for local paths. */
+export async function readRemoteFileVersion(path: string): Promise<string | undefined> {
+  if (!isRemotePath(path)) return undefined;
+  const info = await invoke<{ size: number; version?: string }>("read_file_info", { path });
+  return typeof info?.version === "string" && info.version ? info.version : undefined;
+}
+
 /**
- * Atomically writes raw binary bytes (e.g. edited .xlsx or .docx files).
- * Local files use `write_binary_file`; remote files reuse the staged chunked upload.
+ * Atomically writes raw binary bytes (e.g. edited .xlsx or .udf files).
+ * Local files use `write_binary_file` (with a pre-rename SHA-256 check);
+ * remote files reuse the staged chunked upload (`write_file_begin`/`write_file_commit`) with
+ * `baseVersion` conflict protection on the original.
  */
-export async function writeBinaryFile(path: string, bytes: Uint8Array): Promise<void> {
+export async function writeBinaryFile(
+  path: string,
+  bytes: Uint8Array,
+  options?: WriteBinaryFileOptions,
+): Promise<void> {
   if (isRemotePath(path)) {
-    await writeLargeRemoteText(path, bytes);
+    await writeLargeRemoteText(path, bytes, options?.baseVersion);
     return;
   }
-  await invoke<void>("write_binary_file", { path, data: bytesToBase64(bytes) });
+  await invoke<void>("write_binary_file", {
+    path,
+    data: bytesToBase64(bytes),
+    ...(options?.expectedSha256 ? { expectedSha256: options.expectedSha256 } : {}),
+  });
 }
 
 /**
@@ -2003,7 +2036,7 @@ export function isConnectedMachinePath(path: string): boolean {
   return isRemotePath(path);
 }
 
-/** True for the Host's refusal to save over a file that changed after it was read. */
+/** True for the Host's or native FS refusal to save over a file that changed after it was read. */
 export function isFileChangedError(error: unknown): boolean {
   return /\bFILE_CHANGED\b/.test(error instanceof Error ? error.message : String(error));
 }

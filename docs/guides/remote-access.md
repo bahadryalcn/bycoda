@@ -514,6 +514,8 @@ visible. Connection actions and tabs stay together while scrolling. Switching
 tabs preserves unfinished drafts. Long SSH key paths wrap below the key chooser.
 SSH settings, server editing, Termius import and SFTP open in side sheets with their
 existing explicit save, import, connection and transfer approvals.
+HTTPS CONNECT proxies validate certificates and hostnames against the bundled
+Mozilla root certificates only (OS-only enterprise roots are not loaded).
 Opening the SFTP sheet lists the server's home directory automatically; the remote
 directory field navigates on Enter and a refresh button reloads it. Downloads, uploads
 and recovery actions still ask for their own approval.

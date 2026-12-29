@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { t } from "../../../shared/i18n";
 import {
@@ -17,6 +18,10 @@ export type SprintCatalogSource = {
   failed: boolean;
   /** What to show for the failure; null for a success or a passing transport blip the shared connection notice already covers. */
   error: string | null;
+  /** True while this source's sprint list read is currently in flight. */
+  isFetching?: boolean;
+  /** Refetches this source immediately without cancelling an already-running read. */
+  refetch?: () => Promise<unknown>;
 };
 
 export const SPRINT_CATALOG_QUERY_KEY = ["sprint-catalog"] as const;
@@ -49,6 +54,18 @@ export function sprintCatalogKey(
   return JSON.stringify([machine.environmentId, sprint.id]);
 }
 
+const routeCacheKey = (machine: Pick<RemoteMachine, "id" | "environmentId" | "endpoint">) =>
+  JSON.stringify([machine.id, machine.environmentId, machine.endpoint]);
+
+function sameRetainedErrors(
+  a: ReadonlyMap<string, string | null>,
+  b: ReadonlyMap<string, string | null>,
+): boolean {
+  if (a.size !== b.size) return false;
+  for (const [key, value] of a) if (!b.has(key) || b.get(key) !== value) return false;
+  return true;
+}
+
 /** Query-owned server snapshots survive view changes; route identities never share cached records. */
 export function useSprintCatalog(machines: readonly RemoteMachine[], boardOwner?: string) {
   const visible = useQueryVisible();
@@ -71,19 +88,41 @@ export function useSprintCatalog(machines: readonly RemoteMachine[], boardOwner?
       refetchOnWindowFocus: false,
     })),
   });
+  // TanStack Query resets a first-read failure back to `pending` during refetch; retain its
+  // last error per route until the retry settles so the notice and pending button stay visible.
+  const [retainedErrors, setRetainedErrors] = useState<ReadonlyMap<string, string | null>>(
+    () => new Map(),
+  );
+  const nextRetained = new Map<string, string | null>();
+  answers.forEach((answer, index) => {
+    const key = routeCacheKey(routes[index]!);
+    if (answer.error) nextRetained.set(key, answer.error.message || null);
+    else if (answer.isPending && retainedErrors.has(key))
+      nextRetained.set(key, retainedErrors.get(key) ?? null);
+  });
+  if (!sameRetainedErrors(retainedErrors, nextRetained)) setRetainedErrors(nextRetained);
   return {
-    sources: answers.flatMap((answer, index) =>
-      answer.isPending
-        ? []
-        : [
-            {
-              machine: routes[index]!,
-              sprints: answer.data?.sprints ?? [],
-              failed: !!answer.error,
-              error: answer.error?.message || null,
-            },
-          ],
-    ),
-    loading: visible && answers.some((answer) => answer.isPending),
+    sources: answers.flatMap((answer, index) => {
+      const machine = routes[index]!;
+      const key = routeCacheKey(machine);
+      const hasRetained = answer.isPending && nextRetained.has(key);
+      if (answer.isPending && !hasRetained) return [];
+      const retainedError = hasRetained ? (nextRetained.get(key) ?? null) : null;
+      return [
+        {
+          machine,
+          sprints: answer.data?.sprints ?? [],
+          failed: !!answer.error || hasRetained,
+          error: answer.error ? answer.error.message || null : retainedError,
+          isFetching: answer.isFetching,
+          refetch: () => answer.refetch({ cancelRefetch: false }),
+        },
+      ];
+    }),
+    loading:
+      visible &&
+      answers.some(
+        (answer, index) => answer.isPending && !nextRetained.has(routeCacheKey(routes[index]!)),
+      ),
   };
 }

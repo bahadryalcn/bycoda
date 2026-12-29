@@ -1,5 +1,6 @@
 import { errorText } from "../../../shared/lib/errors";
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
+import { voiceEngineMessage } from "./voiceEngineMessages";
 
 /** Interim speech delay: stay quiet for fast turns, reassure on slow multi-step ones. */
 export const VOICE_PROGRESS_AFTER_MS = 6000;
@@ -63,8 +64,8 @@ export function observedRequestIds(observations: readonly unknown[]) {
   return [...ids];
 }
 
-/** Host RPC rejections arrive as strings; keep their reason instead of the already translated fallback. */
+/** Host RPC rejections arrive as strings; translate known engine sentences and keep other reasons instead of the fallback. */
 export function voiceError(cause: unknown, fallback: string): string {
   const message = cause == null ? "" : errorText(cause).trim();
-  return message && message !== "[object Object]" ? message : fallback;
+  return message && message !== "[object Object]" ? voiceEngineMessage(message) : fallback;
 }

@@ -23,7 +23,7 @@ import { IS_MAC } from "../../../platform/tauri/platform";
 import { ShortcutRecorder } from "../../../shared/ui/ShortcutRecorder";
 import {
   ACTION_ICONS,
-  projectActionShortcutError,
+  projectActionShortcutProblem,
   validActionUrl,
   type ProjectAction,
 } from "../model/projectActions";
@@ -128,7 +128,12 @@ export function ProjectActionDialog({
       openUrlOnRun: true,
     });
   const formId = useId();
-  const shortcutError = projectActionShortcutError(draft.shortcut, actions, draft.id);
+  const shortcutProblem = projectActionShortcutProblem(draft.shortcut, actions, draft.id);
+  const shortcutReason = shortcutProblem
+    ? shortcutProblem.kind === "duplicate"
+      ? t("Already used by “{p0}” in this project.", { p0: shortcutProblem.action.name })
+      : shortcutProblem.message
+    : "";
   const fieldBlock = !draft.name.trim()
     ? t("Enter a name for this action.")
     : draft.devServer && !draft.command.trim()
@@ -140,7 +145,7 @@ export function ProjectActionDialog({
           : !draft.command.trim() && !draft.openUrlOnRun
             ? t("Enable the web address option so this action has something to run.")
             : undefined;
-  const missing = fieldBlock ?? shortcutError;
+  const missing = fieldBlock ?? shortcutReason;
   // The reason shows once, in the footer, and only after the user has typed something. The
   // shortcut error is shown at the recorder instead.
   const touched = Boolean(draft.name || draft.command || draft.url);
@@ -302,6 +307,7 @@ export function ProjectActionDialog({
             <ShortcutRecorder
               label={t("Keybinding")}
               platform={shortcutPlatform}
+              allowBareFunctionKeys={false}
               placeholder={t("Click here and press a shortcut")}
               description={t("Del disables. Esc cancels.")}
               value={recorderShortcutFromStored(draft.shortcut, shortcutPlatform)}
@@ -324,8 +330,8 @@ export function ProjectActionDialog({
               aria-invalid={!validActionUrl(draft.url)}
             />
           </div>
-          {shortcutError ? (
-            <InlineError details={shortcutError}>{t("This shortcut cannot be used.")}</InlineError>
+          {shortcutReason ? (
+            <InlineError>{shortcutReason}</InlineError>
           ) : shortcutHint ? (
             <InlineMessage tone="warning">{shortcutHint}</InlineMessage>
           ) : null}

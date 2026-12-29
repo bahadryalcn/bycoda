@@ -551,9 +551,9 @@ export async function startTask(
     generation = currentGeneration + 1;
     // Read the queue under the same transaction as its ordering writes. A
     // previous snapshot could restore another task that was stopped or edited.
-    const ordered = (await context.list()).filter(
-      (item) => item.status === "queued" && item.id !== id,
-    );
+    const ordered = (await context.list())
+      .filter((item) => item.status === "queued" && item.id !== id)
+      .sort((a, b) => (a.position ?? a.createdAt) - (b.position ?? b.createdAt));
     const accepted = await context.write({ ...current, position: 0, updatedAt: context.now() });
     await forEachAsync(
       ordered,

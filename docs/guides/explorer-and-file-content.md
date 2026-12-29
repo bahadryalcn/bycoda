@@ -12,10 +12,12 @@ start at it.
 
 Files opened from a conversation appear beside the conversation, with the viewer
 chosen for the format: rendered HTML, PDF, Word (`.docx`), UYAP UDF (`.udf`) and
-Markdown previews, or a source editor for text and code. `.docx` and `.udf`
-documents support direct inline editing and saving (`Mod+S`) right in the side
-pane; saving an electronically signed `.udf` warns before stripping the stale
-signature entry. Image links retain their image dialog; video links
+Markdown previews, or a source editor for text and code. Word documents are
+view only; use **Open in default app** to edit one. `.udf` documents support
+direct inline editing and saving (`Mod+S`) right in the side pane; saving an
+electronically signed `.udf` warns before stripping the stale signature entry.
+If a spreadsheet or `.udf` changed on disk after you opened it, saving stops,
+your draft stays and **Reload from disk** loads the new version. Image links retain their image dialog; video links
 open a media dialog with playback controls. The conversation and its composer
 draft remain available. Opening a file beside the conversation again reuses its
 pane. File opens outside the conversation continue to follow the saved file-tab

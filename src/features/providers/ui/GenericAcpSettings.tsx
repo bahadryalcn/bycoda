@@ -6,11 +6,11 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
-import { InlineMessage } from "../../../shared/ui/InlineError";
+import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { NumberField } from "../../../shared/ui/NumberField";
 import { PasswordField } from "../../../shared/ui/PasswordField";
-import { t, useLocale } from "../../../shared/i18n";
+import { t, useLocale, useT } from "../../../shared/i18n";
 import { useEffect, useRef, useState } from "react";
 import { hostFeatureRequest } from "../../connections/public/hostFeatureClient";
 import { localHostRequest } from "../../connections/public/localHost";
@@ -45,21 +45,25 @@ export function GenericAcpSettings({
 }
 
 function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: boolean }) {
+  const translate = useT();
   useLocale();
   const [configs, setConfigs] = useState<GenericAcpSummary[]>([]);
   const [registry, setRegistry] = useState<AcpRegistryEntry[]>([]);
   const [form, setForm] = useState<GenericAcpConfig>({ id: "", name: "", command: "", args: [] });
   const [argsText, setArgsText] = useState("[]");
   const [envText, setEnvText] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<{ args?: string; env?: string }>({});
   const [draftDirty, setDraftDirty] = useState(false);
   const [formRevision, setFormRevision] = useState(0);
   const [registryOpen, setRegistryOpen] = useState(false);
   const [registryState, setRegistryState] = useState<"idle" | "loading" | "loaded" | "error">(
     "idle",
   );
+  const [registryError, setRegistryError] = useState("");
   const [cancelingInstallId, setCancelingInstallId] = useState("");
   const [installingId, setInstallingId] = useState("");
   const formDisclosureRef = useRef<HTMLDivElement>(null);
+  const focusAfterRemountRef = useRef(false);
   const busyRef = useRef(false);
   const activeRef = useRef(true);
   const cancelingInstallRef = useRef("");
@@ -67,6 +71,7 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
     setForm(next);
     setArgsText(JSON.stringify(next.args));
     setEnvText("");
+    setFieldErrors({});
     setDraftDirty(false);
   };
   const [failure, setFailure] = useState<{ action: FailedAction; detail: string } | null>(null);
@@ -203,7 +208,56 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
     status === "draft"
       ? t("Save or cancel the current agent draft before opening another.")
       : t("ACP agent saved on the target machine.");
-  const openAgentForm = () => formDisclosureRef.current?.querySelector("input")?.focus();
+  // Reason: move keyboard focus into the freshly remounted Add agent form after clearing a clean edit.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- restores DOM focus onto the newly mounted form input
+  useEffect(() => {
+    if (!focusAfterRemountRef.current) return;
+    focusAfterRemountRef.current = false;
+    formDisclosureRef.current?.querySelector("input")?.focus();
+  }, [formRevision]);
+  const focusAgentForm = () => formDisclosureRef.current?.querySelector("input")?.focus();
+  const startAddAgent = () => {
+    if (draftDirty) {
+      setStatus("draft");
+      focusAgentForm();
+      return;
+    }
+    setStatus("");
+    setFieldErrors({});
+    if (editing || form.id || form.name || form.command || argsText !== "[]" || envText) {
+      focusAfterRemountRef.current = true;
+      resetForm();
+      setFormRevision((revision) => revision + 1);
+      return;
+    }
+    focusAgentForm();
+  };
+  const loadRegistry = async (refresh: boolean) => {
+    if (loading || !activeRef.current || busyRef.current) return;
+    busyRef.current = true;
+    setBusy("registry");
+    setRegistryState("loading");
+    setRegistryError("");
+    try {
+      const entries = await request<AcpRegistryEntry[]>("generic_acp_registry", { refresh });
+      if (!activeRef.current) return;
+      if (!Array.isArray(entries)) {
+        throw new Error(
+          translate("ACP configuration is unavailable on this machine. Update its app or host."),
+        );
+      }
+      setRegistry(entries);
+      setRegistryState("loaded");
+    } catch (reason) {
+      if (activeRef.current) {
+        setRegistryError(errorText(reason));
+        setRegistryState("error");
+      }
+    } finally {
+      busyRef.current = false;
+      if (activeRef.current) setBusy("");
+    }
+  };
   const toggleRegistry = (open: boolean) => {
     if (loading || !activeRef.current || busyRef.current) return;
     if (!open) {
@@ -211,25 +265,7 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
       return;
     }
     setRegistryOpen(true);
-    setRegistryState("loading");
-    void run("registry", async () => {
-      try {
-        const entries = await request<AcpRegistryEntry[]>("generic_acp_registry", {
-          refresh: true,
-        });
-        if (!activeRef.current) return;
-        if (!Array.isArray(entries)) {
-          throw new Error(
-            t("ACP configuration is unavailable on this machine. Update its app or host."),
-          );
-        }
-        setRegistry(entries);
-        setRegistryState("loaded");
-      } catch (reason) {
-        if (activeRef.current) setRegistryState("error");
-        throw reason;
-      }
-    });
+    void loadRegistry(false);
   };
   const cancelInstallation = async (id: string) => {
     if (!activeRef.current || cancelingInstallRef.current === id) return;
@@ -263,7 +299,7 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
               className="shrink-0"
               aria-controls="acp-agent-form-disclosure"
               disabled={loading || !!busy}
-              onClick={openAgentForm}
+              onClick={startAddAgent}
             >
               {t("Add agent")}
             </Button>
@@ -326,7 +362,7 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
                 onClick={() => {
                   if (draftDirty) {
                     setStatus("draft");
-                    openAgentForm();
+                    focusAgentForm();
                     return;
                   }
                   const { envKeys: _keys, ...values } = config;
@@ -378,11 +414,53 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
             }}
             onSubmit={(event) => {
               event.preventDefault();
+              let parsedArgs: string[] | undefined;
+              let parsedEnv: Record<string, string> | undefined;
+              const nextErrors: { args?: string; env?: string } = {};
+              try {
+                const value: unknown = JSON.parse(argsText);
+                if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) {
+                  nextErrors.args = translate(
+                    'Enter a JSON array of strings, for example ["--acp"].',
+                  );
+                } else {
+                  parsedArgs = value;
+                }
+              } catch {
+                nextErrors.args = translate(
+                  'Enter a JSON array of strings, for example ["--acp"].',
+                );
+              }
+              if (envText.trim()) {
+                try {
+                  const value: unknown = JSON.parse(envText);
+                  if (
+                    !value ||
+                    typeof value !== "object" ||
+                    Array.isArray(value) ||
+                    !Object.values(value).every((item) => typeof item === "string")
+                  ) {
+                    nextErrors.env = translate(
+                      "Enter a JSON object of string values, or leave blank.",
+                    );
+                  } else {
+                    parsedEnv = value as Record<string, string>;
+                  }
+                } catch {
+                  nextErrors.env = translate(
+                    "Enter a JSON object of string values, or leave blank.",
+                  );
+                }
+              }
+              setFieldErrors(nextErrors);
+              if (nextErrors.args || nextErrors.env) return;
               void run("saving", async () => {
-                const args = JSON.parse(argsText);
-                const env = envText.trim() ? JSON.parse(envText) : undefined;
                 await request("generic_acp_save", {
-                  config: { ...form, args, ...(env ? { env } : {}) },
+                  config: {
+                    ...form,
+                    args: parsedArgs ?? [],
+                    ...(parsedEnv ? { env: parsedEnv } : {}),
+                  },
                 });
                 if (!activeRef.current) return;
                 setStatus("saved");
@@ -440,8 +518,13 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
                     monospace
                     minRows={3}
                     value={argsText}
+                    error={fieldErrors.args}
                     spellCheck={false}
-                    onChange={(event) => setArgsText(event.target.value)}
+                    onChange={(event) => {
+                      setArgsText(event.target.value);
+                      if (fieldErrors.args)
+                        setFieldErrors((current) => ({ ...current, args: undefined }));
+                    }}
                   />
                 </div>
                 <div className="sm:col-span-2">
@@ -452,8 +535,13 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
                     autoComplete="off"
                     monospace
                     value={envText}
+                    error={fieldErrors.env}
                     spellCheck={false}
-                    onChange={(event) => setEnvText(event.target.value)}
+                    onChange={(event) => {
+                      setEnvText(event.target.value);
+                      if (fieldErrors.env)
+                        setFieldErrors((current) => ({ ...current, env: undefined }));
+                    }}
                   />
                 </div>
                 <TextField
@@ -520,17 +608,51 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
               id="setting-acp-registry-results"
               {...surfaceAttributes({ frame: "pane", edge: "top" })}
             >
-              <Text as="p" size="caption" tone="secondary" leading="snug" className="px-3 py-2">
-                {t(
-                  "Install downloads an exact package version into isolated host storage and may run package installation scripts. Binary and Python distributions can be configured as local commands.",
-                )}
-              </Text>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                <Text
+                  as="p"
+                  size="caption"
+                  tone="secondary"
+                  leading="snug"
+                  className="min-w-0 flex-1"
+                >
+                  {t(
+                    "Install downloads an exact package version into isolated host storage and may run package installation scripts. Binary and Python distributions can be configured as local commands.",
+                  )}
+                </Text>
+                {registryState === "loaded" ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="shrink-0"
+                    startIcon={<RefreshCw className="icon-sm" />}
+                    disabled={loading || !!busy}
+                    onClick={() => void loadRegistry(true)}
+                  >
+                    {translate("Refresh")}
+                  </Button>
+                ) : null}
+              </div>
               {registryState === "loading" ? (
                 <LoadingText delay={false} inset="row">
                   {t("Loading ACP registry…")}
                 </LoadingText>
-              ) : registryState === "error" ? null : registryState === "loaded" &&
-                registry.length > 0 ? (
+              ) : null}
+              {registryState === "error" ? (
+                <InlineError
+                  inset="row"
+                  details={registryError || undefined}
+                  retry={{
+                    label: translate("Retry"),
+                    onRetry: () => void loadRegistry(true),
+                    pending: busy === "registry",
+                    disabled: loading || !!busy,
+                  }}
+                >
+                  {translate("Could not load the ACP registry.")}
+                </InlineError>
+              ) : null}
+              {registry.length > 0 && registryState !== "loading" ? (
                 <div {...surfaceAttributes({ dividers: "pane" })}>
                   {registry.map((entry) => (
                     <div

@@ -193,8 +193,9 @@ export async function launch(
     return task;
   if (assistantRecoveryHoldsTask(await readAssistantRecovery(context.store, task.id), task))
     return task;
+  const launchBudgetExpected = await context.taskValue(task.id);
   const budgetReason = await context.budgetReason(task, true);
-  if (budgetReason) return await context.budgetBlock(task, budgetReason, now);
+  if (budgetReason) return await context.budgetBlock(task, budgetReason, now, launchBudgetExpected);
   // Who runs it is settled once: a crew by id, or for `auto` the Host's recorded choice.
   const chosen = await chooseExecutor(
     { crews: context.crewRunner?.choices, decisions: context.executorDecisions },
@@ -522,7 +523,8 @@ export async function launch(
   if ((await context.find(task.id))?.updatedAt !== task.updatedAt)
     return (await context.find(task.id)) ?? task;
   const launchBudget = await context.budgetReason(ready, true);
-  if (launchBudget) return await context.budgetBlock(ready, launchBudget, context.now());
+  if (launchBudget)
+    return await context.budgetBlock(ready, launchBudget, context.now(), preparationExpected);
   if (ready.preflightRequirements?.length) {
     const report = await context.preflightAt(ready, ready.worktreeCwd ?? projectCwd);
     const current = await context.find(task.id);
@@ -542,7 +544,8 @@ export async function launch(
       );
   }
   const finalLaunchBudget = await context.budgetReason(ready, true);
-  if (finalLaunchBudget) return await context.budgetBlock(ready, finalLaunchBudget, context.now());
+  if (finalLaunchBudget)
+    return await context.budgetBlock(ready, finalLaunchBudget, context.now(), preparationExpected);
   const resumable =
     (await context.canResumeAfterHostStop(ready)) ||
     (await canResumeAfterUsageLimit(context, ready, context.now()));

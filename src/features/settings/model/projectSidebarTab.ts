@@ -1,4 +1,4 @@
-import { pathKey } from "../../../shared/lib/paths";
+import { normalizeLegacyExtendedPathKey, pathKey } from "../../../shared/lib/paths";
 import { loadSidebarTabOrder, type SidebarTabId } from "./appearance";
 
 const KEY = "bycoda.projectSidebarTabs.v1";
@@ -16,7 +16,13 @@ function readAll(): StoredTabs {
     if (!raw) return {};
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return Object.fromEntries(Object.entries(parsed).filter(([, tab]) => isProjectSidebarTab(tab)));
+    const out: StoredTabs = {};
+    for (const [rawKey, tab] of Object.entries(parsed)) {
+      if (!isProjectSidebarTab(tab)) continue;
+      const key = normalizeLegacyExtendedPathKey(rawKey);
+      if (!(key in out) || rawKey === key) out[key] = tab;
+    }
+    return out;
   } catch {
     return {};
   }

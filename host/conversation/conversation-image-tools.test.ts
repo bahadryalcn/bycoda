@@ -1,5 +1,13 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -7,7 +15,7 @@ import {
   encodeImageModels,
 } from "../../src/shared/model/host-contracts/image-models";
 import { randomUUID } from "node:crypto";
-import type { SocialImageAdapters } from "../social/social-images";
+import { ImageGenerationError, type SocialImageAdapters } from "../social/social-images";
 import { MAX_IMAGES_PER_SESSION, callImageConversationTool } from "./conversation-image-tools";
 
 const roots: string[] = [];
@@ -335,4 +343,171 @@ it("falls back to Nano Banana only when automatic finds no Host provider", async
     provider: "antigravity",
   });
   expect(runAntigravity).toHaveBeenCalledOnce();
+});
+
+it("creates image folders inside the project", async () => {
+  const budget = new Map<string, number>();
+  const { root, session, call, generate } = setup(png(), true, { budget });
+  const outside = mkdtempSync(join(tmpdir(), "image-tools-outside-"));
+  roots.push(outside);
+  symlinkSync(outside, join(root, "linked"), process.platform === "win32" ? "junction" : "dir");
+
+  await expect(
+    call("images.generate", { prompt: "x", path: "linked/nested/deep/out.png" }),
+  ).rejects.toThrow("outside the workspace");
+
+  expect(existsSync(join(outside, "nested"))).toBe(false);
+  expect(generate).not.toHaveBeenCalled();
+  expect(budget.get(session.id) ?? 0).toBe(0);
+});
+
+it("does not consume budget when no provider can run or parent preparation fails, and allows a later available call", async () => {
+  const budget = new Map<string, number>();
+  const sessionId = randomUUID();
+  let available = false;
+  const root = mkdtempSync(join(tmpdir(), "image-tools-zero-attempt-"));
+  roots.push(root);
+  writeFileSync(join(root, "blocked-parent"), "not a directory");
+  const session = {
+    id: sessionId,
+    modelSettings: {
+      [IMAGE_MODELS_KEY]: encodeImageModels(["codex", "antigravity"])!,
+    },
+    runtimeMode: "supervised" as const,
+  };
+  const generate = vi.fn(async () => ({ bytes: png(), model: "native-default" }));
+  const adapters: SocialImageAdapters = {
+    codex: {
+      capability: async () => ({
+        provider: "codex",
+        available,
+        reason: available ? "" : "Not signed in.",
+        models: ["native-default"],
+      }),
+      generate,
+    },
+  };
+  const call = (action: string, input: Record<string, unknown> = {}) =>
+    callImageConversationTool(root, action, input, {
+      session,
+      projectId: "project",
+      engine: {
+        store: { attachmentDir: join(root, "attachments"), ...budgetStore(budget) },
+      } as never,
+      adapters,
+      antigravity: async () => undefined,
+      authorized: async () => true,
+    });
+
+  // Unavailable selected Antigravity consumes no budget.
+  await expect(
+    call("images.generate", { prompt: "x", path: "a/agy.png", provider: "antigravity" }),
+  ).rejects.toThrow("not available");
+  expect(existsSync(join(root, "a"))).toBe(false);
+
+  // No capable adapter consumes no budget.
+  await expect(call("images.generate", { prompt: "x", path: "a/auto.png" })).rejects.toThrow(
+    "No selected image provider",
+  );
+  expect(existsSync(join(root, "a"))).toBe(false);
+
+  // Parent preparation refusal consumes no budget even when a provider is available.
+  available = true;
+  await expect(
+    call("images.generate", { prompt: "x", path: "blocked-parent/out.png" }),
+  ).rejects.toThrow("not a directory");
+  expect(generate).not.toHaveBeenCalled();
+
+  const statusBefore = (await call("images.status")) as { remaining: number };
+  expect(statusBefore.remaining).toBe(MAX_IMAGES_PER_SESSION);
+  expect(budget.get(sessionId) ?? 0).toBe(0);
+
+  // Once a valid path and available provider run, one slot is consumed.
+  await expect(call("images.generate", { prompt: "x", path: "ok/out.png" })).resolves.toMatchObject(
+    { path: "ok/out.png", provider: "codex" },
+  );
+  expect(budget.get(sessionId)).toBe(1);
+});
+
+it("charges once for a transient failure ending unavailable or falling back to another provider", async () => {
+  const budget = new Map<string, number>();
+  const root = mkdtempSync(join(tmpdir(), "image-tools-fallback-charge-"));
+  roots.push(root);
+  const sessionA = { id: randomUUID(), modelSettings: {}, runtimeMode: "supervised" as const };
+  const transientOnly: SocialImageAdapters = {
+    codex: {
+      capability: async () => ({ provider: "codex", available: true, reason: "", models: [] }),
+      generate: async () => {
+        throw new ImageGenerationError("transient", "temporary outage");
+      },
+    },
+  };
+  await expect(
+    callImageConversationTool(
+      root,
+      "images.generate",
+      { prompt: "x", path: "fail.png" },
+      {
+        session: sessionA,
+        projectId: "project",
+        engine: {
+          store: { attachmentDir: join(root, "attachments"), ...budgetStore(budget) },
+        } as never,
+        adapters: transientOnly,
+        antigravity: async () => undefined,
+        authorized: async () => true,
+      },
+    ),
+  ).rejects.toThrow("No selected image provider");
+  expect(budget.get(sessionA.id)).toBe(1);
+
+  // Transient failure followed by Antigravity fallback still charges only once.
+  const sessionB = { id: randomUUID(), modelSettings: {}, runtimeMode: "supervised" as const };
+  const runAntigravity = vi.fn(async (input: { target: string; model: string }) => {
+    mkdirSync(dirname(input.target), { recursive: true });
+    writeFileSync(input.target, png(64, 64));
+    return { bytes: png(64, 64), model: input.model, sessionId: "child" };
+  });
+  await expect(
+    callImageConversationTool(
+      root,
+      "images.generate",
+      { prompt: "x", path: "fallback.png" },
+      {
+        session: sessionB,
+        projectId: "project",
+        engine: {
+          store: { attachmentDir: join(root, "attachments"), ...budgetStore(budget) },
+        } as never,
+        adapters: transientOnly,
+        antigravity: async () => "agy-model",
+        runAntigravity: runAntigravity as never,
+        authorized: async () => true,
+      },
+    ),
+  ).resolves.toMatchObject({ path: "fallback.png", provider: "antigravity" });
+  expect(budget.get(sessionB.id)).toBe(1);
+});
+
+it("enforces the atomic budget cap across concurrent calls", async () => {
+  const sessionId = randomUUID();
+  const budget = new Map<string, number>([[sessionId, MAX_IMAGES_PER_SESSION - 1]]);
+  const { call, generate } = setup(png(), true, { budget, sessionId });
+  const results = await Promise.allSettled([
+    call("images.generate", { prompt: "x", path: "race/one.png" }),
+    call("images.generate", { prompt: "x", path: "race/two.png" }),
+  ]);
+  expect(results.filter((entry) => entry.status === "fulfilled")).toHaveLength(1);
+  expect(results.filter((entry) => entry.status === "rejected")).toHaveLength(1);
+  expect(budget.get(sessionId)).toBe(MAX_IMAGES_PER_SESSION);
+  expect(generate).toHaveBeenCalledTimes(1);
+});
+
+it("allows an intermediate folder link pointing back to the project root", async () => {
+  const { root, call } = setup();
+  symlinkSync(root, join(root, "assets"), process.platform === "win32" ? "junction" : "dir");
+
+  const result = await call("images.generate", { prompt: "x", path: "assets/out.png" });
+  expect(result).toMatchObject({ provider: "codex", width: 32, height: 16 });
+  expect(readFileSync(join(root, "assets/out.png"))).toEqual(png());
 });

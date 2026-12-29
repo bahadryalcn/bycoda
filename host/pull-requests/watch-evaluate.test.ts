@@ -548,6 +548,65 @@ describe("watch evaluation: remarks", () => {
     expect(result.watch.remarkIds).toEqual(["inline"]);
   });
 
+  it("reports single-line bot failure comments that include acknowledgement words", () => {
+    const comments = [
+      comment("ack", "2026-12-09T10:01:00Z", "coderabbitai[bot]", "Review in progress 👀"),
+      comment("eyes", "2026-12-09T10:01:00Z", "helper", "👀", {
+        author: { login: "helper", bot: true },
+      }),
+      comment(
+        "deploy-fail",
+        "2026-12-09T10:02:00Z",
+        "vercel[bot]",
+        "Deploy preview failed: registry received HTTP 401",
+      ),
+      comment(
+        "review-fail",
+        "2026-12-09T10:03:00Z",
+        "reviewer-bot",
+        "Reviewing failed: missing token for repo",
+        { author: { login: "reviewer-bot", bot: true } },
+      ),
+      comment(
+        "ack-link",
+        "2026-12-09T10:04:00Z",
+        "ci[bot]",
+        "Review in progress: https://ci.example.com/runs/42",
+      ),
+    ];
+    const first = run(settled(), {}, { comments });
+    expect(first.events).toHaveLength(1);
+    const [event] = first.events;
+    expect(event?.kind === "remarks" && event.items.map((item) => item.id)).toEqual([
+      "deploy-fail",
+      "review-fail",
+      "ack-link",
+    ]);
+    expect(run(first.watch, {}, { comments }).events).toEqual([]);
+  });
+
+  it("does not hide numeric or #/* bot comments as emoji acknowledgements, while still hiding keycap sequences", () => {
+    const comments = [
+      comment("keycap", "2026-12-09T10:01:00Z", "helper[bot]", "1️⃣ #️⃣ *️⃣"),
+      comment("ack-keycap", "2026-12-09T10:01:00Z", "helper[bot]", "Received 1️⃣"),
+      comment("status-500", "2026-12-09T10:02:00Z", "ci[bot]", "500"),
+      comment("received-401", "2026-12-09T10:03:00Z", "ci[bot]", "Received 401"),
+      comment("hash-issue", "2026-12-09T10:04:00Z", "ci[bot]", "#500"),
+      comment("star-only", "2026-12-09T10:05:00Z", "ci[bot]", "*"),
+      comment("received-hash", "2026-12-09T10:06:00Z", "ci[bot]", "Received #"),
+    ];
+    const result = run(settled(), {}, { comments });
+    expect(result.events).toHaveLength(1);
+    const [event] = result.events;
+    expect(event?.kind === "remarks" && event.items.map((item) => item.id)).toEqual([
+      "status-500",
+      "received-401",
+      "hash-issue",
+      "star-only",
+      "received-hash",
+    ]);
+  });
+
   it("reports a comment at the mark only once, by id", () => {
     const watch = settled({ remarksThrough: "2026-12-09T10:05:00.000Z", remarkIds: ["a"] });
     const result = run(

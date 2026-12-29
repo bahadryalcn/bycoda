@@ -6,7 +6,7 @@ import {
   type RetentionKey,
 } from "@bycoda/account-contracts";
 import { useState } from "react";
-import { dateTimeFormat, getLocale, t, useLocale } from "../../../shared/i18n";
+import { dateTimeFormat, getLocale, t, useLocale, useT } from "../../../shared/i18n";
 import { formatDays, formatDuration } from "../../../shared/i18n/format";
 import { errorText } from "../../../shared/lib/errors";
 import { Button } from "../../../shared/ui/Button";
@@ -82,7 +82,7 @@ function StoredData({ summary }: { summary: DataSummary }) {
 
 /** Request a JSON copy of the account, follow it until ready and save it, without leaving the app. */
 function DataExportRow() {
-  useLocale();
+  const t = useT();
   const { current, follow, request, save } = useDataExport();
   const [error, setError] = useState("");
   const run = (action: () => Promise<unknown>) => {
@@ -90,6 +90,10 @@ function DataExportRow() {
     action().catch((failure) => setError(errorText(failure)));
   };
   const status = current?.status;
+  const pendingExport = status === "pending";
+  const followFailed = pendingExport && follow.isError;
+  const followError = followFailed && follow.error ? errorText(follow.error) : "";
+  const feedbackDetails = error || followError || undefined;
   return (
     <Row
       label={t("Export your data")}
@@ -105,8 +109,20 @@ function DataExportRow() {
       }
       info={status ? undefined : t("A JSON file with everything bycoda stores about your account.")}
       feedback={
-        error || follow.isError ? (
-          <InlineError details={error || undefined}>
+        error || followFailed ? (
+          <InlineError
+            details={feedbackDetails}
+            retry={
+              !error && followFailed
+                ? {
+                    onRetry: () => {
+                      void Promise.resolve(follow.refetch()).catch(() => undefined);
+                    },
+                    pending: follow.isFetching,
+                  }
+                : undefined
+            }
+          >
             {error ? t("Could not complete the export request.") : t("Could not check the export.")}
           </InlineError>
         ) : undefined
@@ -125,9 +141,14 @@ function DataExportRow() {
         <Button
           variant="secondary"
           size="sm"
-          loading={request.isPending || status === "pending"}
+          loading={request.isPending || (pendingExport && !followFailed)}
           loadingLabel={t("Preparing your export…")}
-          onClick={() => run(() => request.mutateAsync())}
+          // ui-drift-ignore: disabled-without-reason -- the row error explains that the pending export could not be checked and offers Try again
+          disabled={followFailed}
+          onClick={() => {
+            if (pendingExport) return;
+            run(() => request.mutateAsync());
+          }}
         >
           {t("Request export")}
         </Button>

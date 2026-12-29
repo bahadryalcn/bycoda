@@ -24,6 +24,7 @@ import { TranscriptRowCache } from "./transcriptRowCache";
 import {
   TranscriptVirtualization,
   TranscriptVirtualizationContext,
+  type RemoteBlockLoadEntry,
   useTranscriptActiveBlocksVersion,
   useTranscriptRevealTarget,
 } from "./transcriptVirtualization";
@@ -51,7 +52,7 @@ import { CopyButton } from "../../../shared/ui/CopyButton";
 import { INTERRUPT_MESSAGE, isTurnInterruptMessage } from "../model/inFlight";
 import { isOwnerStopNotice, isTurnInterruptionNotice } from "../model/turnInterruption";
 import { AUTO_LOAD_BLOCK_BYTES, queueRemoteBlockLoad } from "../model/remoteBlockQueue";
-import { RemoteBlockLoaderContext } from "./useRemoteBlockLoad";
+import { formatRemoteBlockFailure, RemoteBlockLoaderContext } from "./useRemoteBlockLoad";
 import { isSessionErrorBlock } from "../model/sessionIssue";
 import { filterDisplayedBlocks, type DisplayFilterFrame } from "../model/transcriptDisplayFilter";
 import {
@@ -1788,8 +1789,6 @@ function LiveFoldTitle({
  * when it landed. The clock lives on the fold line above, from the first token
  * to the last, so it is not repeated here.
  */
-type RemoteLoadState = "idle" | "pending" | "failed";
-
 /** Tool and approval blocks load their full output when their disclosure opens, not via a separate row button. */
 function isExpandableToolBlock(block: Block): boolean {
   return (
@@ -1805,7 +1804,7 @@ async function loadRemoteBlock({
   blockId,
   revision,
   onLoad,
-  mounted,
+  isCurrent,
   setState,
 }: {
   owner: ContextType<typeof TranscriptVirtualizationContext>;
@@ -1813,18 +1812,23 @@ async function loadRemoteBlock({
   blockId: string;
   revision: number;
   onLoad: (blockId: string, revision: number) => Promise<void> | void;
-  mounted: { current: boolean };
-  setState: (state: RemoteLoadState) => void;
+  isCurrent: () => boolean;
+  setState: (state: RemoteBlockLoadEntry) => void;
 }) {
-  owner?.remoteLoads.set(key, "pending");
+  owner?.remoteLoads.set(key, { status: "pending" });
   const release = owner?.holdBlock(blockId);
   try {
     await onLoad(blockId, revision);
-    owner?.remoteLoads.set(key, "idle");
-    if (mounted.current) setState("idle");
-  } catch {
-    owner?.remoteLoads.set(key, "failed");
-    if (mounted.current) setState("failed");
+    const idle: RemoteBlockLoadEntry = { status: "idle" };
+    owner?.remoteLoads.set(key, idle);
+    if (isCurrent()) setState(idle);
+  } catch (caught: unknown) {
+    const failed: RemoteBlockLoadEntry = {
+      status: "failed",
+      reason: formatRemoteBlockFailure(caught),
+    };
+    owner?.remoteLoads.set(key, failed);
+    if (isCurrent()) setState(failed);
   } finally {
     release?.();
   }
@@ -1848,13 +1852,15 @@ function RemoteBlockLoad({
   const t = useT();
   const owner = useContext(TranscriptVirtualizationContext);
   const key = JSON.stringify([blockId, revision]);
-  const [state, setState] = useState<"idle" | "pending" | "failed">(
-    () => owner?.remoteLoads.get(key) ?? "idle",
+  const [state, setState] = useState<RemoteBlockLoadEntry>(
+    () => owner?.remoteLoads.get(key) ?? { status: "idle" },
   );
   const mounted = useRef(true);
+  const currentKey = useRef(key);
   useEffect(() => {
     mounted.current = true;
-    setState(owner?.remoteLoads.get(key) ?? "idle");
+    currentKey.current = key;
+    setState(owner?.remoteLoads.get(key) ?? { status: "idle" });
     return () => {
       mounted.current = false;
     };
@@ -1862,17 +1868,34 @@ function RemoteBlockLoad({
   const automatic = bytes <= AUTO_LOAD_BLOCK_BYTES;
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- queues the Host read for this mounted row and cancels it when the row is culled first
   useEffect(() => {
-    if (!automatic || (owner?.remoteLoads.get(key) ?? "idle") !== "idle") return;
+    if (!automatic || (owner?.remoteLoads.get(key)?.status ?? "idle") !== "idle") return;
     return queueRemoteBlockLoad(async () => {
-      if (!mounted.current || (owner?.remoteLoads.get(key) ?? "idle") !== "idle") return;
-      setState("pending");
-      await loadRemoteBlock({ owner, key, blockId, revision, onLoad, mounted, setState });
+      if (!mounted.current || currentKey.current !== key) return;
+      if ((owner?.remoteLoads.get(key)?.status ?? "idle") !== "idle") return;
+      setState({ status: "pending" });
+      await loadRemoteBlock({
+        owner,
+        key,
+        blockId,
+        revision,
+        onLoad,
+        isCurrent: () => mounted.current && currentKey.current === key,
+        setState,
+      });
     });
   }, [automatic, owner, key, blockId, revision, onLoad]);
   const load = async () => {
-    if (state === "pending") return;
-    setState("pending");
-    await loadRemoteBlock({ owner, key, blockId, revision, onLoad, mounted, setState });
+    if (state.status === "pending") return;
+    setState({ status: "pending" });
+    await loadRemoteBlock({
+      owner,
+      key,
+      blockId,
+      revision,
+      onLoad,
+      isCurrent: () => mounted.current && currentKey.current === key,
+      setState,
+    });
   };
   return (
     <div className="mx-4 mb-1 flex items-center gap-2">
@@ -1881,16 +1904,16 @@ function RemoteBlockLoad({
         variant="ghost"
         size="sm"
         type="button"
-        loading={state === "pending"}
+        loading={state.status === "pending"}
         loadingLabel={t("Loading full output…")}
         onClick={() => void load()}
       >
-        {state === "failed"
+        {state.status === "failed"
           ? t("Retry")
           : t("Load full output ({p0} KB)", { p0: Math.max(1, Math.ceil(bytes / 1024)) })}
       </Button>
-      {state === "failed" ? (
-        <InlineError>{t("Could not load the full output.")}</InlineError>
+      {state.status === "failed" ? (
+        <InlineError details={state.reason}>{t("Could not load the full output.")}</InlineError>
       ) : null}
     </div>
   );

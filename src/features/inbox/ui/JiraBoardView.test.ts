@@ -163,6 +163,108 @@ it("keeps Kanban issues visible when Jira does not support the board backlog", a
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });
 
+it("falls back to All board issues in Kanban when Backlog is unsupported and retries board errors without calling backlog again", async () => {
+  const previous = invoke.getMockImplementation()!;
+  let failBoard = false;
+  invoke.mockImplementation((command, args) => {
+    if (command === "jira_list_boards")
+      return Promise.resolve([{ id: 7, name: "Engineering", kind: "kanban" }]);
+    if (command === "jira_board_issues" && args.scope === "backlog")
+      return Promise.reject("Backlogs are not supported on this board");
+    if (command === "jira_board_issues" && args.scope === "board" && failBoard)
+      return Promise.reject("Board temporarily unavailable");
+    return previous(command, args);
+  });
+
+  // Select Backlog from the Kanban Issue scope picker.
+  const scopeTrigger = () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label^="Issue scope"]')!;
+  await act(async () => scopeTrigger().click());
+  const backlogOption = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (option) => option.textContent?.includes("Backlog"),
+  )!;
+  expect(backlogOption).toBeDefined();
+  await act(async () => backlogOption.click());
+
+  // Scope resets to All board issues, cards and capability notice are visible.
+  expect(scopeTrigger().textContent).toContain("All board issues");
+  expect(container.textContent).toContain("ENG-1");
+  expect(container.textContent).toContain("Backlog is not enabled for this Jira board");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+
+  // Refresh does not call jira_board_issues with scope: "backlog" again.
+  invoke.mockClear();
+  await click("Refresh");
+  expect(
+    invoke.mock.calls.some(
+      ([command, args]) => command === "jira_board_issues" && args?.scope === "backlog",
+    ),
+  ).toBe(false);
+  expect(
+    invoke.mock.calls.some(
+      ([command, args]) => command === "jira_board_issues" && args?.scope === "board",
+    ),
+  ).toBe(true);
+  expect(scopeTrigger().textContent).toContain("All board issues");
+
+  // If the board fallback itself fails, normal group error + Retry recovers the board.
+  failBoard = true;
+  await act(async () => scopeTrigger().click());
+  const backlogOption2 = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (option) => option.textContent?.includes("Backlog"),
+  )!;
+  await act(async () => backlogOption2.click());
+  expect(scopeTrigger().textContent).toContain("All board issues");
+  expect(container.textContent).toContain("Backlog is not enabled for this Jira board");
+  expect(container.textContent).toContain("Board temporarily unavailable");
+
+  failBoard = false;
+  invoke.mockClear();
+  await click("Retry");
+  expect(container.textContent).toContain("ENG-1");
+  expect(container.textContent).not.toContain("Board temporarily unavailable");
+  expect(
+    invoke.mock.calls.some(
+      ([command, args]) => command === "jira_board_issues" && args?.scope === "backlog",
+    ),
+  ).toBe(false);
+});
+
+it("falls back to All board issues in Kanban when Retry after a temporary backlog error reports unsupported", async () => {
+  const previous = invoke.getMockImplementation()!;
+  let backlogAttempts = 0;
+  invoke.mockImplementation((command, args) => {
+    if (command === "jira_list_boards")
+      return Promise.resolve([{ id: 7, name: "Engineering", kind: "kanban" }]);
+    if (command === "jira_board_issues" && args.scope === "backlog") {
+      backlogAttempts += 1;
+      return Promise.reject(
+        backlogAttempts === 1
+          ? "Temporary gateway error"
+          : "Backlogs are not supported on this board",
+      );
+    }
+    return previous(command, args);
+  });
+
+  const scopeTrigger = () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label^="Issue scope"]')!;
+  await act(async () => scopeTrigger().click());
+  const backlogOption = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (option) => option.textContent?.includes("Backlog"),
+  )!;
+  await act(async () => backlogOption.click());
+
+  expect(scopeTrigger().textContent).toContain("Backlog");
+  expect(container.textContent).toContain("Temporary gateway error");
+
+  await click("Retry");
+  expect(scopeTrigger().textContent).toContain("All board issues");
+  expect(container.textContent).toContain("ENG-1");
+  expect(container.textContent).toContain("Backlog is not enabled for this Jira board");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
 it("clears issues when every project is excluded", async () => {
   const previous = invoke.getMockImplementation()!;
   invoke.mockImplementation((command, args) =>
