@@ -664,19 +664,20 @@ async function runSyncCycleInner(
         if (!provenLocal) onUncertainEffect?.();
         throw error;
       }
+      let pushResult: SyncPushResult;
       try {
-        const pushResult = parsePushResult(pushRaw);
-        requireCurrent(current);
-        applyPushResult(machineId, pushResult, batch);
-        if (pushResult.invalid?.length) quarantine(pushResult.invalid, batch);
-        await commitPeerState(machineId);
-        requireCurrent(current);
-        refused.rejected.push(...pushResult.rejected);
-        refused.sent.push(...batch);
+        pushResult = parsePushResult(pushRaw);
       } catch (error) {
-        if (!(error instanceof Error && error.message === "SYNC_STOPPED")) onUncertainEffect?.();
+        onUncertainEffect?.();
         throw error;
       }
+      requireCurrent(current);
+      applyPushResult(machineId, pushResult, batch);
+      if (pushResult.invalid?.length) quarantine(pushResult.invalid, batch);
+      await commitPeerState(machineId);
+      requireCurrent(current);
+      refused.rejected.push(...pushResult.rejected);
+      refused.sent.push(...batch);
     }
   };
   // Each accepted change may be the protection that others wait for. Every record goes once a cycle.
