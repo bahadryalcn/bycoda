@@ -37,6 +37,7 @@ export function setLayoutSupport(cwd: string, supported: boolean) {
   else legacyOwners.add(key);
   announceLayout(cwd);
 }
+export const hasRegisteredGroup = (cwd: string) => groups.has(rowKey(cwd));
 export const allGroupPaths = (cwd: string) => groups.get(rowKey(cwd)) ?? [cwd];
 export const groupPaths = (cwd: string) =>
   allGroupPaths(cwd).filter((path) => !isProjectLocked(path));
