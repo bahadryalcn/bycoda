@@ -36,13 +36,18 @@ import {
 import { setGitFeedback } from "../model/gitPanelState";
 
 const makeIndex = (overrides: Partial<GitDiffIndex> = {}): GitDiffIndex => ({
+  repository: true,
   branch: "feature",
-  detached: false,
   head: "1111111111111111111111111111111111111111",
   upstream: "origin/feature",
   remote: "origin",
+  defaultBranch: "main",
+  aheadOfDefault: 0,
+  headPushed: false,
   ahead: 1,
   behind: 0,
+  additions: 0,
+  deletions: 0,
   operation: null,
   files: [],
   conflicts: [],
@@ -56,6 +61,7 @@ const selectedCommit: GitHistoryCommit = {
   subject: "Initial commit",
   author: "Dev",
   timestamp: 1_700_000_000,
+  head: true,
   refs: [],
 };
 
@@ -85,8 +91,8 @@ async function renderWorkspace(cwd: string) {
         commit: selectedCommit,
         graph: createElement("div", null, "graph"),
         onCommit: vi.fn(),
+        onBranch: vi.fn(),
         onDirty: vi.fn(),
-        onClose: vi.fn(),
       }),
     ),
   );
