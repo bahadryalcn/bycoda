@@ -6794,6 +6794,7 @@
   "Restore draft": "Entwurf wiederherstellen",
   "Use current document": "Aktuelles Dokument verwenden",
   "Draft recovery copy could not be confirmed. Keep this editor open.": "Die Wiederherstellungskopie des Entwurfs konnte nicht bestätigt werden. Lassen Sie diesen Editor geöffnet.",
+  "No automatic recovery copy is kept for these edits. Save the file to keep your changes.": "Für diese Änderungen wird keine automatische Wiederherstellungskopie gespeichert. Speichern Sie die Datei, um Ihre Änderungen zu behalten.",
   "Retry draft copy": "Entwurfskopie erneut versuchen",
   "{p0} attachments": "{p0} Anhänge",
   "Detected": "Erkannt",

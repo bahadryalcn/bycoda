@@ -6794,6 +6794,7 @@
   "Restore draft": "Restaurer le brouillon",
   "Use current document": "Utiliser le document actuel",
   "Draft recovery copy could not be confirmed. Keep this editor open.": "Impossible de confirmer la copie de récupération du brouillon. Gardez cet éditeur ouvert.",
+  "No automatic recovery copy is kept for these edits. Save the file to keep your changes.": "Aucune copie de récupération automatique n’est conservée pour ces modifications. Enregistrez le fichier pour conserver vos changements.",
   "Retry draft copy": "Réessayer la copie du brouillon",
   "{p0} attachments": "{p0} pièces jointes",
   "Detected": "Détecté",

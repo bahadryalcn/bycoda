@@ -2130,6 +2130,7 @@
   "Restore draft": "Khôi phục bản nháp",
   "Use current document": "Dùng tài liệu hiện tại",
   "Draft recovery copy could not be confirmed. Keep this editor open.": "Không xác nhận được bản khôi phục nháp. Giữ trình sửa này mở.",
+  "No automatic recovery copy is kept for these edits. Save the file to keep your changes.": "Không có bản khôi phục tự động cho các chỉnh sửa này. Hãy lưu tệp để giữ thay đổi của bạn.",
   "Retry draft copy": "Thử sao lưu nháp lại",
   "Exact Git rewind": "Tua lại Git chính xác",
   "Off by default. Captures complete Git trees for exact rewind. Applies to new turns on this computer's Host.": "Tắt theo mặc định. Chụp lại toàn bộ cây Git để tua lại chính xác. Áp dụng cho lượt mới trên máy tính này.",

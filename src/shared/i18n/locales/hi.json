@@ -6373,6 +6373,7 @@
   "Use current document": "मौजूदा दस्तावेज़ उपयोग करें",
   "Retry draft copy": "ड्राफ़्ट प्रति फिर सहेजें",
   "Draft recovery copy could not be confirmed. Keep this editor open.": "ड्राफ़्ट पुनर्प्राप्ति प्रति की पुष्टि नहीं हो सकी। इस एडिटर को खुला रखें।",
+  "No automatic recovery copy is kept for these edits. Save the file to keep your changes.": "इन संपादनों के लिए कोई स्वचालित पुनर्प्राप्ति प्रति नहीं रखी जाती है। अपने बदलाव सुरक्षित रखने के लिए फ़ाइल सहेजें।",
   "Reload from disk": "डिस्क से फिर लोड करें",
   "Overwrite disk version": "डिस्क संस्करण बदलें",
   "The disk version could not be verified. Reload reads it again; overwrite writes the recovered draft.": "डिस्क संस्करण सत्यापित नहीं हो सका। फिर लोड करने से यह दोबारा पढ़ा जाता है; बदलें पुनर्प्राप्त ड्राफ़्ट लिखता है।",

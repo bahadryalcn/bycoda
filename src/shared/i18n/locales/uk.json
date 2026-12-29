@@ -754,6 +754,7 @@
   "Restore draft": "Відновити чернетку",
   "Use current document": "Використати поточний документ",
   "Draft recovery copy could not be confirmed. Keep this editor open.": "Не вдалося підтвердити копію відновлення чернетки. Залиште цей редактор відкритим.",
+  "No automatic recovery copy is kept for these edits. Save the file to keep your changes.": "Автоматична копія відновлення для цих змін не зберігається. Збережіть файл, щоб зберегти зміни.",
   "Retry draft copy": "Повторити копію чернетки",
   "Exact Git rewind": "Точний відкіт Git",
   "Off by default. Captures complete Git trees for exact rewind. Applies to new turns on this computer's Host.": "За замовчуванням вимкнено. Захоплює повні дерева Git для точного перемотування назад. Застосовується до нових поворотів на цьому комп’ютері.",

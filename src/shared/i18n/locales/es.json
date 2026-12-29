@@ -6794,6 +6794,7 @@
   "Restore draft": "Restaurar borrador",
   "Use current document": "Usar el documento actual",
   "Draft recovery copy could not be confirmed. Keep this editor open.": "No se pudo confirmar la copia de recuperación del borrador. Mantén abierto este editor.",
+  "No automatic recovery copy is kept for these edits. Save the file to keep your changes.": "No se guarda ninguna copia de recuperación automática para estas ediciones. Guarda el archivo para conservar tus cambios.",
   "Retry draft copy": "Reintentar copia del borrador",
   "{p0} attachments": "{p0} archivos adjuntos",
   "Detected": "Detectado",

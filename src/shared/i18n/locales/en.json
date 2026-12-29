@@ -754,6 +754,7 @@
   "Restore draft": "Restore draft",
   "Use current document": "Use current document",
   "Draft recovery copy could not be confirmed. Keep this editor open.": "Draft recovery copy could not be confirmed. Keep this editor open.",
+  "No automatic recovery copy is kept for these edits. Save the file to keep your changes.": "No automatic recovery copy is kept for these edits. Save the file to keep your changes.",
   "Retry draft copy": "Retry draft copy",
   "Exact Git rewind": "Exact Git rewind",
   "Off by default. Captures complete Git trees for exact rewind. Applies to new turns on this computer's Host.": "Off by default. Captures complete Git trees for exact rewind. Applies to new turns on this computer.",

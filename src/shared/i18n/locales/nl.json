@@ -754,6 +754,7 @@
   "Restore draft": "Concept herstellen",
   "Use current document": "Huidig document gebruiken",
   "Draft recovery copy could not be confirmed. Keep this editor open.": "Herstelkopie van concept kon niet worden bevestigd. Houd deze editor open.",
+  "No automatic recovery copy is kept for these edits. Save the file to keep your changes.": "Er wordt geen automatische herstelkopie bewaard voor deze bewerkingen. Sla het bestand op om je wijzigingen te behouden.",
   "Retry draft copy": "Conceptkopie opnieuw proberen",
   "Exact Git rewind": "Exact terugspoelen met Git",
   "Off by default. Captures complete Git trees for exact rewind. Applies to new turns on this computer's Host.": "Standaard uitgeschakeld. Legt volledige Git-bomen vast voor exact terugspoelen. Geldt voor nieuwe beurten op deze computer.",

@@ -750,6 +750,7 @@
   "Restore draft": "Przywróć szkic",
   "Use current document": "Użyj bieżącego dokumentu",
   "Draft recovery copy could not be confirmed. Keep this editor open.": "Nie udało się potwierdzić kopii odzyskiwania szkicu. Zostaw ten edytor otwarty.",
+  "No automatic recovery copy is kept for these edits. Save the file to keep your changes.": "Dla tych zmian nie jest przechowywana automatyczna kopia odzyskiwania. Zapisz plik, aby zachować zmiany.",
   "Retry draft copy": "Ponów kopię szkicu",
   "Exact Git rewind": "Dokładne cofnięcie Git",
   "Off by default. Captures complete Git trees for exact rewind. Applies to new turns on this computer's Host.": "Domyślnie wyłączone. Przechwytuje całe drzewa Git w celu dokładnego przewinięcia. Dotyczy nowych obrotów na tym komputerze.",

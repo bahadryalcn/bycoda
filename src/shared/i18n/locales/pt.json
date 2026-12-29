@@ -6794,6 +6794,7 @@
   "Restore draft": "Restaurar rascunho",
   "Use current document": "Usar o documento atual",
   "Draft recovery copy could not be confirmed. Keep this editor open.": "Não foi possível confirmar a cópia de recuperação do rascunho. Mantenha este editor aberto.",
+  "No automatic recovery copy is kept for these edits. Save the file to keep your changes.": "Nenhuma cópia de recuperação automática é mantida para estas edições. Salve o arquivo para manter suas alterações.",
   "Retry draft copy": "Tentar copiar o rascunho novamente",
   "{p0} attachments": "{p0} anexos",
   "Detected": "Detectado",

@@ -6794,6 +6794,7 @@
   "Restore draft": "恢复草稿",
   "Use current document": "使用当前文档",
   "Draft recovery copy could not be confirmed. Keep this editor open.": "无法确认草稿恢复副本。请保持此编辑器打开。",
+  "No automatic recovery copy is kept for these edits. Save the file to keep your changes.": "这些编辑不会保留自动恢复副本。请保存文件以保留更改。",
   "Retry draft copy": "重试草稿副本",
   "{p0} attachments": "{p0} 个附件",
   "Detected": "已检测到",

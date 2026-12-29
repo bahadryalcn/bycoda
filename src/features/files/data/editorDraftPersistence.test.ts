@@ -588,10 +588,59 @@ describe("Native editor full capture ownership", () => {
     const f = nativeFixture();
     await f.doc.ready;
     vi.spyOn(console, "warn").mockImplementation(() => {});
+    const seen: Array<boolean | undefined> = [];
+    const unsubscribe = f.doc.subscribe((state) => seen.push(state.copySkipped));
     const big = f.doc.capture(input("x".repeat(2 * 1024 * 1024 + 1)));
     await expect(big.persisted).rejects.toMatchObject({ code: "invalid-capture" });
     expect(f.doc.observe().error).toBeUndefined();
+    expect(f.doc.observe().copySkipped).toBe(true);
+    expect(seen.at(-1)).toBe(true);
+    unsubscribe();
     (console.warn as unknown as { mockRestore(): void }).mockRestore();
+  });
+
+  it("notifies listeners when a skipped capture is replaced, saved, or followed by a late older save", async () => {
+    const f = nativeFixture();
+    await f.doc.ready;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const seen: Array<boolean | undefined> = [];
+    const unsubscribe = f.doc.subscribe((state) => seen.push(state.copySkipped));
+
+    const older = f.doc.capture(input("small earlier edit"));
+    const big = f.doc.capture(input("x".repeat(2 * 1024 * 1024 + 1)));
+    expect(f.doc.observe().copySkipped).toBe(true);
+    expect(f.doc.observe().error).toBeUndefined();
+    expect(seen.at(-1)).toBe(true);
+
+    // A late older save must not clear copySkipped or raise an error while the oversized edit stands.
+    await expect(f.doc.reportSaved(older)).resolves.toMatchObject({
+      state: "superseded",
+      qualified: false,
+    });
+    expect(f.doc.observe().copySkipped).toBe(true);
+    expect(f.doc.observe().error).toBeUndefined();
+    await expect(f.manager.flush("/fixture")).rejects.toMatchObject({ code: "capacity" });
+
+    // A matching save clears copySkipped without raising a red write error and unblocks flush.
+    await expect(f.doc.reportSaved(big)).resolves.toMatchObject({
+      state: "superseded",
+      qualified: false,
+    });
+    expect(f.doc.observe().copySkipped).toBeUndefined();
+    expect(f.doc.observe().error).toBeUndefined();
+    expect(seen.at(-1)).toBeUndefined();
+    await expect(f.manager.flush("/fixture")).resolves.toBeUndefined();
+
+    // A smaller recapture after another oversize edit also notifies and clears copySkipped.
+    f.doc.capture(input("x".repeat(2 * 1024 * 1024 + 1)));
+    expect(seen.at(-1)).toBe(true);
+    f.doc.capture(input("back to normal size"));
+    expect(f.doc.observe().copySkipped).toBeUndefined();
+    expect(seen.at(-1)).toBeUndefined();
+    await expect(f.manager.flush("/fixture")).resolves.toBeUndefined();
+
+    unsubscribe();
+    vi.mocked(console.warn).mockRestore();
   });
 
   it("treats text over the UTF-8 byte limit but under the UTF-16 limit as oversized, not malformed", async () => {

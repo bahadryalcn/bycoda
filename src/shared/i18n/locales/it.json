@@ -2144,6 +2144,7 @@
   "Restore draft": "Ripristina bozza",
   "Use current document": "Usa il documento attuale",
   "Draft recovery copy could not be confirmed. Keep this editor open.": "Impossibile confermare la copia di recupero della bozza. Tieni aperto l'editor.",
+  "No automatic recovery copy is kept for these edits. Save the file to keep your changes.": "Non viene conservata alcuna copia di recupero automatica per queste modifiche. Salva il file per mantenere le modifiche.",
   "Retry draft copy": "Riprova copia della bozza",
   "Exact Git rewind": "Riavvolgimento Git esatto",
   "Off by default. Captures complete Git trees for exact rewind. Applies to new turns on this computer's Host.": "Disattivato per impostazione predefinita. Cattura alberi Git completi per un riavvolgimento esatto. Si applica ai nuovi turni su questo computer.",

@@ -6794,6 +6794,7 @@
   "Restore draft": "下書きを復元",
   "Use current document": "現在のドキュメントを使用",
   "Draft recovery copy could not be confirmed. Keep this editor open.": "下書きの復元コピーを確認できませんでした。このエディターを開いたままにしてください。",
+  "No automatic recovery copy is kept for these edits. Save the file to keep your changes.": "これらの編集には自動復元コピーが保存されません。変更を保持するにはファイルを保存してください。",
   "Retry draft copy": "下書きコピーを再試行",
   "{p0} attachments": "添付ファイル {p0} 件",
   "Detected": "検出済み",

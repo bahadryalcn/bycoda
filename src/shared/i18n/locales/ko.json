@@ -9707,6 +9707,7 @@
   "Keep or save your current edits before restoring this draft.": "이 초안을 복원하기 전에 현재 편집 내용을 유지하거나 먼저 저장하세요.",
   "Use current document": "현재 문서 사용",
   "Draft recovery copy could not be confirmed. Keep this editor open.": "초안 복구 사본이 확인되지 않았습니다. 이 에디터를 열어 두세요.",
+  "No automatic recovery copy is kept for these edits. Save the file to keep your changes.": "이 편집 내용에는 자동 복구 사본이 보관되지 않습니다. 변경 사항을 유지하려면 파일을 저장하세요.",
   "Retry draft copy": "초안 복사 다시 시도",
   "Moved to {p0}": "{p0}(으)로 이동됨",
   "Open live folder (read-only)": "실시간 폴더 열기(읽기 전용)",

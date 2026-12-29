@@ -543,6 +543,7 @@
   "Restore draft": "Taslağı geri yükle",
   "Use current document": "Mevcut belgeyi kullan",
   "Draft recovery copy could not be confirmed. Keep this editor open.": "Taslağın kurtarma kopyası doğrulanamadı. Bu editörü açık tutun.",
+  "No automatic recovery copy is kept for these edits. Save the file to keep your changes.": "Bu düzenlemeler için otomatik kurtarma kopyası saklanmıyor. Değişikliklerinizi korumak için dosyayı kaydedin.",
   "Retry draft copy": "Taslak kopyasını yeniden dene",
   "Exact Git rewind": "Tam Git geri sarma",
   "Off by default. Captures complete Git trees for exact rewind. Applies to new turns on this computer's Host.": "Varsayılan olarak kapalıdır. Tam geri sarma için Git ağaçlarının tamamını yakalar. Bu bilgisayardaki yeni dönüşler için geçerlidir.",

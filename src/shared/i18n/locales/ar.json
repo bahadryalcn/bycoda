@@ -7358,6 +7358,7 @@
   "Use current document": "استخدام المستند الحالي",
   "Retry draft copy": "إعادة محاولة نسخ المسودة",
   "Draft recovery copy could not be confirmed. Keep this editor open.": "تعذّر تأكيد نسخة استرداد المسودة. أبقِ هذا المحرر مفتوحًا.",
+  "No automatic recovery copy is kept for these edits. Save the file to keep your changes.": "لا يتم الاحتفاظ بنسخة استرداد تلقائية لهذه التعديلات. احفظ الملف للاحتفاظ بتغييراتك.",
   "Reload from disk": "إعادة التحميل من القرص",
   "Overwrite disk version": "الكتابة فوق نسخة القرص",
   "The disk version could not be verified. Reload reads it again; overwrite writes the recovered draft.": "تعذّر التحقق من نسخة القرص. تعيد «إعادة التحميل» قراءتها، وتكتب «الكتابة فوقها» المسودة المستردة.",

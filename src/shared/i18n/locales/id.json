@@ -3287,6 +3287,7 @@
   "Restore draft": "Pulihkan draf",
   "Use current document": "Gunakan dokumen saat ini",
   "Draft recovery copy could not be confirmed. Keep this editor open.": "Salinan pemulihan draf tidak dapat dikonfirmasi. Biarkan editor ini tetap terbuka.",
+  "No automatic recovery copy is kept for these edits. Save the file to keep your changes.": "Tidak ada salinan pemulihan otomatis yang disimpan untuk suntingan ini. Simpan file untuk menjaga perubahan Anda.",
   "Retry draft copy": "Coba ulang salinan draf",
   "Exact Git rewind": "Pengembalian Git persis",
   "Off by default. Captures complete Git trees for exact rewind. Applies to new turns on this computer's Host.": "Mati secara default. Menangkap pohon Git lengkap untuk pemutaran ulang yang tepat. Berlaku untuk giliran baru di komputer ini.",
