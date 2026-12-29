@@ -1,4 +1,5 @@
 import { errorText } from "../../../shared/lib/errors";
+import { t } from "../../../shared/i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { terminalText } from "../../../shared/lib/terminalText";
 import {
@@ -172,7 +173,7 @@ export function createTerminalPtyRuntime(options: TerminalPtyRuntimeOptions) {
     endSeen();
     if (closed) return;
     if (outputComplete === false)
-      failRun("Command exited, but complete terminal output could not be confirmed.");
+      failRun(t("Command exited, but complete terminal output could not be confirmed."));
     exited = true;
     spawned = false;
     input.dispose();
@@ -210,7 +211,7 @@ export function createTerminalPtyRuntime(options: TerminalPtyRuntimeOptions) {
   const input = terminalInput(
     async (data) => {
       await starting;
-      if (closed || exited) throw new Error("Terminal is disconnected.");
+      if (closed || exited) throw new Error(t("Terminal is disconnected."));
       await send(data);
     },
     (error) => {
@@ -315,11 +316,11 @@ export function createTerminalPtyRuntime(options: TerminalPtyRuntimeOptions) {
     }
     if (closed) return;
     const stale = () => !!options.canStart.current && !options.canStart.current();
-    if (stale()) throw new Error("Reviewed terminal source changed or became private");
+    if (stale()) throw new Error(t("Reviewed terminal source changed or became private"));
     if (options.authorizeStart.current && !(await options.authorizeStart.current()))
-      throw new Error("Reviewed terminal authority expired or was revoked");
+      throw new Error(t("Reviewed terminal authority expired or was revoked"));
     if (closed || stale() || run?.canStart?.() === false)
-      throw new Error("Reviewed terminal source changed or became private");
+      throw new Error(t("Reviewed terminal source changed or became private"));
     didStart = true;
     return spawnNative();
   };
@@ -331,7 +332,7 @@ export function createTerminalPtyRuntime(options: TerminalPtyRuntimeOptions) {
     try {
       await stopPtyCommand(id);
     } catch {
-      failRun("Terminal closed before command completion was confirmed.");
+      failRun(t("Terminal closed before command completion was confirmed."));
       return;
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -351,7 +352,7 @@ export function createTerminalPtyRuntime(options: TerminalPtyRuntimeOptions) {
   const retire = (): Promise<void> => {
     if (retiring) return retiring;
     closed = true;
-    if (!run || !didStart) failRun("Terminal closed before command completion was confirmed.");
+    if (!run || !didStart) failRun(t("Terminal closed before command completion was confirmed."));
     input.dispose();
     output.dispose();
     const pending = starting ?? Promise.resolve();

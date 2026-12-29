@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { getLanguagePreference, setLanguagePreference } from "../../../shared/i18n";
 
 const pty = vi.hoisted(() => ({
   spawnPty: vi.fn(async (..._args: unknown[]) => {}),
@@ -256,6 +257,53 @@ it("never finishes a closed command whose stop was not confirmed", async () => {
     "Terminal closed before command completion was confirmed.",
   );
   expect(pty.killPty).toHaveBeenCalledOnce();
+});
+
+it("localizes unconfirmed close and undrained exit reasons in non-English locales", async () => {
+  const previous = getLanguagePreference();
+  await setLanguagePreference("tr");
+  try {
+    const closeRun = {
+      command: "sleep 10",
+      shellKind: "posix" as const,
+      onOutput: vi.fn(),
+      onExit: vi.fn(),
+      onError: vi.fn(),
+    };
+    queueTerminalRun("one-shot-tr-close", closeRun);
+    const { instance: closeInstance } = runtime("one-shot-tr-close", false);
+    closeInstance.start();
+    await flush();
+    pty.stopPtyCommand.mockRejectedValueOnce(new Error("not confirmed"));
+    closeInstance.detach();
+    await closeInstance.retire();
+    expect(closeRun.onError).toHaveBeenCalledExactlyOnceWith(
+      "Komutun tamamlandığı doğrulanmadan terminal kapandı.",
+    );
+
+    const exitRun = {
+      command: "echo tail",
+      shellKind: "posix" as const,
+      onOutput: vi.fn(),
+      onExit: vi.fn(),
+      onError: vi.fn(),
+    };
+    queueTerminalRun("one-shot-tr-exit", exitRun);
+    const { instance: exitInstance } = runtime("one-shot-tr-exit", false);
+    exitInstance.start();
+    await flush();
+    const exit = pty.subscribePty.mock.calls.at(-1)![2] as (
+      code: number | null,
+      outputComplete: boolean,
+    ) => void;
+    exit(0, false);
+    expect(exitRun.onError).toHaveBeenCalledExactlyOnceWith(
+      "Komut sona erdi ancak terminal çıktısının tamamlandığı doğrulanamadı.",
+    );
+    await exitInstance.retire();
+  } finally {
+    await setLanguagePreference(previous);
+  }
 });
 
 it("does not consume a one-shot run in a private terminal", async () => {

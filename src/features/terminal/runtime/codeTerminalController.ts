@@ -22,6 +22,7 @@ import {
 } from "../model/codeTerminal";
 import { graphemes } from "../../../shared/lib/text/truncate";
 import { errorText } from "../../../shared/lib/errors";
+import { t } from "../../../shared/i18n";
 
 /** How long a confirmed local Stop waits for the last output and the exit event. */
 const STOP_SETTLE_MS = 1_000;
@@ -151,7 +152,7 @@ export function createCodeTerminal(options: CodeTerminalOptions) {
   };
   const assertCurrent = () => {
     if (!options.isCurrent())
-      throw new Error("Conversation or working directory changed before execution.");
+      throw new Error(t("Conversation or working directory changed before execution."));
   };
   const refresh = async (): Promise<CodeTerminalReadOutcome> => {
     // Before the Host process exists there is nothing to read yet; keep the base cadence.
@@ -193,11 +194,11 @@ export function createCodeTerminal(options: CodeTerminalOptions) {
           options.command.length > 10_000 ||
           options.command.includes("\0")
         )
-          throw new Error("Command must contain 1 to 10000 characters and no NUL bytes.");
+          throw new Error(t("Command must contain 1 to 10000 characters and no NUL bytes."));
         assertCurrent();
         if (options.native) {
           if (parseRemotePath(options.cwd))
-            throw new Error("Remote commands cannot run on this computer.");
+            throw new Error(t("Remote commands cannot run on this computer."));
           const catalog = await listTerminalProfiles();
           const profile = matchingCodeProfile(
             catalog.profiles,
@@ -220,7 +221,7 @@ export function createCodeTerminal(options: CodeTerminalOptions) {
         }
         // A folder without its computer's address would resolve to this computer's Host.
         if (!parseRemotePath(options.projectCwd))
-          throw new Error("Commands cannot run on this conversation's computer.");
+          throw new Error(t("Commands cannot run on this conversation's computer."));
         // Capture the exact machine/project once. Poll/stop never rediscover a replacement Host.
         const { machine, projectId } = await featureHost(
           options.projectCwd,
@@ -236,7 +237,7 @@ export function createCodeTerminal(options: CodeTerminalOptions) {
             machine.environmentId,
           );
         const catalog = await request<HostTerminalList>("terminals.list", {});
-        if (!catalog.writable) throw new Error("This terminal is read-only.");
+        if (!catalog.writable) throw new Error(t("This terminal is read-only."));
         assertCurrent();
         dispatched = true;
         const terminal = await request<HostTerminal>("terminals.create", {
@@ -267,7 +268,7 @@ export function createCodeTerminal(options: CodeTerminalOptions) {
               : result.terminal.state === "unknown"
                 ? {
                     phase: "unknown",
-                    error: "Terminal state is unknown",
+                    error: t("Terminal state is unknown"),
                   }
                 : { phase: "running", error: undefined };
           const patch = { ...output, ...next, readError: undefined };
@@ -323,7 +324,9 @@ export function createCodeTerminal(options: CodeTerminalOptions) {
           finishNative(null);
         } else
           throw new Error(
-            "Terminal identity is unknown. Inspect the original machine before stopping or starting another command.",
+            t(
+              "Terminal identity is unknown. Inspect the original machine before stopping or starting another command.",
+            ),
           );
       } catch (reason) {
         update(actionFailurePatch(reason, true));

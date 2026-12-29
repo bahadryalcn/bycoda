@@ -1,3 +1,4 @@
+import { t } from "../../../shared/i18n";
 import { stripAnsi } from "../../../shared/lib/ansi";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
 
@@ -33,7 +34,7 @@ export function matchingCodeProfile<T extends { id: string; kind?: string }>(
         : ["bash", "zsh", "sh", "git-bash"];
   const matches = profiles.filter((profile) => kinds.includes(profile.kind ?? ""));
   const profile = matches.find((entry) => entry.id === preferred) ?? matches[0];
-  if (!profile) throw new Error(`No installed shell matches ${kind}.`);
+  if (!profile) throw new Error(t("No installed shell matches {p0}.", { p0: kind }));
   return profile;
 }
 
