@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { unzipSync } from "fflate";
 import { utils, write, type WorkBook } from "xlsx";
 import { MAX_CELL_TEXT, MAX_SHEET_TEXT, parseSpreadsheet, workbookPreview } from "./spreadsheet";
 import { applySpreadsheetEdits } from "./spreadsheetEdit";
@@ -42,6 +43,64 @@ describe("applySpreadsheetEdits", () => {
     const updated = applySpreadsheetEdits(initial, { 0: { "1:0": "" } }, { path: "budget.xlsx" });
     const parsed = parseSpreadsheet(updated);
     expect(parsed.sheets[0].cells["1:0"]).toBeUndefined();
+  });
+
+  it("writes XLSX formulas without bogus string or error cache and falls back to formula text in preview", () => {
+    const initial = sampleXlsx();
+    const updated = applySpreadsheetEdits(
+      initial,
+      { 0: { "2:1": "=SUM(B2:B2)" } },
+      { path: "budget.xlsx" },
+    );
+    const entries = unzipSync(updated);
+    const sheetXml = new TextDecoder().decode(entries["xl/worksheets/sheet1.xml"]);
+    expect(sheetXml).toContain('<c r="B3"><f>SUM(B2:B2)</f></c>');
+    expect(sheetXml).not.toContain("=SUM(B2:B2)");
+    expect(sheetXml).not.toContain("#NUM!");
+
+    const parsed = parseSpreadsheet(updated);
+    expect(parsed.sheets[0].cells["2:1"]).toBe("=SUM(B2:B2)");
+  });
+
+  it("serializes ODS formulas without literal cache or #NUM! and preserves delimited CSV/TSV text", () => {
+    const wb = utils.book_new();
+    utils.book_append_sheet(
+      wb,
+      utils.aoa_to_sheet([
+        ["Item", "Price"],
+        ["Apple", 10],
+      ]),
+      "Sheet1",
+    );
+    const odsInitial = new Uint8Array(write(wb, { type: "array", bookType: "ods" }));
+    const odsUpdated = applySpreadsheetEdits(
+      odsInitial,
+      { 0: { "2:1": "=SUM(B2:B2)" } },
+      { path: "budget.ods" },
+    );
+    const odsEntries = unzipSync(odsUpdated);
+    const contentXml = new TextDecoder().decode(odsEntries["content.xml"]);
+    expect(contentXml).toContain('table:formula="of:=SUM([.B2:.B2])"');
+    expect(contentXml).not.toContain("#NUM!");
+    expect(contentXml).not.toContain("<text:p>=SUM(B2:B2)</text:p>");
+    const odsParsed = parseSpreadsheet(odsUpdated);
+    expect(odsParsed.sheets[0].cells["2:1"]).toBe("=SUM(B2:B2)");
+
+    const csvInitial = new TextEncoder().encode("Item,Price\nApple,10\n");
+    const csvUpdated = applySpreadsheetEdits(
+      csvInitial,
+      { 0: { "2:1": "=SUM(B2:B2)" } },
+      { format: "csv", path: "budget.csv" },
+    );
+    expect(new TextDecoder().decode(csvUpdated)).toContain(",=SUM(B2:B2)");
+
+    const tsvInitial = new TextEncoder().encode("Item\tPrice\nApple\t10\n");
+    const tsvUpdated = applySpreadsheetEdits(
+      tsvInitial,
+      { 0: { "2:1": "=SUM(B2:B2)" } },
+      { format: "tsv", path: "budget.tsv" },
+    );
+    expect(new TextDecoder().decode(tsvUpdated)).toContain("\t=SUM(B2:B2)");
   });
 });
 

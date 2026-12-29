@@ -46,12 +46,18 @@ export function workbookPreview(book: WorkBook): Spreadsheet {
       const { r, c } = utils.decode_cell(address);
       if (r >= rowCount || c >= columnCount || r < 0 || c < 0) continue;
       const cell = sheet[address];
-      if (!cell || cell.v == null) continue;
+      if (!cell) continue;
+      const hasFormula = typeof cell.f === "string" && cell.f.length > 0;
+      // SheetJS parses uncached XLSX formulas as stub cells (t: "z", v: 0) when sheetStubs is
+      // enabled, and uncached ODS string formulas as (t: "s", v: ""). Fall back to the formula text.
+      const hasCachedValue =
+        cell.t !== "z" && cell.v != null && !(hasFormula && cell.t === "s" && cell.v === "");
+      const formatted = hasCachedValue ? utils.format_cell(cell) : hasFormula ? `=${cell.f}` : null;
+      if (formatted === null) continue;
       if (remainingCells <= 0 || remainingText <= 0) {
         budgetLimited = true;
         break;
       }
-      const formatted = utils.format_cell(cell);
       const text = formatted.slice(0, Math.min(MAX_CELL_TEXT, remainingText));
       if (text.length < formatted.length) budgetLimited = true;
       cells[`${r}:${c}`] = text;
@@ -91,7 +97,8 @@ export function parseSpreadsheet(bytes: Uint8Array): Spreadsheet {
       sheets: selected,
       dense: false,
       sheetRows: MAX_SHEET_ROWS + 1,
-      cellFormula: false,
+      cellFormula: true,
+      sheetStubs: true,
       cellHTML: false,
       cellStyles: false,
     }),
