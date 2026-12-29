@@ -1667,6 +1667,25 @@ it("floats outside the app while the session and microphone stay in this window"
     overlay.native = false;
   }
 });
+it("handles overlay voice-settings and microphone-access commands in the owner window", async () => {
+  const { OPEN_SETTINGS_EVENT } = await import("../../settings/public/settingsLink");
+  const opened = vi.fn();
+  window.addEventListener(OPEN_SETTINGS_EVENT, opened);
+  overlay.native = true;
+  try {
+    await setup();
+    await floatOut();
+    await act(async () => overlay.host!.onCommand("openVoiceSettings"));
+    expect(opened).toHaveBeenCalledWith(expect.objectContaining({ detail: "voice" }));
+
+    // In happy-dom without native Tauri runtime, OS microphone settings are not available.
+    await act(async () => overlay.host!.onCommand("openMicrophoneSettings"));
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  } finally {
+    window.removeEventListener(OPEN_SETTINGS_EVENT, opened);
+    overlay.native = false;
+  }
+});
 it("keeps the panel in the app when the floating window cannot open", async () => {
   overlay.native = true;
   overlay.open.mockRejectedValueOnce("Window creation failed");

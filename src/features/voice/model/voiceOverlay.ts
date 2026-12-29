@@ -62,6 +62,8 @@ export const VOICE_OVERLAY_COMMANDS = [
   "dismissError",
   "dismissSpeechLossNotice",
   "dismissSpeakerNotice",
+  "openVoiceSettings",
+  "openMicrophoneSettings",
   "disconnect",
   "dock",
   "close",

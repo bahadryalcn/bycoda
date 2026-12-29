@@ -12,6 +12,9 @@ it("accepts only known commands from the floating window", () => {
   expect(isVoiceOverlayCommand("toggleSpeaker")).toBe(true);
   expect(isVoiceOverlayCommand("manualTurnEnd")).toBe(true);
   expect(isVoiceOverlayCommand("automaticTurnEnd")).toBe(true);
+  expect(isVoiceOverlayCommand("openVoiceSettings")).toBe(true);
+  expect(isVoiceOverlayCommand("openMicrophoneSettings")).toBe(true);
+  expect(isVoiceOverlayCommand("openSettings")).toBe(false);
   expect(isVoiceOverlayCommand({ manualTurnEnd: true })).toBe(false);
   expect(isVoiceOverlayCommand("submit_work")).toBe(false);
   expect(isVoiceOverlayCommand({ command: "start" })).toBe(false);
