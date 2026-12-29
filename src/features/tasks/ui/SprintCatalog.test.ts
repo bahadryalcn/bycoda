@@ -222,3 +222,62 @@ it("keeps a silent timeout row disabled without adding an extra local error bann
   expect(container.querySelector('[role="alert"]')).toBeNull();
   expect(retryButtons()).toHaveLength(0);
 });
+
+it("keeps a first-read-failed source error and its pending retry visible while retrying alongside a healthy server", async () => {
+  vi.useFakeTimers();
+  const localProject: SprintProjectRef = {
+    environmentId: "env-local",
+    projectId: "p-local",
+    cwd: "/pc/repo",
+    name: "Local repo",
+  };
+  const localSprint: HostSprint = {
+    ...retainedSprint,
+    id: "local-sprint",
+    name: "Local sprint",
+    projects: [localProject],
+  };
+  let attempt = 0;
+  let retryDeferred: ReturnType<typeof Promise.withResolvers<unknown>> | null = null;
+  mocks.request.mockImplementation(async () => {
+    attempt++;
+    if (attempt === 1) throw new Error("Host rejected request: First read failed");
+    retryDeferred = Promise.withResolvers();
+    return retryDeferred.promise;
+  });
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(SprintCatalog, {
+          board: boardStub({ sprints: [localSprint] }),
+          projects: [localProject, remoteProject],
+          onSelect: vi.fn(),
+          create: { onClick: vi.fn(), disabled: false, disabledReason: "" },
+        }),
+      ),
+    ),
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(container.textContent).toContain("Local sprint");
+  expect(container.textContent).toContain("Mac: First read failed");
+  expect(retryButtons()).toHaveLength(1);
+
+  await act(async () => {
+    retryButtons()[0]!.click();
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  // While the retry after a failed first read is pending, the error and its pending Retry stay visible.
+  expect(container.textContent).toContain("Mac: First read failed");
+  expect(retryButtons()).toHaveLength(1);
+  expect(retryButtons()[0]?.getAttribute("aria-busy")).toBe("true");
+
+  await act(async () => {
+    retryDeferred!.resolve({ sprints: [retainedSprint] });
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  expect(container.textContent).toContain("Release 1");
+  expect(retryButtons()).toHaveLength(0);
+});
