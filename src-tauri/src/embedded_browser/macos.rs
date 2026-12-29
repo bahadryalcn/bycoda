@@ -74,7 +74,6 @@ pub(super) fn start(page: &Rc<Page>, url: &Url, _profile_id: Option<String>) {
 
 fn build(page: &Rc<Page>, url: &Url) -> Result<Native, String> {
     let view = configure(WebViewBuilder::new(), page)
-        .with_url(url.as_str())
         .with_incognito(true)
         .with_visible(false)
         .with_download_started_handler(|_, _| false)
@@ -107,10 +106,14 @@ fn build(page: &Rc<Page>, url: &Url) -> Result<Native, String> {
         },
     )
     .ok_or(FAILED)?;
-    Ok(Native {
+    let native = Native {
         view,
         _navigation: navigation,
-    })
+    };
+    // Attach and retain the delegate before the first navigation so immediate provisional load
+    // failures are reported rather than dropped.
+    native.load(url.as_str())?;
+    Ok(native)
 }
 
 fn page_top(view: &WebView) -> i32 {
