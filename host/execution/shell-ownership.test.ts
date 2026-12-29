@@ -206,6 +206,8 @@ async function seedEarlierOwner(
     reservedAt?: number;
     bootId?: string;
     processStartTicks?: string;
+    processStartedAt?: string;
+    processGroupId?: number;
     failure?: string;
     physicalIdentity?: {
       pid: number;
@@ -429,6 +431,141 @@ it("retires rows from before a machine reboot or with reused Linux PIDs without 
   await expect(assertShellOwnershipAvailable(store, cwd)).resolves.toBeUndefined();
 });
 
+it("refuses destructive POSIX signals for reused, unverifiable, wrong-group Darwin identities and stray POSIX helperPid", async () => {
+  const { store, cwd } = await fixture();
+  const now = 10_000_000;
+  await seedEarlierOwner(store, {
+    id: "darwin-reused-op",
+    cwd: join(cwd, "d1"),
+    kind: "session",
+    ownerId: "s-reused",
+    command: "sleep 60",
+    processStartedAt: "1700000000:100",
+    processGroupId: 4001,
+    physicalIdentity: { pid: 4001, hostPid: 1000, spawnObservedAt: now - 5_000 },
+  });
+  await seedEarlierOwner(store, {
+    id: "darwin-missing-birth-op",
+    cwd: join(cwd, "d2"),
+    kind: "session",
+    ownerId: "s-missing-birth",
+    command: "sleep 60",
+    physicalIdentity: { pid: 4002, hostPid: 1000, spawnObservedAt: now - 5_000 },
+  });
+  await seedEarlierOwner(store, {
+    id: "darwin-unreadable-op",
+    cwd: join(cwd, "d3"),
+    kind: "session",
+    ownerId: "s-unreadable",
+    command: "sleep 60",
+    processStartedAt: "1700000000:300",
+    processGroupId: 4003,
+    physicalIdentity: { pid: 4003, hostPid: 1000, spawnObservedAt: now - 5_000 },
+  });
+  await seedEarlierOwner(store, {
+    id: "darwin-wrong-pgrp-op",
+    cwd: join(cwd, "d4"),
+    kind: "session",
+    ownerId: "s-wrong-pgrp",
+    command: "sleep 60",
+    processStartedAt: "1700000000:400",
+    processGroupId: 4004,
+    physicalIdentity: { pid: 4004, hostPid: 1000, spawnObservedAt: now - 5_000 },
+  });
+  await seedEarlierOwner(store, {
+    id: "darwin-stray-helper-op",
+    cwd: join(cwd, "d5"),
+    kind: "task",
+    ownerId: "t-stray-helper",
+    command: "npm test",
+    processStartedAt: "1700000000:500",
+    processGroupId: 4005,
+    physicalIdentity: { pid: 4005, hostPid: 1000, spawnObservedAt: now - 5_000, helperPid: 4999 },
+  });
+
+  const signals: Array<[number, NodeJS.Signals | 0]> = [];
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const summary = await reconcileShellOwnership(store, {
+      platform: "darwin",
+      currentPid: 9999,
+      bootId: () => undefined,
+      now: () => now,
+      uptimeSeconds: () => 3600,
+      readDarwinProcessIdentity: async (pid) => {
+        if (pid === 4001) return { startedAt: "1700000999:200", pgrp: 4001 };
+        if (pid === 4002) return { startedAt: "1700000000:200", pgrp: 4002 };
+        if (pid === 4003) return undefined;
+        if (pid === 4004) return { startedAt: "1700000000:400", pgrp: 9999 };
+        if (pid === 4005) return { startedAt: "1700000000:500", pgrp: 4005 };
+        return undefined;
+      },
+      signal: (target, sig) => {
+        signals.push([target, sig]);
+      },
+      wait: async () => {},
+      terminationDeadlineMs: 10,
+    });
+    expect(summary).toEqual({ retired: 1, blocked: 4, kept: 0 });
+  } finally {
+    warn.mockRestore();
+  }
+  expect(signals.filter(([, sig]) => sig !== 0)).toEqual([]);
+  expect(signals.some(([target]) => Math.abs(target) === 4999)).toBe(false);
+  await expect(assertShellOwnershipAvailable(store, join(cwd, "d1"))).resolves.toBeUndefined();
+  await expect(assertShellOwnershipAvailable(store, join(cwd, "d2"))).rejects.toThrow(
+    "darwin-missing-birth-op",
+  );
+  await expect(assertShellOwnershipAvailable(store, join(cwd, "d3"))).rejects.toThrow(
+    "darwin-unreadable-op",
+  );
+  await expect(assertShellOwnershipAvailable(store, join(cwd, "d4"))).rejects.toThrow(
+    "darwin-wrong-pgrp-op",
+  );
+  await expect(assertShellOwnershipAvailable(store, join(cwd, "d5"))).rejects.toThrow(
+    "darwin-stray-helper-op",
+  );
+});
+
+it("isolates a corrupt scoped ownership payload to its original scope while failing closed for unscoped legacy corruption", async () => {
+  const { store, cwd } = await fixture();
+  const scopedCwd = join(cwd, "scoped-worktree");
+  const otherCwd = join(cwd, "other-worktree");
+  const reservation = await reserveShellOwnership(
+    store,
+    scopedCwd,
+    "task",
+    "task-corrupt",
+    "pnpm test",
+  );
+  await store.db
+    .prepare("UPDATE metadata SET value=? WHERE key=?")
+    .run('{"id":"truncated', `shell-physical-owner.v1:${reservation.id}`);
+
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    expect(await reconcileShellOwnership(store)).toEqual({ retired: 0, blocked: 1, kept: 0 });
+  } finally {
+    warn.mockRestore();
+  }
+  // Original scope remains fenced across both readers.
+  await expect(assertShellOwnershipAvailable(store, scopedCwd)).rejects.toThrow(reservation.id);
+  expect(await hasShellPhysicalOwner(store, "task", "task-corrupt")).toBe(true);
+  // Unrelated cwd and owner continue to work normally.
+  await expect(assertShellOwnershipAvailable(store, otherCwd)).resolves.toBeUndefined();
+  expect(await hasShellPhysicalOwner(store, "task", "task-other")).toBe(false);
+  expect(await hasShellPhysicalOwner(store, "session", "session-other")).toBe(false);
+
+  // Unscoped legacy corrupt row must fail closed across both readers with a repair diagnostic.
+  await store.db
+    .prepare("INSERT INTO metadata(key,value) VALUES (?,?)")
+    .run("shell-physical-owner.v1:legacy-corrupt", "{not-json");
+  await expect(assertShellOwnershipAvailable(store, otherCwd)).rejects.toThrow("legacy-corrupt");
+  await expect(hasShellPhysicalOwner(store, "task", "task-other")).rejects.toThrow(
+    "legacy-corrupt",
+  );
+});
+
 it.runIf(process.platform !== "win32")(
   "terminates a genuinely still-alive detached process tree from an earlier instance and retires the row once dead",
   async () => {
@@ -447,14 +584,24 @@ it.runIf(process.platform !== "win32")(
         /* already stopped */
       }
     });
-    await seedEarlierOwner(store, {
-      id: "live-detached-op",
+    const reserved = await reserveShellOwnership(
+      store,
       cwd,
-      kind: "session",
-      ownerId: "session-live",
-      command: "node -e ...",
-      physicalIdentity: { pid, hostPid: process.pid + 1, spawnObservedAt: Date.now() },
-    });
+      "session",
+      "session-live",
+      "node -e ...",
+    );
+    await reserved.observe({ pid, hostPid: process.pid + 1, spawnObservedAt: Date.now() });
+    const row = await store.db
+      .prepare("SELECT value FROM metadata WHERE key=?")
+      .get(`shell-physical-owner.v1:${reserved.id}`);
+    const parsed = JSON.parse(String(row!.value)) as Record<string, unknown>;
+    await store.db
+      .prepare("UPDATE metadata SET value=? WHERE key=?")
+      .run(
+        JSON.stringify({ ...parsed, instance: "previous-host-instance" }),
+        `shell-physical-owner.v1:${reserved.id}`,
+      );
 
     const summary = await reconcileShellOwnership(store);
     expect(summary).toEqual({ retired: 1, blocked: 0, kept: 0 });
@@ -473,6 +620,8 @@ it("keeps polling through the EPERM a killed, not yet reaped process group repor
     kind: "session",
     ownerId: "session-zombie",
     command: "node -e ...",
+    processStartedAt: "1700000000:123456",
+    processGroupId: 6666,
     physicalIdentity: { pid: 6666, hostPid: 6000, spawnObservedAt: now },
   });
   let killed = false;
@@ -486,6 +635,8 @@ it("keeps polling through the EPERM a killed, not yet reaped process group repor
     bootId: () => undefined,
     now: () => now,
     uptimeSeconds: () => 3600,
+    readDarwinProcessIdentity: async (pid) =>
+      !reaped && pid === 6666 ? { startedAt: "1700000000:123456", pgrp: 6666 } : undefined,
     signal: (target, sig) => {
       if (sig === "SIGKILL") {
         killed = true;
@@ -511,6 +662,8 @@ it("keeps a killed tree fenced when its group still reports EPERM at the termina
     kind: "session",
     ownerId: "session-eperm-after-kill",
     command: "stuck",
+    processStartedAt: "1700000000:123456",
+    processGroupId: 6667,
     physicalIdentity: { pid: 6667, hostPid: 6000, spawnObservedAt: now },
   });
   let killed = false;
@@ -522,6 +675,8 @@ it("keeps a killed tree fenced when its group still reports EPERM at the termina
       bootId: () => undefined,
       now: () => now,
       uptimeSeconds: () => 3600,
+      readDarwinProcessIdentity: async (pid) =>
+        pid === 6667 ? { startedAt: "1700000000:123456", pgrp: 6667 } : undefined,
       signal: (_target, sig) => {
         if (sig === "SIGKILL") killed = true;
         else if (killed) throw eperm();
@@ -554,6 +709,8 @@ it("keeps blocking when a live process from an earlier instance cannot be verifi
     kind: "session",
     ownerId: "session-stuck",
     command: "stuck",
+    processStartTicks: "500",
+    processGroupId: 8888,
     physicalIdentity: { pid: 8888, hostPid: 7000, spawnObservedAt: now },
   });
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -564,7 +721,8 @@ it("keeps blocking when a live process from an earlier instance cannot be verifi
       bootId: () => undefined,
       now: () => now,
       uptimeSeconds: () => 3600,
-      readLinuxProcessStat: () => undefined,
+      readLinuxProcessStat: (pid) =>
+        pid === 8888 ? { state: "S", pgrp: 8888, startTicks: "500" } : undefined,
       signal: (target, sig) => {
         if (Math.abs(target) === 7777) throw eperm();
         if (Math.abs(target) === 8888) {
