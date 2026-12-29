@@ -180,10 +180,10 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
     setWantFocus(false);
   }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = false) => {
     try {
       await settlePendingSaves();
-      setNotes(await loadNoteSummaries(peekNoteSummaries() === null));
+      setNotes(await loadNoteSummaries(force || peekNoteSummaries() === null));
       setError(null);
     } catch (err: unknown) {
       setError(errorText(err));
@@ -195,10 +195,7 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
   useEffect(() => {
     void refresh();
     const onChanged = () => {
-      void settlePendingSaves()
-        .then(() => loadNoteSummaries(true))
-        .then(setNotes)
-        .catch((err: unknown) => setError(errorText(err)));
+      void refresh(true);
     };
     window.addEventListener(NOTES_CHANGED_EVENT, onChanged);
     return () => window.removeEventListener(NOTES_CHANGED_EVENT, onChanged);
@@ -487,7 +484,7 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
           variant="banner"
           title={t("Could not load or update notes.")}
           detail={error}
-          action={{ label: t("Retry"), onClick: () => void refresh() }}
+          action={{ label: t("Retry"), onClick: () => void refresh(true) }}
         />
       ) : null}
       {detailError ? (
