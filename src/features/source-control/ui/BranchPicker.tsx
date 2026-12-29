@@ -330,7 +330,7 @@ export function BranchPicker({
     try {
       const snapshot = await withGitOperation(cwd, t("Refreshing…"), () => gitDiffIndex(cwd));
       notifyGitChanged(cwd, "refs");
-      void refreshBranches();
+      void refreshBranches?.();
       setBlockedPrepared(snapshot.files.length === 0 ? "clean" : null);
       if (snapshot.files.length === 0) setBlockedFiles([]);
       setBlockedError(null);
