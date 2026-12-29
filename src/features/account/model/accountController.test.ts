@@ -50,11 +50,11 @@ function setup(
         ? "supabase:bycoda:staging:https://api.test:https://auth.test/auth/v1"
         : null;
   const native = {
-    status: vi.fn(async () => ({
+    status: vi.fn<AccountNative["status"]>(async () => ({
       configured: true,
       signedIn,
       apiBaseUrl: "https://api.test",
-      environment: "staging" as const,
+      environment: "staging",
       authProvider,
       storageScope,
     })),

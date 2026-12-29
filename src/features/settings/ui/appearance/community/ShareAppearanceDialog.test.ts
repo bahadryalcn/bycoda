@@ -62,12 +62,11 @@ const SAVED_THEME: SavedTheme = {
   createdAt: 1,
   updatedAt: 1,
   look: {
-    themePreference: "dark",
-    themeHue: 225,
-    themeSaturation: 38,
-    themeDarkLightness: 10,
-    accentColor: "#a7bbff",
-    canvasBackground: "tinted",
+    scheme: "dark",
+    hue: 225,
+    saturation: 38,
+    darkLightness: 10,
+    accent: "#a7bbff",
   },
 };
 
