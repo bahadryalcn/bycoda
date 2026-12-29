@@ -190,7 +190,11 @@ it("discloses transcript load reasons across cull/remount, clears on retry succe
   withTranscript(async (root, container) => {
     const load = vi
       .fn()
-      .mockRejectedValueOnce(new Error("Block read denied: Bearer secret-token-123"))
+      .mockRejectedValueOnce(
+        new Error(
+          "Read failed for alice@example.com at https://alice:topsecret@host.example/rpc?token=tok-99 (/Users/alice/repo/out.log)",
+        ),
+      )
       .mockResolvedValueOnce(undefined);
     const largeBlock = preview(2 * 1024 * 1024);
     const renderBlocks = (blocks: Block[]) =>
@@ -213,14 +217,27 @@ it("discloses transcript load reasons across cull/remount, clears on retry succe
     expect(container.textContent).toContain("Could not load the full output.");
     expect(button("Details")).toBeDefined();
     await act(async () => button("Details")!.click());
-    expect(document.body.textContent).toContain("Block read denied: Bearer …");
-    expect(document.body.textContent).not.toContain("secret-token-123");
+    expect(document.body.textContent).toContain("<email>");
+    expect(document.body.textContent).toContain("https://<redacted>@host.example/rpc?token …");
+    expect(document.body.textContent).toContain("/Users/<user>/repo/out.log");
+    expect(document.body.textContent).not.toContain("alice@example.com");
+    expect(document.body.textContent).not.toContain("topsecret");
+    expect(document.body.textContent).not.toContain("tok-99");
+    expect(document.body.textContent).not.toContain("/Users/alice/");
 
-    // Cull and remount the same block revision within the same transcript: reason survives.
+    // Cull and remount the same block revision within the same transcript: masked reason survives in cache.
     await renderBlocks([]);
     await renderBlocks([largeBlock]);
     expect(container.textContent).toContain("Could not load the full output.");
     expect(button("Details")).toBeDefined();
+    await act(async () => button("Details")!.click());
+    expect(document.body.textContent).toContain("<email>");
+    expect(document.body.textContent).toContain("https://<redacted>@host.example/rpc?token …");
+    expect(document.body.textContent).toContain("/Users/<user>/repo/out.log");
+    expect(document.body.textContent).not.toContain("alice@example.com");
+    expect(document.body.textContent).not.toContain("topsecret");
+    expect(document.body.textContent).not.toContain("tok-99");
+    expect(document.body.textContent).not.toContain("/Users/alice/");
 
     // Central connection gate hides InlineError, while Retry stays accessible.
     try {

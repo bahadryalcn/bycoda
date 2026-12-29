@@ -1,3 +1,4 @@
+import { redactDiagnosticText } from "@bycoda/account-contracts";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import {
   describeRemoteError,
@@ -24,10 +25,10 @@ type LocalLoadState = {
 
 const IDLE_ENTRY: RemoteBlockLoadEntry = { status: "idle" };
 
-/** Formats a rejected block read into safe Details text via the public connections API. */
+/** Formats a rejected block read into safe Details text before caching. */
 export function formatRemoteBlockFailure(caught: unknown): string | undefined {
   const { message, details } = describeRemoteError(caught);
-  const text = sanitizeConnectionError(details.trim() || message.trim());
+  const text = sanitizeConnectionError(redactDiagnosticText(details.trim() || message.trim()));
   return text || undefined;
 }
 
