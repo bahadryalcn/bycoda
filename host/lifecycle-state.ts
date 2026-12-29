@@ -1,5 +1,6 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
+import { elapsedSince, monotonicNow } from "../src/shared/lib/time/timestamps";
 import { probeHostOwner } from "./owner";
 import { readStateFileSync } from "./storage/atomic-write";
 
@@ -115,7 +116,7 @@ export async function waitForDetachedHostStart(options: {
 
 /** Only a confirmed missing process (ESRCH) counts as exited. A reused PID or a denied
  * probe reads as running, which keeps callers waiting or probing as before. */
-function hostProcessExited(pid: number): boolean {
+export function hostProcessExited(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return false;
@@ -184,4 +185,82 @@ export async function verifyHostStopped(directory: string): Promise<void> {
         ? "Host still owns its data directory, but lifecycle state is unavailable or unreachable; stop was not confirmed"
         : "Host status is unknown; lifecycle state or process ownership could not be verified",
     );
+}
+
+export type StopHostForServiceChangeOptions = {
+  directory: string;
+  ifIdle: boolean;
+  platform?: NodeJS.Platform;
+  timeoutMs?: number;
+  pollMs?: number;
+  readRunning?: () => RunningHost | undefined;
+  preflightWindows?: () => Promise<void>;
+  stopHost: (state: RunningHost, ifIdle: boolean) => Promise<void>;
+  stopWindows: (pid: number, stop: () => Promise<void>) => Promise<boolean>;
+  stopPosix: (
+    stop: () => Promise<void>,
+    options: { ifIdle: boolean; isUnreachable: (error: unknown) => boolean },
+  ) => Promise<boolean>;
+  isUnreachable: (error: unknown) => boolean;
+  processExited?: (pid: number) => boolean;
+  shutdownComplete?: (directory: string, pid: number) => Promise<boolean>;
+  verifyStopped?: (directory: string) => Promise<void>;
+};
+
+/**
+ * Stops the live Host and waits until its record is released, its owner lease is closed,
+ * and the original PID has exited. Neither service uninstall nor replacement may start
+ * before this resolves.
+ */
+export async function stopHostForServiceChange(
+  options: StopHostForServiceChangeOptions,
+): Promise<RunningHost | undefined> {
+  const platform = options.platform ?? process.platform;
+  const timeoutMs = options.timeoutMs ?? HOST_STOP_WAIT_MS;
+  const pollMs = options.pollMs ?? 100;
+  const readRunning = options.readRunning ?? (() => readRunningHost(options.directory));
+  const processExited = options.processExited ?? hostProcessExited;
+  const shutdownComplete = options.shutdownComplete ?? hostShutdownComplete;
+  const verifyStopped = options.verifyStopped ?? verifyHostStopped;
+
+  const state = readRunning();
+  if (!state) {
+    await verifyStopped(options.directory);
+    return undefined;
+  }
+  // An already stopped Host gets the same access check inside the service script instead,
+  // which avoids another PowerShell launch.
+  if (platform === "win32") await options.preflightWindows?.();
+  if (platform === "win32") {
+    const stopped = await options.stopWindows(state.pid, () =>
+      options.stopHost(state, options.ifIdle),
+    );
+    if (!stopped && readHostRecord(options.directory)?.pid !== state.pid)
+      throw new Error("The host restarted during shutdown; retry service uninstall.");
+  } else {
+    await options.stopPosix(() => options.stopHost(state, options.ifIdle), {
+      ifIdle: options.ifIdle,
+      isUnreachable: options.isUnreachable,
+    });
+  }
+
+  const checkRestarted = () => {
+    const current = readHostRecord(options.directory);
+    if (current && current.pid !== state.pid)
+      throw new Error("The host restarted during shutdown; retry service uninstall.");
+  };
+  const complete = async () =>
+    (await shutdownComplete(options.directory, state.pid)) && processExited(state.pid);
+
+  const stopStarted = monotonicNow();
+  for (;;) {
+    checkRestarted();
+    if (await complete()) return state;
+    if (elapsedSince(stopStarted) >= timeoutMs) break;
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+  checkRestarted();
+  if (!(await complete()))
+    throw new Error("The old host did not finish shutting down; service paths were preserved.");
+  return state;
 }

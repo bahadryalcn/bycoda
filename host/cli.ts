@@ -29,6 +29,7 @@ import {
   hostStateReleased,
   readHostRecord,
   readRunningHost,
+  stopHostForServiceChange as waitForHostStopForServiceChange,
   verifyHostStopped,
   waitForDetachedHostStart,
   type RunningHost as Running,
@@ -127,48 +128,23 @@ async function stopAppHost(ifIdle: boolean): Promise<void> {
 }
 
 /**
- * Stops the live Host and waits until its process released the data directory. Windows checks
- * first that this user may change the scheduled task, while the Host still serves. Returns the
- * stopped Host, or undefined when none was running.
+ * Stops the live Host and waits until its record, owner lease and PID have all released
+ * the data directory. Windows checks first that this user may change the scheduled task,
+ * while the Host still serves. Returns the stopped Host, or undefined when none was running.
  */
 async function stopHostForServiceChange(): Promise<Running | undefined> {
   const { preflightWindowsHostUninstall } = await import("./windows");
   const { stopPosixHostForUninstall, stopWindowsHostForUninstall } = await import("./service");
-  const state = readRunning();
-  if (!state) {
-    await verifyHostStopped(directory);
-    return undefined;
-  }
-  // An already stopped Host gets the same access check inside the service script instead,
-  // which avoids another PowerShell launch.
-  if (process.platform === "win32") await preflightWindowsHostUninstall();
-  let exited = false;
-  const ifIdle = args.includes("--if-idle");
-  if (process.platform === "win32") {
-    const stopped = await stopWindowsHostForUninstall(state.pid, () =>
-      lifecycle(state, "stop", ifIdle),
-    );
-    if (!stopped) {
-      if (readHostRecord(directory)?.pid !== state.pid)
-        throw new Error("The host restarted during shutdown; retry service uninstall.");
-      exited = true;
-    }
-  } else {
-    await stopPosixHostForUninstall(() => lifecycle(state, "stop", ifIdle), {
-      ifIdle,
-      isUnreachable: (error) => error instanceof HostUnreachableError,
-    });
-  }
-  const stopStarted = monotonicNow();
-  while (
-    !exited &&
-    elapsedSince(stopStarted) < HOST_STOP_WAIT_MS &&
-    !hostStateReleased(directory, state.pid)
-  )
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  if (!exited && !hostStateReleased(directory, state.pid))
-    throw new Error("The old host did not finish shutting down; service paths were preserved.");
-  return state;
+  return waitForHostStopForServiceChange({
+    directory,
+    ifIdle: args.includes("--if-idle"),
+    readRunning,
+    preflightWindows: preflightWindowsHostUninstall,
+    stopHost: (state, ifIdle) => lifecycle(state, "stop", ifIdle),
+    stopWindows: stopWindowsHostForUninstall,
+    stopPosix: stopPosixHostForUninstall,
+    isUnreachable: (error) => error instanceof HostUnreachableError,
+  });
 }
 
 /** A Host that exited without its cleanup (forced exit) leaves its record behind. */
