@@ -14856,7 +14856,6 @@
   "Select at least one member first.": "Chọn ít nhất một thành viên trước.",
   "Stop the current stream before changing its credentials.": "Dừng luồng hiện tại trước khi đổi thông tin phát.",
   "Stop the current stream before changing the OBS setup.": "Dừng luồng hiện tại trước khi đổi thiết lập OBS.",
-  "Wait for the current device action to finish, or set up the device first.": "Chờ thao tác thiết bị hiện tại xong, hoặc thiết lập thiết bị trước.",
   "Enter the stream key in step 3 first.": "Nhập khóa luồng ở bước 3 trước.",
   "The live source is already connected.": "Nguồn trực tiếp đã kết nối.",
   "Choose where to stream first.": "Chọn nơi phát trước.",
@@ -18501,5 +18500,10 @@
   "No question on the phone?": "Điện thoại không hiện câu hỏi?",
   "Unplug the cable, choose “Revoke USB debugging authorizations” in the phone's Developer options, then connect it again.": "Rút cáp, chọn “Thu hồi ủy quyền gỡ lỗi USB” trong Tùy chọn nhà phát triển của điện thoại, rồi kết nối lại.",
   "Delete permanently": "Xóa vĩnh viễn",
-  "Host update required": "Cần cập nhật Host"
+  "Host update required": "Cần cập nhật Host",
+  "No Android or iOS tools were found on that computer.": "Không tìm thấy công cụ Android hoặc iOS trên máy tính đó.",
+  "Install the device tools first.": "Hãy cài đặt công cụ thiết bị trước.",
+  "The device service is already running.": "Dịch vụ thiết bị đang chạy rồi.",
+  "The device service is not running.": "Dịch vụ thiết bị không chạy.",
+  "This element cannot be pressed.": "Không thể nhấn vào phần tử này."
 }

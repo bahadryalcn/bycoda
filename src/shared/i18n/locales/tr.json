@@ -14775,7 +14775,6 @@
   "Select at least one member first.": "Önce en az bir üye seçin.",
   "Stop the current stream before changing its credentials.": "Kimlik bilgilerini değiştirmeden önce mevcut yayını durdurun.",
   "Stop the current stream before changing the OBS setup.": "OBS kurulumunu değiştirmeden önce mevcut yayını durdurun.",
-  "Wait for the current device action to finish, or set up the device first.": "Geçerli cihaz eyleminin bitmesini bekleyin veya önce cihazı kurun.",
   "Enter the stream key in step 3 first.": "Önce 3. adımda yayın anahtarını girin.",
   "The live source is already connected.": "Canlı kaynak zaten bağlı.",
   "Choose where to stream first.": "Önce yayının nereye yapılacağını seçin.",
@@ -18501,5 +18500,10 @@
   "No question on the phone?": "Telefonda soru çıkmadı mı?",
   "Unplug the cable, choose “Revoke USB debugging authorizations” in the phone's Developer options, then connect it again.": "Kabloyu çıkar, telefonun Geliştirici seçenekleri’nde “USB hata ayıklama yetkilendirmelerini iptal et”i seç, sonra yeniden bağla.",
   "Delete permanently": "Kalıcı olarak sil",
-  "Host update required": "Host güncellemesi gerekiyor"
+  "Host update required": "Host güncellemesi gerekiyor",
+  "No Android or iOS tools were found on that computer.": "O bilgisayarda Android veya iOS araçları bulunamadı.",
+  "Install the device tools first.": "Önce cihaz araçlarını kur.",
+  "The device service is already running.": "Cihaz hizmeti zaten çalışıyor.",
+  "The device service is not running.": "Cihaz hizmeti çalışmıyor.",
+  "This element cannot be pressed.": "Bu öğeye basılamaz."
 }

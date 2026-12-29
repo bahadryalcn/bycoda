@@ -19,6 +19,7 @@ export function DeviceInspector({
   inspectionSearch,
   selectedNode,
   controlEnabled,
+  controlDisabledReason,
   canInspect,
   loading,
   onSearch,
@@ -31,6 +32,8 @@ export function DeviceInspector({
   inspectionSearch: string;
   selectedNode: string;
   controlEnabled: boolean;
+  /** Why device control is off, for the two buttons that need it. */
+  controlDisabledReason?: string;
   canInspect: boolean;
   loading: boolean;
   onSearch: (value: string) => void;
@@ -149,9 +152,9 @@ export function DeviceInspector({
           </span>
           <Button
             disabled={!controlEnabled || !node.enabled || !node.clickable}
-            disabledReason={t(
-              "Wait for the current device action to finish, or set up the device first.",
-            )}
+            disabledReason={
+              controlEnabled ? t("This element cannot be pressed.") : controlDisabledReason
+            }
             onClick={() => {
               onPressNode(inspection!.inspectionId, node.id);
             }}
@@ -164,9 +167,9 @@ export function DeviceInspector({
         variant="ghost"
         loading={loading}
         disabled={!controlEnabled || !canInspect}
-        disabledReason={t(
-          "Wait for the current device action to finish, or set up the device first.",
-        )}
+        disabledReason={
+          canInspect ? controlDisabledReason : t("This Host does not support device inspection.")
+        }
         onClick={onRefresh}
       >
         {t("Refresh inspection")}

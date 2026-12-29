@@ -13160,7 +13160,6 @@
   "Pause live view and inspect an accessibility snapshot. Selecting a node does not press it.": "أوقف العرض المباشر مؤقتًا وافحص لقطة إمكانية الوصول. تحديد عقدة لا يضغط عليها.",
   "This Host does not support device inspection.": "bycoda لا يدعم فحص الجهاز.",
   "Marking needs a captured frame.": "يتطلب التعليم إطارًا ملتقطًا.",
-  "Wait for the current device action to finish, or set up the device first.": "انتظر اكتمال إجراء الجهاز الحالي أو أعدّ الجهاز أولًا.",
   "No screen to save yet.": "لا توجد شاشة لحفظها بعد.",
   "Image annotation tools": "أدوات التعليق التوضيحي على الصور",
   "Draw rectangle": "رسم مستطيل",
@@ -18501,5 +18500,10 @@
   "No question on the phone?": "لا يظهر السؤال على الهاتف؟",
   "Unplug the cable, choose “Revoke USB debugging authorizations” in the phone's Developer options, then connect it again.": "افصل الكابل، واختر «إلغاء تراخيص تصحيح أخطاء USB» في خيارات المطورين على الهاتف، ثم أعد توصيله.",
   "Delete permanently": "حذف نهائي",
-  "Host update required": "يلزم تحديث المضيف"
+  "Host update required": "يلزم تحديث المضيف",
+  "No Android or iOS tools were found on that computer.": "لم يُعثر على أدوات Android أو iOS على ذلك الكمبيوتر.",
+  "Install the device tools first.": "ثبّت أدوات الجهاز أولًا.",
+  "The device service is already running.": "خدمة الجهاز قيد التشغيل بالفعل.",
+  "The device service is not running.": "خدمة الجهاز ليست قيد التشغيل.",
+  "This element cannot be pressed.": "لا يمكن الضغط على هذا العنصر."
 }

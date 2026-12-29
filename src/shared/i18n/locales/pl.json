@@ -14775,7 +14775,6 @@
   "Select at least one member first.": "Najpierw wybierz co najmniej jednego członka.",
   "Stop the current stream before changing its credentials.": "Zatrzymaj bieżącą transmisję przed zmianą jej danych logowania.",
   "Stop the current stream before changing the OBS setup.": "Zatrzymaj bieżącą transmisję przed zmianą konfiguracji OBS.",
-  "Wait for the current device action to finish, or set up the device first.": "Poczekaj, aż bieżące działanie urządzenia się zakończy, albo najpierw skonfiguruj urządzenie.",
   "Enter the stream key in step 3 first.": "Najpierw wpisz klucz transmisji w kroku 3.",
   "The live source is already connected.": "Źródło na żywo jest już połączone.",
   "Choose where to stream first.": "Najpierw wybierz miejsce transmisji.",
@@ -18501,5 +18500,10 @@
   "No question on the phone?": "Na telefonie nie ma pytania?",
   "Unplug the cable, choose “Revoke USB debugging authorizations” in the phone's Developer options, then connect it again.": "Odłącz kabel, wybierz „Odwołaj autoryzacje debugowania USB” w opcjach programisty telefonu, a potem podłącz go ponownie.",
   "Delete permanently": "Usuń trwale",
-  "Host update required": "Wymagana aktualizacja Host"
+  "Host update required": "Wymagana aktualizacja Host",
+  "No Android or iOS tools were found on that computer.": "Na tym komputerze nie znaleziono narzędzi Androida ani iOS.",
+  "Install the device tools first.": "Najpierw zainstaluj narzędzia urządzenia.",
+  "The device service is already running.": "Usługa urządzenia jest już uruchomiona.",
+  "The device service is not running.": "Usługa urządzenia nie jest uruchomiona.",
+  "This element cannot be pressed.": "Tego elementu nie można nacisnąć."
 }

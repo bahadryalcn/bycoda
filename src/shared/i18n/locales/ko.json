@@ -11122,7 +11122,6 @@
   "Device host reported an error": "장치 서비스에서 오류를 보고했습니다.",
   "Showing the first {p0} nodes": "처음 {p0}개 노드 표시 중",
   "Wait for the current device operation to finish": "현재 기기 작업이 끝날 때까지 기다려 주세요",
-  "Wait for the current device action to finish, or set up the device first.": "현재 기기 동작이 끝날 때까지 기다리거나 먼저 기기를 설정하세요.",
   "Go back on the device.": "기기에서 뒤로 이동합니다.",
   "Recent apps": "최근 앱",
   "Show the device's recent apps.": "기기의 최근 실행 앱 목록을 표시합니다.",
@@ -18501,5 +18500,10 @@
   "No question on the phone?": "휴대전화에 질문이 표시되지 않나요?",
   "Unplug the cable, choose “Revoke USB debugging authorizations” in the phone's Developer options, then connect it again.": "케이블을 분리하고 휴대전화의 개발자 옵션에서 ‘USB 디버깅 권한 승인 취소’를 선택한 다음 다시 연결하세요.",
   "Delete permanently": "영구 삭제",
-  "Host update required": "호스트 업데이트 필요"
+  "Host update required": "호스트 업데이트 필요",
+  "No Android or iOS tools were found on that computer.": "해당 컴퓨터에서 Android 또는 iOS 도구를 찾지 못했습니다.",
+  "Install the device tools first.": "먼저 기기 도구를 설치하세요.",
+  "The device service is already running.": "장치 서비스가 이미 실행 중입니다.",
+  "The device service is not running.": "장치 서비스가 실행 중이 아닙니다.",
+  "This element cannot be pressed.": "이 요소는 누를 수 없습니다."
 }

@@ -14775,7 +14775,6 @@
   "Select at least one member first.": "请先至少选择一名成员。",
   "Stop the current stream before changing its credentials.": "请先停止当前直播，再更改其凭据。",
   "Stop the current stream before changing the OBS setup.": "请先停止当前直播，再更改 OBS 设置。",
-  "Wait for the current device action to finish, or set up the device first.": "请等待当前设备操作完成，或先设置设备。",
   "Enter the stream key in step 3 first.": "请先在第 3 步输入推流密钥。",
   "The live source is already connected.": "直播源已连接。",
   "Choose where to stream first.": "请先选择推流目标。",
@@ -18501,5 +18500,10 @@
   "No question on the phone?": "手机上没有出现提示？",
   "Unplug the cable, choose “Revoke USB debugging authorizations” in the phone's Developer options, then connect it again.": "拔下数据线，在手机的开发者选项中选择“撤消 USB 调试授权”，然后重新连接。",
   "Delete permanently": "永久删除",
-  "Host update required": "需要更新 Host"
+  "Host update required": "需要更新 Host",
+  "No Android or iOS tools were found on that computer.": "在该计算机上未找到 Android 或 iOS 工具。",
+  "Install the device tools first.": "请先安装设备工具。",
+  "The device service is already running.": "设备服务已在运行。",
+  "The device service is not running.": "设备服务未在运行。",
+  "This element cannot be pressed.": "无法按下此元素。"
 }

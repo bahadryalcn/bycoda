@@ -112,3 +112,21 @@ export function platformReason(item: DeviceHostStatus["platforms"][number]): str
     return t("iOS simulators need a Mac with Xcode and a simulator runtime.");
   return item.reason ?? t("Unavailable");
 }
+
+/** Why each setup-sheet action is off: what the computer lacks first, else the action in flight. */
+export function setupActionReasons(
+  status: Pick<DeviceHostStatus, "installed" | "running">,
+  sdkAvailable: boolean,
+) {
+  const busy = t("Wait for the current device operation to finish");
+  return {
+    refresh: busy,
+    setup: sdkAvailable ? busy : t("No Android or iOS tools were found on that computer."),
+    start: !status.installed
+      ? t("Install the device tools first.")
+      : status.running
+        ? t("The device service is already running.")
+        : busy,
+    stop: status.running ? busy : t("The device service is not running."),
+  };
+}

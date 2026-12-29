@@ -14775,7 +14775,6 @@
   "Select at least one member first.": "Selecteer eerst ten minste één lid.",
   "Stop the current stream before changing its credentials.": "Stop de huidige stream voordat je de gegevens wijzigt.",
   "Stop the current stream before changing the OBS setup.": "Stop de huidige stream voordat je de OBS-configuratie wijzigt.",
-  "Wait for the current device action to finish, or set up the device first.": "Wacht tot de huidige apparaatactie klaar is, of stel het apparaat eerst in.",
   "Enter the stream key in step 3 first.": "Voer eerst de streamsleutel in bij stap 3.",
   "The live source is already connected.": "De livebron is al verbonden.",
   "Choose where to stream first.": "Kies eerst waarnaar je wilt streamen.",
@@ -18501,5 +18500,10 @@
   "No question on the phone?": "Geen vraag op de telefoon?",
   "Unplug the cable, choose “Revoke USB debugging authorizations” in the phone's Developer options, then connect it again.": "Koppel de kabel los, kies ‘Autorisaties voor USB-foutopsporing intrekken’ in de ontwikkelaarsopties van de telefoon en sluit hem opnieuw aan.",
   "Delete permanently": "Definitief verwijderen",
-  "Host update required": "Host-update vereist"
+  "Host update required": "Host-update vereist",
+  "No Android or iOS tools were found on that computer.": "Op die computer zijn geen Android- of iOS-tools gevonden.",
+  "Install the device tools first.": "Installeer eerst de apparaattools.",
+  "The device service is already running.": "De apparaatservice is al actief.",
+  "The device service is not running.": "De apparaatservice is niet actief.",
+  "This element cannot be pressed.": "Op dit element kan niet worden gedrukt."
 }

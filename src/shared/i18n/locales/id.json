@@ -14985,7 +14985,6 @@
   "Select at least one member first.": "Pilih setidaknya satu anggota terlebih dahulu.",
   "Stop the current stream before changing its credentials.": "Hentikan siaran saat ini sebelum mengubah kredensialnya.",
   "Stop the current stream before changing the OBS setup.": "Hentikan siaran saat ini sebelum mengubah penyiapan OBS.",
-  "Wait for the current device action to finish, or set up the device first.": "Tunggu tindakan perangkat saat ini selesai, atau siapkan perangkat terlebih dahulu.",
   "Enter the stream key in step 3 first.": "Masukkan kunci siaran di langkah 3 terlebih dahulu.",
   "The live source is already connected.": "Sumber siaran langsung sudah terhubung.",
   "Choose where to stream first.": "Pilih tujuan siaran terlebih dahulu.",
@@ -18501,5 +18500,10 @@
   "No question on the phone?": "Pertanyaan tidak muncul di ponsel?",
   "Unplug the cable, choose “Revoke USB debugging authorizations” in the phone's Developer options, then connect it again.": "Cabut kabel, pilih “Cabut otorisasi debug USB” di Opsi developer ponsel, lalu sambungkan kembali.",
   "Delete permanently": "Hapus permanen",
-  "Host update required": "Perlu pembaruan Host"
+  "Host update required": "Perlu pembaruan Host",
+  "No Android or iOS tools were found on that computer.": "Alat Android atau iOS tidak ditemukan di komputer tersebut.",
+  "Install the device tools first.": "Instal alat perangkat terlebih dahulu.",
+  "The device service is already running.": "Layanan perangkat sudah berjalan.",
+  "The device service is not running.": "Layanan perangkat tidak berjalan.",
+  "This element cannot be pressed.": "Elemen ini tidak dapat ditekan."
 }

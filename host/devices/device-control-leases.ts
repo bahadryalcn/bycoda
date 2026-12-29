@@ -71,6 +71,16 @@ export class DeviceControlLeases {
     return this.leases.get(deviceId) === lease ? lease : undefined;
   }
 
+  /** `leaseTtlMs` is what remains on the Host clock; clients must not compare `expiresAt` with theirs. */
+  private grant(deviceId: string, lease: Lease) {
+    return {
+      deviceId,
+      leaseId: lease.id,
+      expiresAt: lease.expiresAt,
+      leaseTtlMs: Math.max(0, Math.floor(lease.deadline - this.now())),
+    };
+  }
+
   async status(deviceId: string) {
     const lease = await this.live(deviceId);
     return lease
@@ -105,7 +115,7 @@ export class DeviceControlLeases {
     if (receipt) {
       if (receipt.deviceId !== deviceId) throw new Error("DEVICE_REQUEST_CONFLICT");
       await this.assert(deviceId, owner, receipt.lease.id);
-      return { deviceId, leaseId: receipt.lease.id, expiresAt: receipt.lease.expiresAt };
+      return this.grant(deviceId, receipt.lease);
     }
     const existing = await this.live(deviceId);
     if (
@@ -156,7 +166,7 @@ export class DeviceControlLeases {
       signal.addEventListener("abort", revoke, { once: true });
       lease.unlisten = () => signal.removeEventListener("abort", revoke);
     }
-    return { deviceId, leaseId: lease.id, expiresAt: lease.expiresAt };
+    return this.grant(deviceId, lease);
   }
 
   async assert(deviceId: string, owner: string, leaseId: string) {
@@ -201,7 +211,7 @@ export class DeviceControlLeases {
       throw new Error("DEVICE_CONTROL_LEASE_INVALID");
     lease.deadline = this.now() + this.durationMs;
     lease.expiresAt = this.wallNow() + this.durationMs;
-    return { deviceId, leaseId, expiresAt: lease.expiresAt };
+    return this.grant(deviceId, lease);
   }
 
   /** Bind a boot result only after the selected-device boot operation proves it. */

@@ -25,7 +25,12 @@ export function DeviceNotices({
   actionError?: string;
   refreshFrame: { pending: boolean; disabled: boolean; onClick: () => void };
   /** Set when control is on but its tools are missing. */
-  setupControl?: { pending: boolean; disabled: boolean; onClick: () => void };
+  setupControl?: {
+    pending: boolean;
+    disabled: boolean;
+    disabledReason?: string;
+    onClick: () => void;
+  };
   notice?: { error: boolean; display: string; onDismiss: () => void };
 }) {
   useLocale();
@@ -67,9 +72,7 @@ export function DeviceNotices({
         variant="primary"
         loading={setupControl.pending}
         disabled={setupControl.disabled}
-        disabledReason={t(
-          "Wait for the current device action to finish, or set up the device first.",
-        )}
+        disabledReason={setupControl.disabledReason}
         onClick={setupControl.onClick}
       >
         {t("Set up device control")}

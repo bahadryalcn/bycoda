@@ -2,6 +2,29 @@ import { describe, expect, it } from "vitest";
 import { DeviceControlLeases } from "./device-control-leases";
 
 describe("device control leases", () => {
+  it("reports the remaining lifetime on claim, replayed claim and renew", async () => {
+    let now = 0;
+    let wall = 1_000_000;
+    const leases = new DeviceControlLeases(
+      () => now,
+      100,
+      () => wall,
+    );
+    const allow = async () => true;
+    const claim = await leases.claim("a", "one", "claim", allow);
+    expect(claim).toMatchObject({ expiresAt: 1_000_100, leaseTtlMs: 100 });
+    now = 40.5;
+    wall = 0;
+    expect(await leases.claim("a", "one", "claim", allow)).toMatchObject({
+      expiresAt: 1_000_100,
+      leaseTtlMs: 59,
+    });
+    expect(await leases.renew("a", "one", claim.leaseId)).toMatchObject({
+      expiresAt: 100,
+      leaseTtlMs: 100,
+    });
+  });
+
   it("lets a paired user take over only the observed idle agent and invalidates its input", async () => {
     const leases = new DeviceControlLeases();
     const allow = async () => true;

@@ -60,7 +60,10 @@ export async function fixture(evidenceId = "2026-10-29-paired-device-host") {
   await mkdir(join(sdk, "platform-tools"), { recursive: true });
   await writeFile(join(sdk, "platform-tools", "adb.exe"), "fixture, never executed");
   vi.spyOn(DeviceHost.prototype as any, "platform", "get").mockReturnValue("win32");
-  vi.spyOn(DeviceHost.prototype as any, "env", "get").mockReturnValue({ ANDROID_HOME: sdk });
+  vi.spyOn(DeviceHost.prototype as any, "env", "get").mockReturnValue({
+    ANDROID_HOME: sdk,
+    PATH: join(sdk, "platform-tools"),
+  });
   vi.spyOn(DeviceHost.prototype as any, "installed").mockResolvedValue(true);
   const xml = '<?xml version="1.0"?><hierarchy>' + '\\"'.repeat(240000) + "</hierarchy>";
   const png = Buffer.alloc(4 * 1024 * 1024, 17);

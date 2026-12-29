@@ -126,9 +126,7 @@ export function DeviceConnectState({
             variant="primary"
             loading={connecting}
             disabled={connectDisabled}
-            disabledReason={t(
-              "Wait for the current device action to finish, or set up the device first.",
-            )}
+            disabledReason={t("Wait for the current device operation to finish")}
             onClick={onConnect}
           >
             {installed ? t("Connect devices") : t("Set up and connect")}
@@ -244,9 +242,7 @@ function PhoneNotReadyState({
         <Button
           loading={refreshing}
           disabled={refreshDisabled}
-          disabledReason={t(
-            "Wait for the current device action to finish, or set up the device first.",
-          )}
+          disabledReason={t("Wait for the current device operation to finish")}
           onClick={onRefresh}
         >
           {t("Refresh devices")}
@@ -296,9 +292,7 @@ function DeviceNoDevicesState({
         <Button
           loading={refreshing}
           disabled={refreshDisabled}
-          disabledReason={t(
-            "Wait for the current device action to finish, or set up the device first.",
-          )}
+          disabledReason={t("Wait for the current device operation to finish")}
           onClick={onRefresh}
         >
           {t("Refresh devices")}
@@ -398,9 +392,7 @@ export function DeviceWaitingState({
               variant="primary"
               loading={booting}
               disabled={bootDisabled}
-              disabledReason={t(
-                "Wait for the current device action to finish, or set up the device first.",
-              )}
+              disabledReason={t("Wait for the current device operation to finish")}
               onClick={onBoot}
             >
               {device.platform === "ios" ? t("Start simulator") : t("Start emulator")}

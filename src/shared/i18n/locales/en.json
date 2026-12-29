@@ -14775,7 +14775,6 @@
   "Select at least one member first.": "Select at least one member first.",
   "Stop the current stream before changing its credentials.": "Stop the current stream before changing its credentials.",
   "Stop the current stream before changing the OBS setup.": "Stop the current stream before changing the OBS setup.",
-  "Wait for the current device action to finish, or set up the device first.": "Wait for the current device action to finish, or set up the device first.",
   "Enter the stream key in step 3 first.": "Enter the stream key in step 3 first.",
   "The live source is already connected.": "The live source is already connected.",
   "Choose where to stream first.": "Choose where to stream first.",
@@ -18501,5 +18500,10 @@
   "No question on the phone?": "No question on the phone?",
   "Unplug the cable, choose “Revoke USB debugging authorizations” in the phone's Developer options, then connect it again.": "Unplug the cable, choose “Revoke USB debugging authorizations” in the phone's Developer options, then connect it again.",
   "Delete permanently": "Delete permanently",
-  "Host update required": "Host update required"
+  "Host update required": "Host update required",
+  "No Android or iOS tools were found on that computer.": "No Android or iOS tools were found on that computer.",
+  "Install the device tools first.": "Install the device tools first.",
+  "The device service is already running.": "The device service is already running.",
+  "The device service is not running.": "The device service is not running.",
+  "This element cannot be pressed.": "This element cannot be pressed."
 }

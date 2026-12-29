@@ -14775,7 +14775,6 @@
   "Select at least one member first.": "Сначала выберите хотя бы одного участника.",
   "Stop the current stream before changing its credentials.": "Остановите текущую трансляцию, прежде чем менять её учётные данные.",
   "Stop the current stream before changing the OBS setup.": "Остановите текущую трансляцию, прежде чем менять настройку OBS.",
-  "Wait for the current device action to finish, or set up the device first.": "Дождитесь завершения текущего действия с устройством или сначала настройте устройство.",
   "Enter the stream key in step 3 first.": "Сначала введите ключ трансляции на шаге 3.",
   "The live source is already connected.": "Источник трансляции уже подключён.",
   "Choose where to stream first.": "Сначала выберите, куда транслировать.",
@@ -18501,5 +18500,10 @@
   "No question on the phone?": "На телефоне нет запроса?",
   "Unplug the cable, choose “Revoke USB debugging authorizations” in the phone's Developer options, then connect it again.": "Отсоедините кабель, выберите «Отозвать доступ для USB-отладки» в параметрах разработчика на телефоне и подключите его снова.",
   "Delete permanently": "Удалить навсегда",
-  "Host update required": "Требуется обновление Host"
+  "Host update required": "Требуется обновление Host",
+  "No Android or iOS tools were found on that computer.": "На этом компьютере не найдены инструменты Android или iOS.",
+  "Install the device tools first.": "Сначала установите инструменты устройств.",
+  "The device service is already running.": "Служба устройства уже запущена.",
+  "The device service is not running.": "Служба устройства не запущена.",
+  "This element cannot be pressed.": "Этот элемент нельзя нажать."
 }

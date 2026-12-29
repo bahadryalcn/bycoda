@@ -7781,7 +7781,6 @@
   "Pause live view and inspect an accessibility snapshot. Selecting a node does not press it.": "लाइव व्यू रोकें और सुगम्यता स्नैपशॉट जाँचें। नोड चुनने से वह दबता नहीं है।",
   "This Host does not support device inspection.": "bycoda डिवाइस निरीक्षण का समर्थन नहीं करता.",
   "Marking needs a captured frame.": "चिह्नित करने के लिए कैप्चर किया गया फ़्रेम चाहिए।",
-  "Wait for the current device action to finish, or set up the device first.": "मौजूदा डिवाइस कार्रवाई पूरी होने का इंतज़ार करें, या पहले डिवाइस सेट करें।",
   "No screen to save yet.": "सहेजने के लिए अभी कोई स्क्रीन नहीं है।",
   "Image annotation tools": "छवि एनोटेशन टूल",
   "Draw rectangle": "आयत बनाएं",
@@ -18501,5 +18500,10 @@
   "No question on the phone?": "फ़ोन पर सवाल नहीं दिख रहा?",
   "Unplug the cable, choose “Revoke USB debugging authorizations” in the phone's Developer options, then connect it again.": "केबल निकालें, फ़ोन के डेवलपर विकल्पों में “USB डीबग करने की अनुमतियां रद्द करें” चुनें, फिर दोबारा कनेक्ट करें।",
   "Delete permanently": "स्थायी रूप से हटाएं",
-  "Host update required": "Host अपडेट आवश्यक"
+  "Host update required": "Host अपडेट आवश्यक",
+  "No Android or iOS tools were found on that computer.": "उस कंप्यूटर पर कोई Android या iOS टूल नहीं मिला।",
+  "Install the device tools first.": "पहले डिवाइस टूल इंस्टॉल करें।",
+  "The device service is already running.": "डिवाइस सेवा पहले से चल रही है।",
+  "The device service is not running.": "डिवाइस सेवा चल नहीं रही है।",
+  "This element cannot be pressed.": "इस एलिमेंट को दबाया नहीं जा सकता।"
 }

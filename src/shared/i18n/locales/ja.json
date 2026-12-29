@@ -14775,7 +14775,6 @@
   "Select at least one member first.": "先にメンバーを 1 人以上選択してください。",
   "Stop the current stream before changing its credentials.": "認証情報を変更する前に、現在の配信を停止してください。",
   "Stop the current stream before changing the OBS setup.": "OBS の設定を変更する前に、現在の配信を停止してください。",
-  "Wait for the current device action to finish, or set up the device first.": "現在のデバイス操作が完了するまで待つか、先にデバイスを設定してください。",
   "Enter the stream key in step 3 first.": "先にステップ 3 でストリームキーを入力してください。",
   "The live source is already connected.": "ライブソースはすでに接続されています。",
   "Choose where to stream first.": "先に配信先を選択してください。",
@@ -18501,5 +18500,10 @@
   "No question on the phone?": "スマートフォンに確認が表示されませんか？",
   "Unplug the cable, choose “Revoke USB debugging authorizations” in the phone's Developer options, then connect it again.": "ケーブルを抜き、スマートフォンの開発者向けオプションで「USBデバッグの許可の取り消し」を選んでから、接続し直してください。",
   "Delete permanently": "完全に削除",
-  "Host update required": "Host の更新が必要です"
+  "Host update required": "Host の更新が必要です",
+  "No Android or iOS tools were found on that computer.": "そのコンピューターにはAndroidまたはiOSのツールが見つかりませんでした。",
+  "Install the device tools first.": "先にデバイスツールをインストールしてください。",
+  "The device service is already running.": "デバイスサービスはすでに実行中です。",
+  "The device service is not running.": "デバイスサービスは実行されていません。",
+  "This element cannot be pressed.": "この要素は押せません。"
 }
