@@ -179,6 +179,17 @@ function reservedBindings(t: ReturnType<typeof useT>): ShortcutBinding[] {
   ];
 }
 
+function findReservedBinding(
+  shortcut: string,
+  platform: Platform,
+  t: ReturnType<typeof useT>,
+): ShortcutBinding | undefined {
+  const normal = normalizeShortcut(shortcut, platform);
+  return reservedBindings(t).find(
+    (binding) => normalizeShortcut(binding.shortcut, platform) === normal,
+  );
+}
+
 function renderConflictMessage(
   t: ReturnType<typeof useT>,
   label: string,
@@ -327,8 +338,6 @@ export function ShortcutRecorder({
     setLive([]);
   };
 
-  const reserved = reservedBindings(t);
-
   const conflictFor = (shortcut: string): Pending | null => {
     const normal = normalizeShortcut(shortcut, platform);
     if (current && normalizeShortcut(current, platform) === normal) return null;
@@ -336,9 +345,7 @@ export function ShortcutRecorder({
       (binding) => normalizeShortcut(binding.shortcut, platform) === normal,
     );
     if (taken) return { shortcut, conflict: taken, reserved: false };
-    const matchedReserved = warnReserved
-      ? reserved.find((binding) => normalizeShortcut(binding.shortcut, platform) === normal)
-      : undefined;
+    const matchedReserved = warnReserved ? findReservedBinding(shortcut, platform, t) : undefined;
     return matchedReserved ? { shortcut, conflict: matchedReserved, reserved: true } : null;
   };
 
@@ -422,11 +429,8 @@ export function ShortcutRecorder({
   const canClear = !recording && !!current && !pending;
   const pendingLabel = pending
     ? pending.reserved
-      ? (reserved.find(
-          (binding) =>
-            normalizeShortcut(binding.shortcut, platform) ===
-            normalizeShortcut(pending.conflict.shortcut, platform),
-        )?.label ?? pending.conflict.label)
+      ? (findReservedBinding(pending.conflict.shortcut, platform, t)?.label ??
+        pending.conflict.label)
       : pending.conflict.label
     : null;
   const message = pending
