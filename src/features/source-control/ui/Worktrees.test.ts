@@ -87,6 +87,7 @@ import { CreateWorktreeDialog } from "./CreateWorktreeDialog";
 import { FolderTree, GitBranch } from "../../../shared/ui/icons";
 import { DeleteWorktreeDialog } from "./DeleteWorktreeDialog";
 import { DeleteSessionDialog } from "../../sessions/ui/DeleteSessionDialog";
+import { setConnectionErrorGate } from "../../../shared/ui/connectionErrorGate";
 import { WorktreesPage } from "./WorktreesPage";
 import { getWorkspaceCapabilities, workspaceRequest } from "../../workspaces/model/workspaceClient";
 import {
@@ -267,6 +268,44 @@ it("keeps worktree creation pending until its async completion callback settles"
   expect(button("Create").getAttribute("aria-disabled")).toBe("true");
   await act(async () => finish());
   expect(button("Create").getAttribute("aria-disabled")).toBeNull();
+});
+
+it("shows actionable remote failure before expansion in CreateWorktreeDialog without repeating details or duplicating central outages", async () => {
+  vi.mocked(createWorktree).mockRejectedValue(
+    new Error("Host rejected request: [RPC_TIMEOUT] Host did not answer within 15 s"),
+  );
+  await act(async () =>
+    root.render(
+      createElement(CreateWorktreeDialog, {
+        cwd: "/repo",
+        baseCwd: "/repo",
+        onCreated: vi.fn(),
+        onCancel: vi.fn(),
+      }),
+    ),
+  );
+  await act(async () =>
+    type(
+      document.querySelector<HTMLInputElement>('input[aria-label="New branch name"]')!,
+      "feature",
+    ),
+  );
+  await act(async () =>
+    document
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+  );
+  const alert = document.querySelector('[role="alert"]')!;
+  expect(alert.textContent).toContain("Couldn’t create worktree");
+  expect(alert.textContent).toContain("This computer didn’t answer in time.");
+  expect(alert.textContent).not.toContain("[RPC_TIMEOUT]");
+
+  // Centrally reported connection outage suppresses the duplicate inline error.
+  await act(async () =>
+    setConnectionErrorGate((err) => typeof err === "string" && err.includes("RPC_TIMEOUT")),
+  );
+  expect(document.querySelector('[role="alert"]')).toBeNull();
+  await act(async () => setConnectionErrorGate(null));
 });
 
 const type = (input: HTMLInputElement, value: string) => {
@@ -1251,6 +1290,53 @@ it("offers the actual project branch and a worktree picker after removal", async
   expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ path: tree.path }));
   await act(async () => button("Continue in develop").click());
   expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ path: "/repo" }));
+});
+
+it("shows actionable remote failure in WorktreePicker for closed recovery and open picker without repeating details or hiding central outages", async () => {
+  vi.mocked(listWorktrees).mockResolvedValue({
+    worktrees: [{ ...tree, path: "/repo", branch: "develop", isMain: true }, tree],
+    defaultRoot: "/repo-worktrees",
+  });
+  const onSelect = vi
+    .fn()
+    .mockRejectedValue(
+      new Error("Host rejected request: [RPC_TIMEOUT] Host did not answer within 15 s"),
+    );
+  await act(async () =>
+    root.render(
+      createElement(WorktreePicker, {
+        cwd: "/repo",
+        executionCwd: tree.path,
+        worktreeRemoved: true,
+        onSelect,
+      }),
+    ),
+  );
+
+  // Closed recovery state: actionable message visible before expansion, raw details behind Details.
+  await act(async () => button("Continue in develop").click());
+  const closedAlert = container.querySelector('[role="alert"]')!;
+  expect(closedAlert.textContent).toContain("Couldn’t select worktree");
+  expect(closedAlert.textContent).toContain("This computer didn’t answer in time.");
+  expect(closedAlert.textContent).not.toContain("[RPC_TIMEOUT]");
+
+  // Open picker state: actionable message visible before expansion.
+  await act(async () => button("Choose worktree…").click());
+  const option = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]')).find(
+    (entry) => entry.textContent?.includes("feature"),
+  )!;
+  await act(async () => option.click());
+  const openAlert = document.querySelector('[data-branch-picker] [role="alert"]')!;
+  expect(openAlert.textContent).toContain("Couldn’t select worktree");
+  expect(openAlert.textContent).toContain("This computer didn’t answer in time.");
+  expect(openAlert.textContent).not.toContain("[RPC_TIMEOUT]");
+
+  // Centrally reported connection outage suppresses the duplicate inline error.
+  await act(async () =>
+    setConnectionErrorGate((err) => typeof err === "string" && err.includes("RPC_TIMEOUT")),
+  );
+  expect(document.querySelector('[data-branch-picker] [role="alert"]')).toBeNull();
+  await act(async () => setConnectionErrorGate(null));
 });
 
 it("keeps a Reveal failure on its worktree row with a local retry", async () => {

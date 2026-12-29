@@ -73,14 +73,17 @@ export function CreateWorktreeDialog({
     ],
     [locale, branches],
   );
-  const [error, submit, busy] = useActionState<string | undefined, FormData>(async () => {
+  const [failure, submit, busy] = useActionState<
+    { presented: string; details: string } | undefined,
+    FormData
+  >(async () => {
     if (!name.trim()) return;
     try {
       const tree = await createProjectWorktree(baseCwd, name.trim(), base, existing);
       await onCreated(tree);
     } catch (err) {
-      const { details, message } = describeRemoteError(err);
-      return details || message;
+      const described = describeRemoteError(err);
+      return { presented: described.message, details: described.details };
     }
   }, undefined);
   return (
@@ -178,7 +181,13 @@ export function CreateWorktreeDialog({
             layer={LAYER.dialogPopover}
           />
         )}
-        {error ? <InlineError details={error}>{t("Couldn’t create worktree")}</InlineError> : null}
+        {failure ? (
+          <InlineError details={failure.details}>
+            {failure.presented && failure.presented !== failure.details
+              ? `${t("Couldn’t create worktree")}. ${failure.presented}`
+              : t("Couldn’t create worktree")}
+          </InlineError>
+        ) : null}
       </form>
     </Modal>
   );
