@@ -196,3 +196,143 @@ it("tells the phone to retry when privacy storage is unreadable instead of grant
     }),
   ).toEqual({ id: "s", error: "failed" });
 });
+
+it("converges grant epochs across two windows with the real Host class across preference, password, lock and corrupt-storage changes", async () => {
+  const { DesktopGroupLock } = await import("../../../../host/group-lock/desktop-group-lock");
+  const channels: FakeChannel[] = [];
+  class FakeChannel {
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    constructor(readonly name: string) {
+      channels.push(this);
+    }
+    postMessage(data: unknown) {
+      for (const peer of channels) {
+        if (peer !== this && peer.name === this.name) {
+          peer.onmessage?.({ data } as MessageEvent);
+        }
+      }
+    }
+    close() {
+      const idx = channels.indexOf(this);
+      if (idx >= 0) channels.splice(idx, 1);
+    }
+  }
+
+  localStorage.clear();
+  vi.stubGlobal("crypto", webcrypto);
+  vi.stubGlobal("BroadcastChannel", FakeChannel);
+
+  const winListeners: Array<Array<(event: StorageEvent) => void>> = [[], []];
+  let activeWindow = 0;
+  const origAdd = window.addEventListener.bind(window);
+  const addSpy = vi.spyOn(window, "addEventListener").mockImplementation(((
+    type: string,
+    listener: EventListenerOrEventListenerObject,
+    options?: boolean | AddEventListenerOptions,
+  ) => {
+    if (type === "storage" && typeof listener === "function") {
+      winListeners[activeWindow]!.push(listener as (event: StorageEvent) => void);
+    }
+    return origAdd(type, listener, options);
+  }) as typeof window.addEventListener);
+
+  const fireStorageTo = (targetIndex: number, key: string | null, newValue: string | null) => {
+    for (const listener of winListeners[targetIndex]!) {
+      listener({ key, newValue } as StorageEvent);
+    }
+  };
+
+  try {
+    vi.resetModules();
+    activeWindow = 0;
+    const win1 = await import("./groupLock");
+    await win1.setLockPassword("initial-password");
+
+    vi.resetModules();
+    activeWindow = 1;
+    const win2 = await import("./groupLock");
+    expect(winListeners[0]!.length).toBeGreaterThan(0);
+    expect(winListeners[1]!.length).toBeGreaterThan(0);
+    const win1Idx = 0;
+    const win2Idx = 1;
+
+    const LIFE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    let clock = 10_000;
+    const host = new DesktopGroupLock(() => clock);
+    const beatBoth = () => {
+      clock += 1_000;
+      host.beat("win-1", { version: 1, lifetimeId: LIFE, epoch: win1.getRemoteGrantEpoch(LIFE) });
+      clock += 1_000;
+      host.beat("win-2", { version: 1, lifetimeId: LIFE, epoch: win2.getRemoteGrantEpoch(LIFE) });
+    };
+    const grantPhone = () => {
+      host.grantGroup("phone", "locked");
+      host.grantHidden("phone");
+    };
+    const expectPhoneActive = () => {
+      expect(host.access("phone").groupIds.has("locked")).toBe(true);
+      expect(host.access("phone").hiddenList).toBe(true);
+    };
+    const expectPhoneRevoked = () => {
+      expect(host.access("phone")).toEqual({ groupIds: new Set(), hiddenList: false });
+    };
+
+    beatBoth();
+    grantPhone();
+    expectPhoneActive();
+
+    // 1. Preference-only changes in win1 deliver a storage event to win2 only:
+    // epochs must stay equal and phone grants must not be revoked over several heartbeats.
+    win1.setAutoLockMinutes(15);
+    fireStorageTo(win2Idx, "bycoda.groupLock", localStorage.getItem("bycoda.groupLock"));
+    win1.setStartInPrivacyMode(true);
+    fireStorageTo(win2Idx, "bycoda.groupLock", localStorage.getItem("bycoda.groupLock"));
+    win1.setUnlockAll(true);
+    fireStorageTo(win2Idx, "bycoda.groupLock", localStorage.getItem("bycoda.groupLock"));
+
+    expect(win1.getRemoteGrantEpoch(LIFE)).toBe(win2.getRemoteGrantEpoch(LIFE));
+    for (let i = 0; i < 4; i++) {
+      beatBoth();
+      expectPhoneActive();
+    }
+
+    // 2. Password change in win1 revokes existing grants, both windows converge on one epoch,
+    // and new grants survive subsequent heartbeats from both windows.
+    const changed = await win1.changeLockPassword("initial-password", "next-password");
+    expect(changed.ok).toBe(true);
+    fireStorageTo(win2Idx, "bycoda.groupLock", localStorage.getItem("bycoda.groupLock"));
+    expect(win1.getRemoteGrantEpoch(LIFE)).toBe(win2.getRemoteGrantEpoch(LIFE));
+    beatBoth();
+    expectPhoneRevoked();
+    grantPhone();
+    for (let i = 0; i < 4; i++) {
+      beatBoth();
+      expectPhoneActive();
+    }
+
+    // 3. Locking all groups revokes existing grants and both windows stay converged.
+    await win1.lockAllGroups();
+    expect(win1.getRemoteGrantEpoch(LIFE)).toBe(win2.getRemoteGrantEpoch(LIFE));
+    beatBoth();
+    expectPhoneRevoked();
+    grantPhone();
+    for (let i = 0; i < 3; i++) {
+      beatBoth();
+      expectPhoneActive();
+    }
+
+    // 4. Corrupt settings storage event fails closed (revokes grants) and windows converge.
+    fireStorageTo(win2Idx, "bycoda.groupLock", "{corrupt");
+    expect(win1.getRemoteGrantEpoch(LIFE)).toBe(win2.getRemoteGrantEpoch(LIFE));
+    beatBoth();
+    expectPhoneRevoked();
+
+    // Also verify storage event directed to win1 converges cleanly.
+    const validRaw = localStorage.getItem("bycoda.groupLock");
+    fireStorageTo(win2Idx, "bycoda.groupLock", validRaw);
+    fireStorageTo(win1Idx, "bycoda.groupLock", validRaw);
+    expect(win1.getRemoteGrantEpoch(LIFE)).toBe(win2.getRemoteGrantEpoch(LIFE));
+  } finally {
+    addSpy.mockRestore();
+  }
+});
