@@ -52,6 +52,7 @@ import {
   DEVICE_HUB_VERSION,
 } from "../../../shared/model/host-contracts/native-devices";
 import {
+  HostBykitInstallError,
   checkHostBykitUpdate,
   describeBykitUpdateError,
   getHostBykitSnapshot,
@@ -874,7 +875,30 @@ export function BykitSettingsPage() {
           }
         },
         (error: unknown) => {
-          setNotice({ kind: "error", action: "install", message: errorText(error) });
+          if (error instanceof HostBykitInstallError) {
+            if (error.status) setReadiness({ state: "ready", status: error.status });
+            setNotice({
+              kind: "error",
+              action: "install",
+              message: errorText(error),
+              cause: error.causeCode,
+            });
+            return;
+          }
+          return Promise.resolve(loadHostBykitStatus())
+            .catch(() => null)
+            .then((next) => {
+              if (next) setReadiness({ state: "ready", status: next });
+              setNotice({
+                kind: "error",
+                action: "install",
+                message: errorText(error),
+                cause:
+                  next?.updateErrorOperation === "install" && next.updateError
+                    ? next.updateErrorCause
+                    : undefined,
+              });
+            });
         },
       )
       .finally(() => setUpdating(false));

@@ -558,6 +558,51 @@ describe("BykitUpdater", () => {
     expect(updater.status().updateErrorOperation).toBe("install");
   });
 
+  it("exposes rate_limit via host.settings.get after bykit.update.install RPC rejects on a rate-limited 403", async () => {
+    const dataDir = tempDir("bykit-rpc-403-");
+    const store = new HostStore(join(dataDir, "host.db"));
+    const hostFolder = makeHostBundle("0.3.5", "bundled-0.3.5");
+    const updater = new BykitUpdater({
+      dataDir,
+      hostFolder,
+      fetcher: async () =>
+        new Response("API rate limit exceeded", {
+          status: 403,
+          headers: { "x-ratelimit-remaining": "0" },
+        }),
+      enabled: false,
+    });
+    try {
+      const dependencies = {
+        engine: { store },
+        bykitUpdater: updater,
+        mcpHub: { resetPublications: vi.fn() },
+        tasks: { limits: { settings: async () => ({}) }, tick: async () => undefined },
+      } as unknown as Parameters<typeof handleDevicesRpc>[0];
+      const installReq = {
+        input: { method: "bykit.update.install" },
+        params: {},
+      } as unknown as Parameters<typeof handleDevicesRpc>[1];
+      await expect(handleDevicesRpc(dependencies, installReq)).rejects.toThrow("HTTP 403");
+
+      const statusReq = {
+        input: { method: "host.settings.get" },
+        params: { includeUsage: false },
+      } as unknown as Parameters<typeof handleDevicesRpc>[1];
+      await handleDevicesRpc(dependencies, statusReq);
+      expect(statusReq.result).toMatchObject({
+        bykitStatus: {
+          updateError: "bykit latest release check failed: HTTP 403",
+          updateErrorOperation: "install",
+          updateErrorCause: "rate_limit",
+        },
+      });
+    } finally {
+      updater.close();
+      await store.close();
+    }
+  });
+
   it("deduplicates concurrent installUpdate calls and honors readAutoUpdate on scheduled checks", async () => {
     const dataDir = tempDir("bykit-policy-");
     const hostFolder = makeHostBundle("0.3.5", "bundled-0.3.5");

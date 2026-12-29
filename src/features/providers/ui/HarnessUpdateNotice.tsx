@@ -25,6 +25,7 @@ import { isPickerProviderVisible } from "../../sessions/model/models";
 import { HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import {
+  HostBykitInstallError,
   checkHostBykitUpdate,
   describeBykitUpdateError,
   getHostBykitSnapshot,
@@ -206,7 +207,22 @@ export function HarnessUpdateNotice() {
         }
         setBykitRun({ status: "updated", version: next.version ?? bykitUpdate.latest });
       },
-      (error: unknown) => fail(errorText(error)),
+      (error: unknown) => {
+        if (error instanceof HostBykitInstallError) {
+          fail(errorText(error), error.causeCode);
+          return;
+        }
+        void Promise.resolve(loadHostBykitStatus())
+          .catch(() => null)
+          .then((status) =>
+            fail(
+              errorText(error),
+              status?.updateErrorOperation === "install" && status.updateError
+                ? status.updateErrorCause
+                : undefined,
+            ),
+          );
+      },
     );
   };
 

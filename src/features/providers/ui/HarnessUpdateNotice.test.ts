@@ -414,8 +414,12 @@ describe("HarnessUpdateNotice", () => {
       expect(notice.textContent).toContain("bykit");
       expect(notice.textContent).toContain("0.4.6 → 0.4.9");
 
-      // Failure surfaces localized recovery guidance, collapses raw diagnostics behind Details, and offers Retry.
-      bykitMock.installHostBykitUpdate.mockResolvedValueOnce({
+      // Rejected install RPC reads the Host's current status cause (e.g. rate-limited HTTP 403),
+      // renders localized recovery guidance, keeps diagnostics collapsed behind Details, and offers Retry.
+      bykitMock.installHostBykitUpdate.mockRejectedValueOnce(
+        new Error("bykit latest release check failed: HTTP 403"),
+      );
+      bykitMock.loadHostBykitStatus.mockResolvedValueOnce({
         available: true,
         enabled: true,
         source: "managed",
@@ -425,9 +429,9 @@ describe("HarnessUpdateNotice", () => {
         latestVersion: "0.4.9",
         updateAvailable: true,
         autoUpdate: false,
-        updateError: "bykit v0.4.9 checksum mismatch for bykit.zip",
+        updateError: "bykit latest release check failed: HTTP 403",
         updateErrorOperation: "install",
-        updateErrorCause: "checksum",
+        updateErrorCause: "rate_limit",
       });
       const updateButton = () =>
         Array.from(
@@ -442,8 +446,10 @@ describe("HarnessUpdateNotice", () => {
       expect(notice.textContent).toContain(
         withHarness ? "Could not update bykit." : "bykit update failed",
       );
-      expect(notice.textContent).toContain("The downloaded file failed verification. Try again.");
-      expect(notice.textContent).not.toContain("checksum mismatch");
+      expect(notice.textContent).toContain(
+        "GitHub rate-limited the request. Wait a few minutes and try again.",
+      );
+      expect(notice.textContent).not.toContain("HTTP 403");
       expect(notice.textContent).toContain("Details");
       expect(updateButton().textContent).toBe("Retry");
 

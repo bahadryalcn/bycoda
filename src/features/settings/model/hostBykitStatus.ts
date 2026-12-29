@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { t as translate } from "../../../shared/i18n";
+import { errorText } from "../../../shared/lib/errors";
 import { createStore } from "../../../shared/lib/store";
 import { remoteRequest } from "../../connections/public/connections";
 import type { RemoteMachine } from "../../connections";
@@ -230,6 +231,22 @@ export async function checkHostBykitUpdate(): Promise<HostBykitStatus | null> {
   }
 }
 
+/** Raised when `bykit.update.install` rejects, carrying the Host's refreshed status and cause when available. */
+export class HostBykitInstallError extends Error {
+  readonly causeCode: HostBykitUpdateErrorCause | null;
+  readonly status: HostBykitStatus | null;
+
+  constructor(cause: unknown, status: HostBykitStatus | null) {
+    super(errorText(cause), { cause });
+    this.name = "HostBykitInstallError";
+    this.causeCode =
+      status?.updateErrorOperation === "install" && status.updateError
+        ? (status.updateErrorCause ?? null)
+        : null;
+    this.status = status;
+  }
+}
+
 /** Downloads, verifies SHA-256, and installs the latest bykit release on this computer's Host. */
 export function installHostBykitUpdate(): Promise<HostBykitStatus | null> {
   if (inflightInstall) return inflightInstall;
@@ -237,9 +254,20 @@ export function installHostBykitUpdate(): Promise<HostBykitStatus | null> {
   const run = (async () => {
     try {
       const machine = await localHost();
-      const response = await remoteRequest<unknown>(machine.id, "bykit.update.install", {});
-      // A read that began while the install ran saw the old version, so order this by its end.
-      return publishStatus(++statusRequestSeq, parseHostBykitStatus(response));
+      try {
+        const response = await remoteRequest<unknown>(machine.id, "bykit.update.install", {});
+        // A read that began while the install ran saw the old version, so order this by its end.
+        return publishStatus(++statusRequestSeq, parseHostBykitStatus(response));
+      } catch (error) {
+        // A rejected install RPC carries only error text; read the Host's current status so
+        // structured causes (such as rate-limited HTTP 403) reach the UI. Older Hosts omit it.
+        const refreshed = await remoteRequest<unknown>(machine.id, "host.settings.get", {
+          includeUsage: false,
+        })
+          .then((response) => publishStatus(++statusRequestSeq, parseHostBykitStatus(response)))
+          .catch(() => null);
+        throw new HostBykitInstallError(error, refreshed);
+      }
     } finally {
       inflightInstall = null;
       patchStore({ updating: false });
