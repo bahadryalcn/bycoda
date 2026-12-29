@@ -368,6 +368,7 @@ mod tests {
             &|| Ok(()),
             &mut || {
                 // Swap recovery/source with a distinct file so its identity no longer matches root.
+                // ast-grep-ignore: rust-rename-without-fsync -- test simulates concurrent external swap of recovery/source
                 std::fs::rename(rec_path.join("source"), rec_path.join("moved-aside"))?;
                 std::fs::write(rec_path.join("source"), b"impostor")?;
                 Err(io::Error::other("injected post-rename failure"))
