@@ -28,6 +28,7 @@ import "./notes.css";
 import "./sessionNotes.css";
 import { SurfaceSelection } from "../../sessions/ui/SurfaceSelection";
 import { errorText } from "../../../shared/lib/errors";
+import { foldSearchText } from "../../../shared/lib/searchFold";
 import { t, useLocale } from "../../../shared/i18n";
 import {
   BookOpen,
@@ -215,9 +216,9 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
   } = useNoteDetail(selected);
 
   const filtered = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase();
+    const needle = foldSearchText(query.trim());
     const matches = (note: NoteSummary) =>
-      !needle || `${note.title} ${note.slug}`.toLocaleLowerCase().includes(needle);
+      !needle || foldSearchText(`${note.title} ${note.slug}`).includes(needle);
     return {
       session: offered.session.filter(matches),
       project: offered.project.filter(matches),
