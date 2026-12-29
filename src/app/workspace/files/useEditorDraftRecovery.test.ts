@@ -152,6 +152,7 @@ it("only hides an allowed copy after Native acknowledges the exact revision", as
   const { ownerId, documentId, revision, payloadDigest } = row();
   expect(bridge.hide).toHaveBeenLastCalledWith({ ownerId, documentId, revision, payloadDigest });
   expect(result.records).toEqual([]);
+  expect(result.hiddenRecords).toEqual([row()]);
   expect(result.pendingKeys.size).toBe(0);
 });
 it("uses the same target ID for unknown-ACK retry and deduplicates a pending click", async () => {
