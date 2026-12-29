@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { openAttachmentCopy } from "./openAttachmentCopy";
 const invoke = vi.hoisted(() =>
-  vi.fn(async (command: string, _args: unknown) =>
+  vi.fn(async (command: string, _args?: unknown): Promise<string | undefined> =>
     command === "finish_remote_file_copy" ? "/local/attachment.pdf" : "id",
   ),
 );
