@@ -399,17 +399,16 @@ it("preserves unsaved DOM edits when effects clean up and replay across Activity
   const renderMode = (mode: "visible" | "hidden") =>
     act(async () =>
       root.render(
-        createElement(
-          Activity,
-          { mode },
-          createElement(NoteEditablePreview, {
+        createElement(Activity, {
+          mode,
+          children: createElement(NoteEditablePreview, {
             value: "Original\n\n![Shot](/note-assets/n1/activity.png)",
             onChange: () => {},
             onSave: () => {},
             onEditingChange: () => {},
             onFocus: () => {},
           }),
-        ),
+        }),
       ),
     );
   try {
