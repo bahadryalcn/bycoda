@@ -4,7 +4,7 @@ import { ACTIONS, EVENTS, Joyride, STATUS, type EventData, type Step } from "rea
 import { useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Play } from "../../../shared/ui/icons";
-import { useOverlay } from "../../../shared/ui/overlay";
+import { OverlayParent, useOverlay } from "../../../shared/ui/overlay";
 import { loadNotesEnabled, subscribeNotesEnabled } from "../../settings/model/settings";
 import { runGuideAction } from "../model/guide";
 import type { TourStepDef } from "../model/tourSteps";
@@ -141,8 +141,13 @@ export default function GuidedTour({
     const { steps: all, currentId: id } = latest.current;
     end({ type: "paused", stepId: id ?? all[0]?.id ?? "" });
   };
-  const overlayRoot = useRef<HTMLElement | null>(document.body);
-  useOverlay(overlayRoot, false, pause);
+  const overlayRoot = useRef<HTMLDivElement | null>(null);
+  const [portalElement, setPortalElement] = useState<HTMLDivElement | null>(null);
+  const overlayId = useOverlay(overlayRoot, false, pause);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- passes the mounted tour root element to Joyride as its portal container
+  useLayoutEffect(() => {
+    setPortalElement(overlayRoot.current);
+  }, []);
 
   const next = () => void go(indexOfCurrent() + 1, 1, dropped);
   const previous = () => void go(indexOfCurrent() - 1, -1, dropped);
@@ -168,48 +173,51 @@ export default function GuidedTour({
 
   const visible = steps.filter((step) => !dropped.has(step.id));
   const index = currentId ? visible.findIndex((step) => step.id === currentId) : -1;
-  if (index < 0) return <div data-usage-guide-running="true" />;
 
-  const tourSteps: Step[] = visible.map((step) => ({
-    id: step.id,
-    // A function target is looked up again on every re-anchor, so a remounted control keeps its spotlight.
-    target: step.targets.length > 0 ? () => findUsageGuideTarget(step.targets) : document.body,
-    placement: step.targets.length > 0 ? "auto" : "center",
-    title: step.title,
-    data: { compact: true, mascot: step.mascot },
-    content: (
-      <Text
-        as="div"
-        size="body"
-        tone="inherit"
-        weight="regular"
-        leading="inherit"
-        className="usage-guide-content"
-        data-usage-guide-tooltip
-      >
-        <Text
-          as="p"
-          size="inherit"
-          tone="secondary"
-          id="usage-guide-description"
-          className="usage-guide-description"
-        >
-          {step.body}
-        </Text>
-        {step.tryIt ? (
-          <Button
-            className="usage-guide-tryit"
-            variant="secondary"
-            size="sm"
-            startIcon={<Play className="icon-sm" aria-hidden="true" />}
-            onClick={() => tryIt(step)}
-          >
-            {step.tryIt.label}
-          </Button>
-        ) : null}
-      </Text>
-    ),
-  }));
+  const tourSteps: Step[] =
+    index < 0
+      ? []
+      : visible.map((step) => ({
+          id: step.id,
+          // A function target is looked up again on every re-anchor, so a remounted control keeps its spotlight.
+          target:
+            step.targets.length > 0 ? () => findUsageGuideTarget(step.targets) : document.body,
+          placement: step.targets.length > 0 ? "auto" : "center",
+          title: step.title,
+          data: { compact: true, mascot: step.mascot },
+          content: (
+            <Text
+              as="div"
+              size="body"
+              tone="inherit"
+              weight="regular"
+              leading="inherit"
+              className="usage-guide-content"
+              data-usage-guide-tooltip
+            >
+              <Text
+                as="p"
+                size="inherit"
+                tone="secondary"
+                id="usage-guide-description"
+                className="usage-guide-description"
+              >
+                {step.body}
+              </Text>
+              {step.tryIt ? (
+                <Button
+                  className="usage-guide-tryit"
+                  variant="secondary"
+                  size="sm"
+                  startIcon={<Play className="icon-sm" aria-hidden="true" />}
+                  onClick={() => tryIt(step)}
+                >
+                  {step.tryIt.label}
+                </Button>
+              ) : null}
+            </Text>
+          ),
+        }));
 
   const onEvent = (event: EventData) => {
     if (event.type === EVENTS.TARGET_NOT_FOUND) {
@@ -226,19 +234,24 @@ export default function GuidedTour({
   };
 
   return (
-    <div data-usage-guide-running="true">
-      <Joyride
-        run
-        continuous
-        stepIndex={index}
-        steps={tourSteps}
-        onEvent={onEvent}
-        tooltipComponent={UsageGuideTooltip}
-        floatingOptions={TOUR_FLOATING}
-        options={COMPACT_TOUR_OPTIONS}
-        styles={{ spotlight: { strokeWidth: 2 } }}
-        locale={compactTourLocale()}
-      />
+    <div ref={overlayRoot} data-usage-guide-running="true">
+      {index >= 0 && portalElement ? (
+        <OverlayParent.Provider value={overlayId}>
+          <Joyride
+            run
+            continuous
+            stepIndex={index}
+            steps={tourSteps}
+            portalElement={portalElement}
+            onEvent={onEvent}
+            tooltipComponent={UsageGuideTooltip}
+            floatingOptions={TOUR_FLOATING}
+            options={COMPACT_TOUR_OPTIONS}
+            styles={{ spotlight: { strokeWidth: 2 } }}
+            locale={compactTourLocale()}
+          />
+        </OverlayParent.Provider>
+      ) : null}
     </div>
   );
 }
