@@ -365,7 +365,7 @@ it("preserves the classified clone error with a fixed cleanup warning when backg
     exists: folders.exists,
     claim: async (target: string) => {
       const realRemove = await folders.claim(target);
-      if (!realRemove) return null;
+      if (!realRemove) return false;
       return async () => {
         throw new Error("EACCES: raw-filesystem-secret-path");
       };
@@ -400,7 +400,7 @@ it("reports failed instead of cancelled when background cancellation cleanup fai
     exists: folders.exists,
     claim: async (target: string) => {
       const realRemove = await folders.claim(target);
-      if (!realRemove) return null;
+      if (!realRemove) return false;
       return async () => {
         throw new Error("EBUSY: raw-lock-path");
       };
