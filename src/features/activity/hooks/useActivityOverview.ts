@@ -126,9 +126,17 @@ export function useActivityOverview(): ActivityOverview {
     refs.length > 0
       ? {
           key: refs.map((ref) => ref.id).join("|"),
-          load: () => {
+          load: async () => {
             const timeZone = zone();
-            return loadCombinedActivity(refs, localDateFor(new Date(), timeZone), timeZone);
+            const combined = await loadCombinedActivity(
+              refs,
+              localDateFor(new Date(), timeZone),
+              timeZone,
+            );
+            if (!combined.machines.some((machine) => machine.status === "ok")) {
+              throw new Error("No machine answered.");
+            }
+            return combined;
           },
         }
       : null,
@@ -173,7 +181,8 @@ export function useActivityOverview(): ActivityOverview {
   const fallback = wantsCloud && !useCloud && cloud.failed && local.value !== null;
   const stale = (useCloud && cloud.failed) || (!useCloud && local.value !== null && local.failed);
   const failed =
-    summary === null && (local.failed || (wantsCloud && cloud.failed && refs.length === 0));
+    summary === null &&
+    (wantsCloud ? cloud.failed && (refs.length === 0 || local.failed) : local.failed);
   return {
     source: useCloud ? "cloud" : "machines",
     scope: signedIn ? choice : "machines",
