@@ -730,6 +730,18 @@ export async function inspectHostWorktreeRemoval(
   return { ...review, state, hasReparsePoints, reparseBlocked, junctions, gone: false as const };
 }
 
+type ArchivedEvidenceReceipt = {
+  worktreePath: string;
+  worktreeRealpath: string;
+  worktreeDev: number;
+  worktreeIno: number;
+  worktreeBirthMs: number;
+  archiveDir: string;
+  evidencePath: string;
+  destination: string;
+  relativeLocation: string;
+};
+
 /**
  * Moves the worktree's `temp` folder (logs, screenshots, reports) into the repository, as managed
  * cleanup and the removed native removal do. A failure stops the removal.
@@ -738,11 +750,15 @@ async function archiveWorktreeEvidence(
   cwd: string,
   path: string,
   beforeCopy: () => Promise<() => Promise<void>>,
-) {
+): Promise<ArchivedEvidenceReceipt | undefined> {
   const evidence = join(path, "temp");
-  if (await entryMissing(evidence)) return;
+  if (await entryMissing(evidence)) return undefined;
   // The link's target is not part of the worktree, and Git removes only the link.
-  if ((await lstat(evidence)).isSymbolicLink()) return;
+  if ((await lstat(evidence)).isSymbolicLink()) return undefined;
+  const worktreeStat = await lstat(path);
+  if (!worktreeStat.isDirectory() || worktreeStat.isSymbolicLink())
+    throw new Error("The worktree path is not a regular directory.");
+  const worktreeRealpath = await realpath(path);
   const { stdout } = await hostGitExec.exec(
     "git",
     ["rev-parse", "--git-common-dir"],
@@ -752,9 +768,21 @@ async function archiveWorktreeEvidence(
   const archive = assertNoFollowPath(common, join(common, "bycoda-worktree-evidence")).target;
   if (inside(path, archive)) throw new Error("The evidence archive is inside the worktree.");
   await mkdir(archive, { recursive: true, mode: 0o700 });
-  const destination = join(archive, randomUUID());
+  const id = randomUUID();
+  const destination = join(archive, id);
   try {
     await rename(evidence, destination);
+    return {
+      worktreePath: path,
+      worktreeRealpath,
+      worktreeDev: worktreeStat.dev,
+      worktreeIno: worktreeStat.ino,
+      worktreeBirthMs: worktreeStat.birthtimeMs,
+      archiveDir: archive,
+      evidencePath: evidence,
+      destination,
+      relativeLocation: `bycoda-worktree-evidence/${id}`,
+    };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
     // The worktree is on another volume. A copy can take minutes, in which files may change.
@@ -766,6 +794,38 @@ async function archiveWorktreeEvidence(
       await rm(destination, { recursive: true, force: true });
       throw reason;
     }
+    return undefined;
+  }
+}
+
+async function restoreArchivedWorktreeEvidence(receipt: ArchivedEvidenceReceipt): Promise<boolean> {
+  try {
+    const currentStat = await lstat(receipt.worktreePath);
+    if (
+      !currentStat.isDirectory() ||
+      currentStat.isSymbolicLink() ||
+      currentStat.dev !== receipt.worktreeDev ||
+      currentStat.ino !== receipt.worktreeIno ||
+      currentStat.birthtimeMs !== receipt.worktreeBirthMs
+    )
+      return false;
+    const currentRealpath = await realpath(receipt.worktreePath);
+    if (currentRealpath !== receipt.worktreeRealpath) return false;
+    assertNoFollowPath(receipt.worktreePath, receipt.worktreePath);
+    // Only restore when temp is proven absent (ENOENT); unreadable or existing entries stay untouched.
+    try {
+      await lstat(receipt.evidencePath);
+      return false;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
+    }
+    assertNoFollowPath(receipt.archiveDir, receipt.archiveDir);
+    const archivedStat = await lstat(receipt.destination);
+    if (archivedStat.isSymbolicLink()) return false;
+    await rename(receipt.destination, receipt.evidencePath);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -779,23 +839,38 @@ export async function removeHostWorktreeDirectory(
   force: boolean,
   beforeCopy: () => Promise<() => Promise<void>>,
 ) {
+  let movedEvidence: ArchivedEvidenceReceipt | undefined;
   try {
-    if (force) await archiveWorktreeEvidence(cwd, path, beforeCopy);
-    await hostGitExec.exec(
-      "git",
-      [
-        "-c",
-        "core.longpaths=true",
-        "-c",
-        "status.showUntrackedFiles=normal",
-        "worktree",
-        "remove",
-        ...(force ? ["--force"] : []),
-        "--",
-        path,
-      ],
-      bufferedOptions(cwd, true),
-    );
+    if (force) movedEvidence = await archiveWorktreeEvidence(cwd, path, beforeCopy);
+    try {
+      await hostGitExec.exec(
+        "git",
+        [
+          "-c",
+          "core.longpaths=true",
+          "-c",
+          "status.showUntrackedFiles=normal",
+          "worktree",
+          "remove",
+          ...(force ? ["--force"] : []),
+          "--",
+          path,
+        ],
+        bufferedOptions(cwd, true),
+      );
+    } catch (gitError) {
+      if (movedEvidence) {
+        const restored = await restoreArchivedWorktreeEvidence(movedEvidence);
+        if (!restored) {
+          const detail = gitError instanceof Error ? gitError.message : String(gitError);
+          throw new Error(
+            `${detail} The moved temp folder was preserved in the repository common directory at ${movedEvidence.relativeLocation}.`,
+            { cause: gitError },
+          );
+        }
+      }
+      throw gitError;
+    }
   } finally {
     invalidateHostWorktrees();
   }
