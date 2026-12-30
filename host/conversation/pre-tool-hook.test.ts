@@ -310,12 +310,13 @@ describe("file reads while bykit is on", () => {
     'bash -c "cat src/a.css"',
     "bykit find color src; cat src/a.css",
     "git status --short; sed -n 1,40p src/a.css",
-  ])("sends a shell read to bykit: %s", (command) => {
+  ])("lets a shell read run and names bykit: %s", (command) => {
     const decision = decide(command);
-    expect(decision).toMatchObject({ action: "deny", rule: "bykit-reads" });
-    if (decision.action === "deny") {
-      expect(decision.reason).toContain("bykit read A B:10-80");
-      expect(decision.reason).toContain("bykit find 'A|B' DIR");
+    expect(decision).toMatchObject({ action: "warn", rule: "bykit-reads" });
+    if (decision.action === "warn") {
+      expect(decision.context).toContain("bykit read A B:10-80");
+      expect(decision.context).toContain("bykit find 'A|B' DIR");
+      expect(decision.context).toContain("Do not repeat this command");
     }
     // Switched off, bykit is neither required nor mentioned.
     expect(decide(command, false)).toEqual({ action: "allow" });
@@ -414,10 +415,9 @@ describe("file reads while bykit is on", () => {
       await runPreToolHookCli("claude", Readable.from([payload]), sink, bykit);
       return text;
     };
-    expect(JSON.parse(await run(true)).hookSpecificOutput).toMatchObject({
-      permissionDecision: "deny",
-      permissionDecisionReason: expect.stringContaining("bykit read"),
-    });
+    const output = JSON.parse(await run(true)).hookSpecificOutput;
+    expect(output.additionalContext).toContain("bykit read");
+    expect(output).not.toHaveProperty("permissionDecision");
     expect(await run(false)).toBe("");
   });
 });
