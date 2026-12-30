@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.110]
+
+### Added
+
+- YouTube accounts connected through the browser take videos up to 256 GiB, as Google connections already did. The post is saved only after the upload has finished. An interrupted browser upload starts again.
+
+### Fixed
+
+- The list of running agents above the composer scrolls smoothly in conversations with hundreds of finished runs.
+
 ## [0.7.109]
 
 ### Changed
