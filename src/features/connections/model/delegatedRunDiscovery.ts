@@ -126,8 +126,7 @@ export async function discoverDelegatedRuns(
     const readChild = async (summary: HostSessionSummary) => {
       const kept = settled.get(summary.id);
       const reused = kept && stillSettled(kept, summary) ? kept : undefined;
-      const read =
-        reused?.host ?? (await port.read(machine.id, summary.id, known.get(summary.id)));
+      const read = reused?.host ?? (await port.read(machine.id, summary.id, known.get(summary.id)));
       if (!isCurrent()) return;
       const link = sessionDelegationParent(read.session);
       if (read.projectId !== projectId || link?.parentSessionId !== ownerId) {

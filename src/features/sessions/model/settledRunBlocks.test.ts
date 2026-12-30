@@ -83,6 +83,12 @@ describe("settledRunBlocks", () => {
       tool("t1", "completed"),
       { id: "e", role: "system", text: "The provider refused the request", notice: "error" },
     ],
+    "failed before an undelivered message": [
+      user("u1"),
+      tool("t1", "completed"),
+      { id: "e", role: "system", text: "The provider refused the request", notice: "error" },
+      user("steer", { draft: true, followUpDelivery: "uncertain" }),
+    ],
     "approval left open": [
       user("u1"),
       tool("t1", "pending", { role: "approval", approval: { requestId: 4 } }),

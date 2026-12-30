@@ -9,7 +9,11 @@ import { isProseBlock, isToolBlock, needsApproval } from "./transcriptActivity";
  * from the Host (`DelegatedSessionRequests`). Never a base for a sync delta, never saved.
  */
 export function settledRunBlocks(blocks: readonly Block[]): Block[] {
-  const latest = executionUserIndex(blocks);
+  // The card's round starts at an undelivered message too; the run's outcome is read from before it.
+  const latest = Math.min(
+    executionUserIndex(blocks),
+    executionUserIndex(blocks, (block) => !block.draft),
+  );
   let reply = -1;
   // An internal reply can still name the turn's outcome, but is never the card's report.
   let report = -1;
