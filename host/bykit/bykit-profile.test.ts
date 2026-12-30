@@ -52,7 +52,8 @@ describe("formatBykitHint", () => {
       expect(hint).toContain("\nFiles: bykit read F G:10-80 H\nbykit json F");
       expect(hint.match(/bykit find/g)).toHaveLength(1);
       expect(hint).not.toContain("For cat/grep");
-      expect(hint.length).toBeLessThanOrEqual(340);
+      expect(hint).toContain("bykit replace OLD NEW PATH --apply");
+      expect(hint.length).toBeLessThanOrEqual(400);
     }
     // A binary that cannot print its commands may not read several files at once.
     expect(formatBykitHint({ harness: "claude" })).toMatch(/^Read and search files with bykit/);
@@ -91,10 +92,10 @@ describe("formatBykitHint", () => {
         for (const harness of [undefined, "pi", ...nativeHarnesses]) {
           expect(
             formatBykitHint({ platform, role: "owner", nativeTools: { rg }, harness }).length,
-          ).toBeLessThanOrEqual(340);
+          ).toBeLessThanOrEqual(400);
           expect(
             formatBykitHint({ platform, role: "child", nativeTools: { rg }, harness }).length,
-          ).toBeLessThanOrEqual(300);
+          ).toBeLessThanOrEqual(360);
         }
       }
     }

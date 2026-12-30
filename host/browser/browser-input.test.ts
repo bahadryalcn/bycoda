@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyBrowserInput, browserKeyAllowed } from "./browser-input";
+import { applyBrowserInput } from "./browser-input";
 
 const viewport = { width: 1280, height: 720 };
 function fakePage() {
@@ -37,20 +37,40 @@ describe("applyBrowserInput", () => {
     await applyBrowserInput(page, { kind: "key", key: "Z", modifiers: ["Control"] }, viewport);
     await applyBrowserInput(page, { kind: "key", key: "Tab", modifiers: ["Shift"] }, viewport);
     await applyBrowserInput(page, { kind: "key", key: "F5" }, viewport);
-    expect(page.keyboard.press.mock.calls).toEqual([["Control+Z"], ["Shift+Tab"], ["F5"]]);
+    expect(page.keyboard.press.mock.calls).toEqual([["Control+z"], ["Shift+Tab"], ["F5"]]);
+  });
+
+  it("accepts a whole shortcut in key, in the spellings agents use", async () => {
+    const page = fakePage();
+    for (const key of ["Control+K", "ctrl+k", "Cmd+Shift+P", "esc", "Alt+ArrowLeft", "Control+1"])
+      await applyBrowserInput(page, { kind: "key", key }, viewport);
+    await applyBrowserInput(
+      page,
+      { kind: "key", key: "Control+K", modifiers: ["Control", "Shift"] },
+      viewport,
+    );
+    // A page compares event.key with "k"; an upper-case letter would reach it as "K".
+    expect(page.keyboard.press.mock.calls.flat()).toEqual([
+      "Control+k",
+      "Control+k",
+      "Meta+Shift+p",
+      "Escape",
+      "Alt+ArrowLeft",
+      "Control+1",
+      "Control+Shift+k",
+    ]);
   });
 
   it("rejects keys and modifiers outside the allow-list", async () => {
     const page = fakePage();
-    for (const key of ["a", "Control+A", "MediaPlayPause", "", 5])
+    for (const key of ["Hyper+A", "Control+", "Control", "MediaPlayPause", "", 5])
       await expect(applyBrowserInput(page, { kind: "key", key }, viewport)).rejects.toThrow(
-        "Unsupported browser key",
+        /^Unsupported browser key\. .*"Control\+K".*kind "text"/,
       );
     await expect(
       applyBrowserInput(page, { kind: "key", key: "A", modifiers: ["Hyper"] }, viewport),
     ).rejects.toThrow("Unsupported browser key modifiers");
     expect(page.keyboard.press).not.toHaveBeenCalled();
-    expect(browserKeyAllowed("Space")).toBe(true);
   });
 
   it("keeps pointer, scroll and text bounds", async () => {

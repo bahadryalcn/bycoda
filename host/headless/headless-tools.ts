@@ -52,7 +52,8 @@ export const HEADLESS_TOOLS = {
       size: {
         type: "string",
         pattern: "^\\d{2,4}x\\d{2,4}$",
-        description: "Viewport WIDTHxHEIGHT, default 1280x900.",
+        description: 'Viewport as one string, "WIDTHxHEIGHT", default "1280x900".',
+        examples: ["390x844"],
       },
       theme: { enum: ["light", "dark"], description: "prefers-color-scheme." },
       screenshot: {

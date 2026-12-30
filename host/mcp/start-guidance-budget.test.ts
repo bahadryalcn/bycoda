@@ -39,7 +39,7 @@ const cases = ["minimal", "full", "child", "advisor"] as const;
 // Every role also carries the search contract: English queries, three query shapes, search before giving up.
 // Owner and child also carry the inputs of the three everyday coding tools: about 115 characters
 // once per session instead of a search reply of several thousand and an extra model round.
-const hintCeilings = { minimal: 1400, full: 1800, child: 1150, advisor: 450 };
+const hintCeilings = { minimal: 1450, full: 1850, child: 1200, advisor: 450 };
 it("bounds direct plan discovery and retains the full JSON contract on describe", () => {
   const tools = createManagedToolCatalog("conversation", mcpCatalog("conversation")).filter(
     (t) => t.id === "conversation:mcp.execute",
@@ -82,6 +82,8 @@ it("names callable inputs of the everyday coding tools for roles that may start 
     expect(text).toContain("conversation_tools_call {id,input} without search");
     expect(text).toContain("conversation:devServers.start {command,expectedPort?}");
     expect(text).toMatch(/conversation:headless\.page \{url,[^}]*screenshot\?\}/);
+    // Without the format a model guessed `viewport`, then an object for `size`.
+    expect(text).toMatch(/headless\.page \{[^}]*size\?:"390x844"/);
     expect(text).toContain("conversation:browser.preview {requestId,url}");
   }
   expect(bycodaToolGuidance(groups, "advisor")).not.toContain("devServers.start");
@@ -209,13 +211,14 @@ it("measures the start payload by role and transport", async () => {
       expect(BYKIT_HINT.length).toBeLessThanOrEqual(340);
       expect(BYKIT_CHILD_HINT.length).toBeLessThanOrEqual(300);
       for (const platform of ["win32", "darwin", "linux"] as const) {
+        // The edit rule names `bykit replace`: without it Opus edited with sed -i and node scripts.
         for (const rg of [true, false]) {
           expect(
             formatBykitHint({ platform, role: "owner", nativeTools: { rg }, harness }).length,
-          ).toBeLessThanOrEqual(340);
+          ).toBeLessThanOrEqual(400);
           expect(
             formatBykitHint({ platform, role: "child", nativeTools: { rg }, harness }).length,
-          ).toBeLessThanOrEqual(300);
+          ).toBeLessThanOrEqual(360);
         }
       }
       rows.push(

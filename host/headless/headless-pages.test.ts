@@ -206,6 +206,13 @@ describe("headless session names", () => {
     expect(() =>
       validateSessionConversationTool("headless.page", { session: "bcother-main" }),
     ).toThrow("headless.page: unknown or protected field");
+    // Seen in a real run: `viewport`, then `size` as an object. The first refusal shows the form.
+    expect(() =>
+      validateSessionConversationTool("headless.page", { viewport: { width: 390, height: 844 } }),
+    ).toThrow(/unknown or protected field \(viewport\)\..* size \("390x844"\)/);
+    expect(() =>
+      validateSessionConversationTool("headless.page", { size: { width: 390, height: 844 } }),
+    ).toThrow(/headless\.page\.size: expected a text string\. .*"WIDTHxHEIGHT"/);
     for (const label of ["Main", "../x", "abcdefghijklm", ""])
       expect(() => validateSessionConversationTool("headless.page", { label }), label).toThrow();
     expect(() => validateSessionConversationTool("headless.close", { label: "a-1" })).not.toThrow();

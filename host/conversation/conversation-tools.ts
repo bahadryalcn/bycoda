@@ -2061,8 +2061,13 @@ function validate(schema: any, value: any, path: string): void {
     const unexpected = Object.keys(value).filter((key) => !Object.hasOwn(schema.properties, key));
     if (unexpected.length) {
       const allowedFields = Object.keys(schema.properties);
+      // An example saves the next failed guess: `viewport` was followed by `size` as an object.
+      const shown = allowedFields.map((key) => {
+        const example = schema.properties[key]?.examples?.[0];
+        return example === undefined ? key : `${key} (${JSON.stringify(example)})`;
+      });
       const allowedHint = allowedFields.length
-        ? ` Allowed fields: ${allowedFields.join(", ")}.`
+        ? ` Allowed fields: ${shown.join(", ")}.`
         : " This action takes no fields.";
       const safeNames = unexpected.filter((key) => SAFE_FIELD_NAME.test(key));
       const named = safeNames.length

@@ -7,7 +7,8 @@ export type PreToolHookRule =
   | "browser-adhoc"
   | "port-kill"
   | "github-pr"
-  | "bykit-reads";
+  | "bykit-reads"
+  | "bykit-edits";
 
 export type PreToolUseInput = {
   toolName: string;
@@ -781,7 +782,10 @@ function matchesAdhocBrowserCommand(tokens: readonly string[]): boolean {
     );
     if (evalIndex >= 0) {
       const code = tokens[evalIndex + 1] ?? "";
-      return /\b(playwright|puppeteer)\b/i.test(code);
+      // Naming the package only looks for it; a launch call starts a browser.
+      return (
+        /\b(playwright|puppeteer)/i.test(code) && /\.launch(?:PersistentContext)?\s*\(/.test(code)
+      );
     }
   }
   return false;
@@ -880,6 +884,43 @@ function shellFileReads(command: string, depth = 0): { reads: boolean; only: boo
   return found;
 }
 
+const SCRIPT_RUNNERS = new Set(["node", "python", "python3", "py"]);
+/** A script that writes a file back with some of its text replaced. */
+const replacesFileText = (code: string) =>
+  /\bwriteFile(?:Sync)?\(|\.write\(|\.write_text\(/.test(code) &&
+  /\.replace(?:All)?\(|\bre\.sub\(/.test(code);
+
+const HERE_DOCUMENT =
+  /^([^\n]*?)(?<!<)<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\2([^\n]*)\n(?:[^]*?\n)??[ \t]*\3[ \t]*$/gm;
+const RUNS_SHELL_TEXT = /(?:^|[\s;&|(])(?:\S*\/)?(?:(?:ba|z|da)?sh|pwsh|powershell|ssh)(?:\s|$)/;
+
+/** The command without the here-documents it writes; a body that a shell runs stays. */
+const withoutHereDocuments = (command: string) =>
+  command.replace(HERE_DOCUMENT, (whole, before: string, _quote, _tag, after: string) =>
+    RUNS_SHELL_TEXT.test(`${before} ${after}`) ? whole : `${before}${after}`,
+  );
+
+/** Whether the shell changes text inside files in a way `bykit replace` covers. */
+function shellFileEdits(command: string, shellText: string): boolean {
+  // A here-document is a script when an interpreter reads it, or runs the file it was written to.
+  if (
+    shellText !== command &&
+    /(?:^|[\n;&|]\s*)(?:node|python3?|py)\s/.test(shellText) &&
+    replacesFileText(command)
+  )
+    return true;
+  return expandCommand(shellText).some(({ tokens }) => {
+    const bin = baseBinary(tokens[0]);
+    const args = tokens.slice(1);
+    if (bin === "sed")
+      return args.some((token) => /^(?:-[A-Za-z]*i(?:\..*)?|--in-place.*)$/.test(token));
+    if (bin === "perl") return args.some((token) => /^-[A-Za-z]*i(?:\..*)?$/.test(token));
+    if (!SCRIPT_RUNNERS.has(bin)) return false;
+    const code = args.findIndex((token) => /^(?:-e|--eval|-c)$/.test(token));
+    return code >= 0 && replacesFileText(args[code + 1] ?? "");
+  });
+}
+
 /** Pure policy evaluator shared across every provider PreToolUse hook adapter. */
 export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
   const tool = input.toolName.trim().toLowerCase();
@@ -887,7 +928,8 @@ export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
   const command = input.command.trim();
   if (!command) return { action: "allow" };
 
-  const segments = expandCommand(command, input.runInBackground === true);
+  const shellText = withoutHereDocuments(command);
+  const segments = expandCommand(shellText, input.runInBackground === true);
   let foregroundDevServer = false;
   let deviceUi = false;
   let adhocBrowser = false;
@@ -937,13 +979,12 @@ export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
       action: "deny",
       rule: "browser-adhoc",
       reason:
-        'Ad-hoc Playwright/Puppeteer and standalone headless commands are restricted. Available Browser options include "conversation:browser.preview" for shared pages and "conversation:headless.page" for private checks. Automated test suites (playwright test, vitest, jest) remain allowed.',
+        'Nothing of this command ran: it starts a browser from the shell (Playwright, Puppeteer or a headless flag). Send its other steps again without that. Available Browser options include "conversation:browser.preview" for shared pages and "conversation:headless.page" for private checks. Automated test suites (playwright test, vitest, jest) remain allowed.',
     };
   }
-  // A here-document is file content, not commands.
-  const fileReads =
-    input.bykit && !/<<-?\s*['"]?\w/.test(command) ? shellFileReads(command) : undefined;
-  if (fileReads?.reads && fileReads.only) {
+  const fileReads = input.bykit ? shellFileReads(shellText) : undefined;
+  // Writing a file is work, so a command with a here-document is never stopped for its reads.
+  if (fileReads?.reads && fileReads.only && !/<<-?\s*['"]?\w/.test(command)) {
     return {
       action: "deny",
       rule: "bykit-reads",
@@ -951,40 +992,44 @@ export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
         "bykit is on in bycoda and replaces cat, head, tail, sed -n, grep, rg, find and Get-Content for reading and searching files, also in loops and joined commands. This overrides any other advice to read files with shell commands. Nothing of this command ran. Send it again with bykit in their place, joined in one call: bykit read A B:10-80 (several files and line ranges); bykit find 'A|B' DIR (text; --files for names of files only). Pipes into other programs, redirects, edits, builds and tests stay as they are.",
     };
   }
-  if (foregroundDevServer) {
-    return {
-      action: "warn",
+  // Everything below runs. One command can earn several reminders; the first names the rule.
+  const reminders: { rule: PreToolHookRule; context: string }[] = [];
+  if (foregroundDevServer)
+    reminders.push({
       rule: "dev-server",
       context:
         'For persistent dev servers or watchers, prefer conversation_tools_call id "conversation:devServers.start" with input {command, expectedPort?} instead of a shell command so it runs without a provider timeout and shows logs and controls in Servers.',
-    };
-  }
-  if (portKill) {
-    return {
-      action: "warn",
+    });
+  if (portKill)
+    reminders.push({
       rule: "port-kill",
       context:
         'To inspect or stop a managed dev server or listener, prefer conversation_tools_call with "conversation:devServers.list", "conversation:devServers.stop", or "conversation:devServers.kill" instead of raw process or port kill commands.',
-    };
-  }
-  if (githubPr) {
-    return {
-      action: "warn",
+    });
+  if (githubPr)
+    reminders.push({
       rule: "github-pr",
       context:
         'Bycoda provides managed pull request and inbox tools. Prefer conversation_tools_search / conversation_tools_call for "pullRequests.*" or "inbox.*" instead of raw "gh pr" CLI commands so PR links, reviews, and checks stay tracked in the workspace.',
-    };
-  }
-  // The rest of the command is work; stopping it would only make it run a turn later.
-  if (fileReads?.reads) {
-    return {
-      action: "warn",
+    });
+  if (input.bykit && shellFileEdits(command, shellText))
+    reminders.push({
+      rule: "bykit-edits",
+      context:
+        "bykit is on: change text in files with bykit replace OLD NEW PATH --apply (several joined in one command) or your edit tool, not with sed -i, perl or node/python scripts. Read and search with bykit read A B:10-80 and bykit find 'A|B' DIR.",
+    });
+  else if (fileReads?.reads)
+    reminders.push({
       rule: "bykit-reads",
       context:
         "bykit is on: read and search files with bykit read A B:10-80, bykit find 'A|B' DIR and bykit log F, not with cat, head, tail, sed -n, grep, rg or Get-Content. This overrides any other advice about shell reads.",
-    };
-  }
-  return { action: "allow" };
+    });
+  if (reminders.length === 0) return { action: "allow" };
+  return {
+    action: "warn",
+    rule: reminders[0].rule,
+    context: reminders.map((reminder) => reminder.context).join("\n"),
+  };
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {

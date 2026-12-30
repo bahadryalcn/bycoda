@@ -198,8 +198,10 @@ describe("evaluatePreToolUse", () => {
   it.each([
     "npx playwright open http://localhost:3000",
     "npx playwright screenshot http://localhost:3000 shot.png",
-    "node -e \"const { chromium } = require('playwright');\"",
-    'python3 -c "from playwright.sync_api import sync_playwright"',
+    "node -e \"const { chromium } = require('playwright'); chromium.launch().then((b) => b.close())\"",
+    "node -e \"require('puppeteer').launch({ headless: true })\"",
+    'python3 -c "from playwright.sync_api import sync_playwright as s; p = s().start(); p.chromium.launch()"',
+    "node -e \"require('playwright').chromium.launchPersistentContext('profile')\"",
     "chrome --headless --screenshot=shot.png http://localhost:3000",
     "google-chrome --headless=new --dump-dom http://localhost:3000",
     "chromium --screenshot http://localhost:3000",
@@ -216,6 +218,18 @@ describe("evaluatePreToolUse", () => {
       }
     },
   );
+
+  it.each([
+    // Seen in a real run: a colour edit and a look for an installed Playwright in one command.
+    'sed -i \'s/#2a78d6/#3a6fd8/\' public/styles.css\npython -c "import playwright;print(playwright.__file__)"; ls "$LOCALAPPDATA/ms-playwright"',
+    "node -e \"console.log(require.resolve('playwright'))\"",
+    "node -p \"require('playwright/package.json').version\"",
+    "node -e \"console.log(require('playwright').chromium.executablePath())\"",
+    "npx playwright --version",
+    "npm ls playwright puppeteer",
+  ])("lets a command run that only looks for a browser package: %s", (command) => {
+    expect(evaluatePreToolUse({ toolName: "Bash", command })).toEqual({ action: "allow" });
+  });
 
   it("prioritizes deny rules over foreground dev-server warning in chained commands", () => {
     const decision = evaluatePreToolUse({
@@ -308,7 +322,6 @@ describe("file reads while bykit is on", () => {
   });
 
   it.each([
-    "sed -i 's/red/blue/' src/a.css; grep -c blue src/a.css",
     "npm test > test.log 2>&1; tail -20 test.log",
     "node build.mjs && cat dist/manifest.json",
   ])("lets work run and only reminds: %s", (command) => {
@@ -316,6 +329,43 @@ describe("file reads while bykit is on", () => {
     expect(decision).toMatchObject({ action: "warn", rule: "bykit-reads" });
     if (decision.action === "warn") expect(decision.context).toContain("bykit read A B:10-80");
     expect(decide(command, false)).toEqual({ action: "allow" });
+  });
+
+  it.each([
+    "sed -i 's/red/blue/' src/a.css",
+    "sed -i.bak -e 's/red/blue/' src/a.css && node --check src/app.js",
+    "sed -i 's/red/blue/' src/a.css; grep -c blue src/a.css",
+    "perl -pi -e 's/red/blue/' src/a.css",
+    'node -e \'const fs=require("fs");fs.writeFileSync("a.js",fs.readFileSync("a.js","utf8").replace("x","y"))\'',
+    "python -c \"p='a.js';s=open(p).read();open(p,'w').write(s.replace('x','y'))\"",
+    "python - <<'EOF'\ns=open('a.js').read()\nopen('a.js','w').write(s.replace('x','y'))\nEOF",
+    "cat > a.js <<'EOF'\nconst a = 1;\nEOF\nsed -i 's/1/2/' a.js\nnode --check a.js",
+    "cat > fix.cjs <<'EOF'\nfs.writeFileSync(f, fs.readFileSync(f).replace(a, b));\nEOF\nnode fix.cjs",
+  ])("lets a shell edit run and names bykit replace: %s", (command) => {
+    const decision = decide(command);
+    expect(decision).toMatchObject({ action: "warn", rule: "bykit-edits" });
+    if (decision.action === "warn")
+      expect(decision.context).toContain("bykit replace OLD NEW PATH --apply");
+    expect(decide(command, false)).toEqual({ action: "allow" });
+  });
+
+  it("keeps the bykit reminder beside another one", () => {
+    const decision = decide("taskkill //PID 4120 //F; sed -i 's/1/2/' a.js");
+    expect(decision).toMatchObject({ action: "warn", rule: "port-kill" });
+    if (decision.action === "warn") {
+      expect(decision.context).toContain("conversation:devServers.stop");
+      expect(decision.context).toContain("bykit replace OLD NEW PATH --apply");
+    }
+  });
+
+  it("reads a here-document as file content unless a shell runs it", () => {
+    const doc = (reader: string) => `${reader} <<'EOF'\nnpx playwright open localhost:3000\nEOF`;
+    expect(decide(doc("cat > NOTES.md"))).toEqual({ action: "allow" });
+    expect(decide(`${doc("cat > a.md")}\ngrep -n open a.md`)).toMatchObject({
+      action: "warn",
+      rule: "bykit-reads",
+    });
+    expect(decide(doc("bash"))).toMatchObject({ action: "deny", rule: "browser-adhoc" });
   });
 
   it.each([
@@ -332,7 +382,9 @@ describe("file reads while bykit is on", () => {
     "cat a.css b.css > all.css",
     "cat data.json | node transform.mjs",
     "cat data.json | jq .items",
-    "sed -i 's/red/blue/' src/a.css",
+    'node -e \'const fs=require("fs");fs.writeFileSync("out.json",JSON.stringify({a:1}))\'',
+    "cat > edit.mjs <<'EOF'\nfs.writeFileSync(f, fs.readFileSync(f).replace(a, b))\nEOF",
+    "sed 's/red/blue/' src/a.css > src/b.css",
     "tail -f server.log",
     "npm test 2>&1 | tail -40",
     "git diff | grep '^+'",

@@ -63,6 +63,7 @@ async function nativeBlock(dir: string, names: string[]) {
     return {
       missingCommands: specializedCommands.filter((command) => !block.includes(command)),
       missingInspect: !block.includes("bykit inspect "),
+      missingReplace: !block.includes("bykit replace "),
       missingMultiRead: !block.includes("bykit read A B"),
       missingLineLookup:
         block.includes("Symbol: bykit read FILE -s NAME") &&
@@ -120,6 +121,7 @@ export async function nativeBykitGuidance(harness?: string, id?: string, cwd?: s
       (profile &&
         !profile.missingLineLookup &&
         !profile.missingInspect &&
+        !profile.missingReplace &&
         !profile.missingMultiRead &&
         profile.missingCommands.length === 0)
     )
@@ -133,6 +135,7 @@ export async function nativeBykitGuidance(harness?: string, id?: string, cwd?: s
       ),
       missingLineLookup: local.missingLineLookup && profile.missingLineLookup,
       missingInspect: local.missingInspect && profile.missingInspect,
+      missingReplace: local.missingReplace && profile.missingReplace,
       missingMultiRead: local.missingMultiRead && profile.missingMultiRead,
     };
   } catch {
