@@ -293,7 +293,7 @@ function Fixture() {
   const params = new URLSearchParams(location.search);
   const statusColors = params.has("status-colors");
   const completed = params.has("completed-history")
-    ? Array.from({ length: 5 }, (_, index) => ({
+    ? Array.from({ length: Number(params.get("completed-history")) || 5 }, (_, index) => ({
         blockId: `delegated:done-${index}`,
         sessionId: `done-${index}`,
         harness: "codex" as const,

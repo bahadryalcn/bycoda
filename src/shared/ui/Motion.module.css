@@ -108,3 +108,9 @@
 .motion[data-easing="linear"] {
   transition-timing-function: var(--motion-ease-linear);
 }
+
+/* A long list sets this while it scrolls. Rows sliding under a still pointer each start and reverse
+   a hover transition, which restyles the list on every frame. The hover state itself still applies. */
+:global([data-motion-still]) * {
+  transition: none !important;
+}

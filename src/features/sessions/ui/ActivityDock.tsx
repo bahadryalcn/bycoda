@@ -7,7 +7,6 @@ import { StatusDot } from "../../../shared/ui/StatusDot";
 import { Button } from "../../../shared/ui/Button";
 import { useFormat, useLocale, useT } from "../../../shared/i18n";
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
 import { useDelegatedRunDiscovery } from "../../connections/public/delegatedRuns";
 import { InlineError } from "../../../shared/ui/InlineError";
@@ -40,7 +39,6 @@ import {
 } from "../model/reactiveReads";
 import { useSession } from "../model/sessionsStore";
 import {
-  groupDockAgents,
   type ActivityDock as ActivityDockModel,
   type DockAgent,
   type DockFigure,
@@ -51,6 +49,7 @@ import { executionUserIndex } from "../model/executionTurn";
 import { useTurnClockInTranscript, useTurnClockOrigin } from "../model/turnActivity";
 import { AgentStatusDot } from "./AgentStatusDot";
 import { DockAgentCard } from "./DockAgentCard";
+import { DockAgentList } from "./DockAgentList";
 import { lifecycleLabel, providerAccountLabel } from "./SubagentAnatomy";
 import { useElapsedFrom } from "./useElapsedFrom";
 import { STOP_ALL, useStopRequests } from "./useStopRequests";
@@ -297,7 +296,6 @@ function IdleSubagentsDock({
   stop: DockStop;
 }) {
   const t = useT();
-  const lockList = useLockOverscroll<HTMLDivElement>();
   const advisorModel = useAdvisorModelName(useSession(sessionId)?.modelSettings);
   const listId = `activity-dock-agents-${sessionId}`;
   const running = agents.filter((agent) => agent.status === "running").length;
@@ -358,21 +356,18 @@ function IdleSubagentsDock({
       </Text>
       <div id={listId} className="flex min-h-0 flex-col">
         <Divider inset="md" decorative />
-        <div
-          ref={lockList}
-          className="activity-dock-list flex max-h-[min(26rem,45vh)] flex-col gap-0.5 overflow-x-hidden overflow-y-auto overscroll-none px-1 py-1"
-        >
-          {renderDockAgentGroups(agents, t("Workflow"), (agent) => (
+        <DockAgentList
+          agents={agents}
+          renderRow={(agent) => (
             <DockAgentRow
-              key={agent.blockId}
               agent={agent}
               harness={harness}
               advisorModel={advisorModel}
               onOpen={onOpenAgent}
               stop={stop}
             />
-          ))}
-        </div>
+          )}
+        />
       </div>
     </Text>
   );
@@ -414,7 +409,6 @@ function DockBody({
   const t = useT();
   const expanded = useSubagentDrawerOpen(sessionId);
   const setExpanded = (next: boolean) => setSubagentDrawerOpen(sessionId, next);
-  const lockList = useLockOverscroll<HTMLDivElement>();
   // Children the transcript shows as cards are listed too, along with past session subagents:
   // the dock list is the one place that gathers every run, and the composer's trigger steps aside.
   const { listed, running, outcomes } = useDockFigures(dock, sessionSubagents);
@@ -665,49 +659,21 @@ function DockBody({
       {open ? (
         <div id={listId} className="flex min-h-0 flex-col">
           <Divider inset="md" decorative />
-          <div
-            ref={lockList}
-            className="activity-dock-list flex max-h-[min(26rem,45vh)] flex-col gap-0.5 overflow-x-hidden overflow-y-auto overscroll-none px-1 py-1"
-          >
-            {/* Running rows lead, so their Stop buttons are not buried under
-              finished ones. The sort is stable: transcript order otherwise. */}
-            {renderDockAgentGroups(listed, t("Workflow"), (agent) => (
+          <DockAgentList
+            agents={listed}
+            renderRow={(agent) => (
               <DockAgentRow
-                key={agent.blockId}
                 agent={agent}
                 harness={harness}
                 advisorModel={advisorModel}
                 onOpen={onOpenAgent}
                 stop={stop}
               />
-            ))}
-          </div>
+            )}
+          />
         </div>
       ) : null}
     </Text>
-  );
-}
-
-function renderDockAgentGroups(
-  agents: readonly DockAgent[],
-  workflowLabel: string,
-  row: (agent: DockAgent) => React.ReactNode,
-) {
-  const { standalone, phases } = groupDockAgents(
-    [...agents].sort((a, b) => Number(b.status === "running") - Number(a.status === "running")),
-  );
-  return (
-    <>
-      {standalone.map(row)}
-      {phases.map(({ id, phase, agents }) => (
-        <div key={id}>
-          <Text size="caption" tone="muted" className="px-2 py-1">
-            {phase ? `${workflowLabel}, ${phase}` : workflowLabel}
-          </Text>
-          {agents.map(row)}
-        </div>
-      ))}
-    </>
   );
 }
 
