@@ -410,6 +410,69 @@ for (const theme of ["light", "dark"])
       });
     });
 
+test("a long run history renders only the rows near the viewport and still reaches its end", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.goto(
+    "/tests/browser/chat/subagent-relay.html?status-colors&completed-history=253&theme=dark",
+  );
+  const dock = page.locator("[data-activity-dock]");
+  await expect(dock.locator('[data-dock-figure="done"]')).toHaveText("253");
+  await dock.locator("button[data-dock-toggle]").click();
+  const rows = dock.locator("[data-dock-agent]");
+  const first = dock.locator('[data-dock-agent="delegated:done-0"]');
+  await expect(first).toBeVisible();
+  expect(await rows.count()).toBeLessThan(40);
+  const list = dock.locator(".activity-dock-list");
+  // The scrollbar still covers the whole history.
+  expect(await list.evaluate((node) => node.scrollHeight)).toBeGreaterThan(253 * 24);
+
+  // The focused row survives the scroll, so the keyboard does not lose its place.
+  await first.focus();
+  await expect(async () => {
+    await list.evaluate((node) => node.scrollTo(0, node.scrollHeight));
+    await expect(dock.locator('[data-dock-agent="delegated:done-252"]')).toBeInViewport({
+      ratio: 1,
+      timeout: 500,
+    });
+  }).toPass();
+  await expect(first).toBeFocused();
+  expect(await rows.count()).toBeLessThan(40);
+
+  // Rows passing under the pointer start no hover transition while the list moves; the hover
+  // animation is back once it rests.
+  await list.hover();
+  await list.evaluate((node) => {
+    const counts = { scrolling: 0, resting: 0 };
+    Object.assign(window, { dockTransitions: counts });
+    node.addEventListener("transitionrun", () => {
+      counts[node.querySelector("[data-motion-still]") ? "scrolling" : "resting"] += 1;
+    });
+  });
+  const transitions = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { dockTransitions: { scrolling: number; resting: number } })
+          .dockTransitions,
+    );
+  for (let step = 0; step < 12; step++) {
+    await page.mouse.wheel(0, -60);
+    await page.waitForTimeout(16);
+  }
+  expect((await transitions()).scrolling).toBe(0);
+  const rested = (await transitions()).resting;
+  const box = (await list.boundingBox())!;
+  // Crossing several rows eases again as soon as the scroll has settled.
+  await expect(async () => {
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 4);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 12 });
+    await expect
+      .poll(async () => (await transitions()).resting, { timeout: 400 })
+      .toBeGreaterThan(rested);
+  }).toPass();
+});
+
 for (const theme of ["light", "dark"])
   for (const width of [390, 800, 1280])
     test(`subagent caller visual ${theme} ${width}`, async ({ page }) => {

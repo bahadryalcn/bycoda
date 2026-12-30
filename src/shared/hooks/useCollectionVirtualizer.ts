@@ -32,5 +32,7 @@ export function useCollectionWindow<TScroll extends Element, TItem extends Eleme
     totalSize: virtualizer.getTotalSize(),
     measureElement: virtualizer.measureElement,
     scrollToIndex: virtualizer.scrollToIndex,
+    /** True from the first scroll event until shortly after the last one. */
+    isScrolling: virtualizer.isScrolling,
   };
 }
