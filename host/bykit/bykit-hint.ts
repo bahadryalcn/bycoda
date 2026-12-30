@@ -183,10 +183,12 @@ export async function bykitHint(
       : "";
   if (!(await bykitAvailable(lookup, now, bundled))) return "";
   if (present) {
-    const edit = bykitEditHint(
-      bykitPlatformProfile(options?.platform),
-      hasNativeFileTools(options?.harness),
-    );
+    const nativeFiles = hasNativeFileTools(options?.harness);
+    // The native block already names `bykit replace`; a second edit rule would only compete with it.
+    const edit =
+      nativeFiles && !present.missingReplace
+        ? ""
+        : bykitEditHint(bykitPlatformProfile(options?.platform), nativeFiles);
     const additions = [];
     if (present.missingLineLookup) additions.push("Line: bykit find NAME FILE");
     const role = options?.role ?? "owner";

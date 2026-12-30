@@ -80,7 +80,7 @@ it("loads compact instructions once from the managed binary and falls back after
 });
 
 const managed =
-  "<!-- bykit:start -->\nbykit json FILE 'KEY.PATH'\nbykit find -c -e PAT -- PATH\n<!-- bykit:end -->";
+  "<!-- bykit:start -->\nbykit json FILE 'KEY.PATH'\nbykit find -c -e PAT -- PATH\nbykit replace OLD NEW PATH --apply\n<!-- bykit:end -->";
 
 it("keeps standalone provider guidance intact and scopes the opt-out to the session", async () => {
   const host = store();
@@ -263,7 +263,12 @@ it("avoids repeating managed Codex guidance and respects overrides", async () =>
     const text = managed;
     expect(await hint()).toContain("bykit json");
     writeFileSync(join(dir, "AGENTS.md"), text);
-    expect(await hint()).toBe("Edit natively (CRLF/LF & UTF-8).");
+    expect(await hint()).toBe("");
+    writeFileSync(join(dir, "AGENTS.md"), text.replace("bykit replace OLD NEW PATH --apply\n", ""));
+    expect(await hint()).toBe(
+      "Edit: edit tool (CRLF/LF & UTF-8) or bykit replace OLD NEW PATH --apply, never sed -i/scripts.",
+    );
+    writeFileSync(join(dir, "AGENTS.md"), text);
     writeFileSync(join(dir, "AGENTS.override.md"), "Project rules");
     expect(await hint()).toContain("bykit json");
     const cwd = join(dir, "worktree");

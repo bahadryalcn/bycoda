@@ -5,7 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.109]
+
+### Changed
+
+- While Bykit is on, Claude is reminded to change files with `bykit replace` or its edit tool after it edits them with `sed -i`, `perl -i` or a small script. The command still runs.
+- An agent can press a whole shortcut such as `Control+K` on a browser page in one step.
+- When an agent sends a wrong field to a bycoda tool, the error shows an example of the right form.
 
 ### Fixed
 

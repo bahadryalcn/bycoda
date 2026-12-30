@@ -53,9 +53,43 @@ const NAMED_KEYS = new Set([
   ...Array.from({ length: 12 }, (_, index) => `F${index + 1}`),
 ]);
 
-/** Named keys and single letter/digit shortcuts; everything printable arrives as text. */
-export function browserKeyAllowed(key: unknown): key is string {
-  return typeof key === "string" && (NAMED_KEYS.has(key) || /^[A-Z0-9]$/.test(key));
+const KEY_NAMES = new Map([
+  ...[...NAMED_KEYS].map((key) => [key.toLowerCase(), key] as const),
+  ["esc", "Escape"],
+  ["return", "Enter"],
+  ["del", "Delete"],
+  ["up", "ArrowUp"],
+  ["down", "ArrowDown"],
+  ["left", "ArrowLeft"],
+  ["right", "ArrowRight"],
+]);
+const MODIFIER_NAMES = new Map([
+  ["control", "Control"],
+  ["ctrl", "Control"],
+  ["alt", "Alt"],
+  ["option", "Alt"],
+  ["shift", "Shift"],
+  ["meta", "Meta"],
+  ["cmd", "Meta"],
+  ["command", "Meta"],
+]);
+
+/**
+ * The key press for a named key, letter or digit, alone or as a whole shortcut ("Control+K").
+ * Everything else printable arrives as text.
+ */
+function keyPress(value: unknown, modifiers: string[]): string {
+  const parts = typeof value === "string" ? value.split("+") : [];
+  const last = parts.pop() ?? "";
+  const key = /^[a-z0-9]$/i.test(last) ? last : KEY_NAMES.get(last.toLowerCase());
+  const held = parts.map((part) => MODIFIER_NAMES.get(part.toLowerCase()));
+  if (!key || held.includes(undefined))
+    throw new Error(
+      'Unsupported browser key. Send one key or shortcut, such as "Enter", "Escape", "ArrowDown", "F5" or "Control+K" (modifiers Control, Alt, Shift, Meta). Send other characters with kind "text".',
+    );
+  const all = [...new Set([...modifiers, ...held])];
+  // With a modifier, a page expects event.key "k"; "K" would arrive as if Shift were held.
+  return [...all, all.length && key.length === 1 ? key.toLowerCase() : key].join("+");
 }
 
 function inputModifiers(value: unknown): string[] {
@@ -395,9 +429,7 @@ export async function applyBrowserInput(
     if (page.keyboard.insertText) await page.keyboard.insertText(params.text);
     else await page.keyboard.type(params.text);
   } else if (params.kind === "key") {
-    if (!browserKeyAllowed(params.key)) throw new Error("Unsupported browser key");
-    const modifiers = inputModifiers(params.modifiers);
-    await page.keyboard.press([...modifiers, params.key].join("+"));
+    await page.keyboard.press(keyPress(params.key, inputModifiers(params.modifiers)));
   } else throw new Error("Unsupported browser input");
   return undefined;
 }

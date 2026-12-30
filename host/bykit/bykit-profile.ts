@@ -150,6 +150,7 @@ export function formatBykitHint(
 }
 
 export function bykitEditHint(profile: BykitPlatformProfile, nativeFiles: boolean): string {
-  if (nativeFiles) return profile === "windows" ? "Edit natively (CRLF/LF & UTF-8)." : "";
+  if (nativeFiles)
+    return `Edit: ${profile === "windows" ? "edit tool (CRLF/LF & UTF-8)" : "edit tool"} or bykit replace OLD NEW PATH --apply, never sed -i/scripts.`;
   return profile === "windows" ? "bykit edit (stdin, CRLF/LF & UTF-8)." : "bykit edit (stdin).";
 }

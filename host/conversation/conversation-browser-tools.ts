@@ -137,7 +137,10 @@ export const BROWSER_PAGE_TOOLS = {
         maxLength: 4096,
         description: "Text to type or fill into the targeted element.",
       },
-      key: { ...id, description: "Keyboard key name to press (e.g. Enter, Escape, Tab)." },
+      key: {
+        ...id,
+        description: 'Key or whole shortcut to press (e.g. "Enter", "Escape", "Control+K").',
+      },
       values: {
         type: "array",
         minItems: 1,

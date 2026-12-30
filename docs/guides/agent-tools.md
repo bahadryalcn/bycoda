@@ -56,7 +56,8 @@ hint with older versions. Claude gets it as a `CLAUDE.md` of its own, outside yo
 and the account's folder, and also gets both bykit hooks. Because Claude Code itself
 suggests `cat`, `sed` and `grep` for reading files, Bycoda also stops such a command from
 Claude and names the bykit command to use. Pipes into other programs, redirects, edits,
-builds and tests run as written. The bundled `bykit` app
+builds and tests run as written. After an edit with `sed -i`, `perl -i` or a small
+node/python script, Claude is reminded of `bykit replace`. The bundled `bykit` app
 skill supplies command flags and examples on demand. While bykit is off in Settings,
 Bycoda gives agents neither the text, the hooks nor the skill, also in conversations that
 started before you turned it off. If your own instruction file, such as
