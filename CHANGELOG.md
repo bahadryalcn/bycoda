@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- While Bykit is on, a Claude command that reads files with `cat`, `sed` or `grep` runs again and Claude is reminded to use Bykit from the next command on. Stopping it cost an extra reply.
+
 ## [0.7.110]
 
 ### Added

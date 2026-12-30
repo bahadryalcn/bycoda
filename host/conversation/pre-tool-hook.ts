@@ -799,13 +799,6 @@ const VIEW_FILTERS = new Set(
 );
 const READ_COMMANDS = new Set("cat head tail nl less more bat get-content gc".split(" "));
 const SEARCH_COMMANDS = new Set("grep egrep fgrep select-string sls".split(" "));
-/** Steps that cost nothing to send again. Anything else in the command is work that should run. */
-const CHEAP_STEPS = new Set(
-  "bykit cd set-location pushd popd pwd ls dir get-childitem echo printf write-output write-host wc du stat file test test-path [ [[ true for foreach do done if then else fi { }".split(
-    " ",
-  ),
-);
-const GIT_READS = new Set("status diff log show ls-files blame branch rev-parse".split(" "));
 /** `find` as a search by name; time, size and actions have no bykit counterpart. */
 const FIND_BY_NAME = /^-(?:i?name|i?path|type|maxdepth|mindepth|not|o|a|or|and|prune|print)$/;
 
@@ -855,33 +848,23 @@ function readsFilesForTheModel(pipeline: readonly ParsedSegment[]): boolean {
 /** `text` without its quoted parts, so that `>` in a pattern is not read as a redirect. */
 const unquoted = (text: string) => text.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "''");
 
-/** Whether the command reads files with the shell, and whether it does nothing else. */
-function shellFileReads(command: string, depth = 0): { reads: boolean; only: boolean } {
+/** Whether the command reads files with the shell. */
+function shellFileReads(command: string, depth = 0): boolean {
   const pipelines: ParsedSegment[][] = [];
   for (const segment of splitShellSegments(command))
     if (segment.piped && pipelines.length) pipelines.at(-1)!.push(segment);
     else pipelines.push([segment]);
-  const found = { reads: false, only: true };
-  for (const pipeline of pipelines) {
+  return pipelines.some((pipeline) => {
     const [first, second, inner] = pipeline[0].tokens;
-    const bin = baseBinary(first);
     if (
       depth < MAX_WRAPPER_DEPTH &&
       inner &&
-      /^(?:ba|z)?sh$/.test(bin) &&
+      /^(?:ba|z)?sh$/.test(baseBinary(first)) &&
       /^-[a-z]*c$/.test(second)
-    ) {
-      const nested = shellFileReads(inner, depth + 1);
-      found.reads ||= nested.reads;
-      found.only &&= nested.only;
-    } else if (readsFilesForTheModel(pipeline)) found.reads = true;
-    else if (
-      !(CHEAP_STEPS.has(bin) || (bin === "git" && GIT_READS.has(second))) &&
-      !/^\$?[A-Za-z_]\w*=[^$(]*$/.test(pipeline[0].raw)
     )
-      found.only = false;
-  }
-  return found;
+      return shellFileReads(inner, depth + 1);
+    return readsFilesForTheModel(pipeline);
+  });
 }
 
 const SCRIPT_RUNNERS = new Set(["node", "python", "python3", "py"]);
@@ -982,16 +965,6 @@ export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
         'Nothing of this command ran: it starts a browser from the shell (Playwright, Puppeteer or a headless flag). Send its other steps again without that. Available Browser options include "conversation:browser.preview" for shared pages and "conversation:headless.page" for private checks. Automated test suites (playwright test, vitest, jest) remain allowed.',
     };
   }
-  const fileReads = input.bykit ? shellFileReads(shellText) : undefined;
-  // Writing a file is work, so a command with a here-document is never stopped for its reads.
-  if (fileReads?.reads && fileReads.only && !/<<-?\s*['"]?\w/.test(command)) {
-    return {
-      action: "deny",
-      rule: "bykit-reads",
-      reason:
-        "bykit is on in bycoda and replaces cat, head, tail, sed -n, grep, rg, find and Get-Content for reading and searching files, also in loops and joined commands. This overrides any other advice to read files with shell commands. Nothing of this command ran. Send it again with bykit in their place, joined in one call: bykit read A B:10-80 (several files and line ranges); bykit find 'A|B' DIR (text; --files for names of files only). Pipes into other programs, redirects, edits, builds and tests stay as they are.",
-    };
-  }
   // Everything below runs. One command can earn several reminders; the first names the rule.
   const reminders: { rule: PreToolHookRule; context: string }[] = [];
   if (foregroundDevServer)
@@ -1018,11 +991,12 @@ export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
       context:
         "bykit is on: change text in files with bykit replace OLD NEW PATH --apply (several joined in one command) or your edit tool, not with sed -i, perl or node/python scripts. Read and search with bykit read A B:10-80 and bykit find 'A|B' DIR.",
     });
-  else if (fileReads?.reads)
+  else if (input.bykit && shellFileReads(shellText))
+    // Never stopped: the refused call costs another reply, which reads the whole conversation again.
     reminders.push({
       rule: "bykit-reads",
       context:
-        "bykit is on: read and search files with bykit read A B:10-80, bykit find 'A|B' DIR and bykit log F, not with cat, head, tail, sed -n, grep, rg or Get-Content. This overrides any other advice about shell reads.",
+        "bykit is on: from the next command on, read and search files with bykit read A B:10-80, bykit find 'A|B' DIR and bykit log F, not with cat, head, tail, sed -n, grep, rg or Get-Content. This overrides any other advice about shell reads. Do not repeat this command.",
     });
   if (reminders.length === 0) return { action: "allow" };
   return {
