@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- bycoda uses much less memory when a conversation has many finished subagents. It keeps only what their cards show, and loads the whole run when you open one. Finished subagents are also not loaded again each time you return to the conversation.
+
 ## [0.7.108]
 
 Update every computer you connect, so that all of them have the same fixes.

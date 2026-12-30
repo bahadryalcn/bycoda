@@ -143,6 +143,27 @@ it("keeps 53 unchanged children stable and publishes only a changed child", asyn
   }
 });
 
+it("leaves unchanged children alone when their chat is hidden and shown again", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const parent = { id: "p", cwd: "/p", modelSettings: {} } as Session;
+  const row = { id: "c", cwd: "/p", modelSettings: {}, title: "Old" } as Session;
+  const child = { ...row, title: "Finished" } as Session;
+  resetSessionsStore([parent, row]);
+  discover.mockResolvedValueOnce([child]).mockResolvedValueOnce([child]);
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Probe, { key: "first", id: "p" })));
+    const shown = getSessions();
+    expect(shown[1].title).toBe("Finished");
+    await act(async () => root.render(createElement(Probe, { key: "second", id: "p" })));
+    expect(getSessions()).toBe(shown);
+  } finally {
+    await act(async () => root.unmount());
+    resetSessionsStore([]);
+    vi.unstubAllGlobals();
+  }
+});
+
 it("clears a stale local busy flag when discovery reports the delegated turn settled", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const parent = { id: "p", cwd: "/p", modelSettings: {} } as Session;
