@@ -26,6 +26,7 @@ Own inspection of an existing tool call, not a new execution surface. Provider a
 - Streamed output grows its rendered text in place (`AnsiText` appends or drops the head on the live text node); replacing the node collapses the reader's selection.
 - Retain exact command/output bytes, selection, horizontal reading and legacy/summary/full distinctions; never globally append snapshot updates.
 - Transcript subagent rows keep lifecycle, elapsed time and step summary inline before the disclosure control, including runs without steps. Failed-step counts use the danger role without changing the run lifecycle; the detached sheet retains its own state line.
+- Discovery keeps a finished delegated run as `settledRunBlocks`: what its card and dock row show, without command output. Its opened panel reads the whole run from the Host. A row that needs another field of a finished run adds it there; the shortened copy is never a sync base.
 - Stop is gated by capability and call identity; acknowledgement does not prove process termination. Never rerun or kill work to populate an inspector.
 - Do not fabricate per-command cwd, exit status or timing from turn metadata. Label session working directory truthfully when that is the available provenance.
 - Keep clipboard fallback, duplicate guards, stale-result cleanup, navigation identity, nonmodal focus and the shared overlay stack.

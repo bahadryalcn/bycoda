@@ -97,7 +97,104 @@ it("remembers a listed session that is not this parent's child, so the next poll
   expect(reads).toEqual([undefined, unrelated]);
 });
 
-it("reuses settled children only while the list etag and revision still match", async () => {
+/** A parent whose listed children all exist on one fake Host; `reads` records what was asked. */
+function settledFamily(parentId: string, summaries: HostSessionSummary[]) {
+  const parent = { id: parentId, cwd: "/project" } as Session;
+  const reads: { id: string; known?: HostSession }[] = [];
+  const output = "x".repeat(100_000);
+  const state = { summaries };
+  const port: DelegatedDiscoveryPort = {
+    host: async () => ({
+      machine: { id: "machine", environmentId: "env" } as RemoteMachine,
+      projectId: "project",
+    }),
+    list: async (_machine, _project, owner) => (owner === parentId ? state.summaries : []),
+    read: async (_machine, id, known) => {
+      reads.push({ id, known });
+      const summary = state.summaries.find((entry) => entry.id === id)!;
+      return {
+        projectId: "project",
+        revision: summary.revision,
+        status: summary.status,
+        updatedAt: 1,
+        session: {
+          id,
+          cwd: parent.cwd,
+          title: "Child",
+          blocks: [
+            { id: "brief", role: "user", text: "Work", startedAt: 1, durationMs: 2 },
+            {
+              id: "call",
+              role: "tool",
+              text: "Read a file",
+              tool: { kind: "read", title: "Read a file", status: "completed", detail: output },
+            },
+            { id: "report", role: "assistant", text: "Done" },
+          ],
+          modelSettings: {
+            delegationParent: JSON.stringify({
+              parentSessionId: parentId,
+              runId: id,
+              kind: "subagent",
+              model: "m",
+              startedAt: 1,
+            }),
+          },
+        },
+      } as unknown as HostSession;
+    },
+  };
+  return { parent, port, reads, state, output };
+}
+
+it("keeps no command output of finished children, and all of a running one", async () => {
+  const summaries = [
+    { id: "done-1", revision: 1, status: "idle" },
+    { id: "done-2", revision: 1, status: "interrupted" },
+    { id: "live", revision: 1, status: "running" },
+  ] as HostSessionSummary[];
+  const { parent, port, output } = settledFamily("slim-parent", summaries);
+  const known = new Map<string, HostSession>();
+  const children = await discoverDelegatedRuns(parent, port, known, () => true);
+  const details = children.map((child) => child.blocks[1].tool?.detail);
+  expect(details).toEqual([undefined, undefined, output]);
+  expect(children[0].blocks.map((block) => block.text)).toEqual(["Work", "Read a file", "Done"]);
+  // Only a running child is followed by delta, so only its whole snapshot stays in memory.
+  expect([...known.keys()]).toEqual(["live"]);
+});
+
+it("does not read finished children again when their chat is shown again", async () => {
+  const summaries = Array.from({ length: 40 }, (_, i) => ({
+    id: `again-${i}`,
+    revision: 1,
+    status: "idle",
+  })) as HostSessionSummary[];
+  const { parent, port, reads } = settledFamily("shown-again", summaries);
+  // Each time a chat is shown, its discovery starts with nothing known.
+  const show = () => discoverDelegatedRuns(parent, port, new Map(), () => true);
+  const first = await show();
+  expect(reads).toHaveLength(40);
+  const second = await show();
+  expect(reads).toHaveLength(40);
+  expect(second.every((child, index) => child === first[index])).toBe(true);
+});
+
+it("reads a finished child whole when it works again, never as a delta on its summary", async () => {
+  const { parent, port, reads, state, output } = settledFamily("resumed", [
+    { id: "worker", revision: 1, status: "idle" } as HostSessionSummary,
+  ]);
+  const known = new Map<string, HostSession>();
+  const poll = () => discoverDelegatedRuns(parent, port, known, () => true);
+  await poll();
+  state.summaries = [{ id: "worker", revision: 2, status: "running" } as HostSessionSummary];
+  const [resumed] = await poll();
+  expect(resumed.blocks[1].tool?.detail).toBe(output);
+  expect(reads.map((read) => read.known)).toEqual([undefined, undefined]);
+  await poll();
+  expect(reads[2].known?.revision).toBe(2);
+});
+
+it("reuses settled children only while their revision still matches", async () => {
   const parent = { id: "parent", cwd: "/project" } as Session;
   let summary = { id: "settled", revision: 1, status: "idle" } as HostSessionSummary;
   let reads = 0;
@@ -139,12 +236,13 @@ it("reuses settled children only while the list etag and revision still match", 
   expect((await poll())[0]).toBe(first);
   expect(reads).toBe(1);
   summary = { ...summary };
-  expect((await poll())[0]).not.toBe(first);
-  expect(reads).toBe(2);
+  // Another child changed the list; this one has the same revision.
+  expect((await poll())[0]).toBe(first);
+  expect(reads).toBe(1);
   summary = { ...summary, revision: 2, status: "running" };
   await poll();
   await poll();
-  expect(reads).toBe(4);
+  expect(reads).toBe(3);
 });
 
 it("reports running children as they are read, several at a time, without waiting for old ones", async () => {

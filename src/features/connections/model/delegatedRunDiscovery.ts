@@ -8,10 +8,53 @@ import { isLocalSyncMachine } from "./localSync";
 import { sameLocalHostFolder } from "./localHostState";
 import { hostSessionBinding, saveHostSessionBinding } from "./sessionExecutionBinding";
 import { remoteSessionFor, remoteShellBoundTo, rememberRemoteSession } from "./connections";
+import { settledRunBlocks } from "../../sessions/public/settledRunBlocks";
 
-// Only an unchanged Host etag reuses the same summary object. A fresh list, a
-// different snapshot or an active child must go back through the sync reader.
-const settledReads = new WeakMap<HostSession, { summary: HostSessionSummary; child: Session }>();
+/** A finished child as its rows need it. `host` has no command output, so it is no sync base. */
+type SettledRun = { host: HostSession; child: Session };
+
+/**
+ * The finished children of each owner, by Host id. They outlive one discovery: a chat that is
+ * shown again must not read hundreds of unchanged transcripts from the Host once more.
+ */
+const settledRuns = new Map<string, Map<string, SettledRun>>();
+const SETTLED_OWNERS = 32;
+
+function settledRunsOf(owner: string, summaries: HostSessionSummary[]): Map<string, SettledRun> {
+  const runs = settledRuns.get(owner) ?? new Map<string, SettledRun>();
+  const listed = new Set(summaries.map((summary) => summary.id));
+  for (const id of runs.keys()) if (!listed.has(id)) runs.delete(id);
+  settledRuns.delete(owner);
+  // Most children own none: their empty lists must not push out a real one.
+  if (!listed.size) return runs;
+  settledRuns.set(owner, runs);
+  while (settledRuns.size > SETTLED_OWNERS) settledRuns.delete(settledRuns.keys().next().value!);
+  return runs;
+}
+
+/** Whether the Host still lists this exact finished child. Older Hosts omit some fields. */
+function stillSettled({ host }: SettledRun, summary: HostSessionSummary): boolean {
+  const same = <T>(listed: T | undefined, read: T | undefined) =>
+    listed === undefined || read === undefined || listed === read;
+  return (
+    host.status === summary.status &&
+    host.revision === summary.revision &&
+    same(summary.sourceEpoch, host.sourceEpoch) &&
+    same(summary.authorityGeneration, host.authorityGeneration)
+  );
+}
+
+/** The Host's snapshot of a finished child without what only its opened panel shows. */
+function settledHost(host: HostSession, summary: HostSessionSummary): HostSession | undefined {
+  if (
+    host.status === "running" ||
+    host.revision !== summary.revision ||
+    host.historyLoading ||
+    host.session.pendingQuestion
+  )
+    return undefined;
+  return { ...host, session: { ...host.session, blocks: settledRunBlocks(host.session.blocks) } };
+}
 
 /** Requests one discovery keeps open at a time, the same as a machine's cold-sync budget. */
 const READS_AT_ONCE = 3;
@@ -70,6 +113,10 @@ export async function discoverDelegatedRuns(
   /** The owner's children in the Host's order, whatever order their reads finished in. */
   const adopt = async (ownerId: string, readsAtOnce: number): Promise<Session[]> => {
     const summaries = await port.list(machine.id, projectId, ownerId);
+    const settled = settledRunsOf(
+      JSON.stringify([machine.environmentId, projectId, ownerId]),
+      summaries,
+    );
     const adopted = new Map<HostSessionSummary, Session>();
     const urgentFirst = [...summaries].sort(
       (a, b) =>
@@ -77,27 +124,30 @@ export async function discoverDelegatedRuns(
         (b.updatedAt || 0) - (a.updatedAt || 0),
     );
     const readChild = async (summary: HostSessionSummary) => {
-      const previous = known.get(summary.id);
-      const cached = previous && settledReads.get(previous);
-      const reuse =
-        previous &&
-        previous.status === "idle" &&
-        summary.status === "idle" &&
-        previous.projectId === projectId &&
-        previous.revision === summary.revision &&
-        !previous.historyLoading &&
-        !previous.session.pendingQuestion &&
-        cached?.summary === summary;
-      const host = reuse ? previous : await port.read(machine.id, summary.id, previous);
+      const kept = settled.get(summary.id);
+      const reused = kept && stillSettled(kept, summary) ? kept : undefined;
+      const read =
+        reused?.host ?? (await port.read(machine.id, summary.id, known.get(summary.id)));
       if (!isCurrent()) return;
-      // Remembered before the filter: a listed session that is not this parent's child
-      // is still asked for by revision on the next poll, never as a full snapshot again.
-      known.set(summary.id, host);
-      const link = sessionDelegationParent(host.session);
-      if (host.projectId !== projectId || link?.parentSessionId !== ownerId) return;
-      const child = adoptChild(host, reuse ? cached.child : undefined);
-      if (host.status === "idle" && (!reuse || cached.child !== child))
-        settledReads.set(host, { summary, child });
+      const link = sessionDelegationParent(read.session);
+      if (read.projectId !== projectId || link?.parentSessionId !== ownerId) {
+        // A listed session that is not this parent's child is still asked for by revision
+        // on the next poll, never as a full snapshot again.
+        known.set(summary.id, read);
+        return;
+      }
+      const finished = reused?.host ?? settledHost(read, summary);
+      const host = finished ?? read;
+      const child = adoptChild(host, reused?.child);
+      // A shortened transcript has no place to continue from.
+      if (finished) child.adoptedBase = undefined;
+      if (finished) {
+        settled.set(summary.id, { host: finished, child });
+        known.delete(summary.id);
+      } else {
+        settled.delete(summary.id);
+        known.set(summary.id, read);
+      }
       adopted.set(summary, child);
       const running = host.status === "running" || runningParents.has(host.session.id);
       if (

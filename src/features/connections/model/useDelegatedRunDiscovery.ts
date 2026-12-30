@@ -65,6 +65,10 @@ const port: DelegatedDiscoveryPort = {
   read: (machineId, id, known) => loadRemoteSession(machineId, id, known, { deferPreviews: true }),
 };
 
+/** The store's row for each child as discovery last put it there. A live sheet or a local edit may
+ * have replaced it since; an unchanged row stays when its chat is shown again. */
+const published = new WeakMap<Session, Session>();
+
 export function useDelegatedRunDiscovery(parentId: string, visible: boolean) {
   const parent = useSession(parentId);
   const [failure, setFailure] = useState<{ parentId: string; cwd: string; message: string }>();
@@ -91,8 +95,6 @@ export function useDelegatedRunDiscovery(parentId: string, visible: boolean) {
     let failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const known = new Map<string, HostSession>();
-    // A live sheet or a local edit may have replaced the row since our last poll.
-    const published = new WeakMap<Session, Session>();
     const nestedListed = new Map<string, number>();
     const online = () => typeof navigator === "undefined" || navigator.onLine !== false;
     const active = () => current && online() && foregroundPollsVisible();
