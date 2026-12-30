@@ -167,8 +167,8 @@ export function socialClient(machineId: string) {
       if (youtubeAccountId) {
         // YouTube staging can reject a connection that changed after file selection.
         const { message } = classifyRemoteError(error);
-        if (message === "Large videos require a YouTube API connection.")
-          throw new Error(t("Large videos require a YouTube API connection."));
+        if (message === "Videos over 64 MiB need a connected YouTube account.")
+          throw new Error(t("Videos over 64 MiB need a connected YouTube account."));
         if (message === "MP4 or WebM videos for YouTube can be at most 256 GiB.")
           throw new Error(t("MP4 or WebM videos for YouTube can be at most 256 GiB."));
       }

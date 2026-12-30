@@ -13253,7 +13253,7 @@
   "List Community posts": "Listar publicações da comunidade",
   "MP4 or WebM videos for YouTube can be at most 256 GiB.": "Vídeos MP4 ou WebM para o YouTube podem ter até 256 GiB.",
   "Use JPEG or PNG images, or one MP4 or WebM video.": "Use imagens JPEG ou PNG, ou um único vídeo MP4 ou WebM.",
-  "Large videos require a YouTube API connection.": "Vídeos grandes exigem uma conexão pela API do YouTube.",
+  "Videos over 64 MiB need a connected YouTube account.": "Vídeos com mais de 64 MiB exigem uma conta do YouTube conectada.",
   "Ad cost per 1,000 impressions": "Custo dos anúncios por mil impressões",
   "Amount (millionths)": "Valor (milionésimos)",
   "Eligible for monetization": "Canal qualificado para monetização",

@@ -379,8 +379,9 @@ a stranger are not available.
 
 Connect with Google for videos, playlists, comments, subscriptions, analytics and Live. A browser
 connection adds Community posts, comment hearts and the Earn status. A Short is square or vertical and
-at most three minutes. Videos over 64 MiB need the Google connection, which accepts up to 256 GiB and
-continues an interrupted upload.
+at most three minutes. Both connections take videos up to 256 GiB. The Google connection continues an
+interrupted upload. The browser connection starts again, and YouTube takes videos over 15 minutes only
+from a channel with a verified phone number.
 
 If a report asks for more permission, sign in again and choose it. If a result is uncertain, check
 YouTube and record it under **Waiting for review** before you try again.

@@ -142,7 +142,7 @@ describe("disk-backed YouTube uploads", () => {
     }
   });
 
-  it("admits large staging only for verified local YouTube API accounts", async () => {
+  it("admits large staging only for connected local YouTube accounts", async () => {
     const f = await fixture();
     const youtube = await f.account("youtube");
     const other = await f.account("x");
@@ -150,7 +150,7 @@ describe("disk-backed YouTube uploads", () => {
     await expect(f.social.uploadVideo(owner, request)).rejects.toThrow(/64 MiB/);
     await expect(
       f.social.uploadVideo(owner, { ...request, youtubeAccountId: other.id }),
-    ).rejects.toThrow(/YouTube API/);
+    ).rejects.toThrow(/YouTube account/);
     const { uploadId } = await f.social.uploadVideo(owner, {
       ...request,
       youtubeAccountId: youtube.id,

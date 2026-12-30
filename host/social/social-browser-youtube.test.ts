@@ -96,6 +96,7 @@ describe("authenticated uploaded video journeys", () => {
     const channel = "UCabcdefghijklmnopqrstuv",
       video = "abcDEF123_-";
     let saved = false,
+      waits = 0,
       next = 0;
     const html =
       () => `<ytcp-app><a id="channel-link" href="https://www.youtube.com/channel/${channel}">Bycoda</a>
@@ -125,6 +126,8 @@ describe("authenticated uploaded video journeys", () => {
               );
           if (el.matches('tp-yt-paper-radio-button,[role="radio"]')) el.setAttribute("checked", "");
           if (el.id === "done-button") {
+            // Saving while the file is still on its way would lose the video.
+            expect(f.window.document.querySelector("[uploading]")).toBeNull();
             saved = true;
             f.window.document.body.innerHTML = html();
           }
@@ -134,9 +137,22 @@ describe("authenticated uploaded video journeys", () => {
     vi.mocked(f.page.setFiles).mockImplementation(async () => {
       f.window.document
         .querySelector("ytcp-uploads-dialog")!
-        .insertAdjacentHTML("beforeend", `<a href="https://youtu.be/${video}">Uploaded video</a>`);
+        .insertAdjacentHTML(
+          "beforeend",
+          `<a href="https://youtu.be/${video}">Uploaded video</a><ytcp-video-upload-progress uploading>Uploading 40%</ytcp-video-upload-progress>`,
+        );
     });
-    f.ctx.files = [{ kind: "video", path: "synthetic.mp4" }];
+    f.ctx.files = [{ kind: "video", path: "synthetic.mp4", size: 70 * 1024 ** 2 }];
+    const waitFor = f.ctx.waitFor;
+    f.ctx.waitFor = async (expression, timeout) => {
+      const value = await waitFor(expression, timeout);
+      const progress = f.window.document.querySelector("ytcp-video-upload-progress");
+      if (expression.includes("ytcp-video-upload-progress") && ++waits === 2 && progress) {
+        progress.removeAttribute("uploading");
+        progress.textContent = "Upload complete";
+      }
+      return value as never;
+    };
     const sent = job("publish", {
       text: "A product video",
       media: [{ kind: "video", uploadId: "id" }],
@@ -153,6 +169,7 @@ describe("authenticated uploaded video journeys", () => {
       visibility: "private",
     });
     expect(next).toBe(3);
+    expect(waits).toBe(3);
     expect(f.page.setFiles).toHaveBeenCalledOnce();
     expect(f.page.fill).toHaveBeenCalledWith(expect.any(String), "Bycoda release");
     expect(f.page.fill).toHaveBeenCalledWith(expect.any(String), "A product video");

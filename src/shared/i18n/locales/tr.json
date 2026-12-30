@@ -13253,7 +13253,7 @@
   "List Community posts": "Topluluk gönderilerini listele",
   "MP4 or WebM videos for YouTube can be at most 256 GiB.": "YouTube için MP4 veya WebM videolar en fazla 256 GiB olabilir.",
   "Use JPEG or PNG images, or one MP4 or WebM video.": "JPEG veya PNG görseller ya da tek bir MP4 veya WebM video kullanın.",
-  "Large videos require a YouTube API connection.": "Büyük videolar için YouTube API bağlantısı gerekir.",
+  "Videos over 64 MiB need a connected YouTube account.": "64 MiB'tan büyük videolar için bağlı bir YouTube hesabı gerekir.",
   "Ad cost per 1,000 impressions": "Bin gösterim başına reklam maliyeti",
   "Amount (millionths)": "Tutar (milyonda birim)",
   "Eligible for monetization": "Para kazanmaya uygun",

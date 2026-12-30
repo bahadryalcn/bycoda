@@ -85,7 +85,7 @@ export const VIDEO_DISK_FULL = "The Host does not have enough free disk space fo
 const DISK_RESERVE_BYTES = 512 * 1024 * 1024;
 
 /**
- * Every platform but the YouTube API reads the whole file into memory, so a larger one (a clip
+ * Every platform but YouTube reads the whole file into memory, so a larger one (a clip
  * source, or a video uploaded for YouTube) is refused when the post is saved, not when it is sent.
  * So is a WebM file for a platform that reads MP4 only.
  */
@@ -94,7 +94,7 @@ export async function assertPublishableVideos(
   account: Pick<SocialAccount, "platform" | "connection">,
   media: readonly SocialMedia[],
 ): Promise<void> {
-  if (account.platform === "youtube" && account.connection !== "browser") return;
+  if (account.platform === "youtube") return;
   for (const { uploadId, kind } of media) {
     if (!uploadId) continue;
     // A missing file has its own message when it is read.
@@ -102,7 +102,7 @@ export async function assertPublishableVideos(
     const file = await stat(path).catch(() => undefined);
     if (!file) continue;
     if (file.size > SOCIAL_BUFFERED_VIDEO_BYTES)
-      throw new Error("This video is over 64 MiB. Only a YouTube API connection can publish it.");
+      throw new Error("This video is over 64 MiB. Only a YouTube account can publish it.");
     if (
       kind === "video" &&
       publicMediaAccount(account) &&
@@ -112,7 +112,8 @@ export async function assertPublishableVideos(
   }
 }
 
-async function readStart(path: string): Promise<Uint8Array> {
+/** The first bytes of a file, enough to tell its format. */
+export async function readStart(path: string): Promise<Uint8Array> {
   const file = await open(path, "r");
   try {
     const { buffer, bytesRead } = await file.read(Buffer.alloc(12), 0, 12, 0);

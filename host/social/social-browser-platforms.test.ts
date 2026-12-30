@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PlatformBrowserSessions } from "./social-browser-platforms";
@@ -108,6 +108,7 @@ async function fixture(platform: BrowserRecipe["platform"] = "facebook") {
     connectAccount,
   } as unknown as SocialService;
   return {
+    directory,
     manager,
     account,
     job,
@@ -129,6 +130,36 @@ async function until(check: () => boolean) {
 }
 
 describe("platform browser sessions", () => {
+  it("hands a large YouTube video to the browser from disk without reading it into memory", async () => {
+    const f = await fixture("youtube");
+    const uploadId = "0e5b5a11-c757-4e87-88a7-a2805102a256";
+    const size = 70 * 1024 ** 2;
+    await mkdir(join(f.directory, "media"));
+    const file = await open(join(f.directory, "media", uploadId), "wx");
+    await file.truncate(size);
+    await file.write(Buffer.from("0000ftypisom"));
+    await file.close();
+    f.job.payload.media = [{ kind: "video", uploadId }];
+    f.job.payload.youtube = {
+      title: "Long video",
+      privacy: "private",
+      madeForKids: false,
+      containsSyntheticMedia: true,
+    };
+    vi.mocked(f.recipe.send).mockImplementation(async (context) => {
+      const [video] = context.files;
+      expect(video).toMatchObject({ kind: "video", size, path: expect.stringMatching(/0\.mp4$/) });
+      expect((await stat(video!.path)).size).toBe(size);
+      return { platformId: "abcDEF123_-" };
+    });
+    const read = vi.fn(async () => new Uint8Array());
+    await expect(f.manager.adapter().send(f.account, f.job, "", read)).resolves.toMatchObject({
+      platformId: "abcDEF123_-",
+    });
+    expect(read).not.toHaveBeenCalled();
+    expect(await readdir(join(f.directory, "browser-uploads"))).toEqual([]);
+    expect((await stat(join(f.directory, "media", uploadId))).size).toBe(size);
+  });
   it("uses the saved isolated identity and existing pre-submit authorization before a single send", async () => {
     const f = await fixture();
     const guard = vi.fn(async () => {});

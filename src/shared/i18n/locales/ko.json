@@ -12843,7 +12843,7 @@
   "Manage Instagram Highlights": "Instagram 하이라이트 관리",
   "Open Instagram monetization": "Instagram 수익 창출 열기",
   "Open Instagram Live Producer": "Instagram Live Producer 열기",
-  "Large videos require a YouTube API connection.": "용량이 큰 동영상에는 YouTube API 연결이 필요합니다.",
+  "Videos over 64 MiB need a connected YouTube account.": "64 MiB를 넘는 동영상에는 연결된 YouTube 계정이 필요합니다.",
   "MP4 or WebM videos for YouTube can be at most 256 GiB.": "YouTube용 MP4 또는 WebM 동영상은 최대 256 GiB까지 지원됩니다.",
   "Instagram attachment upload order could not be verified.": "Instagram 첨부 파일 업로드 순서를 확인하지 못했습니다.",
   "Instagram attachment exceeds the supported size.": "Instagram 첨부 파일이 지원되는 크기를 초과했습니다.",

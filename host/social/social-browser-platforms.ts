@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, link, mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type {
   SocialAccount,
@@ -34,6 +34,7 @@ import type {
 } from "./social-browser";
 import type { BrowserRecipe, BrowserRecipeContext } from "./social-browser-recipe";
 import { readLinkedInBrowserProfileAnalytics } from "./social-browser-linkedin-analytics";
+import { readStart } from "./social-media";
 import type { SocialPrincipal, SocialService } from "./social";
 import type { YouTubeBrowserRecipeContext } from "./browser/youtube-recipe-guards";
 
@@ -283,6 +284,10 @@ export class PlatformBrowserSessions {
   async stop(): Promise<void> {
     this.stopped = true;
     for (const id of this.logins.keys()) await this.forget(id);
+  }
+  private storedVideo(id: string): string {
+    if (!/^[a-f0-9-]{36}$/.test(id)) throw new SocialPlatformError("denied");
+    return join(this.directory, "media", id);
   }
   private context(
     page: BrowserPage,
@@ -571,7 +576,12 @@ export class PlatformBrowserSessions {
             const files: BrowserRecipeContext["files"] = [];
             for (const [index, attachment] of job.payload.media.entries()) {
               if (attachment.kind === "audio") throw new SocialPlatformError("unsupported");
-              const bytes = await media(attachment.uploadId!);
+              // A YouTube video can be many gigabytes, so the browser reads it from disk.
+              const stored =
+                account.platform === "youtube" && attachment.kind === "video"
+                  ? this.storedVideo(attachment.uploadId!)
+                  : undefined;
+              const bytes = stored ? await readStart(stored) : await media(attachment.uploadId!);
               const webm =
                 account.platform === "youtube" &&
                 bytes.length >= 12 &&
@@ -585,8 +595,9 @@ export class PlatformBrowserSessions {
                 throw new SocialPlatformError("rejected");
               await mkdir(staging, { recursive: true, mode: 0o700 });
               const path = join(staging, `${index}.${format}`);
-              await writeFile(path, bytes, { mode: 0o600, flag: "wx" });
-              files.push({ path, kind: attachment.kind });
+              if (stored) await link(stored, path).catch(() => copyFile(stored, path));
+              else await writeFile(path, bytes, { mode: 0o600, flag: "wx" });
+              files.push({ path, kind: attachment.kind, size: (await stat(path)).size });
             }
             const session = await this.open(account);
             try {

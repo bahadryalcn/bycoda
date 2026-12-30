@@ -13258,7 +13258,7 @@
   "List Community posts": "Community-berichten tonen",
   "MP4 or WebM videos for YouTube can be at most 256 GiB.": "MP4- of WebM-video's voor YouTube mogen maximaal 256 GiB groot zijn.",
   "Use JPEG or PNG images, or one MP4 or WebM video.": "Gebruik JPEG- of PNG-afbeeldingen, of één MP4- of WebM-video.",
-  "Large videos require a YouTube API connection.": "Grote video's vereisen een YouTube API-verbinding.",
+  "Videos over 64 MiB need a connected YouTube account.": "Video's groter dan 64 MiB vereisen een gekoppeld YouTube-account.",
   "Ad cost per 1,000 impressions": "Advertentiekosten per 1.000 weergaven",
   "Amount (millionths)": "Bedrag (miljoensten)",
   "Eligible for monetization": "Komt in aanmerking voor inkomsten",

@@ -37,8 +37,8 @@ export type ContentMedia = {
    */
   alt?: string;
   probe?: MediaProbe;
-  /** Large attachments require disk streaming through the YouTube API. */
-  youtubeApiOnly?: true;
+  /** Only YouTube takes an attachment this large. */
+  youtubeOnly?: true;
   /** Managed media claim, released when the attachment is removed. */
   mediaId?: string;
 };

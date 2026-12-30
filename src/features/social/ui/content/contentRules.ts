@@ -821,11 +821,8 @@ export function draftProblems(input: RuleInput): Problem[] {
           add(t("Attach one image for the article thumbnail."));
       }
     }
-    if (
-      media.some((item) => item.youtubeApiOnly) &&
-      (account.platform !== "youtube" || account.connection === "browser")
-    )
-      add(t("Large videos require a YouTube API connection."));
+    if (media.some((item) => item.youtubeOnly) && account.platform !== "youtube")
+      add(t("Videos over 64 MiB need a connected YouTube account."));
     if (account.platform === "facebook")
       for (const text of facebookProblems(
         platform?.facebook,

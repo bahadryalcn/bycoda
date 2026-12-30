@@ -91,7 +91,7 @@ describe("Owner-only host video ingestion", () => {
     expect(await readdir(staging)).toEqual([]);
     await expect(half(8)).rejects.toThrow("invalid");
   });
-  it("lets only the YouTube API publish a video that other platforms would read into memory", async () => {
+  it("lets only YouTube publish a video that other platforms would read into memory", async () => {
     const { directory } = await fixture();
     const uploadId = "0e5b5a11-c757-4e87-88a7-a2805102a256";
     await mkdir(join(directory, "media"));
@@ -101,7 +101,7 @@ describe("Owner-only host video ingestion", () => {
     const check = (platform: "x" | "youtube", connection: "oauth" | "browser") =>
       assertPublishableVideos(directory, { platform, connection }, [{ kind: "video", uploadId }]);
     await expect(check("x", "oauth")).rejects.toThrow("over 64 MiB");
-    await expect(check("youtube", "browser")).rejects.toThrow("over 64 MiB");
+    await expect(check("youtube", "browser")).resolves.toBeUndefined();
     await expect(check("youtube", "oauth")).resolves.toBeUndefined();
   });
   it("keeps sequential chunks intact and completed media survives a new uploader", async () => {

@@ -283,7 +283,7 @@ describe("uploading files", () => {
     choose(video);
     await flush();
     expect(uploadVideo).toHaveBeenCalledWith(video, undefined, "youtube");
-    expect(draft.media[0]).toMatchObject({ youtubeApiOnly: true });
+    expect(draft.media[0]).toMatchObject({ youtubeOnly: true });
   });
 
   it.each([

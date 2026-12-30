@@ -26,6 +26,10 @@ import type {
   BrowserRecipeContext,
 } from "./social-browser-recipe";
 const YT = "https://studio.youtube.com";
+/** What a slow 2 Mbit/s line sends in the two minutes of one round. */
+const SLOW_UPLOAD_BYTES_PER_ROUND = 30 * 1024 * 1024;
+const UPLOAD_ARRIVED = String.raw`![...document.querySelectorAll('ytcp-video-upload-progress')]
+  .some(el => el.hasAttribute('uploading') || /\buploading\b|yükleniyor/i.test(el.textContent || ''))`;
 const EMPTY_SUMMARY: ScreenSummary = {
   url: "",
   title: "",
@@ -162,6 +166,14 @@ async function youtubeUpload(ctx: BrowserRecipeContext, job: SocialJob): Promise
   return guarded(ctx, () => uploadVideo(ctx, job, channel, options));
 }
 
+/** One `waitFor` ends after two minutes, but a long video uploads and processes for longer. */
+async function waitForVideo(ctx: BrowserRecipeContext, expression: string): Promise<boolean> {
+  const rounds = 1 + Math.ceil((ctx.files[0]?.size ?? 0) / SLOW_UPLOAD_BYTES_PER_ROUND);
+  for (let round = 0; round < rounds; round++)
+    if (await ctx.waitFor<boolean>(expression, 120_000)) return true;
+  return false;
+}
+
 async function uploadVideo(
   ctx: BrowserRecipeContext,
   job: SocialJob,
@@ -199,6 +211,8 @@ async function uploadVideo(
     120_000,
   );
   if (!uploaded) throw unknown();
+  // Leaving the page stops a running upload, so nothing is saved before the file has arrived.
+  if (!(await waitForVideo(ctx, UPLOAD_ARRIVED))) throw unknown();
   for (let step = 0; step < 4; step++) {
     const visibility = await ctx.page.evaluate<boolean>(
       `[...document.querySelectorAll('tp-yt-paper-radio-button[name="PUBLIC"],tp-yt-paper-radio-button[name="UNLISTED"],tp-yt-paper-radio-button[name="PRIVATE"]')].some(el => el.getClientRects().length)`,
@@ -224,9 +238,9 @@ async function uploadVideo(
     );
     if (!closed) throw unknown();
     await ctx.page.goto(`${YT}/channel/${channel}/videos/upload`);
-    const persisted = await ctx.waitFor<boolean>(
+    const persisted = await waitForVideo(
+      ctx,
       youtubeVideoEvidence(uploaded, options.title, options.privacy),
-      120_000,
     );
     if (!persisted) throw unknown();
     await ctx.verifyIdentity();

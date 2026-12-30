@@ -5929,16 +5929,15 @@ export class SocialService implements SocialServiceApi {
         this.store.db.checkAuthorization(),
       );
       await this.store.db.checkAuthorization();
-      let youtubeApi = false;
+      let youtubeTarget = false;
       if (input.mode === "begin" && input.youtubeAccountId !== undefined) {
         const account = await this.account(str(input.youtubeAccountId, "YouTube account"));
-        youtubeApi =
+        youtubeTarget =
           account.platform === "youtube" &&
-          account.connection !== "browser" &&
           account.connected &&
           account.accessApproved &&
           account.executorId === this.store.environmentId;
-        if (!youtubeApi) throw new Error("Large videos require a YouTube API connection.");
+        if (!youtubeTarget) throw new Error("Videos over 64 MiB need a connected YouTube account.");
         this.capability(account, "media");
       }
       if (
@@ -5979,7 +5978,11 @@ export class SocialService implements SocialServiceApi {
         );
       }
       // Finished videos join media custody, so the same claims and retention sweep apply.
-      const purpose = youtubeApi ? "youtube" : input.clipSource === true ? "clip-source" : "post";
+      const purpose = youtubeTarget
+        ? "youtube"
+        : input.clipSource === true
+          ? "clip-source"
+          : "post";
       return this.videoUploads.call(p.actorId, input, purpose, {
         registerVideo: (id, staged, size, sha256) =>
           this.mediaCustody.registerStagedUpload(

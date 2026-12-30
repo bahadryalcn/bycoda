@@ -13258,7 +13258,7 @@
   "List Community posts": "Список публикаций сообщества",
   "MP4 or WebM videos for YouTube can be at most 256 GiB.": "Видео MP4 или WebM для YouTube может весить не более 256 ГиБ.",
   "Use JPEG or PNG images, or one MP4 or WebM video.": "Используйте изображения JPEG или PNG либо одно видео MP4 или WebM.",
-  "Large videos require a YouTube API connection.": "Большие видео требуют подключения YouTube API.",
+  "Videos over 64 MiB need a connected YouTube account.": "Для видео больше 64 МиБ нужен подключённый аккаунт YouTube.",
   "Ad cost per 1,000 impressions": "Стоимость рекламы за 1000 показов",
   "Amount (millionths)": "Сумма (миллионные доли)",
   "Eligible for monetization": "Подходит для монетизации",

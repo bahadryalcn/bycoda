@@ -13253,7 +13253,7 @@
   "List Community posts": "檢視社群帖子列表",
   "MP4 or WebM videos for YouTube can be at most 256 GiB.": "用於上傳到 YouTube 的 MP4 或 WebM 影片不得超過 256 GiB。",
   "Use JPEG or PNG images, or one MP4 or WebM video.": "請使用 JPEG 或 PNG 圖片，或一個 MP4 或 WebM 影片。",
-  "Large videos require a YouTube API connection.": "上傳大型影片需要透過 YouTube API 連線。",
+  "Videos over 64 MiB need a connected YouTube account.": "超過 64 MiB 的影片需要已連線的 YouTube 帳號。",
   "Ad cost per 1,000 impressions": "每千次展示的廣告費用",
   "Amount (millionths)": "金額（百萬分之一單位）",
   "Eligible for monetization": "符合獲利條件",

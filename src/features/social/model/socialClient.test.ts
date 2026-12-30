@@ -21,8 +21,8 @@ beforeEach(() => {
 
 it.each([
   [
-    "Large videos require a YouTube API connection.",
-    "Los vídeos de gran tamaño requieren una conexión con la API de YouTube.",
+    "Videos over 64 MiB need a connected YouTube account.",
+    "Los vídeos de más de 64 MiB necesitan una cuenta de YouTube conectada.",
   ],
   [
     "MP4 or WebM videos for YouTube can be at most 256 GiB.",

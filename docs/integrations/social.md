@@ -518,8 +518,9 @@ Google's flow; ambiguous channel enumeration is rejected.
 
 YouTube API uploads accept one MP4 or WebM file up to 256 GiB. The desktop sends the
 selected file to the Host in 1 MiB chunks. The Host verifies the channel, then reads
-from disk and transfers at most 8 MiB per Google request. Browser video uploads still
-use the 64 MiB staged upload path.
+from disk and transfers at most 8 MiB per Google request. A YouTube browser account takes
+files of the same size: the browser reads the file from disk, and the post is saved only
+after Studio shows no running upload. An interrupted browser upload is not resumed.
 
 The Host writes the Google session URL to its encrypted credential store before sending
 video bytes. The session is bound to the approved job, channel, executor and exact file.

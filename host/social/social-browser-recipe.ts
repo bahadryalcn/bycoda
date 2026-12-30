@@ -17,7 +17,7 @@ export type BrowserIdentity = {
 export type BrowserRecipeContext = {
   page: BrowserPage;
   account: SocialAccount;
-  files: { path: string; kind: "image" | "video" | "document" }[];
+  files: { path: string; kind: "image" | "video" | "document"; size?: number }[];
   now(): number;
   waitFor<T>(expression: string, timeoutMs?: number): Promise<T | undefined>;
   /** A recipe can scope control discovery to one unique host and its open shadow roots. */

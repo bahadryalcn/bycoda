@@ -13382,7 +13382,7 @@
   "List Community posts": "Liệt kê bài cộng đồng",
   "MP4 or WebM videos for YouTube can be at most 256 GiB.": "Video MP4 hoặc WebM cho YouTube tối đa 256 GiB.",
   "Use JPEG or PNG images, or one MP4 or WebM video.": "Dùng ảnh JPEG, PNG hoặc một video MP4 hay WebM.",
-  "Large videos require a YouTube API connection.": "Video lớn cần kết nối YouTube API.",
+  "Videos over 64 MiB need a connected YouTube account.": "Video trên 64 MiB cần một tài khoản YouTube đã kết nối.",
   "Ad cost per 1,000 impressions": "Chi phí quảng cáo mỗi 1.000 lượt hiển thị",
   "Amount (millionths)": "Số tiền (phần triệu)",
   "Eligible for monetization": "Đủ điều kiện kiếm tiền",

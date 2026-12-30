@@ -22,7 +22,7 @@ export type MediaRules = {
   allowTikTokPhotoUrls: boolean;
   /** A chosen account reads its media from public addresses: only that, or beside uploads. */
   publicMedia?: "public-only" | "mixed";
-  /** The one YouTube account whose API takes large files. */
+  /** The first YouTube account when the post goes to YouTube only, which takes large files. */
   youtubeAccountId?: string;
   /** Why no attachment is possible, for example an account that cannot upload media. */
   blocked?: string;
@@ -51,8 +51,7 @@ export function mediaRules(
         ? "public-only"
         : "mixed",
     youtubeAccountId: accounts.every(
-      (account) =>
-        account.platform === "youtube" && account.connection !== "browser" && available(account),
+      (account) => account.platform === "youtube" && available(account),
     )
       ? first?.id
       : undefined,
@@ -138,7 +137,7 @@ export async function uploadMedia(
         ...(isDocument ? { title: file.name.replace(/\.pdf$/i, "").slice(0, 58) } : {}),
       },
       probe: isVideo ? await probeVideo(file).catch(() => undefined) : undefined,
-      ...(isVideo && file.size > STREAMED_UPLOAD_BYTES ? { youtubeApiOnly: true as const } : {}),
+      ...(isVideo && file.size > STREAMED_UPLOAD_BYTES ? { youtubeOnly: true as const } : {}),
       mediaId: upload.managed?.mediaId,
     });
   }

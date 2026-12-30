@@ -12651,7 +12651,7 @@
   "Manage Instagram Highlights": "Instagram Highlights प्रबंधित करें",
   "Open Instagram monetization": "Instagram मुद्रीकरण खोलें",
   "Open Instagram Live Producer": "Instagram Live Producer खोलें",
-  "Large videos require a YouTube API connection.": "बड़े वीडियो के लिए YouTube API कनेक्शन आवश्यक है।",
+  "Videos over 64 MiB need a connected YouTube account.": "64 MiB से बड़े वीडियो के लिए जुड़ा हुआ YouTube खाता आवश्यक है।",
   "MP4 or WebM videos for YouTube can be at most 256 GiB.": "YouTube के लिए MP4 या WebM वीडियो अधिकतम 256 GiB के हो सकते हैं।",
   "Instagram attachment upload order could not be verified.": "Instagram अटैचमेंट अपलोड क्रम सत्यापित नहीं हो सका।",
   "Video upload order could not be verified.": "वीडियो अपलोड क्रम सत्यापित नहीं हो सका।",

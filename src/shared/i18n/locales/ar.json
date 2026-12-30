@@ -8765,7 +8765,7 @@
   "Manage Instagram Highlights": "إدارة أبرز القصص في Instagram",
   "Open Instagram monetization": "فتح تحقيق الدخل في Instagram",
   "Open Instagram Live Producer": "فتح Instagram Live Producer",
-  "Large videos require a YouTube API connection.": "تتطلب مقاطع الفيديو الكبيرة اتصال YouTube API.",
+  "Videos over 64 MiB need a connected YouTube account.": "تتطلب مقاطع الفيديو التي يزيد حجمها على 64 MiB حساب YouTube متصلًا.",
   "MP4 or WebM videos for YouTube can be at most 256 GiB.": "يمكن أن يصل حجم مقاطع فيديو MP4 أو WebM لمنصة YouTube إلى 256 GiB كحد أقصى.",
   "Instagram attachment upload order could not be verified.": "تعذّر التحقق من ترتيب رفع مرفقات Instagram.",
   "Video upload order could not be verified.": "تعذّر التحقق من ترتيب رفع الفيديو.",

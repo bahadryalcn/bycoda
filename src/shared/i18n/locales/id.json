@@ -13640,7 +13640,7 @@
   "List Community posts": "Daftar postingan Komunitas",
   "MP4 or WebM videos for YouTube can be at most 256 GiB.": "Video MP4 atau WebM untuk YouTube maksimal 256 GiB.",
   "Use JPEG or PNG images, or one MP4 or WebM video.": "Gunakan gambar JPEG atau PNG, atau satu video MP4 atau WebM.",
-  "Large videos require a YouTube API connection.": "Video berukuran besar memerlukan koneksi YouTube API.",
+  "Videos over 64 MiB need a connected YouTube account.": "Video di atas 64 MiB memerlukan akun YouTube yang terhubung.",
   "Ad cost per 1,000 impressions": "Biaya iklan per 1.000 tayangan",
   "Amount (millionths)": "Jumlah (sepersejuta)",
   "Eligible for monetization": "Memenuhi syarat monetisasi",
