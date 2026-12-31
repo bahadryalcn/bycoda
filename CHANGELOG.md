@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The voice assistant works again in the desktop app: the app's own window can now take part in a request, which the Host had refused.
+- An app update that only spells project paths differently no longer holds the privacy protection, which made the assistant refuse every request.
+- An earlier message about a hidden project is left out of a new request instead of refusing it, and a request that never started can be asked again.
+- An answer that follows an interrupted request is shown. It was replaced by "This message is unavailable".
+- A failed voice request gives its reason in plain words, without connection codes.
+- Setting up a Host on another Windows computer waits longer while the computer scans the new files.
+
 ## [0.7.112]
 
 ### Added

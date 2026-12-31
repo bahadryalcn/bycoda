@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
@@ -287,8 +288,139 @@ fn preserve_recovery_record(path: &Path, previous: &Projection) -> Result<(), St
     Ok(())
 }
 
+/// One spelling per project path, as `pathKey` in `src/shared/lib/paths.ts` has it: Windows paths
+/// ignore case and separators, every other path stays as it is.
+fn path_key(path: &str) -> String {
+    let (machine, host_path) = match path
+        .strip_prefix("remote://")
+        .and_then(|rest| rest.find('/'))
+    {
+        Some(end) => path.split_at("remote://".len() + end + 1),
+        None => ("", path),
+    };
+    let slashed = host_path.replace('\\', "/");
+    let drive = |text: &str| {
+        let bytes = text.as_bytes();
+        bytes.len() >= 2
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && bytes.get(2).is_none_or(|next| *next == b'/')
+    };
+    let plain = ["//?/", "/?/"]
+        .iter()
+        .find_map(|prefix| slashed.strip_prefix(prefix).filter(|rest| drive(rest)))
+        .unwrap_or(&slashed);
+    // The remote prefix consumes the first slash of a network share.
+    let share = if machine.is_empty() { "//" } else { "/" };
+    if drive(plain) || plain.starts_with(share) {
+        return format!("{machine}{}", plain.trim_end_matches('/').to_lowercase());
+    }
+    path.trim_end_matches('/').to_string()
+}
+
+/// The group of each project. An entry already spelled as its key wins over an older spelling.
+fn assigned_groups(policy: &Value) -> Result<BTreeMap<String, &Value>, String> {
+    let mut groups = BTreeMap::new();
+    let Some(assignments) = policy.get("assignments") else {
+        return Ok(groups);
+    };
+    for (path, group) in assignments.as_object().ok_or("Privacy policy is invalid")? {
+        let key = path_key(path);
+        if *path == key || !groups.contains_key(&key) {
+            groups.insert(key, group);
+        }
+    }
+    Ok(groups)
+}
+
+/// The strings of a policy list; a policy without the list has none.
+fn policy_list(policy: &Value, name: &str) -> Result<BTreeSet<String>, String> {
+    let Some(list) = policy.get(name) else {
+        return Ok(BTreeSet::new());
+    };
+    list.as_array()
+        .and_then(|items| {
+            items
+                .iter()
+                .map(|item| item.as_str().map(String::from))
+                .collect()
+        })
+        .ok_or_else(|| "Privacy policy is invalid".into())
+}
+
+/// The groups that can be locked or are hidden or locked, each with the settings that protect it.
+fn protected_groups(policy: &Value) -> Result<BTreeMap<String, Option<&Value>>, String> {
+    let mut protected: BTreeMap<String, Option<&Value>> = policy_list(policy, "hiddenGroupIds")?
+        .into_iter()
+        .chain(policy_list(policy, "lockedGroupIds")?)
+        .map(|id| (id, None))
+        .collect();
+    let groups = match policy.get("groups") {
+        Some(groups) => groups
+            .as_array()
+            .map(Vec::as_slice)
+            .ok_or("Privacy policy is invalid")?,
+        None => &[],
+    };
+    for group in groups {
+        let id = group["id"].as_str().ok_or("Privacy policy is invalid")?;
+        if group["lockable"] == true || protected.contains_key(id) {
+            protected.insert(id.into(), Some(group));
+        }
+    }
+    Ok(protected)
+}
+
+/// Whether `next` protects everything that `previous` protected. Ordinary projects and groups may
+/// differ, and more may be protected; a key this does not know has to be equal.
+fn keeps_protection(previous: &Value, next: &Value) -> Result<bool, String> {
+    const COMPARED: [&str; 7] = [
+        "groups",
+        "assignments",
+        "hiddenGroupIds",
+        "lockedGroupIds",
+        "hasPassword",
+        "recents",
+        "archived",
+    ];
+    let (Some(before), Some(after)) = (previous.as_object(), next.as_object()) else {
+        return Err("Privacy policy is invalid".into());
+    };
+    let unknown_differs = before
+        .keys()
+        .chain(after.keys())
+        .any(|key| !COMPARED.contains(&key.as_str()) && before.get(key) != after.get(key));
+    let archived = |policy| -> Result<BTreeSet<String>, String> {
+        let paths = policy_list(policy, "archived")?;
+        Ok(paths.iter().map(|path| path_key(path)).collect())
+    };
+    if unknown_differs
+        || (previous["hasPassword"] == true && next["hasPassword"] != true)
+        || !policy_list(previous, "hiddenGroupIds")?
+            .is_subset(&policy_list(next, "hiddenGroupIds")?)
+        || !archived(previous)?.is_subset(&archived(next)?)
+    {
+        return Ok(false);
+    }
+    let protected = protected_groups(previous)?;
+    let next_protected = protected_groups(next)?;
+    if protected
+        .iter()
+        .any(|(id, group)| next_protected.get(id) != Some(group))
+    {
+        return Ok(false);
+    }
+    let assigned = assigned_groups(next)?;
+    Ok(assigned_groups(previous)?.iter().all(|(path, group)| {
+        !group.as_str().is_some_and(|id| protected.contains_key(id))
+            || assigned.get(path) == Some(group)
+    }))
+}
+
 /// A second window cannot supersede a lock it has not observed. This fences
 /// BroadcastChannel/storage delivery lag without changing the local UI state.
+/// A policy that differs without giving up protection is accepted: an app update may spell the
+/// same projects differently, and refusing that would close the assistant until the owner acts.
 fn ensure_cross_window_locks(
     previous: Option<&Projection>,
     actor: &str,
@@ -305,18 +437,7 @@ fn ensure_cross_window_locks(
     if !previous_locked.is_subset(&next_locked) {
         return Err("Privacy lock state has not reached this window".into());
     }
-    let mut previous_policy = previous
-        .snapshot
-        .as_object()
-        .cloned()
-        .ok_or("Privacy policy is invalid")?;
-    let mut next_policy = next
-        .as_object()
-        .cloned()
-        .ok_or("Privacy policy is invalid")?;
-    previous_policy.remove("lockedGroupIds");
-    next_policy.remove("lockedGroupIds");
-    if previous_policy != next_policy {
+    if !keeps_protection(&previous.snapshot, next)? {
         return Err("Privacy policy has not been acknowledged by this window".into());
     }
     Ok(())
@@ -1183,12 +1304,101 @@ mod tests {
             "second",
             &json!({"lockedGroupIds":["private"],"assignments":{"project":"private"}})
         )
-        .is_err());
+        .is_ok());
         assert!(
             ensure_cross_window_locks(Some(&previous), "first", &json!({"lockedGroupIds":[]}))
                 .is_ok()
         );
         assert!(ensure_cross_window_locks(Some(&previous), "second", &json!({})).is_err());
+    }
+
+    #[test]
+    fn new_window_keeps_protection_when_only_ordinary_projects_or_spellings_differ() {
+        let snapshot = json!({
+            "groups": [
+                {"id": "open", "lockable": false},
+                {"id": "other", "lockable": false},
+                {"id": "private", "lockable": true},
+            ],
+            // As 0.7.107 saved them: raw spellings, some of them twice.
+            "assignments": {
+                "remote://pc/G:/Projects/App": "open",
+                "remote://pc/g:/projects/app": "other",
+                "remote://pc/G:\\Projects\\Secret": "private",
+                "/home/dev/Secret": "private",
+            },
+            "hiddenGroupIds": ["private"],
+            "lockedGroupIds": ["private"],
+            "hasPassword": true,
+            "recents": ["remote://pc/G:/Projects/App"],
+            "archived": ["remote://pc/G:/Projects/Old"],
+        });
+        let mut updated = snapshot.clone();
+        updated["assignments"] = json!({
+            "remote://pc/g:/projects/app": "other",
+            "remote://pc/g:/projects/secret": "private",
+            "/home/dev/Secret": "private",
+        });
+        let previous = Projection {
+            version: 1,
+            revision: 7,
+            operation_id: "old".into(),
+            actor: "first".into(),
+            snapshot,
+        };
+        let accepts =
+            |next: &Value| ensure_cross_window_locks(Some(&previous), "second", next).is_ok();
+        assert!(accepts(&updated));
+        let changed = |key: &str, value: Value| {
+            let mut next = updated.clone();
+            next[key] = value;
+            accepts(&next)
+        };
+        // Ordinary changes and more protection.
+        assert!(changed("recents", json!(["remote://pc/g:/projects/new"])));
+        assert!(changed(
+            "archived",
+            json!(["remote://pc/g:/projects/old", "/home/dev/done"])
+        ));
+        assert!(changed("hiddenGroupIds", json!(["open", "private"])));
+        // Anything that gives protection up.
+        assert!(!changed("archived", json!([])));
+        assert!(!changed("hiddenGroupIds", json!([])));
+        assert!(!changed("lockedGroupIds", json!([])));
+        assert!(!changed("hasPassword", json!(false)));
+        assert!(!changed(
+            "groups",
+            json!([{"id": "private", "lockable": false}])
+        ));
+        assert!(!changed("groups", json!([])));
+        assert!(!changed("later", json!("unknown")));
+        for (path, group) in [
+            ("remote://pc/g:/projects/secret", json!("open")),
+            ("remote://pc/g:/projects/secret", Value::Null),
+            // Case tells two folders apart outside Windows.
+            ("/home/dev/Secret", Value::Null),
+        ] {
+            let mut next = updated.clone();
+            next["assignments"][path] = group;
+            next["assignments"]["/home/dev/secret"] = json!("private");
+            assert!(!accepts(&next), "{path}");
+        }
+    }
+
+    #[test]
+    fn path_key_follows_the_app() {
+        for (path, key) in [
+            ("G:\\Projects\\App\\", "g:/projects/app"),
+            ("\\\\?\\G:\\App", "g:/app"),
+            ("//Server/Share", "//server/share"),
+            ("remote://PC/G:/App", "remote://PC/g:/app"),
+            ("remote://PC//?/G:/App", "remote://PC/g:/app"),
+            ("remote://PC//Server/Share", "remote://PC//server/share"),
+            ("remote://PC/home/Dev/App/", "remote://PC/home/Dev/App"),
+            ("/Users/Dev/App", "/Users/Dev/App"),
+        ] {
+            assert_eq!(path_key(path), key);
+        }
     }
 
     #[test]

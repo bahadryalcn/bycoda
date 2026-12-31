@@ -33,7 +33,14 @@ export function voiceStopUnconfirmedText(language?: string) {
     : "I couldn't confirm the stop, so the work may still be running. Say stop to try again.";
 }
 
-/** One short, plain reason: no stack frames, no line breaks, at most 200 characters. */
+/** Codes and advice that the connection adds around a reason. They are for the app, not the owner. */
+const TRANSPORT_PREFIX = /^(?:Error: |Host rejected request: |\[?RPC_[A-Z_]+\]?:? )+/;
+const TRANSPORT_ADVICE = / The operation outcome is unknown; .*$/;
+/** The Host keeps the cause of an unexpected failure in its own log. */
+const UNNAMED_FAILURE = /^The Host operation could not be confirmed\b/;
+const UNNAMED_REASON = "something went wrong in bycoda, and it may not have been done";
+
+/** One short, plain reason: no error codes, stack frames or line breaks, at most 200 characters. */
 export function voiceErrorReason(error: unknown) {
   const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   const line =
@@ -41,12 +48,19 @@ export function voiceErrorReason(error: unknown) {
       .split(/\r?\n/)
       .map((part) => part.trim())
       .find((part) => part && !/^at\s/.test(part)) ?? "";
-  const reason = truncateGraphemes(line.replace(/\s+/g, " ").replace(/[.\s]+$/, ""), 200);
-  return reason || "an unexpected error occurred";
+  const said = line
+    .replace(/\s+/g, " ")
+    .replace(TRANSPORT_PREFIX, "")
+    .replace(TRANSPORT_ADVICE, "")
+    .replace(/[.\s]+$/, "");
+  if (UNNAMED_FAILURE.test(said)) return UNNAMED_REASON;
+  return truncateGraphemes(said, 200) || "an unexpected error occurred";
 }
 
 export function voiceFailureReply(error: unknown, language?: string) {
   const reason = voiceErrorReason(error);
+  if (isTurkish(language) && reason === UNNAMED_REASON)
+    return "bycoda'da bir sorun çıktı, bu iş yapılmamış olabilir.";
   return isTurkish(language)
     ? `Bunu tamamlayamadım: ${reason}.`
     : `I couldn't finish that: ${reason}.`;

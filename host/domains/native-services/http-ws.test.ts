@@ -450,6 +450,31 @@ it("changes only canonical owner presence through finite authenticated native ro
   expect((await ws.request(set, { state: "present" })).error).toBeDefined();
   expect((await f.http(get)).error).toBeDefined();
 });
+it("serves the desktop app's voice window over the socket and refuses other devices", async () => {
+  const f = await fixture(),
+    ws = await f.connect();
+  const { thread } = await ws.call("assistant.request", { op: "threads.open" });
+  const window = { threadId: thread.id, windowId: "window" };
+  const next = { op: "voice.window.next", ...window, after: 0, tools: [] };
+  // Not yet the desktop app: only it collects desktop requests.
+  expect((await ws.request("assistant.request", next)).error.message).toContain(
+    "requires the owner's desktop app",
+  );
+  await ws.call("native.services.conversation.desktop.take", {});
+  const poll = ws.call("assistant.request", next);
+  // The held poll does not keep the app's other requests waiting.
+  expect(
+    (await ws.call("assistant.request", { op: "snapshot" })).snapshot.profile.setupComplete,
+  ).toBe(false);
+  const phone = await f.connect(f.other.token, "mobile");
+  expect((await phone.request("assistant.request", next)).error.message).toContain(
+    "requires the owner's desktop app",
+  );
+  expect(await ws.call("assistant.request", { op: "voice.window.close", ...window })).toEqual({
+    voiceWindow: { items: [] },
+  });
+  expect(await poll).toEqual({ voiceWindow: { items: [] } });
+});
 it("finishes causal Voice tool proof over actual scoped HTTP before returning a conditional result envelope", async () => {
   // Keep this HTTP provenance fixture within the documented proof scan budget.
   const catalog = voiceTools.voiceToolCatalog().filter((tool) => tool.action === "tools.list");

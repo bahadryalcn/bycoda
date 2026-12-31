@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { monotonicNow } from "../../src/shared/lib/time/timestamps";
+import { hostWarnDeduped } from "../diagnostics/log-dedupe";
 import { captureRoomProject } from "../assistant/management/assistant-management-dispatch";
 import type {
   VerifiedProject,
@@ -191,7 +192,11 @@ export function createAssistantDisclosureRuntime(
       for (const id of new Set(projectIds))
         if (!(await dependencies.roomVisibleProject(id, threadId, admission))) return false;
       return true;
-    } catch {
+    } catch (error) {
+      // An app that cannot answer hides everything. Without its reason that reads as a hidden project.
+      hostWarnDeduped(
+        `Project visibility for the assistant is unknown: ${error instanceof Error ? error.message : String(error)}`,
+      );
       return false;
     }
   };

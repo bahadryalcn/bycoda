@@ -2037,7 +2037,11 @@ export class HostAssistant {
           try {
             const context = JSON.parse(turn.context) as { messages?: AssistantMessage[] };
             for (const entry of context.messages ?? [])
-              for (const id of [...(entry.projectIds ?? []), ...(entry.visibilityProjectIds ?? [])])
+              for (const id of [
+                ...(entry.projectIds ?? []),
+                // What a request went on to use says nothing about the owner's own words.
+                ...(entry.role === "assistant" ? (entry.visibilityProjectIds ?? []) : []),
+              ])
                 restrictions.add(id);
           } catch {
             /* Missing context cannot prove global provenance. */
@@ -4880,28 +4884,56 @@ export class HostAssistant {
         const contextAccounts = new Map<string, string>();
         const contextProjects = new Map<string, string>();
         let contextNativeProofs: NativeLibraryProof[] = [];
-        if (replySummary) {
+        // An earlier message or summary of a project that cannot be shown now is left out. It must
+        // not refuse what the owner asks today.
+        const shown = new Map<string, Promise<boolean>>();
+        const showsProjects = async (ids: readonly string[] = []) => {
+          for (const id of new Set(ids)) {
+            if (id === thread.projectId) continue;
+            if (!shown.has(id))
+              shown.set(
+                id,
+                (async () =>
+                  !!admission &&
+                  (await this.ports.roomManagementVisible?.(thread.id, [id], admission)) ===
+                    true)(),
+              );
+            if (!(await shown.get(id))) return false;
+          }
+          return true;
+        };
+        const contextSummary =
+          replySummary && (!management || (await showsProjects(replySummary.projectIds)))
+            ? replySummary
+            : undefined;
+        if (contextSummary) {
           contextNativeProofs = mergeNativeLibraryProofs(
             contextNativeProofs,
-            replySummary.sources.nativeProofs ?? [],
+            contextSummary.sources.nativeProofs ?? [],
           );
-          for (const proof of replySummary.sources.accountProofs)
+          for (const proof of contextSummary.sources.accountProofs)
             contextAccounts.set(proof.accountId, proof.version);
-          for (const proof of replySummary.sources.projectProofs)
+          for (const proof of contextSummary.sources.projectProofs)
             contextProjects.set(proof.projectId, proof.cwd);
         }
         const managementMessages: AssistantMessage[] = [];
-        const contextProjectIds = new Set([
-          ...scopedMessages.flatMap((message) => message.projectIds ?? []),
-          ...(replySummary?.projectIds ?? []),
-        ]);
-        let contextUnproven = replySummary?.unproven === true;
+        const contextProjectIds = new Set(contextSummary?.projectIds);
+        let contextUnproven = contextSummary?.unproven === true;
         for (const message of scopedMessages) {
           const unproven = !!management && message.unverifiedToolContext === true;
           if (
             unproven &&
             (!openContext ||
               message.text === "This message is unavailable because its source access changed.")
+          )
+            continue;
+          if (
+            management &&
+            message.id !== user.id &&
+            !(await showsProjects([
+              ...(message.projectIds ?? []),
+              ...(unproven ? (message.visibilityProjectIds ?? []) : []),
+            ]))
           )
             continue;
           const native = await this.messageNativeProofs(message);
@@ -4951,7 +4983,9 @@ export class HostAssistant {
             (proofs.length &&
               message.text !== "This message is unavailable because its source access changed.")
           ) {
-            managementMessages.push(message);
+            const usedShown = !management || (await showsProjects(message.visibilityProjectIds));
+            managementMessages.push(usedShown ? message : { ...message, toolActions: [] });
+            for (const id of message.projectIds ?? []) contextProjectIds.add(id);
             if (!unproven) continue;
             contextUnproven = true;
             for (const id of message.visibilityProjectIds ?? []) contextProjectIds.add(id);
@@ -5055,7 +5089,7 @@ export class HostAssistant {
                 admission,
                 context: JSON.stringify({
                   instructions,
-                  summary: replySummary?.text ?? "",
+                  summary: contextSummary?.text ?? "",
                   messages: managementMessages,
                 }),
                 contextProjectIds: [...contextProjectIds],
@@ -5085,9 +5119,9 @@ export class HostAssistant {
                     return false;
                   // A newer summary may be written meanwhile. Only the one this request read matters.
                   if (
-                    replySummary &&
+                    contextSummary &&
                     current.summary !== thread.summary &&
-                    !(await this.threadSummaries.retained(thread.id, replySummary.id))
+                    !(await this.threadSummaries.retained(thread.id, contextSummary.id))
                   )
                     return false;
                   for (const [id, fingerprint] of contextFingerprints) {
@@ -5190,6 +5224,24 @@ export class HostAssistant {
               await this.setRuntime(key, { ...receipt, status: "refused" });
               await this.settleChiefUsage(usage.day, tokenCap, 0, false);
             }, "critical");
+          // No turn was recorded, so no model and no tool ran: say why and let the owner ask again.
+          else if (management && !(await this.runtime<unknown>(`room-turn:${key}`, null))) {
+            await this.store.transaction(async () => {
+              await this.setRuntime(key, {
+                ...receipt,
+                attemptFingerprint: "not-started",
+                status: "refused",
+              });
+              await this.settleChiefUsage(usage.day, tokenCap, 0, false);
+            }, "critical");
+            throw new HostDomainRefusalError(
+              "CONTEXT_CHANGED",
+              "conflict",
+              true,
+              error instanceof Error ? error.message : "The request could not start.",
+              { cause: error },
+            );
+          }
           throw error;
         }
         if (
@@ -5243,8 +5295,8 @@ export class HostAssistant {
                 messageIds: (management ? managementMessages : messages).map(
                   (message) => message.id,
                 ),
-                summaryUsed: management ? !!replySummary : !!thread.summary,
-                ...(replySummary ? { summaryProofId: replySummary.id } : {}),
+                summaryUsed: management ? !!contextSummary : !!thread.summary,
+                ...(contextSummary ? { summaryProofId: contextSummary.id } : {}),
                 ...(management ? { managementTurnId: `room-turn:${key}` } : {}),
               });
               await this.setRuntime(key, { ...receipt, status: "settled", messageId: reply.id });

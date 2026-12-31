@@ -338,6 +338,51 @@ it("does not hand unproven context to the model when something was hidden meanwh
   f.nothingHidden.mockResolvedValueOnce(true).mockResolvedValue(false);
   await expect(f.send(followUp)).rejects.toThrow("became private");
   expect(f.prompts).toEqual([]);
+  // Nothing ran, so the same request is not stuck behind an unknown outcome.
+  f.nothingHidden.mockResolvedValue(true);
+  expect((await f.send(followUp)).text).toBe("It is open.");
+});
+it("answers a new request without the earlier messages of a project that cannot be shown", async () => {
+  const f = await fixture();
+  await f.request();
+  f.visible.mockImplementation(
+    (async (_thread: string, ids: readonly string[]) => !ids.includes("project")) as never,
+  );
+  const prompts: string[] = [];
+  f.reply.mockImplementation(async (input) => {
+    prompts.push(input.managementPrompt!);
+    return { text: JSON.stringify({ type: "final", text: "It is noon." }), tokens: 20 };
+  });
+  const response = await f.service.request(
+    { ...f.input, text: "What time is it?", idempotencyKey: "next-turn" },
+    "owner",
+    f.admission,
+  );
+  expect(response.messages?.at(-1)).toMatchObject({ text: "It is noon.", projectIds: [] });
+  expect(prompts[0]).toContain("What time is it?");
+  expect(prompts[0]).not.toContain("Exact current task");
+  expect(prompts[0]).not.toContain('"status":"completed"');
+});
+it("shows the answer to a request that follows one interrupted inside a project", async () => {
+  const f = await fixture();
+  const connection = new AbortController();
+  f.admission.signal = connection.signal;
+  f.tools.mockImplementationOnce(async () => {
+    connection.abort();
+    return new Promise(() => {});
+  });
+  await expect(f.request()).rejects.toThrow();
+  delete f.admission.signal;
+  f.reply.mockImplementation(async () => ({
+    text: JSON.stringify({ type: "final", text: "It is noon." }),
+    tokens: 20,
+  }));
+  const response = await f.service.request(
+    { ...f.input, text: "What time is it?", idempotencyKey: "next-turn" },
+    "owner",
+    f.admission,
+  );
+  expect(response.messages?.at(-1)?.text).toBe("It is noon.");
 });
 it("reads the fuller conversation summary only while nothing is hidden", async () => {
   const f = await fileListing();

@@ -1,0 +1,18 @@
+import { expect, it } from "vitest";
+import { voiceErrorReason, voiceFailureReply } from "./voiceAssistantNotices";
+
+const advice = "The operation outcome is unknown; refresh state before retrying.";
+
+it("never shows or says a connection code or its advice", () => {
+  expect(
+    voiceErrorReason(`RPC_WS_REMOTE: The previous reply has an uncertain outcome. ${advice}`),
+  ).toBe("The previous reply has an uncertain outcome");
+  expect(voiceErrorReason(new Error("Host rejected request: [RPC_TIMEOUT] Too slow."))).toBe(
+    "Too slow",
+  );
+  const unnamed = `RPC_WS_REMOTE: The Host operation could not be confirmed. Refresh its state before retrying. ${advice}`;
+  for (const language of ["en", "tr"])
+    expect(voiceFailureReply(unnamed, language)).not.toMatch(/RPC|Host|refresh|outcome/i);
+  // The reply is worded from the reason another part already read.
+  expect(voiceFailureReply(voiceErrorReason(unnamed), "tr")).toBe(voiceFailureReply(unnamed, "tr"));
+});
