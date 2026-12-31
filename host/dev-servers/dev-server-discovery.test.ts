@@ -299,6 +299,22 @@ describe("bounded discovery and birth-safe signals", () => {
       call[1][1].indexOf("kill(int($signal)"),
     );
   });
+  it.each([
+    ["exited", "Z\n"],
+    ["is gone", undefined],
+  ])("reports no macOS process when it %s before its birth is read", async (_state, stat) => {
+    const command = vi.fn<DiscoveryCommand>().mockImplementation(async (name, args) => {
+      if (name !== "ps") return "[]";
+      if (!args.includes("stat=")) return psLine;
+      if (stat === undefined) throw Object.assign(new Error("ps"), { code: 1 });
+      return stat;
+    });
+    const discovery = new DevServerDiscovery({ platform: "darwin", command });
+    expect(await discovery.identity(1234)).toBeUndefined();
+    await expect(
+      discovery.signal({ pid: 1234, startedAt: "1791792855:456789" }, true),
+    ).resolves.toBeUndefined();
+  });
   it("distinguishes macOS empty lsof exit from an actual scanner error", async () => {
     const empty = new DevServerDiscovery({
       platform: "darwin",

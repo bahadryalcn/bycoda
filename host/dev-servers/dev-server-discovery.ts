@@ -603,6 +603,12 @@ ${script}
         )[0];
         if (item) {
           item.startedAt = (await this.macBirths([pid])).get(pid) ?? "";
+          // A process that exits between the two reads has no birth. It is gone, not another one.
+          if (
+            !item.startedAt &&
+            /^\s*(?:Z|$)/.test(await this.run("ps", ["-p", String(pid), "-o", "stat="]))
+          )
+            return undefined;
           item.cwd = await this.macCwd(pid);
         }
         return item;
@@ -621,9 +627,9 @@ ${script}
     // A separate identity lookup would add a process spawn without closing a race.
     if (this.platform !== "win32") {
       const current = await this.identity(identity.pid);
-      // Linux returns undefined only for a proven absent or exited process.
-      if (!current && this.platform === "linux") return;
-      if (!current || current.startedAt !== identity.startedAt)
+      // Only a proven absent or exited process has no identity.
+      if (!current) return;
+      if (current.startedAt !== identity.startedAt)
         throw new Error("Process identity changed; refresh the server list before stopping it");
     }
     this.invalidate();
