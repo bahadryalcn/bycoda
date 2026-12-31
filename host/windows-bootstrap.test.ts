@@ -136,8 +136,12 @@ $move = $ast.Find({ param($node) $node -is [Management.Automation.Language.Funct
 . ([ScriptBlock]::Create($move.Extent.Text))
 $destination = ${psQuote(destination)}
 $script:engineLock = [IO.File]::Open(${psQuote(join(staged, "node.exe"))}, 'Open', 'Read', 'None')
+$script:waitedMs = 0
 function Start-Sleep([int] $Milliseconds) {
   if (Test-Path -LiteralPath $destination) { throw 'Promotion exposed a partial runtime.' }
+  # A scanner held the engine for more than five seconds on a loaded machine.
+  $script:waitedMs += $Milliseconds
+  if ($script:waitedMs -lt 20000) { return }
   $script:engineLock.Dispose()
   $script:engineLock = $null
 }

@@ -213,7 +213,8 @@ async function setup() {
       const timer = setTimeout(() => {
         socket.off("message", receive);
         reject(new Error(`Fixture timeout: ${method}`));
-      }, 10_000);
+        // One commit has taken over 9 seconds on a CI runner with a busy disk.
+      }, 60_000);
       const receive = (bytes: Buffer) => {
         const value = JSON.parse(String(bytes));
         if (value.id !== id) return;

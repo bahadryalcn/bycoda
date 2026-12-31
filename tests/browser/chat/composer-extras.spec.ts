@@ -2882,11 +2882,12 @@ for (const [theme, width] of [
       theme === "light",
     );
     const editor = page.getByRole("textbox", { name: "External picker editor" });
-    // A loaded runner can move focus after the first call (mount effects), so retry until held.
-    await expect(async () => {
-      await editor.focus();
-      await expect(editor).toBeFocused({ timeout: 1000 });
-    }).toPass();
+    const search = page.getByRole("combobox", { name: "Search", exact: true });
+    // Search takes focus one frame after it mounts. Wait for that, or a loaded
+    // runner lets it take the focus back from the editor later in the test.
+    await expect(search).toBeFocused();
+    await editor.focus();
+    await expect(editor).toBeFocused();
     const skills = page.getByRole("listbox", { name: "Commands and skills" });
     await expect(skills.getByRole("option")).toHaveCount(2);
     await skills.getByRole("option").first().click();
@@ -2897,7 +2898,6 @@ for (const [theme, width] of [
     await expect(chats.getByRole("option")).toHaveCount(2);
     await chats.getByRole("option").last().click();
     await expect(page.getByLabel("Picker activation")).toHaveText("fixture-chat-b");
-    const search = page.getByRole("combobox", { name: "Search", exact: true });
     await expect(search).toHaveValue("visual");
     await search.focus();
     await search.press("ArrowDown");

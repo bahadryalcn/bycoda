@@ -519,9 +519,19 @@ for (const dpr of [1, 2, 3]) {
           exact: true,
         });
         const reached = dialog.getByText(zoom === 0.25 ? "25%" : "500%", { exact: true });
-        // Each press repaints a large raster; stop at the clamp instead of
-        // spending the test budget on presses that cannot change the zoom.
-        for (let step = 0; step < 20 && !(await reached.isVisible()); step++) await button.click();
+        // One real press proves the control works. A pointer press waits for the page
+        // to paint, which software WebKit does very slowly at a high DPR, so the
+        // remaining presses run in the page and stop when the zoom stops changing.
+        await button.click();
+        await button.evaluate(async (element: HTMLButtonElement) => {
+          const percent = () =>
+            element.parentElement!.querySelector("span.w-10.tabular-nums")!.textContent;
+          for (let step = 0, last = ""; step < 20 && percent() !== last; step++) {
+            last = percent()!;
+            element.click();
+            await new Promise((done) => setTimeout(done, 0));
+          }
+        });
         await expect(reached).toBeVisible();
         await expect(layer).toContainText("PDF preview verified");
         const frame = dialog.locator('[data-page="1"]');

@@ -74,10 +74,11 @@ function Move-BycodaRuntime([string] $Source, [string] $Destination) {
       return
     } catch [IO.IOException], [UnauthorizedAccessException] {
       # An open child such as node.exe can also surface as access denied on
-      # the parent directory. Give short-lived version probe and scanner locks
-      # time to clear while keeping the entire package staged.
+      # the parent directory. A virus scanner can hold a freshly unpacked
+      # node.exe for many seconds, so wait up to 30 seconds for locks to clear
+      # while keeping the entire package staged.
       $code = $_.Exception.GetBaseException().HResult
-      if ($attempt -ge 20 -or $code -notin @(0x80070005, 0x80070020, 0x80070021)) { throw }
+      if ($attempt -ge 120 -or $code -notin @(0x80070005, 0x80070020, 0x80070021)) { throw }
       Start-Sleep -Milliseconds 250
     }
   }
