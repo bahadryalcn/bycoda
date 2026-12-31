@@ -32,6 +32,7 @@ import {
 } from "./grokProtocol";
 import { abortTextPromptRace } from "../../core/abortTextPrompt";
 import { mergeStream } from "../../core/streamText";
+import type { TextWarmupOptions } from "../../core/registry";
 import type { HarnessEvent, HarnessOperationContext } from "../../core/types";
 
 const retirements = createProviderRetirementLedger("grok.text", killChild);
@@ -70,10 +71,17 @@ export async function stopGrokTextPrompt(childId?: string): Promise<void> {
   await settleProviderRetirements([dropLive(), ...(extra ? [retirements.retire([extra])] : [])]);
 }
 
-export function warmupGrokText(cwd: string): Promise<void> {
+export function warmupGrokText(cwd: string, options?: TextWarmupOptions): Promise<void> {
   if (!cwd || cwd === "~") return Promise.resolve();
   const run = continueAfterFailure(turns, async () => {
-    await ensureLive(cwd);
+    await ensureLive(
+      cwd,
+      options?.model,
+      options?.modelSettings,
+      undefined,
+      undefined,
+      options?.providerAccountId,
+    );
   });
   turns = settledTail(run);
   return observeProviderProbeCleanup(run);

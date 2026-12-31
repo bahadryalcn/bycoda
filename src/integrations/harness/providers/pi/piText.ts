@@ -35,6 +35,7 @@ import {
   supportsPiReadOnlyText,
 } from "./piProtocol";
 import { abortTextPromptRace } from "../../core/abortTextPrompt";
+import type { TextWarmupOptions } from "../../core/registry";
 import type { HarnessEvent, HarnessOperationContext } from "../../core/types";
 
 const retirements = createProviderRetirementLedger("pi.text", killChild);
@@ -88,11 +89,15 @@ export async function stopTextPrompt(flavor: PiFlavor): Promise<void> {
   await dropLive(flavor);
 }
 
-export function warmupText(flavor: PiFlavor, cwd: string): Promise<void> {
+export function warmupText(
+  flavor: PiFlavor,
+  cwd: string,
+  options?: TextWarmupOptions,
+): Promise<void> {
   if (!cwd || cwd === "~") return Promise.resolve();
   const state = stateFor(flavor);
   const run = continueAfterFailure(state.turns, async () => {
-    await ensureLive(flavor, cwd);
+    await ensureLive(flavor, cwd, options?.model, options?.modelSettings);
   });
   state.turns = settledTail(run);
   return observeProviderProbeCleanup(run);
@@ -495,7 +500,8 @@ function modelSettingsKey(settings?: Record<string, string>): string {
 }
 
 export const stopPiTextPrompt = () => stopTextPrompt(PI_FLAVOR);
-export const warmupPiText = (cwd: string) => warmupText(PI_FLAVOR, cwd);
+export const warmupPiText = (cwd: string, options?: TextWarmupOptions) =>
+  warmupText(PI_FLAVOR, cwd, options);
 export const runPiTextPrompt = (
   input: import("../../core/providerRetirement").ProviderRetirementObserver & {
     cwd: string;
@@ -510,7 +516,8 @@ export const runPiTextPrompt = (
 ) => runTextPrompt(PI_FLAVOR, input);
 
 export const stopOmpTextPrompt = () => stopTextPrompt(OMP_FLAVOR);
-export const warmupOmpText = (cwd: string) => warmupText(OMP_FLAVOR, cwd);
+export const warmupOmpText = (cwd: string, options?: TextWarmupOptions) =>
+  warmupText(OMP_FLAVOR, cwd, options);
 export const runOmpTextPrompt = (
   input: import("../../core/providerRetirement").ProviderRetirementObserver & {
     cwd: string;

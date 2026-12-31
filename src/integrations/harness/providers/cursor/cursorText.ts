@@ -21,6 +21,7 @@ import {
 } from "../../core/child";
 import { abortTextPromptRace } from "../../core/abortTextPrompt";
 import { mergeStream } from "../../core/streamText";
+import type { TextWarmupOptions } from "../../core/registry";
 import type { HarnessEvent, HarnessOperationContext } from "../../core/types";
 
 const retirements = createProviderRetirementLedger("cursor.text", killChild);
@@ -61,10 +62,10 @@ export async function stopCursorTextPrompt(childId?: string): Promise<void> {
 }
 
 /** Start the shared text ACP process in the background so the first prompt is fast. */
-export function warmupCursorText(cwd: string): Promise<void> {
+export function warmupCursorText(cwd: string, options?: TextWarmupOptions): Promise<void> {
   if (!cwd || cwd === "~") return Promise.resolve();
   const run = continueAfterFailure(turns, async () => {
-    await ensureLive(cwd);
+    await ensureLive(cwd, options?.model, options?.modelSettings);
   });
   turns = settledTail(run);
   return observeProviderProbeCleanup(run);

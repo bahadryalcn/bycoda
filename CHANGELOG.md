@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An earlier message about a hidden project is left out of a new request instead of refusing it, and a request that never started can be asked again.
 - An answer that follows an interrupted request is shown. It was replaced by "This message is unavailable".
 - A failed voice request gives its reason in plain words, without connection codes.
+- The voice answers with the model you chose from the first sentence. It had prepared the default model, and with OpenCode the change of model could fail with "The previous provider has not stopped yet".
 - Stopping a development server on a Mac no longer fails when one of its processes ends by itself at that moment.
 - Setting up a Host on another Windows computer waits longer while the computer scans the new files.
 

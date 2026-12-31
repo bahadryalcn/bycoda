@@ -35,7 +35,7 @@ import {
 } from "./codexProtocol";
 import type { HarnessEvent, HarnessOperationContext } from "../../core/types";
 import { JsonRpcClient, type JsonRpcId } from "../../core/jsonRpc";
-import type { TextPromptInput } from "../../core/registry";
+import type { TextPromptInput, TextWarmupOptions } from "../../core/registry";
 
 import { withoutOutsideCommand } from "../../core/ownerText";
 import { mergeStream } from "../../core/streamText";
@@ -146,10 +146,10 @@ const conversationRuns = (conversationId: string) =>
   [...ownRuns].filter((run) => run.conversationId === conversationId);
 
 /** Start the shared Codex app-server in the background so the first prompt is fast. */
-export function warmupCodexText(cwd: string): Promise<void> {
+export function warmupCodexText(cwd: string, options?: TextWarmupOptions): Promise<void> {
   if (!cwd || cwd === "~") return Promise.resolve();
   const run = continueAfterFailure(turns, async () => {
-    await ensureLive({ cwd });
+    await ensureLive({ ...options, cwd });
   });
   turns = settledTail(run);
   return observeProviderProbeCleanup(run);

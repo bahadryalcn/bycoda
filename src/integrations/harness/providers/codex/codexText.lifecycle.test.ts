@@ -845,6 +845,14 @@ it("keeps warmup and subsequent prompts unsaved across model changes", async () 
   expect(threadStarts().every((request) => request.params?.ephemeral === true)).toBe(true);
 });
 
+it("answers with the thread that was warmed for the chosen model", async () => {
+  await warmupCodexText("/repo", { model: "test-model" });
+  await expect(
+    runCodexTextPrompt({ cwd: "/repo", model: "test-model", prompt: "Generate text" }),
+  ).resolves.toBe(output);
+  expect(threadStarts()).toHaveLength(1);
+});
+
 it("does not resume a stored thread for an unsaved text request", async () => {
   await runCodexTextPrompt({
     cwd: "/repo",

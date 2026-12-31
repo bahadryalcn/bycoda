@@ -244,6 +244,56 @@ it("does not invent or terminate a child for an external OpenCode v2 service", a
   expect(processIo.kill).not.toHaveBeenCalled();
 });
 
+it("answers with the process that was warmed for the chosen model", async () => {
+  await warmupOpenCodeText("/repo", { model: "ollama/qwen3:8b" });
+  const result = runOpenCodeTextPrompt({
+    cwd: "/repo",
+    model: "ollama/qwen3:8b",
+    prompt: "question",
+  });
+  await waitFor(() => promptStarted, "prompt");
+  finishPrompt?.({
+    status: 200,
+    body: JSON.stringify({ info: {}, parts: [{ type: "text", text: "ok" }] }),
+  });
+  await expect(result).resolves.toBe("ok");
+  expect(processIo.spawn).toHaveBeenCalledTimes(1);
+});
+
+it("cleans up the previous session before its server is stopped when the model changes", async () => {
+  const originalHttp = harnessHttp.getMockImplementation()!;
+  let killed = false;
+  let created = 0;
+  processIo.kill.mockImplementation(() => {
+    killed = true;
+  });
+  harnessHttp.mockImplementation(async (input) => {
+    const path = new URL(input.url).pathname;
+    if (input.method === "POST" && path === "/session")
+      return { status: 200, body: JSON.stringify({ id: `session_${++created}` }) };
+    if (path.startsWith("/session/session_1")) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      if (killed) throw new Error("ECONNRESET");
+    }
+    if (path.endsWith("/message"))
+      return {
+        status: 200,
+        body: JSON.stringify({ info: {}, parts: [{ type: "text", text: "ok" }] }),
+      };
+    return { status: 204, body: "" };
+  });
+  try {
+    await warmupOpenCodeText("/repo", { model: "openai/first" });
+    await expect(
+      runOpenCodeTextPrompt({ cwd: "/repo", model: "ollama/second", prompt: "question" }),
+    ).resolves.toBe("ok");
+    expect(processIo.kill).toHaveBeenCalledTimes(2);
+  } finally {
+    processIo.kill.mockReset();
+    harnessHttp.mockImplementation(originalHttp);
+  }
+});
+
 it("does not replay a delta after a stale snapshot", async () => {
   const events: HarnessEvent[] = [];
   const result = runOpenCodeTextPrompt({

@@ -30,6 +30,7 @@ import {
 import { OpenCodeClient } from "./opencodeClient";
 import { abortTextPromptRace } from "../../core/abortTextPrompt";
 import { streamTextDelta } from "../../core/streamText";
+import type { TextWarmupOptions } from "../../core/registry";
 import type { HarnessEvent, HarnessOperationContext } from "../../core/types";
 import {
   asRecord,
@@ -93,10 +94,10 @@ export async function stopOpenCodeTextPrompt(): Promise<void> {
   await dropLive();
 }
 
-export function warmupOpenCodeText(cwd: string): Promise<void> {
+export function warmupOpenCodeText(cwd: string, options?: TextWarmupOptions): Promise<void> {
   if (!cwd || cwd === "~") return Promise.resolve();
   const run = continueAfterFailure(turns, async () => {
-    await ensureLive(cwd);
+    await ensureLive(cwd, options?.model, options?.modelSettings);
   });
   turns = settledTail(run);
   return observeProviderProbeCleanup(run);
@@ -603,10 +604,12 @@ async function dropLive(
       ? [current.stop]
       : []
     : [...snapshot.wire, ...(current?.stop ? [current.stop] : [])];
+  // The cohort holds the same servers. Stopping it beside this work would close the origin
+  // that the abort and deletion still use; each owner already limits that wait itself.
+  const owners = settleProviderRetirements([stoppedSetup, ...originalWire]);
   await settleProviderRetirements([
-    stoppedSetup,
-    ...originalWire,
-    ...(expected ? [] : [snapshot.cohort.retire()]),
+    owners,
+    ...(expected ? [] : [owners.catch(() => undefined).then(() => snapshot.cohort.retire())]),
   ]);
 }
 
