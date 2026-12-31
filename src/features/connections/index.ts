@@ -14,6 +14,7 @@ export type { CapturedRemoteSessionActions } from "./model/remoteSessionActions"
 export type { HostSessionBinding } from "./model/sessionExecutionBinding";
 export type * as modelBundledHostStatusApi from "./public/bundledHostStatus";
 export type * as modelConnectionsApi from "./public/connections";
+export type * as modelDraftTargetApi from "./public/draftTarget";
 export type * as modelHostFeatureClientApi from "./public/hostFeatureClient";
 export type * as modelServerInventoryApi from "./public/serverInventory";
 export type * as modelLocalHostApi from "./public/localHost";

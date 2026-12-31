@@ -80,8 +80,8 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(`/tests/browser/crews/crews.html?longProjects&theme=${theme}`);
     const management = await openWork(page);
-    // Work is shown for the opened project: the project is chosen elsewhere, so neither the
-    // work view nor the new task form offers a project picker or project creation.
+    // Work is shown for the opened project: the project is chosen elsewhere, so the work view
+    // offers neither a project picker nor project creation.
     const project = (scope: ReturnType<Page["locator"]>) =>
       scope.getByRole("button", { name: /^Project/ });
     await expect(project(management)).toHaveCount(0);
@@ -94,7 +94,9 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await page.keyboard.press("Escape");
     await expect(management).toHaveCount(0);
     const start = await openStart(page);
-    await expect(project(start)).toHaveCount(0);
+    // The shared work form names the project in one chip and never offers to create one.
+    await expect(project(start)).toBeVisible();
+    expect(await start.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await expect(page.getByRole("button", { name: "New project…", exact: true })).toHaveCount(0);
     await expect(start.getByRole("textbox", { name: "Task title", exact: true })).toBeVisible();
   });
