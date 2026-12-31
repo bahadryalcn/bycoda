@@ -47,7 +47,8 @@ decode, and its existing frame RPC covers unsupported Hosts and Room views.
 
 With this computer's Host, the desktop panel shows every HTTP(S) address in a
 native page (`embedded_browser_*`) without application IPC or asset protocols,
-hidden under overlays and inactive tabs and never closed by leaving the panel.
+hidden under modals, overlays that reach its area and inactive tabs, and never
+closed by leaving the panel. An overlay elsewhere in the window leaves it shown.
 Any failure to open it falls back to the Host stream. On Windows the agent acts
 on the same page; on macOS the agent's page stays on the Host. Selection shows
 the stream of that page. Input for streamed pages travels on the frames socket

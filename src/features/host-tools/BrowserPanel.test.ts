@@ -8,6 +8,7 @@ import { shownImage, trackObjectUrls } from "../../shared/lib/imageBlob.test-sup
 import { toolPreferences } from "./model/toolPreferences";
 import { EmbeddedBrowserSurface } from "./ui/EmbeddedBrowserSurface";
 import { Modal } from "../../shared/ui/Modal";
+import { Popover } from "../../shared/ui/Popover";
 import { listenWindowAsync } from "../../platform/tauri/listenWindow";
 import {
   hostFeatureRequest,
@@ -233,6 +234,55 @@ it("shows the native page inside a floating panel and hides it only under a dial
     id: "preview",
     bounds: null,
   });
+  await show(false);
+  expect(invoke).toHaveBeenLastCalledWith("embedded_browser_layout", shown);
+});
+
+it("keeps the native page while a menu is open beside it and hides it once the menu covers it", async () => {
+  let menuLeft = 40;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.matches(slotSelector)
+      ? new DOMRect(400, 20, 320, 200)
+      : new DOMRect(menuLeft, 60, 200, 30);
+  });
+  const show = (menu: boolean) =>
+    act(async () => {
+      root.render(
+        createElement(
+          Fragment,
+          null,
+          createElement(EmbeddedBrowserSurface, {
+            id: "preview",
+            visible: true,
+            title: "",
+            onFailure: vi.fn(),
+          }),
+          menu &&
+            createElement(Popover, {
+              anchor: new DOMRect(menuLeft, 100, 10, 10),
+              onDismiss: vi.fn(),
+              children: "Copy",
+            }),
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(100);
+    });
+  const shown = { id: "preview", bounds: { x: 400, y: 20, width: 320, height: 200 } };
+  const hidden = { id: "preview", bounds: null };
+  await show(false);
+  await show(true);
+  expect(invoke).toHaveBeenLastCalledWith("embedded_browser_layout", shown);
+  expect(invoke).not.toHaveBeenCalledWith("embedded_browser_layout", hidden);
+  menuLeft = 300;
+  await show(true);
+  expect(invoke).toHaveBeenLastCalledWith("embedded_browser_layout", hidden);
+  menuLeft = 40;
+  await show(true);
+  expect(invoke).toHaveBeenLastCalledWith("embedded_browser_layout", shown);
+  menuLeft = 300;
+  await show(true);
   await show(false);
   expect(invoke).toHaveBeenLastCalledWith("embedded_browser_layout", shown);
 });

@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef } from "react";
-import { hasOverlayAbove, subscribeActiveOverlay } from "../../../shared/ui/overlay";
 import { observeLocalBrowserBounds } from "./observeLocalBrowserBounds";
+import { observeOverlayCover } from "./observeOverlayCover";
 
 /** The slot that places each page. A panel that moves mounts its new slot before the old one's last
  * layout lands, and only the current slot may hide the page. */
@@ -30,6 +30,7 @@ export function EmbeddedBrowserSurface({
     let disposed = false;
     let updating = false;
     let stopTracking: (() => void) | undefined;
+    let area: DOMRect | undefined;
     let layout = "";
     let bounds: { x: number; y: number; width: number; height: number } | null = null;
     const place = (next: typeof bounds) =>
@@ -61,36 +62,45 @@ export function EmbeddedBrowserSurface({
     const sync = () => {
       if (disposed) return;
       const node = slot.current;
-      if (!latest.current.visible || document.hidden || !node || hasOverlayAbove(node)) {
+      if (!latest.current.visible || document.hidden || !node) {
         stopTracking?.();
         stopTracking = undefined;
+        area = undefined;
         bounds = null;
         publish();
       } else if (!stopTracking) {
-        stopTracking = observeLocalBrowserBounds(node, (rect) => {
+        const update = () => {
+          if (!area) return;
           const ratio = window.devicePixelRatio;
           bounds =
-            rect.width > 0 && rect.height > 0
+            area.width > 0 && area.height > 0 && !cover.covers(area)
               ? {
-                  x: Math.round(rect.left * ratio),
-                  y: Math.round(rect.top * ratio),
-                  width: Math.round(rect.width * ratio),
-                  height: Math.round(rect.height * ratio),
+                  x: Math.round(area.left * ratio),
+                  y: Math.round(area.top * ratio),
+                  width: Math.round(area.width * ratio),
+                  height: Math.round(area.height * ratio),
                 }
               : null;
           publish();
+        };
+        const cover = observeOverlayCover(node, update);
+        const stopBounds = observeLocalBrowserBounds(node, (rect) => {
+          area = rect;
+          update();
         });
+        stopTracking = () => {
+          cover.stop();
+          stopBounds();
+        };
       }
     };
     syncVisibility.current = sync;
     document.addEventListener("visibilitychange", sync);
-    const stopOverlay = subscribeActiveOverlay(sync);
     sync();
     return () => {
       disposed = true;
       syncVisibility.current = undefined;
       stopTracking?.();
-      stopOverlay();
       document.removeEventListener("visibilitychange", sync);
       // An in-flight layout hides the page once it lands.
       if (!updating) hide();

@@ -166,13 +166,13 @@ export function hasActiveOverlay() {
   return entries.some((entry) => !entry.passive);
 }
 const overlayListeners = new Set<() => void>();
-/** Whether an interactive overlay can cover this node. The overlays the node sits in, and the
- * ones below them, cannot. */
-export function hasOverlayAbove(node: Node) {
+/** The interactive overlays stacked above this node. The overlays the node sits in, and the ones
+ * below them, are not. */
+export function overlaysAbove(node: Node): readonly { root: HTMLElement; modal: boolean }[] {
   const own = entries.map((entry) => entry.root.contains(node)).lastIndexOf(true);
-  return entries.slice(own + 1).some((entry) => !entry.passive);
+  return entries.slice(own + 1).filter((entry) => !entry.passive);
 }
-/** Native surfaces cover the web UI, so they must hide while an interactive overlay is above them. */
+/** Native surfaces cover the web UI, so they must hide while an interactive overlay reaches them. */
 export function subscribeActiveOverlay(listener: () => void): () => void {
   overlayListeners.add(listener);
   return () => {
