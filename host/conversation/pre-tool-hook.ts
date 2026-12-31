@@ -7,14 +7,13 @@ export type PreToolHookRule =
   | "browser-adhoc"
   | "port-kill"
   | "github-pr"
-  | "bykit-reads"
   | "bykit-edits";
 
 export type PreToolUseInput = {
   toolName: string;
   command: string;
   runInBackground?: boolean;
-  /** bykit is on and installed: the shell's own file readers are replaced by it. */
+  /** bykit is on and installed: it replaces the shell's own way to change text in files. */
   bykit?: boolean;
 };
 
@@ -791,82 +790,6 @@ function matchesAdhocBrowserCommand(tokens: readonly string[]): boolean {
   return false;
 }
 
-/** Programs that only shorten or arrange what the model reads, as bykit's own paging does. */
-const VIEW_FILTERS = new Set(
-  "cat head tail sed grep egrep rg sort uniq wc cut tr nl less more select-object select out-string".split(
-    " ",
-  ),
-);
-const READ_COMMANDS = new Set("cat head tail nl less more bat get-content gc".split(" "));
-const SEARCH_COMMANDS = new Set("grep egrep fgrep select-string sls".split(" "));
-/** `find` as a search by name; time, size and actions have no bykit counterpart. */
-const FIND_BY_NAME = /^-(?:i?name|i?path|type|maxdepth|mindepth|not|o|a|or|and|prune|print)$/;
-
-/**
- * A pipeline whose only purpose is to show files to the model, in a form bykit covers. Pipes into
- * other programs, redirects, here-documents, `sed -i` and followed logs are work, not reading.
- */
-function readsFilesForTheModel(pipeline: readonly ParsedSegment[]): boolean {
-  const { raw } = pipeline[0];
-  const tokens = [...pipeline[0].tokens];
-  while (/^(?:do|then|else|\{|\(|!)$/.test(tokens[0] ?? "")) tokens.shift();
-  if (!tokens.length || pipeline[0].background) return false;
-  const text = pipeline.map((segment) => segment.raw).join(" | ");
-  if (/<<|<\(/.test(text) || />(?!\s*(?:&\d|\/dev\/null|\$null))/.test(unquoted(text)))
-    return false;
-  if (pipeline.slice(1).some((next) => !VIEW_FILTERS.has(baseBinary(next.tokens[0])))) return false;
-  const args = tokens.slice(1).filter((token) => !/^\d*>/.test(token) && token !== "/dev/null");
-  const operands = args.filter((token) => !token.startsWith("-") && !/^\d+$/.test(token));
-  if (hasHelpOrVersion(tokens) || operands.some((token) => /^\/(?:dev|proc|sys)\//.test(token)))
-    return false;
-  const bin = baseBinary(tokens[0]);
-  if (READ_COMMANDS.has(bin))
-    return (
-      operands.length > 0 && !args.some((token) => /^(?:-[fF]|--follow.*|-wait)$/i.test(token))
-    );
-  if (bin === "sed")
-    return (
-      args.some((token) => /^-[A-Za-z]*n/.test(token)) &&
-      !args.some((token) => /^(?:-[A-Za-z]*i|--in-place)/.test(token)) &&
-      operands.length > 1
-    );
-  if (bin === "rg") return operands.length > 0 && !args.some((token) => /^-[A-Za-z]*q/.test(token));
-  if (SEARCH_COMMANDS.has(bin))
-    return (
-      !args.some((token) => /^(?:-[A-Za-z]*q[A-Za-z]*|--quiet)$/.test(token)) &&
-      (operands.length > 1 ||
-        args.some((token) => /^(?:-[A-Za-z]*[rRef]|--recursive|--include|-path)/.test(token)))
-    );
-  // `find` in cmd.exe searches text; only the Unix form starts with a folder or a test.
-  return (
-    bin === "find" &&
-    /\s-(?:i?name|i?path|type)\s/.test(raw) &&
-    args.filter((token) => /^-[a-z]/.test(token)).every((token) => FIND_BY_NAME.test(token))
-  );
-}
-
-/** `text` without its quoted parts, so that `>` in a pattern is not read as a redirect. */
-const unquoted = (text: string) => text.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "''");
-
-/** Whether the command reads files with the shell. */
-function shellFileReads(command: string, depth = 0): boolean {
-  const pipelines: ParsedSegment[][] = [];
-  for (const segment of splitShellSegments(command))
-    if (segment.piped && pipelines.length) pipelines.at(-1)!.push(segment);
-    else pipelines.push([segment]);
-  return pipelines.some((pipeline) => {
-    const [first, second, inner] = pipeline[0].tokens;
-    if (
-      depth < MAX_WRAPPER_DEPTH &&
-      inner &&
-      /^(?:ba|z)?sh$/.test(baseBinary(first)) &&
-      /^-[a-z]*c$/.test(second)
-    )
-      return shellFileReads(inner, depth + 1);
-    return readsFilesForTheModel(pipeline);
-  });
-}
-
 const SCRIPT_RUNNERS = new Set(["node", "python", "python3", "py"]);
 /** A script that writes a file back with some of its text replaced. */
 const replacesFileText = (code: string) =>
@@ -991,13 +914,8 @@ export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
       context:
         "bykit is on: change text in files with bykit replace OLD NEW PATH --apply (several joined in one command) or your edit tool, not with sed -i, perl or node/python scripts. Read and search with bykit read A B:10-80 and bykit find 'A|B' DIR.",
     });
-  else if (input.bykit && shellFileReads(shellText))
-    // Never stopped: the refused call costs another reply, which reads the whole conversation again.
-    reminders.push({
-      rule: "bykit-reads",
-      context:
-        "bykit is on: from the next command on, read and search files with bykit read A B:10-80, bykit find 'A|B' DIR and bykit log F, not with cat, head, tail, sed -n, grep, rg or Get-Content. This overrides any other advice about shell reads. Do not repeat this command.",
-    });
+  // Shell reads need no reminder here: `bykit hook claude`, which runs beside this one, has its own
+  // and gives it once in 20 calls.
   if (reminders.length === 0) return { action: "allow" };
   return {
     action: "warn",
