@@ -496,7 +496,15 @@ fn non_http_failures_preserve_fixed_sanitized_categories_across_helper_ack() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
+        let (mut stream, _) = listener.accept().unwrap();
+        // Closing with the request unread resets the connection instead of ending it.
+        read_bounded(
+            &mut stream,
+            b"\r\n\r\n",
+            MAX_HEADER,
+            Instant::now() + Duration::from_secs(3),
+        )
+        .unwrap();
         drop(stream);
     });
     let lease = HttpProxyLease::start(

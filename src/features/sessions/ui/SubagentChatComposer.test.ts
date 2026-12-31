@@ -61,10 +61,11 @@ it("shows real Steer and Queue controls and sends a pasted image with the skill 
         items: [{ kind: "file", type: file.type, getAsFile: () => file }],
       },
     });
-    await act(async () => {
-      textarea.dispatchEvent(paste);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
+    await act(async () => textarea.dispatchEvent(paste));
+    // Reading the image takes real timers, which a busy machine delays.
+    for (let turn = 0; turn < 200 && !container.innerHTML.includes("review.png"); turn++)
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 10)));
+    expect(container.innerHTML).toContain("review.png");
     const steer = container.querySelector<HTMLButtonElement>('button[aria-label="Steer"]');
     expect(steer?.textContent).toContain("Steer");
     await act(async () => steer?.click());
