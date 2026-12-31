@@ -48,6 +48,32 @@ it("bounds a long list and expands and collapses on demand", () => {
   expect(rows()).toHaveLength(6);
 });
 
+it("opens no hint over the next row for a path that is already fully visible", () => {
+  vi.useFakeTimers();
+  try {
+    render([file(0), file(1)]);
+    const label = rows()[0].querySelector<HTMLElement>("[data-tooltip-owner]")!;
+    const hover = () => {
+      act(() => {
+        label.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+        vi.advanceTimersByTime(1_000);
+      });
+      return document.querySelector('[role="tooltip"]')?.textContent;
+    };
+    expect(hover()).toBeUndefined();
+    act(() => {
+      label.dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
+    });
+    const name = label.lastElementChild as HTMLElement;
+    name.style.overflow = "hidden";
+    Object.defineProperty(name, "scrollWidth", { value: 200 });
+    Object.defineProperty(name, "clientWidth", { value: 50 });
+    expect(hover()).toBe("src/f0.ts");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("labels added and deleted files and strikes deleted paths", () => {
   render([file(0, "added"), file(1, "deleted"), file(2, "modified"), file(3)]);
   const items = [...rows()];

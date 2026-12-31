@@ -3,6 +3,7 @@ import {
   formatShellIntent,
   inferShellIntent,
   shellCommandName,
+  shellWrittenFiles,
   unwrapShellCommand,
 } from "./shellIntent";
 
@@ -197,6 +198,29 @@ sed -n '560,640p' src/lib/harness/codexProtocol.test.ts"`,
   it("skips already-labelled rows and huge scripts", () => {
     expect(inferShellIntent("Read src/lib/appearance.ts")).toBeUndefined();
     expect(inferShellIntent(`cat ${"a".repeat(3000)}.ts`)).toBeUndefined();
+  });
+});
+
+describe("shellWrittenFiles", () => {
+  it.each([
+    ["cat > a.mjs <<'E'\nx => y\nE\ncd sub; cat >> b.mjs <<E\nz\nE", ["a.mjs", "sub/b.mjs"]],
+    ["cd /srv/app && cd .. && echo hi > notes.md", ["/srv/notes.md"]],
+    ['cat > "/g/my dir/a.ts" 2> err.log', ["/g/my dir/a.ts"]],
+    ["sed -i 's/a/b/' src/app.ts; tee c.txt", ["src/app.ts", "c.txt"]],
+    ["bykit replace a b x.ts y.ts src --apply", ["x.ts", "y.ts"]],
+    ["bykit replace a b x.ts", []],
+    [
+      "bykit edit <<'E'\n*** src/a.ts\n-a\n+b\n*** create src/n.ts\nhi\n*** Update File: c.ts\n*** End Patch\nE",
+      ["src/a.ts", "src/n.ts", "c.ts"],
+    ],
+    ["bykit edit --check <<'E'\n*** src/a.ts\n-a\n+b\nE", []],
+    ['cd "$DIR"; cat > lost.ts; cat > /abs/kept.ts', ["/abs/kept.ts"]],
+    ["cat a > $OUT", []],
+    ["node run.mjs > report.txt 2>&1", []],
+    ['pwsh -Command "cd C:\\work\\app; echo hi > a.txt"', ["C:/work/app/a.txt"]],
+    ["git status", []],
+  ])("reads %j", (command, files) => {
+    expect(shellWrittenFiles(command)).toEqual(files);
   });
 });
 

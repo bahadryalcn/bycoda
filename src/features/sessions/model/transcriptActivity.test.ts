@@ -1474,6 +1474,15 @@ describe("resolveToolCallDisplay", () => {
     expect(result.previewMatchesFile).toBe(false);
   });
 
+  it("opens the file in the folder the command moved to, not a same-named project file", () => {
+    const open = (command: string, path?: string) =>
+      resolveToolCallDisplay("Write tt.mjs", { kind: "shell", title: command, path }, "G:/app");
+    expect(open("cd /g/harness; cat > tt.mjs <<'EOF'").filePath).toBe("G:/harness/tt.mjs");
+    expect(open("cd /g/harness; cat > tt.mjs", "tt.mjs").filePath).toBe("G:/harness/tt.mjs");
+    expect(open("cat > tt.mjs").filePath).toBe("G:/app/tt.mjs");
+    expect(open('cd "$DIR"; cat > tt.mjs').filePath).toBeUndefined();
+  });
+
   it("trusts a Windows-style label target ending in an extensionless filename", () => {
     // Backslash separators mean looksLikeFilePath's own "/" check never
     // fires, and "Dockerfile" alone has no dot extension - resolving through

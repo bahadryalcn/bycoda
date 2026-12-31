@@ -18,7 +18,7 @@ export function splitFilePath(displayPath: string): { dir: string; name: string 
 
 /**
  * Compact file path label that prioritizes the end (filename) over the start (parent folders).
- * Hovering reveals the complete path in a tooltip.
+ * Hovering reveals the complete path when the label shortens it or has no room for it.
  */
 export function FilePathLabel({
   displayPath,
@@ -29,7 +29,7 @@ export function FilePathLabel({
 }) {
   const { dir, name } = splitFilePath(displayPath);
   return (
-    <Tooltip label={fullPath} when="always" wide>
+    <Tooltip label={fullPath} when={fullPath === displayPath ? "overflow" : "always"} wide asChild>
       <UiText
         as="span"
         size="inherit"

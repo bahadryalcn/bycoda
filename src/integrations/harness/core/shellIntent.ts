@@ -1,3 +1,5 @@
+import { joinPath } from "../../../shared/lib/paths";
+
 /** Visual-only: turn a bash argv into Read / Find / List when the intent is obvious. */
 
 export type ShellIntent = {
@@ -53,6 +55,126 @@ export function inferShellIntent(command: string): ShellIntent | undefined {
   );
 }
 
+/** A command's folder: unset where it started, `null` once a `cd` target cannot be known. */
+type ShellFolder = string | null | undefined;
+
+const FOLDER_BINS = new Set(["cd", "pushd", "popd", "set-location"]);
+const ROOTED_PATH = /^(?:[\\/]|~(?:[\\/]|$)|[A-Za-z]:[\\/]|remote:\/\/)/;
+/** Variables, command output and globs name no fixed file. */
+const DYNAMIC_PATH = /[$`*?]/;
+
+/** A path as seen from `folder`; undefined when that folder is unknown. */
+function pathFromFolder(folder: ShellFolder, path: string): string | undefined {
+  if (folder === undefined || ROOTED_PATH.test(path)) return path;
+  if (folder === null) return undefined;
+  return ROOTED_PATH.test(folder) ? joinPath(folder, path) : `${folder}/${path}`;
+}
+
+/** Argument text of a stage; an unescaped Windows drive path keeps its separators. */
+function shellArguments(stage: string): string[] {
+  return (tokenize(stage) ?? []).map(({ value, start, end }) => {
+    const raw = stage.slice(start, end).replace(/^(["'])(.*)\1$/s, "$2");
+    return /^[A-Za-z]:\\/.test(raw) ? raw.replace(/\\+/g, "/") : value;
+  });
+}
+
+/** The folder after this stage, or undefined when the stage does not change it. */
+function folderChange(folder: ShellFolder, argv: string[]): { folder: ShellFolder } | undefined {
+  const bin = argv[0] ? binName(argv[0]) : "";
+  if (!FOLDER_BINS.has(bin)) return undefined;
+  const target = argv.slice(1).find((arg) => arg === "-" || !/^(?:-|\/d$)/i.test(arg));
+  if (bin === "popd" || target === "-" || (target && DYNAMIC_PATH.test(target)))
+    return { folder: null };
+  return { folder: target ? (pathFromFolder(folder, target) ?? null) : "~" };
+}
+
+/**
+ * Resolves a path the command names against the `cd` calls the command starts with. Undefined when
+ * that folder cannot be known, so nothing opens a same-named file elsewhere.
+ */
+export function shellCommandPath(command: string, path: string): string | undefined {
+  let folder: ShellFolder;
+  for (const chain of splitTopLevel(unwrapShellCommand(command), chainSep)) {
+    const change = folderChange(folder, shellArguments(chain));
+    if (!change) break;
+    folder = change.folder;
+  }
+  return pathFromFolder(folder, path);
+}
+
+/** Takes here-document bodies out of a script, so their text is never read as commands. */
+function splitHeredocs(script: string): { text: string; bodies: string[][] } {
+  const kept: string[] = [];
+  const bodies: string[][] = [];
+  const lines = script.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    kept.push(lines[i]);
+    for (const [, , tag] of lines[i].matchAll(HEREDOC)) {
+      const body: string[] = [];
+      while (++i < lines.length && lines[i].trim() !== tag) body.push(lines[i]);
+      bodies.push(body);
+    }
+  }
+  return { text: kept.join("\n"), bodies };
+}
+
+const HEREDOC = /(?<!<)<<-?\s*(["']?)([A-Za-z_]\w*)\1/g;
+const PATCH_FILE =
+  /^\*\*\* (?!(?:Begin|End) Patch\s*$)(?:(?:Add|Update|Delete) File: |(?:append|create|delete) )?(\S.*)$/;
+
+/** Files `bykit replace` / `bykit edit` were told to write; a dry run writes none. */
+function bykitWrittenFiles(argv: string[], bodies: string[][]): string[] {
+  if (argv[1] === "edit")
+    return argv.includes("--check") || argv.includes("--dry-run")
+      ? []
+      : bodies.flat().flatMap((line) => PATCH_FILE.exec(line)?.[1].trim() ?? []);
+  if (argv[1] !== "replace" || !argv.includes("--apply")) return [];
+  // Pattern and replacement come first. A folder says nothing about which of its files changed.
+  return positionalArgs(argv.slice(1), new Set(["--budget", "--page", "--max", "--expect"]))
+    .slice(2)
+    .filter((path) => /[^\\/]\.\w+$/.test(path));
+}
+
+/**
+ * Files a shell command writes itself (`cat > a`, `tee`, `sed -i`, bykit edits), in order and each
+ * from the folder the command moved to. Output that a program redirects to a file is not an edit.
+ * shortcut: a `cd` inside a subshell also moves later commands; track parentheses if that matters.
+ */
+export function shellWrittenFiles(command: string): string[] {
+  const { text, bodies } = splitHeredocs(unwrapShellCommand(command));
+  const files = new Set<string>();
+  let folder: ShellFolder;
+  let nextBody = 0;
+  const add = (path: string | undefined) => {
+    const resolved = path && !DYNAMIC_PATH.test(path) ? pathFromFolder(folder, path) : undefined;
+    if (resolved) files.add(resolved);
+  };
+  for (const chain of splitTopLevel(text, chainSep)) {
+    const stages = splitTopLevel(chain, pipeSep).map((stage) => {
+      const from = nextBody;
+      nextBody += [...stage.matchAll(HEREDOC)].length;
+      return { stage, argv: shellArguments(stage), bodies: bodies.slice(from, nextBody) };
+    });
+    const change = folderChange(folder, stages[0]?.argv ?? []);
+    if (change) {
+      folder = change.folder;
+      continue;
+    }
+    for (const { argv, bodies: input } of stages)
+      if (argv[0] && binName(argv[0]).replace(/\.exe$/, "") === "bykit")
+        bykitWrittenFiles(argv, input).forEach(add);
+    const intents = stages.map(({ argv }) => (argv.length ? classifyArgv(argv) : "opaque"));
+    if (intents.includes("opaque")) continue;
+    stages.forEach(({ stage }, index) => {
+      const intent = intents[index];
+      if (typeof intent === "object" && (intent.verb === "Edit" || intent.verb === "Write"))
+        add(intent.path);
+      add(extractWriteRedirect(stage)?.path);
+    });
+  }
+  return [...files];
+}
+
 /**
  * Codex may expose a command through the argv used to launch the user's shell,
  * for example `/bin/zsh -lc "cat package.json"` or
@@ -94,8 +216,12 @@ export function unwrapShellCommand(command: string): string {
       (commandQuote === '"' || commandQuote === "'") &&
       current[commandToken.end - 1] === commandQuote &&
       tokens.length === flagIndex + 2;
-    const script =
-      wrapper.consumeRemainder && !commandIsSoleQuotedToken ? remainder : commandToken.value.trim();
+    // PowerShell and cmd read a backslash as text, so their `C:\work` paths stay whole.
+    const script = !wrapper.consumeRemainder
+      ? commandToken.value.trim()
+      : commandIsSoleQuotedToken
+        ? remainder.slice(1, -1).replace(/\\"/g, '"').trim()
+        : remainder;
     if (!script || script === current) break;
     current = script;
   }
@@ -663,11 +789,15 @@ function extractWriteRedirect(command: string): { path: string; append: boolean 
     }
     while (command[j] === " " || command[j] === "\t") j += 1;
     if (command[j] === "&") continue;
-    const target = readUnquotedToken(command, j);
-    if (target === "/dev/null" || target === "-") continue;
-    const path = tidyPath(target);
+    const opening = command[j];
+    const closing = opening === '"' || opening === "'" ? command.indexOf(opening, j + 1) : -1;
+    const target = closing > 0 ? command.slice(j + 1, closing) : readUnquotedToken(command, j);
+    const end = closing > 0 ? closing : j + Math.max(target.length, 1) - 1;
+    // `2> err.log` keeps error output; it is not the file the command writes.
+    const errors = /(?:^|\s)2$/.test(command.slice(Math.max(0, i - 2), i));
+    const path = errors || target === "/dev/null" || target === "-" ? undefined : tidyPath(target);
     if (path) found = { path, append };
-    i = Math.max(i, j + Math.max(target.length, 1) - 1);
+    i = Math.max(i, end);
   }
   return found;
 }

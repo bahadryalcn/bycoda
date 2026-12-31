@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The list of changed files also names the files that a shell command wrote, in the folder where the command ran. The path hint appears only when the row does not show the whole path.
+
 ### Fixed
 
+- A page in the browser panel stays visible while a menu is open beside it. It is hidden only when a menu or dialog covers it.
 - The voice assistant works again in the desktop app: the app's own window can now take part in a request, which the Host had refused.
 - An app update that only spells project paths differently no longer holds the privacy protection, which made the assistant refuse every request.
 - An earlier message about a hidden project is left out of a new request instead of refusing it, and a request that never started can be asked again.

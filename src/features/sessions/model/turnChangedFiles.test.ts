@@ -179,6 +179,34 @@ it("names files outside the project as their own computer does, never by a remot
   expect(shown("/repo", "/home/me/notes.md")).toEqual([["~/notes.md", "/home/me/notes.md"]]);
 });
 
+it("lists every file a shell command wrote, in the folder the command moved to", () => {
+  const run = (id: string, command: string): Block => ({
+    id,
+    text: command.split("\n")[0],
+    role: "tool",
+    tool: {
+      kind: "execute",
+      status: "completed",
+      preview: { kind: "shell", title: command, inspection: { kind: "command", text: command } },
+    },
+  });
+  const shown = turnChangedFiles(
+    [
+      run(
+        "a",
+        "cd /g/harness; cat > tt.mjs <<'EOF'\nconst f = () => 1;\ncat > no.mjs\nEOF\nnode tt.mjs",
+      ),
+      run("b", 'cd "/g/work/my shop" && bykit replace "a > b" "c" src/form.jsx --apply | tail -2'),
+      run("c", "cd /g/work/my\\ shop; node build.mjs > out.txt; bykit find x src"),
+    ],
+    "G:/work/my shop",
+  );
+  expect(shown.map(({ path, openPath }) => [path, openPath])).toEqual([
+    ["G:/harness/tt.mjs", "G:/harness/tt.mjs"],
+    ["src/form.jsx", "G:/work/my shop/src/form.jsx"],
+  ]);
+});
+
 it("marks a file Claude's Write created as added and an overwritten one as modified", () => {
   const write = (id: string, path: string, detail: string): Block => ({
     id,

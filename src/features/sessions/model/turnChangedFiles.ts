@@ -5,7 +5,8 @@ import {
   resolveWorkspacePath,
 } from "../../../shared/lib/paths";
 import type { Block, ToolFileChange } from "./session";
-import { resolveToolCallDisplay, toolCallLabel } from "./transcriptActivity";
+import { resolveToolCallDisplay, shellCommandText, toolCallLabel } from "./transcriptActivity";
+import { shellWrittenFiles } from "../../../integrations/harness/core/shellIntent";
 
 export type TurnChangedFile = ToolFileChange & { key: string; openPath?: string };
 
@@ -24,6 +25,9 @@ function writeStatus(block: Block): ToolFileChange["status"] {
 
 function legacyFileChange(block: Block, cwd?: string): ToolFileChange[] {
   const preview = block.tool?.preview;
+  // One command can write several files, so its text is read instead of its one-file label.
+  const command = shellCommandText(preview);
+  if (command) return shellWrittenFiles(command).map((path) => ({ path }));
   const status = writeStatus(block);
   const marked = status ? { status } : {};
   if (preview?.kind !== "write" || !preview.path) {

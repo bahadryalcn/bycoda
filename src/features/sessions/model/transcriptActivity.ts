@@ -8,7 +8,11 @@ import {
   isWeakToolTitle,
   stripExecutePrefix,
 } from "../../../integrations/harness/core/preview";
-import { shellCommandName } from "../../../integrations/harness/core/shellIntent";
+import {
+  inferShellIntent,
+  shellCommandName,
+  shellCommandPath,
+} from "../../../integrations/harness/core/shellIntent";
 import { modelDisplayName } from "./modelDisplayName";
 import { leafName } from "../../files/public/fileName";
 import { t as translate } from "../../../shared/i18n/core";
@@ -327,6 +331,23 @@ export type ToolCallDisplay = {
   previewMatchesFile: boolean;
 };
 
+/** The command a shell row ran, when the preview still holds it rather than a rewritten label. */
+export function shellCommandText(preview: ToolPreview | undefined): string | undefined {
+  if (preview?.kind !== "shell") return undefined;
+  if (preview.inspection?.kind === "command") return preview.inspection.text;
+  return /^(?:Read|Find|List|Edit|Write)\s/.test(preview.title ?? "") ? undefined : preview.title;
+}
+
+/** `target` stays short on screen; a command that starts with `cd` names it from that folder. */
+function shellTargetPath(preview: ToolPreview | undefined, target: string, cwd?: string) {
+  const command = shellCommandText(preview);
+  const named = command ? (preview?.path ?? inferShellIntent(command)?.path) : undefined;
+  if (!command || !named || displayPath(named, cwd) !== target)
+    return resolveWorkspacePath(target, cwd);
+  const path = shellCommandPath(command, named);
+  return path ? resolveWorkspacePath(path, cwd) : undefined;
+}
+
 /**
  * Parses a tool call row's label into the action/target shown on screen, and
  * resolves the file path a click should open. The opened path is always
@@ -398,7 +419,9 @@ export function resolveToolCallDisplay(
     "file";
   // Resolve from `target`, not `preview.path`, so the file that opens always
   // matches the path the row displays.
-  const filePath = resolveWorkspacePath(target, cwd);
+  const filePath = isFile
+    ? shellTargetPath(preview, target, cwd)
+    : resolveWorkspacePath(target, cwd);
   // A write preview's own path can still disagree with `target` (e.g. two
   // files sharing a SKILL.md name). When it does, the preview would render a
   // diff for a file other than the one the row opens, so callers must not
