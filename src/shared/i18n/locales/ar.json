@@ -18527,5 +18527,6 @@
   "I stopped because this request reached its limit. The work is not finished.": "توقفت لأن هذا الطلب بلغ حدّه الأقصى. لم يكتمل العمل.",
   "I stopped because this request reached its limit. The work is not finished, and the last action may already have taken effect.": "توقفت لأن هذا الطلب بلغ حدّه الأقصى. لم يكتمل العمل، وربما يكون الإجراء الأخير قد نُفِّذ بالفعل.",
   "I did not get to your latest words:": "لم أتمكن من معالجة كلامك الأخير:",
-  "I could not verify the result.": "لم أتمكن من التحقق من النتيجة."
+  "I could not verify the result.": "لم أتمكن من التحقق من النتيجة.",
+  "No answer came back for this request. Check what was already done before asking for it again.": "لم يصل رد على هذا الطلب. تحقق مما تم إنجازه قبل أن تطلبه مرة أخرى."
 }

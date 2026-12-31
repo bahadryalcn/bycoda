@@ -18527,5 +18527,6 @@
   "I stopped because this request reached its limit. The work is not finished.": "Tôi đã dừng vì yêu cầu này đã đạt giới hạn. Công việc chưa hoàn tất.",
   "I stopped because this request reached its limit. The work is not finished, and the last action may already have taken effect.": "Tôi đã dừng vì yêu cầu này đã đạt giới hạn. Công việc chưa hoàn tất và thao tác cuối có thể đã có hiệu lực.",
   "I did not get to your latest words:": "Tôi chưa kịp xử lý lời nói mới nhất của bạn:",
-  "I could not verify the result.": "Tôi không thể xác minh kết quả."
+  "I could not verify the result.": "Tôi không thể xác minh kết quả.",
+  "No answer came back for this request. Check what was already done before asking for it again.": "Không có câu trả lời cho yêu cầu này. Hãy kiểm tra những gì đã được thực hiện trước khi yêu cầu lại."
 }

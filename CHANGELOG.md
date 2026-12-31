@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The voice also uses the chosen model when the app has just started, and in a conversation without a message it uses the model that the composer shows.
 - A spoken "stop" shows "Stopped." in the voice panel as soon as the work has ended.
 - "Stop" ends the running work at once in longer forms too, such as "stop the work" or "dur, işi durdur", without waiting for a model.
+- "Stop" also ends a request whose connection was lost, and that request is not sent again.
+- A message to the assistant that got no answer in time no longer blocks its conversation. The conversation says that no answer came, and you can write on.
+- The voice assistant keeps what was said in the call when the computer does not know every project in your list.
+- The assistant can be turned on with any provider that is ready, not only with Codex.
 - Words that the assistant says without a model, such as "Stopped.", are in your language in the installed app.
 - Stopping a development server on a Mac no longer fails when one of its processes ends by itself at that moment.
 - Setting up a Host on another Windows computer waits longer while the computer scans the new files.

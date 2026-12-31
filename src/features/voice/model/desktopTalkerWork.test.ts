@@ -297,6 +297,21 @@ it("stops the work on the Host and reports what had happened by then", async () 
   expect(voice.talker.notices.pending()).toBe(false);
 });
 
+it("does not send a stopped request again when its answer was lost", async () => {
+  const voice = fixture();
+  voice.talker.begin();
+  await ask(voice, "Move the file");
+  voice.sends[0].fail(voice.lost);
+  await vi.advanceTimersByTimeAsync(1);
+  const stopping = voice.talker.call("stop_work", {});
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect((await stopping).output).toMatchObject({ status: "stopped" });
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(voice.sends).toHaveLength(1);
+  expect(voice.talker.running).toBe(false);
+  expect(voice.talker.notices.pending()).toBe(false);
+});
+
 it("keeps an unexpected ending of a stop until the owner heard it", async () => {
   const voice = fixture();
   voice.talker.begin();

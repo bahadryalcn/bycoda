@@ -4538,6 +4538,8 @@ export class HostAssistant {
           );
         await this.require<AssistantThread>("threads", input.threadId);
         const key = `reply:${input.threadId}:${input.idempotencyKey}`;
+        // Read before the receipt: work that ends in between has saved its receipt by then.
+        const running = this.operators.runs(input.threadId, input.idempotencyKey);
         const receipt = await this.runtime<{
           status: string;
           text: string;
@@ -4572,7 +4574,30 @@ export class HostAssistant {
             throw new Error("Conversation receipt identity changed.");
           return { sendReceipt: { status: "settled" }, messages: [reply] };
         }
-        return { sendReceipt: { status: receipt.status === "refused" ? "refused" : "unknown" } };
+        if (receipt.status === "refused") return { sendReceipt: { status: "refused" } };
+        if (running) return { sendReceipt: { status: "unknown" } };
+        // Its work ended without a saved reply, and no later one can come. Say so in the
+        // conversation, so that the client may go on without ever sending the request again.
+        const text = await this.hostReply(await this.profile(), "unanswered");
+        const ended = await this.store.transaction(async () => {
+          const reply = (
+            await this.dispatch(
+              {
+                op: "threads.append",
+                threadId: input.threadId,
+                role: "assistant",
+                via: "text",
+                text,
+                jobIds: [],
+                idempotencyKey: `reply:${input.idempotencyKey}`,
+              },
+              "assistant",
+            )
+          ).message!;
+          await this.setRuntime(key, { ...receipt, status: "settled", messageId: reply.id });
+          return reply;
+        }, "critical");
+        return { sendReceipt: { status: "settled" }, messages: [ended] };
       }
       case "threads.steer":
         this.owner(principal);

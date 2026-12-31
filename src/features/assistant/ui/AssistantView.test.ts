@@ -1063,9 +1063,15 @@ it("opens draft recovery from the conversation menu of the desktop app", async (
   }
 });
 
-it.each(["settled", "refused", "unknown"] as const)(
-  "ends a kept send only with the Host's receipt: %s",
-  async (status) => {
+it.each([
+  ["settled", "Keep this exact draft", false],
+  // The words were written after the answer to the kept ones got lost.
+  ["settled", "Something else", true],
+  ["refused", "Keep this exact draft", true],
+  ["unknown", "Something else", false],
+] as const)(
+  "sends after a kept send only once the Host's receipt ended it: %s, %s",
+  async (status, draft, sent) => {
     localStorage.setItem(
       "bycoda.assistant.send-intents",
       JSON.stringify({
@@ -1083,9 +1089,14 @@ it.each(["settled", "refused", "unknown"] as const)(
       return base(input, environment);
     });
     const textarea = await renderConversationDraft();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+        textarea,
+        draft,
+      );
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     await click("Send");
-    expect(container.textContent).toContain("The reply has not been confirmed");
-    await click("Try again");
     expect(mock.request).toHaveBeenCalledWith(
       {
         op: "threads.sendStatus",
@@ -1096,10 +1107,14 @@ it.each(["settled", "refused", "unknown"] as const)(
       },
       "room-fixture",
     );
+    const sends = mock.request.mock.calls.filter(([input]) => input.op === "threads.send");
+    expect(sends.map(([input]) => (input as { text: string }).text)).toEqual(sent ? [draft] : []);
     const kept = JSON.parse(localStorage.getItem("bycoda.assistant.send-intents")!);
-    expect(Boolean(kept["keyboard-thread"])).toBe(status === "unknown");
-    expect(textarea.value).toBe(status === "settled" ? "" : "Keep this exact draft");
-    expect(mock.request.mock.calls.some(([input]) => input.op === "threads.send")).toBe(false);
+    expect(kept["keyboard-thread"]?.key === "kept-key").toBe(status === "unknown");
+    if (status === "unknown") {
+      expect(container.textContent).toContain("The reply has not been confirmed");
+      expect(textarea.value).toBe(draft);
+    }
   },
 );
 

@@ -4654,6 +4654,17 @@ describe("work the voice handed to the assistant", () => {
     expect(mock.resumeTurn).not.toHaveBeenCalled();
   });
 
+  it("hands over what was said when the Host does not know every project that is shown", async () => {
+    const base = assistantHost.request.getMockImplementation()!;
+    assistantHost.request.mockImplementation(async (input: any) =>
+      input.op === "projects.list"
+        ? { projects: [{ id: "pa", path: "/a", name: "Alpha" }] }
+        : base(input),
+    );
+    await startWork("Tidy up my mail");
+    expect(sentRequest()!.context.dialogue).toEqual([{ role: "user", text: "Tidy up my mail" }]);
+  });
+
   it("shows that it heard words which were not for it, and answers the next ones", async () => {
     await acceptCloudSpeech("Mum, dinner is ready");
     let reply: any;

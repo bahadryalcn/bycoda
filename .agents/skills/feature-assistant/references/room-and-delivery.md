@@ -56,6 +56,8 @@ Read only the section affected by the change. UI owners are in [source owners](s
   window's text as a backup before replacing it and never empties it; backups wait in
   `localStorage` until the Host confirms. Only **Recover draft** puts one back.
 
+- `threads.sendStatus` settles a send whose work ended without a reply: the Host adds its own
+  sentence to the conversation, so that every client is freed without a resend.
 - A kept send identity ends only with `threads.sendStatus` settled or refused; unknown
   keeps it and never resends.
 

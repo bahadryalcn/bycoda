@@ -10,6 +10,7 @@ const observed = vi.hoisted(() => ({
   resolvedOverride: "",
   sourceSettings: [] as { id: string; value: string }[],
   defaultAvailable: true,
+  onlyProvider: "",
   automaticLabel: "Auto",
 }));
 vi.mock("../../../shared/ui/settings", async () => {
@@ -42,7 +43,8 @@ vi.mock("../../sessions/ui/modelSource", () => ({
       id: observed.resolvedOverride || model || observed.resolvedDefault,
       settings: [{ id: "effort", value: "default" }, ...observed.sourceSettings],
     }),
-    available: () => observed.defaultAvailable,
+    available: (harness: string) =>
+      observed.defaultAvailable && (!observed.onlyProvider || observed.onlyProvider === harness),
     modelsFor: (harness: string) =>
       observed.defaultAvailable ? [{ harness, id: observed.resolvedDefault }] : [],
   }),
@@ -84,6 +86,7 @@ async function setup(
   observed.resolvedOverride = "";
   observed.sourceSettings = [];
   observed.defaultAvailable = true;
+  observed.onlyProvider = "";
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
@@ -341,6 +344,16 @@ it("does not replace an existing worker when changing supervision mode", async (
   await choose("Autonomy", "Supervise assigned jobs");
   expect(observed.patches).toEqual([{ autonomy: "chief" }]);
   expect(execution.modelSettings).toEqual({ effort: "high", custom: "retained" });
+});
+
+it("offers the provider that is ready when Codex is not", async () => {
+  await setup({ autonomy: "report", execution: null });
+  observed.onlyProvider = "opencode";
+  await choose("Autonomy", "Run jobs");
+  expect(observed.patches.at(-1)?.execution).toMatchObject({
+    harness: "opencode",
+    model: "catalog-default",
+  });
 });
 
 it("requires an explicit worker choice when the default catalog is unavailable", async () => {

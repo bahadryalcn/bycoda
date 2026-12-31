@@ -18527,5 +18527,6 @@
   "I stopped because this request reached its limit. The work is not finished.": "이 요청이 한도에 도달하여 중지했습니다. 작업이 끝나지 않았습니다.",
   "I stopped because this request reached its limit. The work is not finished, and the last action may already have taken effect.": "이 요청이 한도에 도달하여 중지했습니다. 작업이 끝나지 않았으며, 마지막 작업은 이미 적용되었을 수 있습니다.",
   "I did not get to your latest words:": "마지막 말씀은 처리하지 못했습니다:",
-  "I could not verify the result.": "결과를 확인하지 못했습니다."
+  "I could not verify the result.": "결과를 확인하지 못했습니다.",
+  "No answer came back for this request. Check what was already done before asking for it again.": "이 요청에 대한 답변이 오지 않았습니다. 다시 요청하기 전에 이미 처리된 내용을 확인하세요."
 }

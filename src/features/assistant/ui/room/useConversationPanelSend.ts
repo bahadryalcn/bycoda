@@ -42,8 +42,12 @@ export function useConversationPanelSend(
   async function checkConversation() {
     if (isAppQuitting()) return;
     try {
-      await load(threadId);
-      await settleSend();
+      try {
+        await settleSend();
+      } finally {
+        // The Host may have ended the send with its own words just now.
+        await load(threadId);
+      }
     } catch (cause) {
       setError(actionError(cause));
     }
@@ -72,6 +76,7 @@ export function useConversationPanelSend(
       );
     if (sendReceipt.status === "settled") clearSentDraft(intent.text);
     forgetIntent(intent.key);
+    return sendReceipt.status;
   }
   function clearSentDraft(text: string) {
     const current = draftsRef.current;
@@ -132,12 +137,25 @@ export function useConversationPanelSend(
     }
     requestKey.current = persisted;
     const previous = persisted[threadId];
-    // A retained intent may already have reached the Host. Do not dispatch it
-    // again merely because the same draft remains visible after an uncertain
-    // result; recovery must establish the original outcome first.
+    // A retained intent may already have reached the Host. Its receipt says how it ended; until
+    // then nothing is sent, and a text that was answered is never sent a second time.
     if (previous) {
-      setError(t("The reply has not been confirmed. Check the conversation before retrying."));
-      return;
+      setPending(true);
+      setError("");
+      try {
+        const ended = await settleSend();
+        await load(threadId);
+        if (!ended)
+          throw new Error(
+            t("The reply has not been confirmed. Check the conversation before retrying."),
+          );
+        if (ended !== "refused" && text === previous.text) return;
+      } catch (cause) {
+        setError(actionError(cause));
+        return;
+      } finally {
+        setPending(false);
+      }
     }
     const sourceEnvironment = environmentId;
     if (!sourceEnvironment) {

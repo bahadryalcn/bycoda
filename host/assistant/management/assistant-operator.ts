@@ -56,6 +56,10 @@ export class AssistantOperators {
   finished(threadId: string): Promise<void> | undefined {
     return this.running.get(threadId)?.finished;
   }
+  /** Whether this very request is still being worked on. */
+  runs(threadId: string, taskId: string): boolean {
+    return this.running.get(threadId)?.taskId === taskId;
+  }
   async run<T>(
     threadId: string,
     taskId: string,
@@ -152,6 +156,8 @@ export const HOST_REPLIES = {
   budgetUncertain:
     "I stopped because this request reached its limit. The work is not finished, and the last action may already have taken effect.",
   unverified: "I could not verify the result.",
+  unanswered:
+    "No answer came back for this request. Check what was already done before asking for it again.",
   unheard: "I did not get to your latest words:",
 } as const;
 export type HostReply = keyof typeof HOST_REPLIES;

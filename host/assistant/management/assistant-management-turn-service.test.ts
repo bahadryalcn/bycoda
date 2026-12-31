@@ -208,6 +208,50 @@ it("holds uncertain typed effects after restart and retains the exact accepted o
   });
 });
 
+it("ends a send whose reply failed when its receipt is read, and never while it still works", async () => {
+  const f = await fixture();
+  let fail!: (error: Error) => void;
+  const began = new Promise<void>((resolve) =>
+    f.reply.mockImplementationOnce(() => {
+      resolve();
+      return new Promise((_, reject) => (fail = reject));
+    }),
+  );
+  const { sendIdentity } = await f.service.request({ op: "threads.sendIdentity" }, "owner");
+  const receipt = () =>
+    f.service.request(
+      {
+        op: "threads.sendStatus",
+        threadId: f.thread.id,
+        text: f.input.text,
+        idempotencyKey: f.input.idempotencyKey,
+        expectedHostInstance: sendIdentity!.instanceId,
+      },
+      "owner",
+      f.admission,
+    );
+  const send = f.request();
+  await began;
+  expect((await receipt()).sendReceipt).toEqual({ status: "unknown" });
+  fail(new Error("The model did not answer in time."));
+  await expect(send).rejects.toThrow();
+  // The room stayed locked for good: nothing ever answered this receipt.
+  const ended = await receipt();
+  expect(ended.sendReceipt).toEqual({ status: "settled" });
+  expect(ended.messages?.[0].text).toContain("No answer came back");
+  expect((await receipt()).messages?.[0].id).toBe(ended.messages![0].id);
+  // The original request is answered with those words and never works a second time.
+  const calls = f.reply.mock.calls.length;
+  expect((await f.request()).messages?.at(-1)?.id).toBe(ended.messages![0].id);
+  expect(f.reply).toHaveBeenCalledTimes(calls);
+  const next = await f.service.request(
+    { ...f.input, idempotencyKey: "next" },
+    "owner",
+    f.admission,
+  );
+  expect(next.messages?.at(-1)?.text).toBe("Read back Exact current task.");
+});
+
 it("emergency Stop releases the serialized Room request while native observation remains unknown", async () => {
   const f = await fixture();
   let began!: () => void;

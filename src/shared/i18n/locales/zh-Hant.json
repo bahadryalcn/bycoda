@@ -18527,5 +18527,6 @@
   "I stopped because this request reached its limit. The work is not finished.": "此請求已達到上限，我已停止。工作尚未完成。",
   "I stopped because this request reached its limit. The work is not finished, and the last action may already have taken effect.": "此請求已達到上限，我已停止。工作尚未完成，最後一項操作可能已經生效。",
   "I did not get to your latest words:": "我沒來得及處理您最後說的話：",
-  "I could not verify the result.": "我無法核實結果。"
+  "I could not verify the result.": "我無法核實結果。",
+  "No answer came back for this request. Check what was already done before asking for it again.": "此請求沒有收到回覆。再次提出之前，請先檢查已經完成的內容。"
 }

@@ -18527,5 +18527,6 @@
   "I stopped because this request reached its limit. The work is not finished.": "Я зупинився, бо цей запит досяг ліміту. Роботу не завершено.",
   "I stopped because this request reached its limit. The work is not finished, and the last action may already have taken effect.": "Я зупинився, бо цей запит досяг ліміту. Роботу не завершено, а остання дія могла вже виконатися.",
   "I did not get to your latest words:": "Я не встиг опрацювати ваші останні слова:",
-  "I could not verify the result.": "Мені не вдалося перевірити результат."
+  "I could not verify the result.": "Мені не вдалося перевірити результат.",
+  "No answer came back for this request. Check what was already done before asking for it again.": "На цей запит не надійшла відповідь. Перш ніж повторити його, перевірте, що вже зроблено."
 }

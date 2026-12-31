@@ -259,9 +259,29 @@ class Conversation {
           return failure(error, true);
         // The answer was lost, not the request. The same key waits for the one that runs.
         await pause(RESEND_MS);
+        // The request may never have arrived, so sending it again could start what was stopped.
+        if (task.cancelled.aborted) return this.stoppedResult(request, task.taskId);
       }
     }
     return this.result(task.taskId, response);
+  }
+  /** How a request with a lost answer ended, read from its receipt without sending it again. */
+  private async stoppedResult(request: string, taskId: string): Promise<WorkResult> {
+    try {
+      const { sendIdentity } = await this.request({ op: "threads.sendIdentity" });
+      const response = await this.request({
+        op: "threads.sendStatus",
+        threadId: this.threadId,
+        text: request,
+        idempotencyKey: taskId,
+        expectedHostInstance: sendIdentity?.instanceId ?? "",
+      });
+      return response.sendReceipt?.status === "settled"
+        ? this.result(taskId, response)
+        : { status: "stopped", text: "" };
+    } catch (error) {
+      return failure(error, true);
+    }
   }
 
   private result(taskId: string, response: AssistantResponse): WorkResult {

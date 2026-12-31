@@ -18527,5 +18527,6 @@
   "I stopped because this request reached its limit. The work is not finished.": "このリクエストが上限に達したため停止しました。作業は完了していません。",
   "I stopped because this request reached its limit. The work is not finished, and the last action may already have taken effect.": "このリクエストが上限に達したため停止しました。作業は完了しておらず、最後の操作はすでに反映されている可能性があります。",
   "I did not get to your latest words:": "最後のご発言には対応できませんでした：",
-  "I could not verify the result.": "結果を確認できませんでした。"
+  "I could not verify the result.": "結果を確認できませんでした。",
+  "No answer came back for this request. Check what was already done before asking for it again.": "この依頼への回答が届きませんでした。もう一度依頼する前に、すでに行われた内容を確認してください。"
 }

@@ -18527,5 +18527,6 @@
   "I stopped because this request reached its limit. The work is not finished.": "Parei porque este pedido atingiu o limite. O trabalho não está concluído.",
   "I stopped because this request reached its limit. The work is not finished, and the last action may already have taken effect.": "Parei porque este pedido atingiu o limite. O trabalho não está concluído e a última ação pode já ter sido efetuada.",
   "I did not get to your latest words:": "Não cheguei a tratar das suas últimas palavras:",
-  "I could not verify the result.": "Não consegui verificar o resultado."
+  "I could not verify the result.": "Não consegui verificar o resultado.",
+  "No answer came back for this request. Check what was already done before asking for it again.": "Não chegou resposta a este pedido. Verifique o que já foi feito antes de pedir novamente."
 }

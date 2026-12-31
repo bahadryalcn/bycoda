@@ -18527,5 +18527,6 @@
   "I stopped because this request reached its limit. The work is not finished.": "Me detuve porque esta solicitud alcanzó su límite. El trabajo no está terminado.",
   "I stopped because this request reached its limit. The work is not finished, and the last action may already have taken effect.": "Me detuve porque esta solicitud alcanzó su límite. El trabajo no está terminado y puede que la última acción ya se haya realizado.",
   "I did not get to your latest words:": "No llegué a atender tus últimas palabras:",
-  "I could not verify the result.": "No pude verificar el resultado."
+  "I could not verify the result.": "No pude verificar el resultado.",
+  "No answer came back for this request. Check what was already done before asking for it again.": "No llegó respuesta a esta solicitud. Comprueba lo que ya se hizo antes de volver a pedirla."
 }

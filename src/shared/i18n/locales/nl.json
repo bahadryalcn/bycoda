@@ -18527,5 +18527,6 @@
   "I stopped because this request reached its limit. The work is not finished.": "Ik ben gestopt omdat dit verzoek zijn limiet heeft bereikt. Het werk is niet af.",
   "I stopped because this request reached its limit. The work is not finished, and the last action may already have taken effect.": "Ik ben gestopt omdat dit verzoek zijn limiet heeft bereikt. Het werk is niet af en de laatste actie is mogelijk al uitgevoerd.",
   "I did not get to your latest words:": "Ik ben niet meer toegekomen aan je laatste woorden:",
-  "I could not verify the result.": "Ik kon het resultaat niet verifiëren."
+  "I could not verify the result.": "Ik kon het resultaat niet verifiëren.",
+  "No answer came back for this request. Check what was already done before asking for it again.": "Er kwam geen antwoord op dit verzoek. Controleer wat al is gedaan voordat je het opnieuw vraagt."
 }

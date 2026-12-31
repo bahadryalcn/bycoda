@@ -54,7 +54,9 @@ export function scopedVoiceHistory(
     if (!result.messages) return result;
     const bound = await scope();
     assert();
-    const shown = input.op === "threads.send" ? voiceAnswerVisible : voiceHistoryMessageVisible;
+    const shown = ["threads.send", "threads.sendStatus"].includes(input.op)
+      ? voiceAnswerVisible
+      : voiceHistoryMessageVisible;
     const messages = result.messages.filter((message) => shown(message, bound));
     const response = { ...result, messages };
     if (

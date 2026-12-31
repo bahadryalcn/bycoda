@@ -223,6 +223,7 @@ import { resolveQuestionDraft } from "../../sessions/model/questionDrafts";
 import {
   voiceAnswerVisible,
   voiceHistoryMessageVisible,
+  type VoiceAnswerSource,
   type VoiceHistoryScope,
 } from "../model/voiceHistoryPrivacy";
 import { scopedVoiceHistory } from "../model/voiceHistoryCapture";
@@ -1240,9 +1241,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const droppedTools = useRef<{ outcomes: VoiceRecoveryOutcome[]; publish?: () => void }>({
     outcomes: [],
   });
-  const recentTurns = useRef<
-    { role: "user" | "assistant"; text: string; projectIds?: readonly string[] }[]
-  >([]);
+  const recentTurns = useRef<(VoiceAnswerSource & { role: "user" | "assistant"; text: string })[]>(
+    [],
+  );
   const causalGeneration = useRef<VoiceCausalGeneration | undefined>(undefined);
   const narrationAbort = useRef<AbortController | null>(null);
   const narrationPlayback = useRef<Promise<unknown> | null>(null);
@@ -1354,15 +1355,18 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     const turns = recentTurns.current;
     if (append && turns[turns.length - 1]?.role === role) turns[turns.length - 1].text += text;
     else {
-      const entry: { role: "user" | "assistant"; text: string; projectIds?: readonly string[] } = {
-        role,
-        text,
-      };
+      const entry: (typeof turns)[number] = { role, text };
       turns.push(entry);
       void activeHistoryBinding.current
         ?.scope?.()
         .then((scope) => {
-          if (scope.complete) entry.projectIds = scope.projectIds;
+          // The Host may not know every project that is shown here, so it cannot name the turn's
+          // projects. Such a turn counts only while nothing is hidden or locked.
+          if (scope.complete) entry.projectIds = [...scope.projectIds];
+          else {
+            entry.unverifiedToolContext = true;
+            entry.visibilityProjectIds = [...scope.projectIds];
+          }
         })
         .catch(() => {});
     }
@@ -3845,9 +3849,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         reconnecting
           ? voiceResumeTurns(
               storedTurns,
-              recentTurns.current.filter(
-                (turn) => scope && voiceHistoryMessageVisible(turn, scope),
-              ),
+              recentTurns.current.filter((turn) => scope && voiceAnswerVisible(turn, scope)),
             )
           : withVoiceSessionBoundary(storedTurns, seed)
       ).map(({ role, text }) => ({ role, text }));
@@ -3861,7 +3863,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         heard?.role === "user" &&
         heard.text === pending.slice(-4000) &&
         scope &&
-        voiceHistoryMessageVisible(heard, scope)
+        voiceAnswerVisible(heard, scope)
           ? pending
           : "";
       if (resume && last?.role === "user" && (last.text === resume || last.text === heard.text))
@@ -4460,7 +4462,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     dialogue: async (binding) => {
       const scope = await binding.scope?.();
       return recentTurns.current
-        .filter((turn) => turn.text.trim() && scope && voiceHistoryMessageVisible(turn, scope))
+        .filter((turn) => turn.text.trim() && scope && voiceAnswerVisible(turn, scope))
         .map(({ role, text }) => ({ role, text }));
     },
     awaitsOwner,
