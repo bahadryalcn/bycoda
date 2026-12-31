@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The voice answers with the model you chose from the first sentence. It had prepared the default model, and with OpenCode the change of model could fail with "The previous provider has not stopped yet".
 - Stopping a development server on a Mac no longer fails when one of its processes ends by itself at that moment.
 - Setting up a Host on another Windows computer waits longer while the computer scans the new files.
+- Starting the Host no longer fails now and then because its state file appeared while it was being read.
 
 ## [0.7.112]
 

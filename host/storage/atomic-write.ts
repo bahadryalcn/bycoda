@@ -175,8 +175,9 @@ export async function readStateFile<T>(
           return { status: "missing", value: undefined };
         throw inspection;
       }
-    }
-    throw error;
+      // Created between the two calls: read it. A dangling link still fails here.
+      bytes = await readFile(target);
+    } else throw error;
   }
   try {
     return { status: "ok", value: parseState(bytes, parse) };
@@ -234,8 +235,8 @@ export function readStateFileSync<T>(
           return { status: "missing", value: undefined };
         throw inspection;
       }
-    }
-    throw error;
+      bytes = readFileSync(target);
+    } else throw error;
   }
   try {
     return { status: "ok", value: parseState(bytes, parse) };

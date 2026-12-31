@@ -2,13 +2,32 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   readStateFile,
   readStateFileSync,
   writeFileAtomic,
   writeFileAtomicSync,
 } from "./atomic-write";
+
+// Runs between a read that found no file and the inspection that follows it.
+const beforeInspection = vi.hoisted(() => ({ run: undefined as (() => void) | undefined }));
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  const lstatSync = (path: string) => {
+    beforeInspection.run?.();
+    return fs.lstatSync(path);
+  };
+  return { ...fs, lstatSync };
+});
+vi.mock("node:fs/promises", async (original) => {
+  const fs = await original<typeof import("node:fs/promises")>();
+  const lstat = async (path: string) => {
+    beforeInspection.run?.();
+    return fs.lstat(path);
+  };
+  return { ...fs, lstat };
+});
 
 let root: string;
 beforeEach(async () => {
@@ -52,6 +71,20 @@ describe("readStateFile", () => {
     expect(await readStateFile(file, JSON.parse)).toEqual({ status: "missing", value: undefined });
     await writeFileAtomic(file, '{"ok":true}');
     expect(await readStateFile(file, JSON.parse)).toEqual({ status: "ok", value: { ok: true } });
+  });
+
+  it.each(["async", "sync"])("reads a file that appears during a %s read", async (kind) => {
+    const file = join(root, "running.json");
+    beforeInspection.run = () => writeFileSync(file, '{"pid":1}');
+    try {
+      const result =
+        kind === "async"
+          ? await readStateFile(file, JSON.parse)
+          : readStateFileSync(file, JSON.parse);
+      expect(result).toEqual({ status: "ok", value: { pid: 1 } });
+    } finally {
+      beforeInspection.run = undefined;
+    }
   });
 
   it("quarantines an empty or corrupt file instead of throwing", async () => {
