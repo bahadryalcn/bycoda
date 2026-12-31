@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An answer that follows an interrupted request is shown. It was replaced by "This message is unavailable".
 - A failed voice request gives its reason in plain words, without connection codes.
 - The voice answers with the model you chose from the first sentence. It had prepared the default model, and with OpenCode the change of model could fail with "The previous provider has not stopped yet".
+- The voice also uses the chosen model when the app has just started and its model list arrives later.
+- "Stop" ends the running work at once in longer forms too, such as "stop the work" or "dur, işi durdur", without waiting for a model.
+- Words that the assistant says without a model, such as "Stopped.", are in your language in the installed app.
 - Stopping a development server on a Mac no longer fails when one of its processes ends by itself at that moment.
 - Setting up a Host on another Windows computer waits longer while the computer scans the new files.
 - Starting the Host no longer fails now and then because its state file appeared while it was being read.

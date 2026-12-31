@@ -15,4 +15,7 @@ it("never shows or says a connection code or its advice", () => {
     expect(voiceFailureReply(unnamed, language)).not.toMatch(/RPC|Host|refresh|outcome/i);
   // The reply is worded from the reason another part already read.
   expect(voiceFailureReply(voiceErrorReason(unnamed), "tr")).toBe(voiceFailureReply(unnamed, "tr"));
+  const server = "Unexpected server error. Check server logs for details.";
+  for (const language of ["en", "tr"])
+    expect(voiceFailureReply(server, language)).not.toMatch(/server|logs/i);
 });

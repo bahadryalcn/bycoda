@@ -1,6 +1,7 @@
 /** Discover Host build inputs without executing the build script or writing bundles. */
 import { build } from "esbuild";
 import ts from "@typescript/typescript6";
+import { spokenCatalogs } from "../../host/assistant/voice/spoken-catalogs.mjs";
 import { planLib } from "../../host/mcp/hub/plan-lib.mjs";
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
@@ -40,14 +41,20 @@ export function hostBuildPlans(source) {
       const result = {};
       for (const property of node.properties) {
         if (ts.isSpreadAssignment(property)) Object.assign(result, value(property.expression));
-        // Only this compiler constant is generated. Use the shared, pinned
-        // declaration loader, never evaluate a call from the inspected source.
+        // Only these compiler constants are generated. Use their shared, pinned
+        // loaders, never evaluate a call from the inspected source.
         else if (
           ts.isPropertyAssignment(property) &&
           property.name.text === "__BYCODA_PLAN_LIB__" &&
           property.initializer.getText(tree) === "JSON.stringify(planLib(ts))"
         )
           result[property.name.text] = JSON.stringify(planLib(ts));
+        else if (
+          ts.isPropertyAssignment(property) &&
+          property.name.text === "__BYCODA_SPOKEN_CATALOGS__" &&
+          property.initializer.getText(tree) === "JSON.stringify(spokenCatalogs())"
+        )
+          result[property.name.text] = JSON.stringify(spokenCatalogs());
         else if (ts.isPropertyAssignment(property))
           result[property.name.text] = value(property.initializer);
         else throw new Error("Unsupported dynamic Host build option");

@@ -35,6 +35,7 @@ const domainPreferences = {
 const domainRequests = { git: 0, technical: 0 };
 declare const __BYCODA_HOST_BUNDLE__: boolean | undefined;
 type Catalog = Record<string, string>;
+declare const __BYCODA_SPOKEN_CATALOGS__: Partial<Record<Locale, Catalog>>;
 // Headless Host bundles stay in English; dead-code eliminate browser UI locale catalogs there.
 const loaders: Partial<Record<Exclude<Locale, "en">, () => Promise<{ default: Catalog }>>> =
   typeof __BYCODA_HOST_BUNDLE__ !== "undefined" && __BYCODA_HOST_BUNDLE__
@@ -110,6 +111,10 @@ const loaders: Partial<Record<Exclude<Locale, "en">, () => Promise<{ default: Ca
         }),
       };
 const catalogs = new Map<Locale, Catalog>([["en", english]]);
+// The build embeds only the sentences that the Host says to the owner itself.
+if (typeof __BYCODA_HOST_BUNDLE__ !== "undefined" && __BYCODA_HOST_BUNDLE__)
+  for (const [language, catalog] of Object.entries(__BYCODA_SPOKEN_CATALOGS__))
+    catalogs.set(language as Locale, catalog);
 const loads = new Map<Locale, Promise<Catalog>>();
 const listeners = new Set<() => void>();
 let revision = 0;

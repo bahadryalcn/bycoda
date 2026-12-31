@@ -63,13 +63,13 @@ const FOLLOWED_WORK_MS = 2 * 60 * 60_000;
 const narrationMaxAge = (event: NarrationEvent) =>
   event.kind === "followed-work" ? FOLLOWED_WORK_MS : 300_000;
 const TRACKED_NOTICE = "notification:tracked:";
-const FOLLOWED_STATES: Record<string, string> = {
+export const FOLLOWED_STATES: Record<string, string> = {
   "job.done": "The {p2} {p1} in the {p0} project finished.",
   "job.failed": "The {p2} {p1} in the {p0} project failed.",
   "job.waiting": "The {p2} {p1} in the {p0} project needs your input.",
   "job.stalled": "The {p2} {p1} in the {p0} project has stalled.",
 };
-const FOLLOWED_KINDS: Record<string, string> = {
+export const FOLLOWED_KINDS: Record<string, string> = {
   session: "tracked session",
   epic: "tracked epic",
   task: "tracked task",

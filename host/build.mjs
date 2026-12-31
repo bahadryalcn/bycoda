@@ -1,6 +1,7 @@
 import { build } from "esbuild";
 import { copyFile } from "node:fs/promises";
 import ts from "@typescript/typescript6";
+import { spokenCatalogs } from "./assistant/voice/spoken-catalogs.mjs";
 import { planLib } from "./mcp/hub/plan-lib.mjs";
 
 const options = {
@@ -16,6 +17,7 @@ const options = {
   define: {
     "import.meta.hot": "undefined",
     __BYCODA_HOST_BUNDLE__: "true",
+    __BYCODA_SPOKEN_CATALOGS__: JSON.stringify(spokenCatalogs()),
   },
   sourcemap: true,
   // Optional in `debug`; without this a node_modules folder above the checkout gets bundled.

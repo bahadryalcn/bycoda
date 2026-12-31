@@ -38,6 +38,9 @@ const TRANSPORT_PREFIX = /^(?:Error: |Host rejected request: |\[?RPC_[A-Z_]+\]?:
 const TRANSPORT_ADVICE = / The operation outcome is unknown; .*$/;
 /** The Host keeps the cause of an unexpected failure in its own log. */
 const UNNAMED_FAILURE = /^The Host operation could not be confirmed\b/;
+/** OpenCode names no cause either; it points at the log of its own server. */
+const MODEL_FAILURE = /^Unexpected server error\b/;
+const MODEL_REASON = "the selected model did not answer";
 const UNNAMED_REASON = "something went wrong in bycoda, and it may not have been done";
 
 /** One short, plain reason: no error codes, stack frames or line breaks, at most 200 characters. */
@@ -54,6 +57,7 @@ export function voiceErrorReason(error: unknown) {
     .replace(TRANSPORT_ADVICE, "")
     .replace(/[.\s]+$/, "");
   if (UNNAMED_FAILURE.test(said)) return UNNAMED_REASON;
+  if (MODEL_FAILURE.test(said)) return MODEL_REASON;
   return truncateGraphemes(said, 200) || "an unexpected error occurred";
 }
 
@@ -61,6 +65,8 @@ export function voiceFailureReply(error: unknown, language?: string) {
   const reason = voiceErrorReason(error);
   if (isTurkish(language) && reason === UNNAMED_REASON)
     return "bycoda'da bir sorun çıktı, bu iş yapılmamış olabilir.";
+  if (isTurkish(language) && reason === MODEL_REASON)
+    return "Seçili model cevap vermedi. Yeniden dene ya da başka bir model seç.";
   return isTurkish(language)
     ? `Bunu tamamlayamadım: ${reason}.`
     : `I couldn't finish that: ${reason}.`;

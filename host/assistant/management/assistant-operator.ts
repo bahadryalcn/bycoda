@@ -144,7 +144,7 @@ export class AssistantOperators {
 }
 
 /** Replies the Host words itself, when no model can or may speak for the result. */
-const HOST_REPLIES = {
+export const HOST_REPLIES = {
   stopped: "Stopped.",
   stoppedUncertain:
     "Stopped. The last action may already have taken effect. Check it before asking for it again.",

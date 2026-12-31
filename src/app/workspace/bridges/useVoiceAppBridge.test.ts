@@ -15,6 +15,7 @@ import {
   setHarnessModeLimits,
   type Session,
 } from "../../../features/sessions/model/session";
+import { saveLastModelChoice, setHarnessModels } from "../../../features/sessions/model/models";
 import { setHarnessAvailability } from "../../../integrations/harness/core/availabilityState";
 import { HARNESSES } from "../../../features/sessions/model/session";
 import { saveTabGroupLabel } from "../../../features/workspace/model/tabGroups";
@@ -156,6 +157,42 @@ describe("voice management source ownership", () => {
       });
       expect(launch).not.toHaveBeenCalled();
       expect(appendEmpty).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+      localStorage.clear();
+    }
+  });
+  it("speaks with the chosen model once its catalog arrives after the start", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    localStorage.clear();
+    saveLastModelChoice("opencode", "opencode:ollama/qwen3:8b");
+    let bridge: ReturnType<typeof useVoiceAppBridge> | undefined;
+    function Probe() {
+      bridge = useVoiceAppBridge({
+        projects: [{ path: "/project" }],
+        sessions: [],
+        projectPath: "/project",
+        launch: vi.fn(async () => {}),
+        appendEmpty: vi.fn(),
+      });
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    try {
+      await act(async () => root.render(createElement(Probe)));
+      const { id, model } = bridge!.assistantSession;
+      expect(model).not.toBe("opencode:ollama/qwen3:8b");
+      await act(async () =>
+        setHarnessModels("opencode", [
+          {
+            id: "opencode:ollama/qwen3:8b",
+            harness: "opencode",
+            name: "Qwen3 8B",
+            nativeId: "ollama/qwen3:8b",
+          },
+        ]),
+      );
+      expect(bridge!.assistantSession).toMatchObject({ id, model: "opencode:ollama/qwen3:8b" });
     } finally {
       await act(async () => root.unmount());
       localStorage.clear();

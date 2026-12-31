@@ -1,3 +1,7 @@
+const STOP_VERBS = ["dur", "durdur", "dursana"];
+const STOP_COMPANIONS =
+  "tamam lütfen hemen artık hayır please işi işini bunu onu şunu hepsini".split(" ");
+
 /**
  * Whole-utterance words that must work without a model. "stop" ends the owner's running work.
  * "quiet" only silences the voice: someone who says "wait" wants to think or talk, and the work
@@ -17,7 +21,19 @@ export function voicePauseKind(transcript: string): "stop" | "quiet" | undefined
     /^(?:please )?(?:stop talking|stop speaking|be quiet|just listen|listen to me)$/.test(text)
   )
     return "quiet";
-  if (/^(?:lütfen |please )?(?:dur|stop)(?: lütfen| please)?$/.test(text)) return "stop";
+  // Every word has to belong to the order: "müziği durdur" is a request, not a stop.
+  const words = text.replace(/yaptığın işi|her şeyi/g, "hepsini").split(" ");
+  if (
+    words.some((word) => STOP_VERBS.includes(word)) &&
+    words.every((word) => STOP_VERBS.includes(word) || STOP_COMPANIONS.includes(word))
+  )
+    return "stop";
+  if (
+    /^(?:(?:ok|okay|no|please|now|just|stop) )*stop(?: (?:it|that|this|everything|working|(?:the|your) (?:work|task|job)|now|please|stop))*$/.test(
+      text,
+    )
+  )
+    return "stop";
   if (
     /^(?:lütfen |please )?(?:dur bakayım|bekle|biraz bekle|bir (?:saniye|dakika) dur|dur bir (?:saniye|dakika)|wait|hold on)(?: lütfen| please)?$/.test(
       text,

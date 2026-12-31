@@ -62,6 +62,8 @@ import {
 } from "../../../features/sessions/model/sessionsStore";
 import type { VoiceWorkspaceSession } from "../../../features/voice/model/voiceWorkspaceActions";
 import { pathKey } from "../../../shared/lib/paths";
+import { defaultSessionChoice } from "../../../features/sessions/model/models";
+import { useModelCatalogRevision } from "../../../features/sessions/model/reactiveReads";
 import { createPath, homeDir } from "../../../platform/tauri/fs";
 import { readProjectActionCatalog } from "../../../features/projects/model/projectActionCatalog";
 import {
@@ -251,7 +253,18 @@ export function useVoiceAppBridge(deps: Deps) {
   const latest = useRef(deps);
   latest.current = deps;
   const listedSessions = useRef(new Map<string, VoiceWorkspaceSession>());
-  const assistantSession = useMemo(() => newDefaultSession(deps.projectPath), [deps.projectPath]);
+  const catalog = useModelCatalogRevision();
+  const choice = defaultSessionChoice(deps.projectPath);
+  // The id outlives a new model, so a running call keeps its conversation.
+  const voice = useMemo(
+    () => ({ id: crypto.randomUUID(), cwd: deps.projectPath }),
+    [deps.projectPath],
+  );
+  const assistantSession = useMemo(
+    () => ({ ...newDefaultSession(voice.cwd), id: voice.id }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the saved choice resolves to a stand-in model until the live catalog arrives
+    [voice, catalog, choice.harness, choice.model],
+  );
   const visible = (path: string) =>
     latest.current.projects.some((entry) => sameProjectPath(entry.path, path));
   const assertVisible = (path: string) => {
