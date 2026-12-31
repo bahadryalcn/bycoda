@@ -133,9 +133,11 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await page.mouse.move(second.x + second.width / 2, second.y + second.height / 2);
     await page.clock.runFor(449);
     await expect(bubble).toHaveCSS("opacity", "0");
-    await page.clock.runFor(650);
-    await expect(bubble).toHaveCSS("opacity", "1");
+    await page.clock.runFor(1);
+    // The fade needs frames after React shows the bubble. A slow runner can show it
+    // only once the paused clock has stopped again, so let the clock run from here.
     await page.clock.resume();
+    await expect(bubble).toHaveCSS("opacity", "1");
     await page.screenshot({
       path: `temp/verification/tooltip-dwell/calendar-${theme}-${width}.png`,
     });
