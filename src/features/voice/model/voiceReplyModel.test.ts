@@ -1,9 +1,11 @@
+// @vitest-environment happy-dom
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Session } from "../../sessions/model/session";
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), request: vi.fn(), resolve: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("../../connections/public/connections", () => ({ remoteRequest: mocks.request }));
 vi.mock("../../model-routing/public/choice", () => ({ resolveModelRouting: mocks.resolve }));
+import { saveDraftTarget } from "../../connections/public/draftTarget";
 import { voiceReplyModel } from "./voiceReplyModel";
 import { voiceModelSettings } from "./voiceConversation";
 const session: Session = {
@@ -67,6 +69,23 @@ it.each(["notConfigured", "unsupported", "offline", "missingHost"])(
     });
   },
 );
+it("speaks with the model the composer shows before the first message", async () => {
+  mocks.invoke.mockResolvedValue([]);
+  const draft: Session = { ...session, id: "draft", harness: "opencode", model: "opencode:glm-5" };
+  saveDraftTarget(draft.id, {
+    harness: "opencode",
+    model: "opencode:ollama/qwen3:8b",
+    settings: { variant: "low" },
+    mode: "auto",
+  });
+  expect(await voiceReplyModel(draft)).toMatchObject({
+    harness: "opencode",
+    model: "opencode:ollama/qwen3:8b",
+    modelSettings: { variant: "low" },
+  });
+  const started = { ...draft, blocks: [{ id: "u", role: "user", text: "Hi" }] } as Session;
+  expect(await voiceReplyModel(started)).toMatchObject({ model: "opencode:glm-5" });
+});
 it("never falls through to the focused model on noEligibleEntry", async () => {
   mocks.resolve.mockResolvedValue({
     ok: false,

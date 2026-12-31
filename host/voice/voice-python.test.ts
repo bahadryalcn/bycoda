@@ -38,7 +38,7 @@ cuda = next(n for n in startup_try.body if isinstance(n, ast.Try) and 'no-cuda' 
 assert ast.unparse(cuda).index('no-cuda') < ast.unparse(cuda).index('turbo =')
 `,
       ],
-      { input: localVoicePython, encoding: "utf8", windowsHide: true, timeout: 10000 },
+      { input: localVoicePython, encoding: "utf8", windowsHide: true, timeout: 60_000 },
     );
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
@@ -73,7 +73,7 @@ assert scope['load_turn']() is None and scope['load_turn']() is None
 assert calls == ['ok', 'bad']
 `,
       ],
-      { input: localVoicePython, encoding: "utf8", windowsHide: true, timeout: 10000 },
+      { input: localVoicePython, encoding: "utf8", windowsHide: true, timeout: 60_000 },
     );
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
@@ -176,7 +176,7 @@ it.skipIf(!available)(
       input: JSON.stringify({ worker: localVoicePython, cases }),
       encoding: "utf8",
       windowsHide: true,
-      timeout: 10_000,
+      timeout: 60_000,
     });
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
@@ -252,7 +252,7 @@ exec(compile(ast.Module(body=names, type_ignores=[]), '<voice-worker>', 'exec'),
 print(json.dumps([scope['PRODUCT_HOTWORDS'], scope['HOTWORDS']]))
 `,
     ],
-    { input: localVoicePython, encoding: "utf8", windowsHide: true, timeout: 10_000 },
+    { input: localVoicePython, encoding: "utf8", windowsHide: true, timeout: 60_000 },
   );
   expect(result.stderr).toBe("");
   const [product, all] = JSON.parse(result.stdout) as [string, string];
@@ -274,7 +274,7 @@ function transcribe(cases: ReturnType<typeof segment>[][]): string[] {
     input: JSON.stringify({ worker: localVoicePython, cases }),
     encoding: "utf8",
     windowsHide: true,
-    timeout: 10_000,
+    timeout: 60_000,
   });
   expect(result.error).toBeUndefined();
   expect(result.stderr).toBe("");

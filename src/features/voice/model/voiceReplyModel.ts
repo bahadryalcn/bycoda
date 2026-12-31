@@ -4,30 +4,51 @@ import { VOICE_ROUTING_CAPABILITY, type VoicePriority } from "../../../shared/mo
 import type { RemoteMachine } from "../../connections/public/protocol";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
 import { remoteRequest } from "../../connections/public/connections";
+import { draftTarget } from "../../connections/public/draftTarget";
 import { resolveModelRouting } from "../../model-routing/public/choice";
 import {
   HOST_MODEL_ROUTING,
   type ModelRoutingTarget,
 } from "../../../shared/model/host-contracts/model-routing";
 import {
+  DEFAULT_PROVIDER_ACCOUNT_ID,
   sessionProviderAccountId,
   supportsProviderAccounts,
 } from "../../providers/public/providerAccounts";
 import type { Session } from "../../sessions/public/session";
+
+/**
+ * The model that the conversation shows. Before its first message that is the composer's choice;
+ * the session itself may still hold a stand-in from before the model list arrived.
+ */
+function shownModel(session: Session): ModelRoutingTarget {
+  const draft = session.blocks.length ? undefined : draftTarget(session.id);
+  const { harness, model, modelSettings } = draft
+    ? { ...draft, modelSettings: draft.settings }
+    : session;
+  const providerAccountId =
+    draft?.account === null
+      ? DEFAULT_PROVIDER_ACCOUNT_ID
+      : (draft?.account ?? (harness === session.harness ? session.providerAccountId : undefined));
+  return {
+    harness,
+    model,
+    providerAccountId: supportsProviderAccounts(harness)
+      ? sessionProviderAccountId(harness, {
+          providerAccountId,
+          providerSessionId: draft ? undefined : session.providerSessionId,
+        })
+      : undefined,
+    modelSettings: modelSettings ?? {},
+  };
+}
 
 /** Resolve once per spoken turn. Discovery failure keeps the focused model; quota holds do not. */
 export async function voiceReplyModel(
   session: Session,
   priority?: VoicePriority,
 ): Promise<ModelRoutingTarget> {
-  const fallback: ModelRoutingTarget = {
-    harness: session.harness,
-    model: session.model,
-    providerAccountId: supportsProviderAccounts(session.harness)
-      ? sessionProviderAccountId(session.harness, session)
-      : undefined,
-    modelSettings: session.modelSettings ?? {},
-  };
+  const fallback = shownModel(session);
   let resolution;
   try {
     const machines = await invoke<RemoteMachine[]>("remote_machines");

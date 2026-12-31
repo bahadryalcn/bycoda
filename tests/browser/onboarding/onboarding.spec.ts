@@ -69,7 +69,10 @@ test("saves workspace and appearance choices, finishes directly and can reopen",
     )
     .toBe(true);
   await dialog.locator("#onboarding-crew-star-wars").click();
+  // The choice redraws the page; a click during that can be lost.
+  await expect(dialog.locator("#onboarding-crew-star-wars")).toBeChecked();
   await dialog.getByRole("radio", { name: "Light", exact: true }).click();
+  await expect(dialog.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
   await expect(page.locator("html")).toHaveClass(/theme-light/);
   await expect(dialog.locator("#onboarding-crew-none")).toBeInViewport();
   await expect(dialog.getByRole("switch", { name: "Decorative animations" })).toBeInViewport();

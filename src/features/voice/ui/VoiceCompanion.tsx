@@ -2537,7 +2537,13 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   }
   /** Ends what the assistant runs for the owner. An ending they did not expect is still told. */
   function stopTalkerWork() {
-    void talker.stop({ quiet: true }).catch((cause) => {
+    const epoch = generation.current;
+    const shown = (stopped: Awaited<ReturnType<typeof talker.stop>>) => {
+      // Nothing is said, so the panel shows it. An ending with an id comes as a notice instead.
+      if (stopped.status !== "stopped" || stopped.id) return;
+      if (generation.current === epoch && !sideRequest.current) setMessage(t("Stopped."));
+    };
+    void talker.stop({ quiet: true }).then(shown, (cause) => {
       if (mounted.current)
         setError(voiceError(cause, t("The stop request could not be confirmed. Check the Room.")));
     });
