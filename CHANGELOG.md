@@ -7,9 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.111]
+
 ### Changed
 
-- While Bykit is on, a Claude command that reads files with `cat`, `sed` or `grep` runs again and Claude is reminded to use Bykit from the next command on. Stopping it cost an extra reply.
+- The Host bundles Bykit 0.4.39.
+- While Bykit is on, a Claude command that reads files with `cat`, `sed` or `grep` runs again and Claude is reminded to use Bykit from the next command on, at most once in 20 commands. Stopping it cost an extra reply.
 
 ## [0.7.110]
 

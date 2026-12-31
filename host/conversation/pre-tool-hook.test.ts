@@ -291,7 +291,7 @@ describe("evaluatePreToolUse", () => {
   });
 });
 
-describe("file reads while bykit is on", () => {
+describe("shell file commands while bykit is on", () => {
   const decide = (command: string, bykit = true, toolName = "Bash") =>
     evaluatePreToolUse({ toolName, command, bykit });
 
@@ -310,26 +310,8 @@ describe("file reads while bykit is on", () => {
     'bash -c "cat src/a.css"',
     "bykit find color src; cat src/a.css",
     "git status --short; sed -n 1,40p src/a.css",
-  ])("lets a shell read run and names bykit: %s", (command) => {
-    const decision = decide(command);
-    expect(decision).toMatchObject({ action: "warn", rule: "bykit-reads" });
-    if (decision.action === "warn") {
-      expect(decision.context).toContain("bykit read A B:10-80");
-      expect(decision.context).toContain("bykit find 'A|B' DIR");
-      expect(decision.context).toContain("Do not repeat this command");
-    }
-    // Switched off, bykit is neither required nor mentioned.
-    expect(decide(command, false)).toEqual({ action: "allow" });
-  });
-
-  it.each([
-    "npm test > test.log 2>&1; tail -20 test.log",
-    "node build.mjs && cat dist/manifest.json",
-  ])("lets work run and only reminds: %s", (command) => {
-    const decision = decide(command);
-    expect(decision).toMatchObject({ action: "warn", rule: "bykit-reads" });
-    if (decision.action === "warn") expect(decision.context).toContain("bykit read A B:10-80");
-    expect(decide(command, false)).toEqual({ action: "allow" });
+  ])("leaves the reminder about a shell read to bykit's own hook: %s", (command) => {
+    expect(decide(command)).toEqual({ action: "allow" });
   });
 
   it.each([
@@ -362,18 +344,7 @@ describe("file reads while bykit is on", () => {
   it("reads a here-document as file content unless a shell runs it", () => {
     const doc = (reader: string) => `${reader} <<'EOF'\nnpx playwright open localhost:3000\nEOF`;
     expect(decide(doc("cat > NOTES.md"))).toEqual({ action: "allow" });
-    expect(decide(`${doc("cat > a.md")}\ngrep -n open a.md`)).toMatchObject({
-      action: "warn",
-      rule: "bykit-reads",
-    });
     expect(decide(doc("bash"))).toMatchObject({ action: "deny", rule: "browser-adhoc" });
-  });
-
-  it.each([
-    ["PowerShell", "Get-Content src/a.css -TotalCount 40"],
-    ["PowerShell", "Select-String -Path src/*.js -Pattern total"],
-  ])("covers the %s readers", (tool, command) => {
-    expect(decide(command, true, tool)).toMatchObject({ rule: "bykit-reads" });
   });
 
   it.each([
@@ -398,12 +369,15 @@ describe("file reads while bykit is on", () => {
     "ls -la src",
     "node build.mjs && cat --help",
     "cat /proc/cpuinfo",
-  ])("leaves work that is not a file read alone: %s", (command) => {
+  ])("leaves work that changes no text in a file alone: %s", (command) => {
     expect(decide(command)).toEqual({ action: "allow" });
   });
 
   it("applies in the command hook only when the Host passed that bykit is on", async () => {
-    const payload = JSON.stringify({ tool_name: "Bash", tool_input: { command: "cat a.css" } });
+    const payload = JSON.stringify({
+      tool_name: "Bash",
+      tool_input: { command: "sed -i s/a/b/ a.css" },
+    });
     const run = async (bykit: boolean) => {
       let text = "";
       const sink = new Writable({
@@ -416,7 +390,7 @@ describe("file reads while bykit is on", () => {
       return text;
     };
     const output = JSON.parse(await run(true)).hookSpecificOutput;
-    expect(output.additionalContext).toContain("bykit read");
+    expect(output.additionalContext).toContain("bykit replace");
     expect(output).not.toHaveProperty("permissionDecision");
     expect(await run(false)).toBe("");
   });

@@ -4474,7 +4474,7 @@ it("injects the launch-time bykit hook only when enabled and Claude hooks are al
   }
 });
 
-it("asks for bykit reads only while bykit is on, also in a conversation that already runs", async () => {
+it("asks for bykit only while bykit is on, also in a conversation that already runs", async () => {
   let active = true;
   configureClaudeBykitActive(async () => active);
   const answer = invokeProviderCommand.getMockImplementation()!;
