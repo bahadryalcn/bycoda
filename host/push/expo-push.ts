@@ -7,13 +7,16 @@ const BATCH = 100;
 const RECEIPT_BATCH = 1000;
 const DEADLINE_MS = 15_000;
 
+/** Android channels: "bycoda" always exists on a phone, the others only on one that says so. */
+export type PushChannel = "bycoda" | "needs-you" | "finished" | "assistant";
+
 export type ExpoPushMessage = {
   to: string;
   title?: string;
   body?: string;
   data: Record<string, string>;
   sound?: "default";
-  channelId?: "bycoda";
+  channelId?: PushChannel;
   /** "normal" lets Android Doze batch a data-only message and maps to apns-priority 5 on iOS. */
   priority: "high" | "normal";
   _contentAvailable?: boolean;

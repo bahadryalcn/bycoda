@@ -5,7 +5,10 @@ export const ModelsListParamsSchema = z.strictObject({
   projectId: z.string().optional(),
   progressive: z.boolean().optional(),
   refresh: z.boolean().optional(),
+  /** Asks for `transportLimits`; installed clients refuse a result key they do not know. */
+  transportLimits: z.boolean().optional(),
 });
+export const MODEL_TRANSPORT_LIMITS_CAPABILITY = "models.transportLimits.v1";
 export const CatalogModelSettingChoiceSchema = z.strictObject({
   value: z.string(),
   label: z.string(),
@@ -57,6 +60,18 @@ export const ModelsListResultSchema = z.strictObject({
     .partialRecord(
       SessionProviderSchema,
       z.partialRecord(SessionRuntimeModeSchema, z.string().max(500)),
+    )
+    .optional(),
+  /** What a provider's resolved transport refuses, besides `runtimeModeLimits`. */
+  transportLimits: z
+    .partialRecord(
+      SessionProviderSchema,
+      z.strictObject({
+        /** Why a plan turn cannot run; absent when it can. */
+        plan: z.string().max(500).optional(),
+        /** Where a new session starts when its access mode is refused. */
+        newSessionMode: SessionRuntimeModeSchema.optional(),
+      }),
     )
     .optional(),
 });

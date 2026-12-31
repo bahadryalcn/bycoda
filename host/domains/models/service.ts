@@ -23,6 +23,7 @@ export interface ModelsPorts {
   disabledModels?(): Promise<readonly string[] | undefined>;
   /** Provider ids the owner turned off in the desktop; undefined when never published. */
   disabledProviders?(): Promise<readonly string[] | undefined>;
+  transportLimits?(): NonNullable<z.infer<typeof ModelsListResultSchema>["transportLimits"]>;
 }
 
 /** Owner catalog decoration is separate from the cache used by scoped tools.
@@ -64,6 +65,9 @@ export function createModelsService(ports: ModelsPorts) {
         accounts.codex && !accounts.codex.some((account) => account.id === "default");
       return {
         ...filtered,
+        ...(params.transportLimits === true && ports.transportLimits
+          ? { transportLimits: ports.transportLimits() }
+          : {}),
         ...(waiting.length
           ? { pending: [...new Set([...(filtered.pending ?? []), ...waiting])] }
           : {}),

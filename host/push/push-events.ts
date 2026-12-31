@@ -36,7 +36,7 @@ export type SessionPushState = {
 
 export type PushSnapshot = Map<string, SessionPushState>;
 
-/** Delegated children, drafts and archived rows never notify, as on the desktop. */
+/** Drafts, archived rows and delegated children have no banner of their own, as on the desktop. */
 export function notifies(session: HostSessionSummary): boolean {
   return !session.delegationParent && !session.draft && !session.archived;
 }
@@ -76,7 +76,9 @@ export function detectPushEvents(
   const next: PushSnapshot = new Map();
   const events: PushEvent[] = [];
   for (const session of sessions) {
-    if (!notifies(session)) continue;
+    // A delegated child tells its owner only that it waits: nobody else can answer it.
+    const child = !!session.delegationParent;
+    if (child ? session.draft || session.archived : !notifies(session)) continue;
     const current = stateOf(session);
     next.set(session.id, current);
     if (!previous) continue;
@@ -94,7 +96,7 @@ export function detectPushEvents(
           : wasActive && nowFinished
             ? "finished"
             : undefined;
-    if (!kind) continue;
+    if (!kind || (child && kind !== "input")) continue;
     const projectName = pushLabel(session.repo, PROJECT_NAME_MAX);
     const sessionTitle = pushLabel(session.title, SESSION_TITLE_MAX);
     events.push({

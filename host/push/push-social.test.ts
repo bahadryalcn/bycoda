@@ -39,6 +39,7 @@ describe("desktop-only Social notifications and canonical project push ids", () 
       engine: { store } as never,
       desktop: {} as never,
       projectSessionList: async () => ({ list: [], etag: "e", bytes: 0 }),
+      projectSessionTree: async () => [],
       social: {
         call: async () => {
           socialCalled = true;

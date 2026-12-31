@@ -1,4 +1,5 @@
 import type { StoreDatabase } from "../store-db";
+import type { PushChannel } from "./expo-push";
 import { PUSH_EVENT_KINDS, type PushEventKind } from "./push-events";
 import { parsePushQuietHours, type PushQuietHours } from "./push-quiet-hours";
 
@@ -14,6 +15,10 @@ export type PushRegistration = {
   /** New phones opt into data-only widget updates; legacy registrations stay unchanged. */
   widgetUpdates?: boolean;
   platform: PushPlatform;
+  /** `false`: no project, session or Assistant text in a notification, only the phone's own wording. */
+  showDetails?: false;
+  /** The Android phone created a channel per urgency; without them a push there would not show. */
+  channels?: true;
   title: string;
   texts: Record<PushEventKind, string> & {
     assistant: string;
@@ -47,6 +52,12 @@ export function pushText(value: unknown, field: string): string {
   return clean;
 }
 
+/** The channel a push uses on this phone. */
+export const pushChannel = (
+  recipient: Pick<PushRegistration, "channels">,
+  channel: Exclude<PushChannel, "bycoda">,
+): PushChannel => (recipient.channels ? channel : "bycoda");
+
 /** Validates a phone's registration at the RPC boundary. */
 export function parsePushRegistration(input: unknown): PushRegistration {
   const value =
@@ -63,6 +74,8 @@ export function parsePushRegistration(input: unknown): PushRegistration {
     pushToken: value.pushToken,
     ...(value.widgetUpdates === true ? { widgetUpdates: true } : {}),
     platform: value.platform,
+    ...(value.showDetails === false ? { showDetails: false as const } : {}),
+    ...(value.channels === true && value.platform === "android" ? { channels: true as const } : {}),
     title: pushText(value.title, "title"),
     texts: {
       ...(Object.fromEntries(

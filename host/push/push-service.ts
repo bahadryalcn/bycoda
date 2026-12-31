@@ -28,7 +28,12 @@ import {
 } from "./push-events";
 import type { ApprovalRegistry } from "../approvals/approval-registry";
 import { inQuietHours } from "./push-quiet-hours";
-import { REMINDER_PUSH_TEXT, type PushDeviceStore, type PushRecipient } from "./push-store";
+import {
+  pushChannel,
+  REMINDER_PUSH_TEXT,
+  type PushDeviceStore,
+  type PushRecipient,
+} from "./push-store";
 
 /** A desktop window counts as in use for this long after its last active report. */
 export const DESKTOP_PRESENCE_MS = 20_000;
@@ -470,7 +475,7 @@ export class PushNotifications {
               environmentId: this.deps.environmentId,
             },
             sound: "default",
-            channelId: "bycoda",
+            channelId: pushChannel(recipient, "needs-you"),
             priority: "high",
           } satisfies ExpoPushMessage,
         }));
@@ -642,7 +647,9 @@ export class PushNotifications {
       normalized.map((item): ExpoPushMessage => ({
         to: recipient.pushToken,
         title: recipient.title,
-        body: (item.named && item.title.trim()) || (recipient.texts.reminder ?? REMINDER_PUSH_TEXT),
+        body:
+          (item.named && recipient.showDetails !== false && item.title.trim()) ||
+          (recipient.texts.reminder ?? REMINDER_PUSH_TEXT),
         data: {
           kind: "reminder",
           sessionId: item.sessionId,
@@ -650,7 +657,7 @@ export class PushNotifications {
           environmentId: this.deps.environmentId,
         },
         sound: "default",
-        channelId: "bycoda",
+        channelId: pushChannel(recipient, "needs-you"),
         priority: "high",
       })),
     );
@@ -673,7 +680,7 @@ export class PushNotifications {
         body: recipient.texts.approvals,
         data: { kind: "mcp-consent", consentId, environmentId: this.deps.environmentId },
         sound: "default",
-        channelId: "bycoda",
+        channelId: pushChannel(recipient, "needs-you"),
         priority: "high",
         ttl: 120,
       })),
@@ -696,7 +703,7 @@ export class PushNotifications {
         body: recipient.texts.approvals,
         data: { kind: "mcp-signin", signInId, environmentId: this.deps.environmentId },
         sound: "default",
-        channelId: "bycoda",
+        channelId: pushChannel(recipient, "needs-you"),
         priority: "high",
         ttl: 300,
       })),
@@ -753,7 +760,8 @@ export class PushNotifications {
     return (await this.deps.projectVisible?.(projectId).catch(() => false)) === true;
   }
 
-  private message(recipient: PushRecipient, event: PushEvent, named = false): ExpoPushMessage {
+  private message(recipient: PushRecipient, event: PushEvent, visible = false): ExpoPushMessage {
+    const named = visible && recipient.showDetails !== false;
     const inputText =
       event.inputKind === "approval"
         ? recipient.texts.sessionApproval
@@ -774,7 +782,7 @@ export class PushNotifications {
         environmentId: this.deps.environmentId,
       },
       sound: "default",
-      channelId: "bycoda",
+      channelId: pushChannel(recipient, event.kind === "input" ? "needs-you" : "finished"),
       priority: "high",
     };
   }

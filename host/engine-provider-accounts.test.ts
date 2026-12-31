@@ -119,6 +119,26 @@ it("rejects missing, mismatched and unsupported account/provider selections befo
   expect(f.provider.bind).not.toHaveBeenCalled();
 });
 
+it("forgets the context window when the model changes and keeps it for an access change", async () => {
+  const f = await fixture();
+  const seed = await f.store.session(f.id);
+  await f.store.save(
+    {
+      ...seed,
+      revision: seed.revision + 1,
+      session: { ...seed.session, context: { used: 30_000, window: 1_000_000 } },
+    },
+    {},
+  );
+  await f.configure("access", { runtimeMode: "auto" });
+  expect((await f.store.session(f.id)).session.context).toEqual({
+    used: 30_000,
+    window: 1_000_000,
+  });
+  await f.configure("model", { model: "codex:small", runtimeMode: "auto" });
+  expect((await f.store.session(f.id)).session.context).toEqual({ used: 30_000 });
+});
+
 it("binds the account payload to the stable command receipt and does not revalidate an accepted replay", async () => {
   const f = await fixture();
   const receipt = await f.configure("same", { providerAccountId: "account-a" });

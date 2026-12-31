@@ -202,3 +202,13 @@ it("reads disabled model and provider preferences concurrently with catalog disc
   catalogRead.resolve(f.catalog);
   await expect(listing).resolves.toMatchObject({ models: f.catalog.models });
 });
+
+it("adds transport limits only for a caller that asks, because installed clients refuse the key", async () => {
+  const f = fixture();
+  const limits = { antigravity: { plan: "No plan here.", newSessionMode: "auto" as const } };
+  const service = createModelsService({ ...f.ports, transportLimits: () => limits });
+  expect(await service.list({}, f.context)).not.toHaveProperty("transportLimits");
+  expect(await service.list({ transportLimits: true }, f.context)).toMatchObject({
+    transportLimits: limits,
+  });
+});

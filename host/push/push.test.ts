@@ -76,7 +76,7 @@ describe("detectPushEvents", () => {
     expect(third.events).toEqual([]);
   });
 
-  it("treats a new conversation as idle and skips children, drafts and archived rows", () => {
+  it("treats a new conversation as idle and skips drafts and archived rows", () => {
     const { events } = detectPushEvents(new Map(), [
       session("new", { needsInput: true }),
       session("child", {
@@ -86,7 +86,26 @@ describe("detectPushEvents", () => {
       session("draft", { needsInput: true, draft: true }),
       session("archived", { needsInput: true, archived: true }),
     ]);
-    expect(events.map((event) => event.sessionId)).toEqual(["new"]);
+    expect(events.map((event) => event.sessionId)).toEqual(["new", "child"]);
+  });
+
+  it("tells the owner that a delegated child waits, and nothing else about it", () => {
+    const child = (patch: Partial<HostSessionSummary>) =>
+      session("child", {
+        delegationParent: { parentSessionId: "p" } as HostSessionSummary["delegationParent"],
+        ...patch,
+      });
+    const running = detectPushEvents(new Map(), [child({ status: "running" })]);
+    expect(running.events).toEqual([]);
+    const waits = detectPushEvents(running.next, [
+      child({ status: "running", needsInput: true, inputKind: "approval" }),
+    ]);
+    expect(waits.events).toMatchObject([
+      { kind: "input", sessionId: "child", inputKind: "approval" },
+    ]);
+    const failed = detectPushEvents(waits.next, [child({ issue: "failed", issueTurnId: "t" })]);
+    expect(failed.events).toEqual([]);
+    expect(detectPushEvents(failed.next, [child({})]).events).toEqual([]);
   });
 
   it("does not emit finished while delegated children are still running, then emits once they complete", () => {

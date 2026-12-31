@@ -63,6 +63,9 @@ export async function createSessionListRuntime(
     get projectSessionList() {
       return projectSessionList;
     },
+    get projectSessionTree() {
+      return projectSessionTree;
+    },
     get projectSessionRows() {
       return projectSessionRows;
     },
@@ -529,6 +532,9 @@ export async function createSessionListRuntime(
     // A fresh array per caller, so none can reorder what the next one reads.
     return { ...result, list: filtered.list.slice(), etag: filtered.etag };
   };
+  /** Every row of a project, delegated children included. */
+  const projectSessionTree = async (projectId: string) =>
+    (await allProjectSessions(projectId)).list;
   const filteredLists = new WeakMap<
     object,
     Map<string | undefined, { list: HostSessionSummary[]; etag: string }>
@@ -593,6 +599,7 @@ export async function createSessionListRuntime(
     PROJECT_LIST_SAFETY_MS,
     taskChangeEtag,
     projectSessionList,
+    projectSessionTree,
     projectSessionRows,
     projectChangeSnapshot,
     unsubscribeCrewRuns,

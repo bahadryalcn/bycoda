@@ -6,6 +6,7 @@ import { HostTasks } from "../tasks/service";
 import {
   assertNotCrewManaged,
   crewManagedSession,
+  crewManagedSessions,
   crewMemberRunIds,
   crewSessionRuns,
 } from "./crew-managed-session";
@@ -109,4 +110,20 @@ it("uses the task index when listing sessions for a project's crew runs", async 
   expect(plan.map((row) => row.detail)).toContainEqual(
     expect.stringMatching(/SEARCH t USING INDEX tasks_crew_run/),
   );
+});
+it("lists every managed session exactly as the single lookup answers", async () => {
+  const f = await fixture();
+  await f.run("a", "active", "lead");
+  await f.run("b", "paused", "worker");
+  await f.run("done", "finished", "old-lead");
+  await f.task("t1", { crewRunId: "a", sessionId: "worker", reviewer: { sessionId: "review" } });
+  await f.task("t2", { crewRunId: "done", sessionId: "old-worker" });
+  await f.store.db.prepare("INSERT INTO tasks(id,value) VALUES('broken','{')").run();
+  const all = await crewManagedSessions(f.store);
+  expect([...all.keys()].sort()).toEqual(["lead", "review", "worker"]);
+  await f.store.db.prepare("DELETE FROM tasks WHERE id='broken'").run();
+  for (const [id, managed] of all) expect(await crewManagedSession(f.store, id)).toEqual(managed);
+  const bare = new HostStore(":memory:");
+  stores.push(bare);
+  expect((await crewManagedSessions(bare)).size).toBe(0);
 });

@@ -99,6 +99,7 @@ import {
 import { isEditTool } from "../src/integrations/harness/core/preview";
 import { homedir } from "node:os";
 import { HandoffHistoryStore } from "./tasks/handoff-history";
+import { dropContextWindow } from "../src/features/sessions/model/contextUsage";
 import { buildBudgetedHandoff, handoffHistory } from "../src/features/sessions/model/handoffBudget";
 import { renameHostWorktreeBranch, resolveHostWorktreeAsync } from "./git/git-worktrees";
 import { PROJECTLESS_PROJECT_ID } from "../src/shared/model/host-contracts/projectless-sessions";
@@ -3512,6 +3513,10 @@ export class HostEngine {
                     model: command.model,
                     modelSettings: command.modelSettings,
                     runtimeMode: command.runtimeMode,
+                    // The window belongs to the model; the next turn reports it again.
+                    ...(configured.model === command.model
+                      ? {}
+                      : { context: dropContextWindow(configured.context) }),
                     ...(changedHarness
                       ? {
                           providerSessionId: undefined,

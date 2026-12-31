@@ -25,15 +25,45 @@ export class SessionReminders {
   constructor(store: HostStore, now = Date.now) {
     this.store = store;
     this.now = now;
-    this.ready = store.db.scope(() =>
-      store.db.exec(`CREATE TABLE IF NOT EXISTS session_reminders (
+    this.ready = store.db.scope(async () => {
+      const existing = await store.db
+        .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_snooze_copied'")
+        .get();
+      await store.db.exec(`CREATE TABLE IF NOT EXISTS session_reminders (
         session_id TEXT PRIMARY KEY,
         due_at INTEGER NOT NULL CHECK (due_at > 0),
         fired_at INTEGER
-      )`),
-    );
+      )`);
+      if (!existing) await this.copySnoozes();
+    });
     void this.ready.catch(() => undefined);
   }
+  /**
+   * Older phones saved "snooze" on the session, where nothing ever fired it. Each future time
+   * becomes a reminder once; one the owner already set wins.
+   */
+  private async copySnoozes(): Promise<void> {
+    await this.store.db
+      .prepare(
+        `INSERT OR IGNORE INTO session_reminders(session_id,due_at,fired_at)
+         SELECT id, CAST(json_extract(summary,'$.snoozedUntil') AS INTEGER), NULL FROM session_state
+          WHERE json_valid(summary) AND json_type(summary,'$.snoozedUntil')='integer'
+            AND json_extract(summary,'$.snoozedUntil')>?`,
+      )
+      .run(this.now());
+    await this.store.db.exec("CREATE TABLE session_snooze_copied (done INTEGER)");
+  }
+
+  /** An older phone set or ended a snooze on the session itself. */
+  async followSnooze(
+    sessionId: string,
+    until: number | null,
+    previous: number | null | undefined,
+  ): Promise<void> {
+    if (until !== null) await this.set([sessionId], until);
+    else if (previous) await this.clear([sessionId], previous);
+  }
+
   get revision() {
     return this.version;
   }

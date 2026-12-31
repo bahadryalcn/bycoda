@@ -43,6 +43,7 @@ import { handleTasksRpc } from "./rpc-tasks";
 import { handleTerminalsRpc } from "./rpc-terminals";
 import { handlePullRequestsRpc, PULL_REQUESTS_OWNER_METHODS } from "./rpc-pull-requests";
 import { handleUsageRpc } from "./rpc-usage";
+import { SESSION_ROW_EXTRAS_METHOD } from "../../src/shared/model/host-contracts/session-row-extras";
 import { handleActivityOwnerRpc, handleSessionLifecycleRpc } from "./rpc-account-platform";
 import { handleDecisionModelsRpc } from "./rpc-decision-models";
 import { handleLiveStreamRpc } from "./rpc-live-stream";
@@ -384,6 +385,7 @@ type Dependencies = Pick<
   | "gitWatches"
   | "notesService"
   | "projectSessionList"
+  | "projectSessionTree"
   | "epics"
   | "automations"
   | "social"
@@ -726,6 +728,7 @@ const handlers: Record<
   "sessions.lifecycle.get": handleSessionLifecycleRpc,
   "sessions.lifecycle.list": handleSessionLifecycleRpc,
   "sessions.lifecycle.states": handleSessionLifecycleRpc,
+  [SESSION_ROW_EXTRAS_METHOD]: handleSessionLifecycleRpc,
   "sessions.lifecycle.settle": handleSessionLifecycleRpc,
   "sessions.lifecycle.unsettle": handleSessionLifecycleRpc,
   "sessions.lifecycle.configure": handleSessionLifecycleRpc,

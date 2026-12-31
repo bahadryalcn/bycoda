@@ -183,7 +183,9 @@ export interface ServerBindings {
   stewards: Awaited<ReturnType<typeof createStewardsRuntime>>["stewards"];
   conversationDesktop: ConversationDesktopRelay;
   models: ReturnType<typeof createProjectsRuntime>["models"];
+  modelTransportLimits: ReturnType<typeof createProjectsRuntime>["modelTransportLimits"];
   commandService: ReturnType<typeof createCommandsRuntime>["commandService"];
+  projectSessionTree: Awaited<ReturnType<typeof createSessionListRuntime>>["projectSessionTree"];
   projectSessionList: Awaited<ReturnType<typeof createSessionListRuntime>>["projectSessionList"];
   projectSessionRows: Awaited<ReturnType<typeof createSessionListRuntime>>["projectSessionRows"];
   social: Awaited<ReturnType<typeof createSocialRuntime>>["social"];

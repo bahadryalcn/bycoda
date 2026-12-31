@@ -2,6 +2,12 @@ import { z } from "zod";
 import type { HostRpcMethodDefinition } from "./methods";
 import { IdentifierSchema } from "./schemas";
 import { SESSION_ROWS_CAPABILITY } from "./session-rows";
+import {
+  SESSION_ROW_EXTRAS_CAPABILITY,
+  SESSION_ROW_EXTRAS_METHOD,
+  SessionRowExtrasParamsSchema,
+  SessionRowExtrasResultSchema,
+} from "./session-row-extras";
 
 const SessionIdParams = z.strictObject({ sessionId: IdentifierSchema });
 export const SessionLifecycleRecordSchema = z.strictObject({
@@ -64,6 +70,11 @@ export const SESSION_LIFECYCLE_RPC = {
     result: SessionLifecycleStatesSchema,
     query: true,
   },
+  [SESSION_ROW_EXTRAS_METHOD]: {
+    params: SessionRowExtrasParamsSchema,
+    result: SessionRowExtrasResultSchema,
+    query: true,
+  },
   "sessions.lifecycle.settle": {
     params: SessionIdParams,
     result: SessionLifecycleRecordSchema,
@@ -115,7 +126,11 @@ export function sessionLifecycleMethods(
   const operation = (method: SessionLifecycleMethod): HostRpcMethodDefinition => {
     const schema = SESSION_LIFECYCLE_RPC[method];
     return workflow(
-      method === "sessions.lifecycle.states" ? SESSION_ROWS_CAPABILITY : "sessions.lifecycle.v2",
+      method === SESSION_ROW_EXTRAS_METHOD
+        ? SESSION_ROW_EXTRAS_CAPABILITY
+        : method === "sessions.lifecycle.states"
+          ? SESSION_ROWS_CAPABILITY
+          : "sessions.lifecycle.v2",
       schema.params,
       schema.result,
       schema.query,
@@ -125,6 +140,7 @@ export function sessionLifecycleMethods(
     "sessions.lifecycle.get": operation("sessions.lifecycle.get"),
     "sessions.lifecycle.list": operation("sessions.lifecycle.list"),
     "sessions.lifecycle.states": operation("sessions.lifecycle.states"),
+    [SESSION_ROW_EXTRAS_METHOD]: operation(SESSION_ROW_EXTRAS_METHOD),
     "sessions.lifecycle.settle": operation("sessions.lifecycle.settle"),
     "sessions.lifecycle.unsettle": operation("sessions.lifecycle.unsettle"),
     "sessions.lifecycle.configure": operation("sessions.lifecycle.configure"),

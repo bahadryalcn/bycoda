@@ -389,6 +389,12 @@ export async function handleSessionsRpc(
         patch,
         authorityGeneration,
       );
+      if (patch.snoozedUntil !== undefined)
+        await dependencies.sessionReminders.followSnooze(
+          sessionId,
+          patch.snoozedUntil,
+          current.snoozedUntil,
+        );
       // The owner linked a pull request: it is a `user` link of the pull request service too.
       if (patch.linkedWorkItem?.kind === "pr")
         await linkOwnerPullRequest(

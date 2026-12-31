@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { setHarnessModels } from "../../src/features/sessions/model/models";
 import { readHarnessAuthStatus } from "../../src/integrations/harness/core/authStatus";
 import { resolveAntigravityBinary } from "../../src/integrations/harness/core/child";
+import type { ModelsPorts } from "../domains/models/service";
 import { STREAM_MODE_LIMITS } from "../../src/integrations/harness/providers/antigravity/antigravityStreamProtocol";
 import type { HostModelCatalog } from "../../src/features/connections/model/protocol";
 import { ConversationDelegation } from "../delegation/service";
@@ -86,15 +87,23 @@ export function createProjectsRuntime(
   // Modes a resolved transport refuses (headless agy cannot ask before editing), so remote
   // pickers grey them out as the desktop does. Refreshed with each provider's discovery.
   const runtimeModeLimits: NonNullable<HostModelCatalog["runtimeModeLimits"]> = {};
+  const transportLimits: ReturnType<NonNullable<ModelsPorts["transportLimits"]>> = {};
   const catalogs = new ModelCatalogCache(
     [...new Set([...dependencies.providers, "acp" as const])],
     async () => await providerBinaries(dependencies.providers),
     async (provider, cwd) => {
       if (provider === "antigravity") {
         const binary = await resolveAntigravityBinary().catch(() => undefined);
-        if (binary?.transport === "stream-json")
+        if (binary?.transport === "stream-json") {
           runtimeModeLimits.antigravity = STREAM_MODE_LIMITS.runtimeModes;
-        else delete runtimeModeLimits.antigravity;
+          transportLimits.antigravity = {
+            plan: STREAM_MODE_LIMITS.plan,
+            newSessionMode: STREAM_MODE_LIMITS.newSessionMode,
+          };
+        } else {
+          delete runtimeModeLimits.antigravity;
+          delete transportLimits.antigravity;
+        }
       }
       const discovered =
         provider === "acp"
@@ -326,6 +335,7 @@ export function createProjectsRuntime(
     gitWatches,
     workspace,
     models,
+    modelTransportLimits: () => ({ ...transportLimits }),
     conversationProject,
     conversationEpics,
     conversationSecrets,

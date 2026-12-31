@@ -1,10 +1,16 @@
+import { createHash } from "node:crypto";
 import { ACTIVITY_RPC, type ActivityMethod } from "../../src/shared/model/host-contracts/activity";
 import {
   SESSION_LIFECYCLE_RPC,
   type SessionLifecycleMethod,
 } from "../../src/shared/model/host-contracts/session-lifecycle";
+import { SESSION_ROW_EXTRAS_METHOD } from "../../src/shared/model/host-contracts/session-row-extras";
 import { handleActivityRpc } from "../activity/activity-rpc";
+import { crewManagedSessions } from "../crews/crew-managed-session";
+import { deduplicateProjects } from "../domains/projects/work-visibility";
 import type { AutoSettleChange } from "../domains/sessions/lifecycle-service";
+import { pushInventoryScopes } from "../push/push-session-inventory";
+import { sessionRowExtras } from "../sessions/session-row-extras";
 import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 
@@ -22,7 +28,7 @@ export async function handleActivityOwnerRpc(
 }
 
 export async function handleSessionLifecycleRpc(
-  dependencies: Pick<ServerBindings, "accountPlatform">,
+  dependencies: Pick<ServerBindings, "accountPlatform" | "engine" | "projectSessionTree">,
   request: OwnerRpcRequest,
 ): Promise<void> {
   const { lifecycle, links } = dependencies.accountPlatform;
@@ -49,6 +55,27 @@ export async function handleSessionLifecycleRpc(
         params.known === etag
           ? { etag }
           : { etag, states: { settled: [...settled], settling: [...settling] } };
+      break;
+    }
+    case SESSION_ROW_EXTRAS_METHOD: {
+      const { store } = dependencies.engine;
+      const scopes = pushInventoryScopes(
+        deduplicateProjects(await store.projects()).map((project) => project.id),
+      );
+      const projects = [];
+      // The lists are cached per project, so an unchanged Host only filters them again.
+      for (const id of scopes) projects.push(await dependencies.projectSessionTree(id));
+      const settledAt = new Map<string, number>();
+      for (const record of await dependencies.accountPlatform.lifecycleStore.list())
+        if (record.state === "settled" && record.settledAt !== undefined)
+          settledAt.set(record.sessionId, record.settledAt);
+      const extras = sessionRowExtras({
+        projects,
+        crew: await crewManagedSessions(store),
+        settledAt,
+      });
+      const etag = createHash("sha256").update(JSON.stringify(extras)).digest("base64url");
+      request.result = params.known === etag ? { etag } : { etag, extras };
       break;
     }
     case "sessions.lifecycle.settle":

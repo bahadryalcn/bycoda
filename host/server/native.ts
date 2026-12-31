@@ -69,6 +69,7 @@ export function createNativeRuntime(
     | "workspaceForOwnerRpc"
     | "managedWorkspaces"
     | "models"
+    | "modelTransportLimits"
     | "providers"
     | "deviceHost"
     | "devicePreviews"
@@ -164,6 +165,7 @@ export function createNativeRuntime(
   });
   const modelsService = createModelsService({
     read: dependencies.models,
+    transportLimits: () => dependencies.modelTransportLimits(),
     accounts: async (onPending) => {
       const inventory = await hostProviderAccounts();
       const [styles, statuses] = await Promise.all([

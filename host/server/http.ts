@@ -116,6 +116,7 @@ export function createHttpRuntime(
     | "globalServerManagement"
     | "globalAssistantManagement"
     | "projectSessionList"
+    | "projectSessionTree"
     | "models"
     | "localSessionReference"
     | "featureSession"

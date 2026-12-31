@@ -19,6 +19,8 @@ import {
 } from "../../src/features/connections/model/protocol";
 import { DEVICE_PROOF_CAPABILITY } from "../../src/integrations/device-proof";
 import { PROJECTLESS_SESSIONS_CAPABILITY } from "../../src/shared/model/host-contracts/projectless-sessions";
+import { SESSION_ROW_EXTRAS_CAPABILITY } from "../../src/shared/model/host-contracts/session-row-extras";
+import { MODEL_TRANSPORT_LIMITS_CAPABILITY } from "../../src/shared/model/host-contracts/models";
 import { SESSION_ROWS_CAPABILITY } from "../../src/shared/model/host-contracts/session-rows";
 import { PROJECTS_CLONE_JOBS_CAPABILITY } from "../../src/shared/model/host-contracts/projects";
 import { createEnvironmentService } from "../domains/environment/service";
@@ -67,7 +69,10 @@ import {
 import { SESSIONS_IMPORT_CAPABILITY } from "../../src/shared/model/host-contracts/session-import";
 import { SESSIONS_SEARCH_CAPABILITY } from "../../src/shared/model/host-contracts/session-search";
 import { NOTES_ASSETS_CAPABILITY } from "../../src/shared/model/host-contracts/notes-assets";
-import { SESSION_REMINDERS_CAPABILITY } from "../../src/shared/model/host-contracts/session-reminders";
+import {
+  SESSION_REMINDERS_CAPABILITY,
+  SESSION_REMINDERS_SNOOZE_CAPABILITY,
+} from "../../src/shared/model/host-contracts/session-reminders";
 import { HOST_ADDITIONAL_DIRS_CAPABILITY } from "../../src/shared/model/host-contracts/session-additional-dirs";
 import { GITHUB_WORK_ITEMS } from "../../src/shared/model/host-contracts/work-items";
 import {
@@ -186,6 +191,8 @@ export function createEnvironmentRuntime(
         STREAM_REWIND_KEPT_CAPABILITY,
         "transport.ws.projects.delta.v1",
         SESSION_ROWS_CAPABILITY,
+        SESSION_ROW_EXTRAS_CAPABILITY,
+        MODEL_TRANSPORT_LIMITS_CAPABILITY,
         "sessions.approvalOccurrence.v1",
         "sessions.approvalGrants.v1",
         "sessions.desktopControlReceipts.v1",
@@ -253,6 +260,8 @@ export function createEnvironmentRuntime(
         "mobile.access",
         "desktop.access.v1",
         "push.expo.v1",
+        // `push.register` honours `showDetails: false` and `channels: true`.
+        "push.details.v1",
         // External MCP clients sign in through the Host's OAuth server; owners answer here.
         "mcp.oauth.consents.v1",
         // Sessions' MCP sign-ins wait for an owner device to claim them.
@@ -449,6 +458,7 @@ export function createEnvironmentRuntime(
         COMPOSER_DRAFTS_CAPABILITY,
         COMPOSER_DRAFTS_SCOPED_CAPABILITY,
         SESSION_REMINDERS_CAPABILITY,
+        SESSION_REMINDERS_SNOOZE_CAPABILITY,
         NOTES_ASSETS_CAPABILITY,
         DESKTOP_IMPORT_CAPABILITY,
         EDITOR_DRAFTS_CAPABILITY,

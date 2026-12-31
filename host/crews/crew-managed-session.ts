@@ -56,6 +56,43 @@ async function lookup(store: Pick<HostStore, "db">, sessionId: string) {
   return member ? ({ runId: String(member.run_id), role: "member" } as const) : undefined;
 }
 
+/** `crewManagedSession` for every session of the unfinished runs, in one read. */
+export async function crewManagedSessions(
+  store: Pick<HostStore, "db">,
+): Promise<Map<string, CrewManagedSession>> {
+  const result = new Map<string, CrewManagedSession>();
+  try {
+    const members = await store.db
+      .prepare(
+        `SELECT r.run_id, json_extract(t.value,'$.sessionId') AS worker,
+                json_extract(t.value,'$.reviewer.sessionId') AS reviewer
+           FROM crew_runs_v2 r
+           JOIN tasks t
+             ON CASE WHEN json_valid(t.value) THEN json_extract(t.value,'$.crewRunId') END = +r.run_id
+          WHERE r.status<>'finished'
+          ORDER BY r.ordinal DESC`,
+      )
+      .all();
+    for (const row of members)
+      for (const id of [row.worker, row.reviewer])
+        if (typeof id === "string" && id)
+          result.set(id, { runId: String(row.run_id), role: "member" });
+    const coordinators = await store.db
+      .prepare(
+        "SELECT run_id, coordinator_session_id AS id FROM crew_runs_v2 WHERE status<>'finished' AND coordinator_session_id IS NOT NULL ORDER BY ordinal DESC",
+      )
+      .all();
+    // Written last: a coordinator that is also a member is refused as the coordinator.
+    for (const row of coordinators)
+      if (row.id) result.set(String(row.id), { runId: String(row.run_id), role: "coordinator" });
+    return result;
+  } catch (error) {
+    // Hosts that never initialized crews or tasks have no managed sessions.
+    if (error instanceof Error && /no such table/i.test(error.message)) return new Map();
+    throw error;
+  }
+}
+
 /**
  * Ids of every unfinished crew run with a task whose worker or reviewer session is
  * `sessionId`, oldest run first. Seeks the `tasks_crew_run` index per unfinished run

@@ -10,6 +10,8 @@ export const SESSION_REMINDERS_SET_METHOD = "sessionReminders.set";
 export const SESSION_REMINDERS_CLEAR_METHOD = "sessionReminders.clear";
 export const SESSION_REMINDERS_TAKE_DUE_METHOD = "sessionReminders.takeDue";
 export const SESSION_REMINDERS_CAPABILITY = "sessionReminders.v1";
+/** This Host turned saved `snoozedUntil` times into reminders and keeps doing so for old phones. */
+export const SESSION_REMINDERS_SNOOZE_CAPABILITY = "sessionReminders.snoozeCopied.v1";
 
 export const SessionRemindersListParamsSchema = z.strictObject({});
 export const SessionRemindersSetParamsSchema = z.strictObject({

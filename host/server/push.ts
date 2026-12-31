@@ -11,6 +11,7 @@ import { PushNotifications } from "../push/push-service";
 import { createPushSessionInventory, pushInventoryScopes } from "../push/push-session-inventory";
 import { PushDeviceStore } from "../push/push-store";
 import { tickAssistantTelegram } from "../push/push-telegram";
+import { waitingDelegatedRows } from "../sessions/session-row-extras";
 import type { SocialAccount } from "../../src/features/social/model/social";
 import type { ServerBindings } from "./bindings";
 
@@ -21,6 +22,7 @@ export function createPushRuntime(
     | "desktop"
     | "engine"
     | "projectSessionList"
+    | "projectSessionTree"
     | "social"
     | "assistantPorts"
     | "executeBackgroundEffect"
@@ -49,7 +51,8 @@ export function createPushRuntime(
       ),
     list: async (projectId) => {
       const { list } = await dependencies.projectSessionList(projectId);
-      return list.map((session) =>
+      const waiting = waitingDelegatedRows(await dependencies.projectSessionTree(projectId));
+      return [...list, ...waiting].map((session) =>
         session.projectId === projectId ? session : { ...session, projectId },
       );
     },

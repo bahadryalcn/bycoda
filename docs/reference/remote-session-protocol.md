@@ -377,13 +377,18 @@ desktop app shows now, the Host puts the project name before the title and the
 conversation title above the text. A project in a locked group, or any project
 while no desktop app is connected, gets only the phone's own text.
 
+`push.details.v1` adds two optional fields to `push.register`. `showDetails: false`
+keeps project, session and Assistant text out of every push to that phone.
+`channels: true` (Android) says the phone created the channels `needs-you`,
+`finished` and `assistant`; without it every push uses the channel `bycoda`.
+
 `host/push/` reads every top-level conversation every four seconds while at least
 one phone is registered and compares it with the previous read. Without a previous
 read the result is only a baseline, so restarts never replay old state. A rising
 `needsInput` sends `input`, a new failed `issueTurnId` sends `failed`, and
 `running` (or `delegated` waiting) → `idle` sends `finished`; turns yielding to
-running delegated children, interrupted turns, delegated children, drafts and
-archived rows send nothing. Messages go to Expo's push service
+running delegated children, interrupted turns, drafts and archived rows send
+nothing. A delegated child sends only `input`. Messages go to Expo's push service
 (`exp.host`), which relays to APNs and FCM; this is the only third party on the
 path and it receives that text, the computer name and opaque IDs, never
 conversation content.

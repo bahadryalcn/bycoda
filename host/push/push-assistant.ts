@@ -4,7 +4,7 @@ import type { BackgroundEffectSource } from "../assistant/native/assistant-backg
 import type { ExpoPushMessage } from "./expo-push";
 import type { PushEventKind } from "./push-events";
 import { inQuietHours } from "./push-quiet-hours";
-import type { PushRecipient } from "./push-store";
+import { pushChannel, type PushRecipient } from "./push-store";
 
 /** Kinds worth waking the owner during quiet hours; `job.waiting` is only urgent with approvals pending. */
 const URGENT_KINDS: ReadonlySet<AssistantNotification["kind"]> = new Set([
@@ -40,11 +40,12 @@ export function assistantPushMessage(
   notification: AssistantNotification,
   environmentId: string,
 ): ExpoPushMessage {
-  const body = [...notification.body.trim()].slice(0, BODY_MAX).join("");
+  const named = recipient.showDetails !== false;
+  const label = (value: string) => (named ? [...value.trim()].slice(0, BODY_MAX).join("") : "");
   return {
     to: recipient.pushToken,
-    title: [...notification.title.trim()].slice(0, BODY_MAX).join("") || recipient.title,
-    body: body || recipient.texts.assistant,
+    title: label(notification.title) || recipient.title,
+    body: label(notification.body) || recipient.texts.assistant,
     data: {
       kind: "assistant",
       notificationId: notification.id,
@@ -53,7 +54,7 @@ export function assistantPushMessage(
       ...(notification.jobId ? { jobId: notification.jobId } : {}),
     },
     sound: "default",
-    channelId: "bycoda",
+    channelId: pushChannel(recipient, "assistant"),
     priority: "high",
   };
 }
