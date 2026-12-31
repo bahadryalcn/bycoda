@@ -31,6 +31,7 @@ import { appResourceResult, appToolResult, appUiUri, visibleToApp } from "../mcp
 import {
   CHILD_DENIED_MCP_ACTIONS,
   mcpCallApproval,
+  McpWriteRefused,
   narrowerMode,
   type McpCallRoute,
   type McpDelegation,
@@ -194,6 +195,8 @@ export type ExternalMcpCallContext = {
   authorized: () => boolean | Promise<boolean>;
   /** The route the call arrived on; the gateway when absent. */
   route?: McpCallRoute;
+  /** Restriction only: refuse a tool that is not a trusted read, before any owner prompt. */
+  onlyIfReads?: boolean;
   unkeyedWired?: boolean;
   /** The parent of a delegated child, read from the Host store: its mode bounds the child's. */
   parentSession?: (
@@ -290,14 +293,19 @@ export const appArgumentsPreview = (args: Record<string, unknown>) => {
 };
 
 /** Errors can echo server output or credentials; keep them short and scrubbed. */
-const safe = (error: unknown) =>
-  new Error(
+const safe = (error: unknown) => {
+  if (error instanceof McpWriteRefused) return error;
+  const shown = new Error(
     scrubRuntimeLogText(error instanceof Error ? error.message : "MCP request failed.", 500) +
       // Read structurally: importing the Hub's error class here would close an import cycle.
       ((error as { reason?: unknown } | null)?.reason === "sign-in"
         ? " Ask the owner to sign in with the mcp.signIn action."
         : ""),
   );
+  return error instanceof NotRunError ? Object.assign(shown, { preEffect: true }) : shown;
+};
+/** Nobody approved this single call, so its server never got it. The outcome is not uncertain. */
+class NotRunError extends Error {}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
@@ -1086,8 +1094,8 @@ export class ConversationExternalMcp {
       throw new Error("Bycoda integration writes use their owner-approved Inbox path.");
     // Resolve the tool in scope before approval. Only trusted, pinned read annotations count.
     const access = await this.tools().classify(ctx, server, tool);
-    if (delegation?.readOnly && access !== "read")
-      throw new Error("This conversation can call read-only MCP tools only.");
+    if ((delegation?.readOnly || context.onlyIfReads) && access !== "read")
+      throw new McpWriteRefused();
     const decision = mcpCallApproval({
       mode: ctx.runtimeMode,
       route: context.route ?? "gateway",
@@ -1179,7 +1187,10 @@ export class ConversationExternalMcp {
       );
       this.asking.set(flight, pending);
     }
-    if (!(await pending)) throw new Error("Owner denied this MCP call. Do not retry it.");
+    const approved = await pending.catch((error: unknown) => {
+      throw new NotRunError(error instanceof Error ? error.message : undefined);
+    });
+    if (!approved) throw new NotRunError("Owner denied this MCP call. Do not retry it.");
     if (!(await context.authorized())) throw new Error(REVOKED);
   }
 

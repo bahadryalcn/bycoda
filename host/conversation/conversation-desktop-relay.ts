@@ -99,6 +99,11 @@ export class ConversationDesktopRelay {
   }
   /** Last poll per desktop (on `clock`); a claimed request is only as alive as the desktop that claimed it. */
   private readonly ownerSeen = new Map<string, number>();
+  /** This device runs the desktop app: it collects desktop requests right now. */
+  isDesktop(owner: string): boolean {
+    const seen = this.ownerSeen.get(owner);
+    return seen !== undefined && this.clock.now() - seen <= DESKTOP_RELAY_STALE_MS;
+  }
   private sweeper: ReturnType<typeof setTimeout> | undefined;
   /** Wakes held takes when a request is queued, so delivery does not wait for the next poll. */
   private readonly arrivals = new ChangeSignal();

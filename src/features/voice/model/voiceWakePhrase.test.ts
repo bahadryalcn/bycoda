@@ -3,8 +3,6 @@ import { afterEach, expect, it } from "vitest";
 import { loadVoiceSettings, saveVoiceSettings } from "./voiceSettings";
 import {
   defaultWakePhrases,
-  isSleepRequest,
-  matchesSleepPhrase,
   matchesWakePhrase,
   normalizeWakeText,
   resolveWakePhrases,
@@ -82,20 +80,39 @@ it("rejects another name, a short-word slip, extra words and a phrase inside a s
   expect(matchesWakePhrase("hey bycxdq", "Hey bycoda")).toBe(false);
 });
 
-it("matches the sleep phrase as a whole utterance, optionally with the assistant name", () => {
-  expect(matchesSleepPhrase("Görüşürüz.", "Görüşürüz", "Emir")).toBe(true);
-  expect(matchesSleepPhrase("görüşürüz Emir", "Görüşürüz", "Emir")).toBe(true);
-  expect(matchesSleepPhrase("Goodbye, bycoda", "Goodbye", "")).toBe(true);
-  expect(matchesSleepPhrase("görüşürüz ama önce şunu yap", "Görüşürüz", "Emir")).toBe(false);
-  expect(matchesSleepPhrase("görüşürüz Ali", "Görüşürüz", "Emir")).toBe(false);
+it.each(["Hey Baykudağ.", "Hey, by coda!", "hey bay koda", "Hey Baykota", "HEY BAYKODA"])(
+  "wakes although the recognizer spelled the name by ear: %s",
+  (heard) => {
+    expect(matchesWakePhrase(heard, "Hey Bycoda")).toBe(true);
+  },
+);
+
+it.each([
+  "hey bak oda",
+  "hey Baykal",
+  "hey Beykoz",
+  "hey baykuş",
+  "hey bay hoca",
+  "hey baksana",
+  "hey bu kadar",
+  "hay baykudağ",
+  "bay koda",
+  "Baykudağ",
+  "hey buddy",
+  "hey buy a soda",
+  "hey big data",
+  "hey back door",
+  "hey bike rider",
+  "hey by the way",
+  "hey baykoda bunu aç",
+  "dedim ki hey baykoda",
+])("stays asleep on ordinary speech: %s", (heard) => {
+  expect(matchesWakePhrase(heard, "Hey Bycoda")).toBe(false);
 });
 
-it("requests sleep only while the owner enabled the phrases", () => {
-  const profile = { name: "Emir", language: "tr-TR" };
-  expect(isSleepRequest("görüşürüz", { wakeEnabled: true }, profile, "en")).toBe(true);
-  expect(isSleepRequest("görüşürüz", {}, profile, "en")).toBe(false);
-  expect(isSleepRequest("goodbye", { wakeEnabled: true }, profile, "en")).toBe(false);
-  expect(
-    isSleepRequest("hoşça kal", { wakeEnabled: true, sleepPhrase: "Hoşça kal" }, profile, "en"),
-  ).toBe(true);
+it("lets only the unusual word sound different, never the words around it", () => {
+  expect(matchesWakePhrase("Selam Baykoda", "Selam Bycoda")).toBe(true);
+  expect(matchesWakePhrase("Merhaba Baykoda", "Selam Bycoda")).toBe(false);
+  expect(matchesWakePhrase("Baykoda", "Bycoda")).toBe(true);
+  expect(matchesWakePhrase("Boyacı", "Bycoda")).toBe(false);
 });

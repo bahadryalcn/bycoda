@@ -20,6 +20,8 @@ The hub runs only on loopback in an owned hidden subprocess. Clients receive And
 
 What a person has to fix is reported as `CODE: explanation`. Codes are text inside existing fields, never new schema values, so installed clients keep working. In `devices.list` errors, a problem of one listed device is `CODE: serial: explanation`; the device is listed as not booted.
 
+`devices.list` does not wait for its slowest source. A source that is still being read is named in `errors` with the text from `src/shared/model/deviceDiscovery.ts`. This is not a failure: clients keep the list, show no error and read again until the text is gone.
+
 | Code                                                         | Cause                                                  |
 | ------------------------------------------------------------ | ------------------------------------------------------ |
 | `DEVICE_UNAUTHORIZED`                                        | Nobody has allowed USB debugging on the phone yet      |

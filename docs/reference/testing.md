@@ -47,6 +47,9 @@ not routine prerequisites for every source-only check. A release check uses its
 frozen source, actual artifacts/hashes and the separately required platform checks.
 Model quality evaluations remain a separate, explicitly budgeted provider activity;
 deterministic grader/schema checks can run without calling a model.
+The evaluation sets and their commands are in [`evals/`](../../evals/README.md);
+the voice assistant's talker and operator cases, with their paid live runner, are in
+[`evals/voice-agent/`](../../evals/voice-agent/README.md).
 
 ## Order of verification
 

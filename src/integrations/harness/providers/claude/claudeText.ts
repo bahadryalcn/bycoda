@@ -75,6 +75,8 @@ type TextSettings = {
   permissionMode?: "plan";
   /** Leaves only the tools that read. A CLI that refuses this limit exits without an answer. */
   nativeReadOnly?: boolean;
+  /** No tool at all. A CLI that refuses this limit exits without an answer too. */
+  noNativeTools?: boolean;
   /** A run in someone else's checkout reads only the owner's own Claude settings. */
   settingSources?: "user";
   allowedTools: string[];
@@ -96,6 +98,8 @@ type LiveText = {
   settingsKey: string;
   persistent: boolean;
   threadId?: string;
+  /** The warm conversation that owns this process; such a process serves no other prompt. */
+  conversationId?: string;
   collecting: boolean;
   output: string;
   outputLimit?: number;
@@ -117,7 +121,10 @@ type LiveText = {
 let live: LiveText | null = null;
 let pendingSetup: LiveText | null = null;
 let turns: Promise<void> = Promise.resolve();
-/** One-shot processes of untrusted-checkout runs; they never join `live` or the queue. */
+/**
+ * Processes beside the shared one: untrusted-checkout runs (one prompt each) and warm
+ * conversations (one process for all their steps). They never join `live` or the queue.
+ */
 const ownRuns = new Set<LiveText>();
 
 function textSettings(
@@ -126,6 +133,7 @@ function textSettings(
   intent?: TurnIntent,
   maxOutputTokens?: number,
   webLookup?: TextPromptInput["webLookup"],
+  noNativeTools = false,
 ): TextSettings {
   const allowedTools = webFetchRules(webLookup);
   const effort = modelSettings?.effort?.trim() || undefined;
@@ -152,6 +160,7 @@ function textSettings(
       fast,
       readOnly,
       nativeLimit,
+      noNativeTools,
       advisor,
       subagentModel,
       subagentPolicy,
@@ -168,6 +177,7 @@ function textSettings(
     settings,
     ...(readOnly ? { permissionMode: "plan" as const } : {}),
     ...(nativeLimit ? { nativeReadOnly: true } : {}),
+    ...(noNativeTools ? { noNativeTools: true } : {}),
   };
 }
 
@@ -190,9 +200,16 @@ function pickTextModel(requested?: string): string {
   return haiku?.nativeId ?? TEXT_MODEL;
 }
 
-export async function stopClaudeTextPrompt(): Promise<void> {
+export async function stopClaudeTextPrompt(conversationId?: string): Promise<void> {
+  if (conversationId) {
+    await settleProviderRetirements(conversationRuns(conversationId).map((run) => dropLive(run)));
+    return;
+  }
   await settleProviderRetirements([dropLive(), ...[...ownRuns].map((run) => dropLive(run))]);
 }
+
+const conversationRuns = (conversationId: string) =>
+  [...ownRuns].filter((run) => run.conversationId === conversationId);
 
 export function warmupClaudeText(
   cwd: string,
@@ -218,7 +235,8 @@ export async function runClaudeTextPrompt(input: TextPromptInput): Promise<strin
   input = captureTextInput(input);
   // A run in someone else's checkout can take many minutes; the shared queue serves short
   // helper prompts, so it runs beside the queue in a process of its own.
-  if (input.untrustedCwd)
+  // A conversation keeps its own process between steps, which a helper prompt must not replace.
+  if (input.untrustedCwd || input.conversationId)
     return runTextOperation(input.operationContext, () => promptOnLive(input));
   const run = turns
     .catch(() => undefined)
@@ -240,6 +258,8 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
     throw new Error("Claude compaction requires its exact persistent utility thread and receipt.");
   if (input.untrustedCwd && (input.ephemeral === false || input.threadId || input.compactBefore))
     throw new Error("A prompt in an untrusted checkout needs a new ephemeral thread.");
+  if (input.conversationId && (input.ephemeral === false || input.threadId || input.untrustedCwd))
+    throw new Error("A warm conversation owns an ephemeral thread of its own.");
   const model = pickTextModel(input.model);
   validateTextOutputLimit(input.maxOutputTokens);
   validateTextOutputLimit(input.maxOutputChars);
@@ -250,27 +270,45 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
       input.intent,
       input.maxOutputTokens,
       input.webLookup,
+      input.noNativeTools,
     ),
     ...(input.untrustedCwd ? { settingSources: "user" as const } : {}),
   };
-  const session = input.untrustedCwd
-    ? await startLive(
-        input.cwd,
-        input.providerAccountId,
-        model,
-        settings,
-        input.operationContext,
-        input,
-        true,
-      )
-    : await ensureLive(
-        input.cwd,
-        input.providerAccountId,
-        model,
-        settings,
-        input.operationContext,
-        input,
-      );
+  // The allowance shrinks at every step and is a launch setting, so it must not end the process.
+  if (input.conversationId)
+    settings.key = textSettings(
+      model,
+      input.modelSettings,
+      input.intent,
+      undefined,
+      input.webLookup,
+      input.noNativeTools,
+    ).key;
+  const kept = input.conversationId
+    ? await keptConversation(input, model, settings.key)
+    : undefined;
+  const session =
+    kept ??
+    (input.untrustedCwd || input.conversationId
+      ? await startLive(
+          input.cwd,
+          input.providerAccountId,
+          model,
+          settings,
+          input.operationContext,
+          input,
+          true,
+        )
+      : await ensureLive(
+          input.cwd,
+          input.providerAccountId,
+          model,
+          settings,
+          input.operationContext,
+          input,
+        ));
+  const prompt = kept ? (input.continuation ?? input.prompt) : input.prompt;
+  let answered = false;
   let write: Awaited<ReturnType<ReturnType<typeof captureByteTurnWriter>>>;
   try {
     prepareTextProcess(session.child, input.operationContext);
@@ -356,7 +394,7 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
         JSON.stringify(
           buildClaudeUserMessage({
             // Built for one answer, often from text the owner did not type, so nothing in it runs.
-            text: withoutOutsideCommand(input.prompt, ""),
+            text: withoutOutsideCommand(prompt, ""),
             attachments: textPreviewAttachment(input.previewImage),
             skillText: "",
             effort: settings.promptEffort,
@@ -377,6 +415,7 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
 
       const output = session.output.trim();
       if (!output) throw new Error("Claude returned empty output.");
+      answered = true;
       return output;
     },
     async () => {
@@ -387,13 +426,35 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
       session.collecting = false;
       session.turnDone = null;
       session.turnFailed = null;
-      await dropLive(session);
+      // An answered step leaves its conversation warm; its owner ends it. Anything else retires.
+      if (!answered || !input.conversationId || session.closed) await dropLive(session);
     },
     input,
   ).catch((error: unknown) => {
     // A write to the CLI that just exited fails first, with a less useful reason.
     throw session.refused ?? error;
   });
+}
+
+/** The conversation's process when it can take the next step; a changed or dead one is retired. */
+async function keptConversation(
+  input: TextPromptInput,
+  model: string,
+  settingsKey: string,
+): Promise<LiveText | undefined> {
+  const runs = conversationRuns(input.conversationId!);
+  if (runs.some((run) => run.collecting))
+    throw new Error("The previous step of this conversation is still running.");
+  const kept = runs.find(
+    (run) =>
+      !run.closed &&
+      run.cwd === input.cwd &&
+      run.providerAccountId === input.providerAccountId &&
+      run.model === model &&
+      run.settingsKey === settingsKey,
+  );
+  await settleProviderRetirements(runs.filter((run) => run !== kept).map((run) => dropLive(run)));
+  return kept && !kept.closed ? kept : undefined;
 }
 
 async function ensureLive(
@@ -444,9 +505,9 @@ async function startLive(
   operationContext?: HarnessOperationContext,
   context?: Pick<
     TextPromptInput,
-    "ephemeral" | "threadId" | "onThreadId" | "retirementIdentity" | "onRetired"
+    "ephemeral" | "threadId" | "onThreadId" | "retirementIdentity" | "onRetired" | "conversationId"
   >,
-  /** A one-shot process beside the shared one: it neither replaces nor becomes `live`. */
+  /** A process beside the shared one: it neither replaces nor becomes `live`. */
   own = false,
 ): Promise<LiveText> {
   const previous = own ? undefined : captureDrop();
@@ -465,6 +526,7 @@ async function startLive(
     settingsKey: settings.key,
     persistent: context?.ephemeral === false,
     ...(context?.ephemeral === false ? { threadId: context.threadId || crypto.randomUUID() } : {}),
+    ...(own && context?.conversationId ? { conversationId: context.conversationId } : {}),
     collecting: false,
     output: "",
     closed: false,
@@ -494,7 +556,7 @@ async function startLive(
         session.closed = true;
         if (live === session) live = null;
         if (
-          settings.nativeReadOnly &&
+          (settings.nativeReadOnly || settings.noNativeTools) &&
           stderrTail.some((line) => /unknown option.*--tools\b/i.test(line))
         )
           session.refused = new ReadOnlyUnsupportedError("Claude Code");
@@ -525,6 +587,7 @@ async function startLive(
         settings: settings.settings,
         permissionMode: settings.permissionMode,
         nativeReadOnly: settings.nativeReadOnly,
+        noNativeTools: settings.noNativeTools,
         allowedTools: settings.allowedTools,
         ...(settings.settingSources ? { settingSources: settings.settingSources } : {}),
       }),

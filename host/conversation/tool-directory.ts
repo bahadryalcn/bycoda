@@ -56,6 +56,7 @@ const purposes = new Map(
     ui: "Tool panels",
     usage: "Session consumption",
     visuals: "Charts and HTML previews",
+    voice: "The owner's open voice window",
     work: "Work planning",
     workspace: "Desktop workspace",
     workspaces: "Managed checkouts",

@@ -52,6 +52,10 @@ export const failures = {
     "The app is not approved.",
     "Review allowed apps in Assistant > Settings > Access > Computer use.",
   ),
+  APP_NOT_FOUND: retry(
+    "No installed app matches that name.",
+    "List installed apps with desktop.apps.list and use the exact application name.",
+  ),
   APP_NOT_RUNNING: retry("The app is not running.", "Launch it, then observe its window."),
   WINDOW_GONE: retry(
     "The selected window disappeared or changed.",
@@ -129,6 +133,10 @@ export const failures = {
   VOICE_TOOL_UNKNOWN: retry(
     "Unknown voice tool.",
     "Refresh app_tools_list and choose a listed action.",
+  ),
+  VOICE_WINDOW_CLOSED: unsupported(
+    "The voice window is not open on the owner's computer.",
+    "Finish the work without it, or tell the owner that it needs the voice window.",
   ),
   VOICE_TOOL_INVALID_PARAMS: retry(
     "The voice tool input is invalid.",

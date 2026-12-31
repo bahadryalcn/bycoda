@@ -5,7 +5,7 @@ import base from "./vite.voice-visual-styles.config";
 const mock = fileURLToPath(new URL("./voice-visual-styles-mocks.ts", import.meta.url));
 export default mergeConfig(base, {
   resolve: {
-    alias: ["voiceAssistant", "voiceToolClient"].map((name) => ({
+    alias: ["voiceToolClient"].map((name) => ({
       find: new RegExp(`(?:.*\\/)${name}$`),
       replacement: mock,
     })),

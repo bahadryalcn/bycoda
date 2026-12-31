@@ -67,6 +67,8 @@ import { manageByPilotFile } from "./bypilot-files";
 import { DesktopNotDelivered } from "./desktop-not-delivered";
 import { OwnerTakeover, type OwnerTakeoverOptions } from "./owner-input";
 import { APPEND_POSITION_UNCONFIRMED } from "./rich-text/write";
+import { checkOperatorTarget, operatorReadOnly, operatorWindow } from "./operator-target";
+import { guardedPointer } from "./rich-text/visual";
 import { VoiceToolError } from "../voice/voice-tool-error";
 import { isEarlierBundledHelper } from "../../src/shared/model/host-contracts/desktop-helper";
 import {
@@ -288,6 +290,9 @@ export class HostDesktopControl {
   }
   private now() {
     return this.ports.now?.() ?? Date.now();
+  }
+  watchOperator<T>(caller: string, run: (signal: AbortSignal) => Promise<T>) {
+    return this.takeover ? this.takeover.batch(caller, run) : run(new AbortController().signal);
   }
   private get platform() {
     return this.ports.platform ?? process.platform;
@@ -541,7 +546,8 @@ export class HostDesktopControl {
     };
     const watched = async () => {
       const { takeover } = this;
-      if (!work || !takeover || !(await this.enabledForSession())) return execute();
+      if (!work || operatorReadOnly.getStore() || !takeover || !(await this.enabledForSession()))
+        return execute();
       const reported = (code?: string) => {
         if (code?.toUpperCase() === "OWNER_CANCELLED") takeover.takeRefusal(principal.id);
       };
@@ -999,7 +1005,12 @@ export class HostDesktopControl {
     generation?: number,
   ) {
     if (!this.byPilot.ocrScreen) throw maskingFailed();
-    const target = { ...input, ...(input.app ? { app: engineApp(input.app) } : {}) };
+    const pin = operatorWindow.getStore();
+    const target = {
+      ...input,
+      ...(input.app ? { app: engineApp(input.app) } : {}),
+      ...(pin ? { pid: pin.pid } : {}),
+    };
     const ocr = await this.screenRead(configuration, () =>
       this.withReadLifetime(generation, (signal) => this.byPilot.ocrScreen!(target, signal)),
     );
@@ -1558,6 +1569,19 @@ export class HostDesktopControl {
           return authorized;
         },
       };
+      const pin = operatorWindow.getStore();
+      let nativeTitle: string | undefined;
+      if (pin && (input.op === "window" || input.op === "pointer")) {
+        const live = (await this.byPilot.listWindows(undefined, controller.signal)).find(
+          (w) => w.id === pin.id,
+        );
+        nativeTitle = await checkOperatorTarget(pin, input, live, () =>
+          this.byPilot.captureScreen(
+            { app: engineApp(pin.app), windowId: pin.id, pid: pin.pid, maxDimension: 1280 },
+            controller.signal,
+          ),
+        );
+      }
       dispatched = true;
       const result =
         input.op === "files.manage"
@@ -1570,6 +1594,7 @@ export class HostDesktopControl {
             ? await this.byPilot.windowAction(
                 {
                   windowId: input.windowId,
+                  pid: pin?.pid,
                   app: engineApp(input.app),
                   action: input.action,
                   position: input.position,
@@ -1582,7 +1607,8 @@ export class HostDesktopControl {
                 authority,
               )
             : input.op === "pointer"
-              ? await this.byPilot.pointerAction(
+              ? await guardedPointer(
+                  this.byPilot,
                   {
                     target: input.target,
                     app: input.app && engineApp(input.app),
@@ -1597,8 +1623,9 @@ export class HostDesktopControl {
                     amount: input.amount,
                     text: input.text,
                     keys: input.keys,
-                    pid: input.pid,
-                    expectedTitle: input.expectedTitle,
+                    pid: input.pid ?? pin?.pid,
+                    expectedTitle: nativeTitle ?? input.expectedTitle,
+                    focusedOnly: !!pin,
                     writeMode: input.writeMode,
                   },
                   authority,
@@ -2258,6 +2285,35 @@ export class HostDesktopControl {
         }
         if (!input.app || !input.windowId)
           throw new Error("Window screenshot requires app and windowId.");
+        const pin = operatorWindow.getStore();
+        if (pin && this.supportsByPilot) {
+          if (
+            pin.id !== input.windowId ||
+            pin.app !== input.app ||
+            !isDesktopAppAllowed(configuration, pin.app, this.platform)
+          )
+            throw this.appNotApproved(configuration);
+          await this.available(configuration, principal);
+          const capture = await this.screenRead(configuration, () =>
+            this.withReadLifetime(generation, (signal) =>
+              this.byPilot.captureScreen(
+                { app: engineApp(pin.app), pid: pin.pid, windowId: pin.id, maxDimension: 1280 },
+                signal,
+              ),
+            ),
+          );
+          if (capture.masked !== true) throw maskingFailed();
+          return {
+            screenshot: {
+              app: pin.app,
+              windowId: pin.id,
+              mimeType: "image/png",
+              data: capture.data,
+              width: capture.width,
+              height: capture.height,
+            },
+          };
+        }
         const pid = await this.appProcess(configuration, input.app, principal, input.windowId);
         await this.window(configuration, input.app, input.windowId, principal, pid);
         const data = await this.requireData(

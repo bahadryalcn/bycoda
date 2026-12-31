@@ -184,7 +184,18 @@ export function cuaActionEnvelope(command: string, result: CuaToolResult): Envel
 }
 
 /** Elements arrive depth-first with a `depth`; the shared renderer expects nested children. */
-export function cuaTree(elements: Element[], publicId: string, title: string) {
+function localPoint(frame?: Frame | null, bounds?: Frame) {
+  if (!frame || !bounds) return;
+  const width = bounds.width ?? bounds.w ?? 0,
+    height = bounds.height ?? bounds.h ?? 0;
+  const w = frame.width ?? frame.w ?? 0,
+    h = frame.height ?? frame.h ?? 0;
+  if (width <= 0 || height <= 0 || w <= 0 || h <= 0) return;
+  const x = (frame.x + w / 2 - bounds.x) / width;
+  const y = (frame.y + h / 2 - bounds.y) / height;
+  if (x >= 0 && x < 1 && y >= 0 && y < 1) return { x, y };
+}
+export function cuaTree(elements: Element[], publicId: string, title: string, bounds?: Frame) {
   const root: Record<string, unknown> & { children: unknown[] } = {
     role: "window",
     name: title,
@@ -198,6 +209,7 @@ export function cuaTree(elements: Element[], publicId: string, title: string) {
       ...(element.selected ? ["selected"] : []),
     ];
     const node = {
+      point: localPoint(element.frame, bounds),
       ...(row ? { ref_id: `@${publicId}:${row}` } : {}),
       role: element.role ?? "unknown",
       ...(element.label ? { name: element.label } : {}),
@@ -449,7 +461,8 @@ export function createCuaDriverRunner(
       }
       return { status: String(result.structuredContent?.status ?? "unknown"), index };
     };
-    /** Screen point at the element's centre, only while its window has not moved and on a 1x primary display. */
+    /** UIA frames and desktop input use physical virtual-desktop pixels, including
+     * negative origins. Multiplying those coordinates by display DPI scales twice. */
     const screenPoint = async (target: ReturnType<typeof located>) => {
       const frame = target.element.frame;
       const bounds = target.bounds;
@@ -458,24 +471,25 @@ export function createCuaDriverRunner(
       )?.bounds;
       if (!frame || !bounds || !current)
         throw new CommandError("element_not_located", "The element has no screen position.");
-      if (current.x !== bounds.x || current.y !== bounds.y)
-        throw new CommandError("stale_element_token", "The window moved; take a fresh snapshot.");
-      const x = Math.round(frame.x + (frame.w ?? 0) / 2);
-      const y = Math.round(frame.y + (frame.h ?? 0) / 2);
-      const screen = (await observe("get_screen_size", {})).structuredContent ?? {};
-      // shortcut: frames are verified in physical pixels on a 1x primary display only; map scaled or secondary displays when a probe proves their coordinate space.
-      const inside = (left: number, top: number, width: number, height: number) =>
-        x >= left && y >= top && x < left + width && y < top + height;
+      const width = bounds.width ?? bounds.w ?? 0;
+      const height = bounds.height ?? bounds.h ?? 0;
       if (
-        screen.scale_factor !== 1 ||
-        !inside(bounds.x, bounds.y, bounds.width ?? 0, bounds.height ?? 0) ||
-        !inside(0, 0, Number(screen.width), Number(screen.height))
+        current.x !== bounds.x ||
+        current.y !== bounds.y ||
+        (current.width ?? current.w) !== width ||
+        (current.height ?? current.h) !== height
       )
+        throw new CommandError("stale_element_token", "The window moved; take a fresh snapshot.");
+      const point = localPoint(frame, bounds);
+      if (!point)
         throw new CommandError(
           "element_not_located",
-          "The element is not on the primary 100% scaled display.",
+          "The element is outside the selected window.",
         );
-      return { x, y };
+      return {
+        x: current.x + Math.min(width - 1, Math.round(point.x * width)),
+        y: current.y + Math.min(height - 1, Math.round(point.y * height)),
+      };
     };
     const windowsOfPid = async (pid: number) =>
       ((await observe("list_windows", { pid })).structuredContent?.windows ?? []) as Window[];
@@ -607,7 +621,7 @@ export function createCuaDriverRunner(
           const state = await elementsOf(window);
           const id = publicId(state.snapshotId);
           remember(id, window, state.bounds, state.elements);
-          const tree = cuaTree(state.elements, id, state.title);
+          const tree = cuaTree(state.elements, id, state.title, seen.get(id)?.bounds);
           if (chat) {
             seen.get(id)!.chatWindow = { ...window };
             tree.actions = ["press", "focus-window", "type at current focus (headed=true)"];

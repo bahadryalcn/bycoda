@@ -64,6 +64,8 @@ type LiveText = {
   providerAccountId?: string;
   threadId: string;
   ephemeral: boolean;
+  /** The warm conversation that owns this app-server; it serves no other prompt. */
+  conversationId?: string;
   model: string;
   effort: string;
   serviceTier?: string;
@@ -97,7 +99,10 @@ type LiveText = {
 let live: LiveText | null = null;
 let starting: ChildProcessHandle | null = null;
 let turns: Promise<void> = Promise.resolve();
-/** One-shot app-servers of untrusted-checkout runs; they never join `live` or the queue. */
+/**
+ * App-servers beside the shared one: untrusted-checkout runs (one prompt each) and warm
+ * conversations (one app-server and thread for all their steps). They never join `live` or the queue.
+ */
 const ownRuns = new Set<LiveText>();
 
 function pickTextModel(requested?: string): string {
@@ -129,9 +134,16 @@ function pickTextServiceTier(modelSettings?: Record<string, string>): string | u
   return value || undefined;
 }
 
-export async function stopCodexTextPrompt(): Promise<void> {
+export async function stopCodexTextPrompt(conversationId?: string): Promise<void> {
+  if (conversationId) {
+    await settleProviderRetirements(conversationRuns(conversationId).map((run) => dropLive(run)));
+    return;
+  }
   await settleProviderRetirements([dropLive(), ...[...ownRuns].map((run) => dropLive(run))]);
 }
+
+const conversationRuns = (conversationId: string) =>
+  [...ownRuns].filter((run) => run.conversationId === conversationId);
 
 /** Start the shared Codex app-server in the background so the first prompt is fast. */
 export function warmupCodexText(cwd: string): Promise<void> {
@@ -148,7 +160,8 @@ export async function runCodexTextPrompt(input: TextPromptInput): Promise<string
   input = captureTextInput(input);
   // A run in someone else's checkout can take many minutes; the shared queue serves short
   // helper prompts, so it runs beside the queue in an app-server of its own.
-  if (input.untrustedCwd)
+  // A conversation keeps its own app-server between steps, which a helper prompt must not replace.
+  if (input.untrustedCwd || input.conversationId)
     return runTextOperation(input.operationContext, () => promptOnLive(input));
   const run = turns
     .catch(() => undefined)
@@ -171,7 +184,14 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
     throw new Error("Codex compaction requires its exact persistent utility thread and receipt.");
   if (input.untrustedCwd && (input.ephemeral === false || input.threadId || input.compactBefore))
     throw new Error("A prompt in an untrusted checkout needs a new ephemeral thread.");
-  const session = input.untrustedCwd ? await startOwn(input) : await ensureLive(input);
+  if (input.conversationId && (input.ephemeral === false || input.threadId || input.untrustedCwd))
+    throw new Error("A warm conversation owns an ephemeral thread of its own.");
+  const kept = input.conversationId ? await keptConversation(input) : undefined;
+  const session =
+    kept ??
+    (input.untrustedCwd || input.conversationId ? await startOwn(input) : await ensureLive(input));
+  const prompt = kept ? (input.continuation ?? input.prompt) : input.prompt;
+  let answered = false;
   let writer: Awaited<ReturnType<typeof rpcTurnWriter>>;
   try {
     prepareTextProcess(session.process, input.operationContext);
@@ -276,7 +296,7 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
             threadId,
             runtimeMode: TEXT_RUNTIME_MODE,
             // Built for one answer, often from text the owner did not type, so nothing in it runs.
-            prompt: withoutOutsideCommand(input.prompt, ""),
+            prompt: withoutOutsideCommand(prompt, ""),
             attachments: textPreviewAttachment(input.previewImage),
             skillText: "",
             model: session.model || undefined,
@@ -302,6 +322,7 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
           ...(abortPromise ? [abortPromise] : []),
         ]);
 
+        answered = true;
         return session.output;
       } catch (error) {
         await interrupt().catch(() => undefined);
@@ -316,11 +337,32 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
       session.collecting = false;
       session.turnDone = null;
       session.turnFailed = null;
-      await dropLive(session);
+      // An answered step leaves its conversation warm; its owner ends it. Anything else retires.
+      if (!answered || !input.conversationId || session.closed) await dropLive(session);
     },
     input,
   );
 }
+
+/** The conversation's app-server when it can take the next step; a changed or dead one is retired. */
+async function keptConversation(input: TextPromptInput): Promise<LiveText | undefined> {
+  const runs = conversationRuns(input.conversationId!);
+  if (runs.some((run) => run.collecting))
+    throw new Error("The previous step of this conversation is still running.");
+  const model = pickTextModel(input.model);
+  const kept = runs.find(
+    (run) =>
+      !run.closed &&
+      run.cwd === input.cwd &&
+      run.providerAccountId === input.providerAccountId &&
+      run.model === model &&
+      run.effort === pickTextEffort(model, input.modelSettings) &&
+      run.serviceTier === pickTextServiceTier(input.modelSettings),
+  );
+  await settleProviderRetirements(runs.filter((run) => run !== kept).map((run) => dropLive(run)));
+  return kept && !kept.closed ? kept : undefined;
+}
+
 async function ensureLive(
   input: import("../../core/providerRetirement").ProviderRetirementObserver & {
     cwd: string;
@@ -416,7 +458,7 @@ async function confirmThread(
   }
 }
 
-/** A one-shot app-server beside the shared one, for a run in an untrusted checkout. */
+/** An app-server beside the shared one, for an untrusted checkout or a warm conversation. */
 function startOwn(input: TextPromptInput): Promise<LiveText> {
   const model = pickTextModel(input.model);
   return startLive(
@@ -430,6 +472,7 @@ function startOwn(input: TextPromptInput): Promise<LiveText> {
     input.operationContext,
     input,
     true,
+    input.conversationId,
   );
 }
 
@@ -445,6 +488,7 @@ async function startLive(
   retirement?: import("../../core/providerRetirement").ProviderRetirementObserver,
   /** Neither replaces nor becomes `live`. */
   own = false,
+  conversationId?: string,
 ): Promise<LiveText> {
   const previous = own ? undefined : captureDrop();
   let stopping = Promise.resolve();
@@ -498,6 +542,7 @@ async function startLive(
       providerAccountId,
       threadId: "",
       ephemeral,
+      ...(conversationId ? { conversationId } : {}),
       model,
       effort,
       serviceTier,

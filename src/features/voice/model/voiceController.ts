@@ -1,7 +1,7 @@
-import { deliverToolImages } from "./voiceToolOutput";
+import { deliverToolImages, type VoiceImagePort } from "./voiceToolOutput";
 import type { Session } from "../../sessions/model/session";
 import { sameProjectPath } from "../../projects/model/recents";
-import { voiceContext } from "./voiceSession";
+import { voiceContext, voiceContextBlocks } from "./voiceSession";
 import { readVoiceDraftAttachment, readVoiceDraftContext } from "./voiceDraftContext";
 import { callVoiceTool, discoverVoiceTools, type VoiceToolTarget } from "./voiceToolClient";
 import {
@@ -40,7 +40,6 @@ export type VoiceControllerPorts = {
   };
   /** Creates an ordinary, persisted, unsent session through the existing owner flow. */
   ensureToolSession?(projectPath: string): Promise<string>;
-  image?(dataUrl: string): { accepted: boolean; error?: string };
 };
 
 function text(value: unknown, name: string, optional = false): string | undefined {
@@ -230,6 +229,8 @@ export function createVoiceController(read: () => VoiceControllerPorts) {
     args: Record<string, unknown>,
     authorized: () => boolean = () => true,
     observePresentedView = false,
+    /** Only the operator that requested this picture may receive it. */
+    image?: VoiceImagePort,
   ): Promise<unknown> {
     const assertActive = () => {
       if (!authorized()) throw new Error("The spoken request is no longer active.");
@@ -250,12 +251,16 @@ export function createVoiceController(read: () => VoiceControllerPorts) {
       const result = await readVoiceDraftAttachment(
         selected.sessionId,
         text(args.attachmentId, "attachmentId")!,
+        () =>
+          voiceContextBlocks(session(selected.sessionId!)).flatMap(
+            (block) => block.attachments ?? [],
+          ),
       );
       assertActive();
       project(selected.cwd);
       session(selected.sessionId);
       if (result.kind !== "image") return result;
-      const sent = read().image?.(result.dataUrl);
+      const sent = await image?.(result.dataUrl);
       return {
         sessionId: result.sessionId,
         attachmentId: result.attachmentId,
@@ -287,13 +292,14 @@ export function createVoiceController(read: () => VoiceControllerPorts) {
         const category = (tool: (typeof workspace)[number]) =>
           `workspace:${tool.action.split(".")[1]}`;
         const terms = options.query?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
-        const filtered = workspace.filter((tool) => {
+        const score = (tool: (typeof workspace)[number]) => {
           const searchable = `${tool.action} ${tool.description}`.toLowerCase();
-          return (
-            (!options.category || options.category === category(tool)) &&
-            terms.every((term) => searchable.includes(term))
-          );
-        });
+          return terms.filter((term) => searchable.includes(term)).length;
+        };
+        const filtered = workspace.filter(
+          (tool) => !options.category || options.category === category(tool),
+        );
+        if (terms.length) filtered.sort((a, b) => score(b) - score(a));
         const { offset: start = 0, limit: size = 12 } = options;
         const offset = Number.isFinite(start) ? Math.max(0, Math.trunc(start)) : 0;
         const limit = Number.isFinite(size)
@@ -451,7 +457,7 @@ export function createVoiceController(read: () => VoiceControllerPorts) {
       return deliverToolImages(
         result,
         authorized() && !desktopSignal?.aborted
-          ? read().image
+          ? image
           : () => ({ accepted: false, error: "The spoken request is no longer active." }),
       );
     })();

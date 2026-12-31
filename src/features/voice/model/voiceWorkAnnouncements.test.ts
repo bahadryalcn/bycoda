@@ -6,7 +6,6 @@ import {
   parseFollowedNarration,
   settleHostNarration,
   voiceAnnouncementsOpen,
-  voiceTurnEndedKeys,
   voiceWorkEnded,
   voiceWorkEndedUpdate,
   VoiceWorkUpdates,
@@ -101,13 +100,13 @@ describe("settleHostNarration", () => {
     expect(dedupe.desktopHandedOff(id("done", "t2"))).toBe(false);
   });
 
-  it("the turn-ended line and the Host's done event of one session cover each other", () => {
+  it("deduplicates desktop and Host completion by session", () => {
     const host = new HostNarrationDedupe();
     settleHostNarration(host, id("done", "t1"), "played");
-    expect(host.hostCovers(voiceTurnEndedKeys("s1"))).toBe(true);
-    expect(host.hostCovers(voiceTurnEndedKeys("s2"))).toBe(false);
+    expect(host.hostCovers(["s1:done"])).toBe(true);
+    expect(host.hostCovers(["s2:done"])).toBe(false);
     const desktop = new HostNarrationDedupe();
-    desktop.desktopQueued(voiceTurnEndedKeys("s1"));
+    desktop.desktopQueued(["s1:done"]);
     expect(desktop.desktopHandedOff(id("done", "t1"))).toBe(true);
     expect(desktop.desktopHandedOff(id("failed", "t1"))).toBe(false);
   });

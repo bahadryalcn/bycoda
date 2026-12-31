@@ -3,8 +3,33 @@ import {
   createRoomManagementDispatcher,
   roomManagementDiscovery,
   roomManagementInput,
+  roomManagementToolAllowed,
   captureRoomProject,
 } from "./assistant-management-dispatch";
+
+it("ranks separate words across actions and descriptions, with stable partial matches", () => {
+  const search = (query: string, cursor = "0", limit = 3) =>
+    roomManagementDiscovery("tools.search", { query, cursor, limit }).tools.map(
+      (tool) => tool.action,
+    );
+  const hits = search("sessions list send message");
+  expect(hits).toContain("sessions.list");
+  expect(search("list sessions MISSINGTERM sessions")[0]).toBe("sessions.list");
+  expect(search("sessions list send message", "1", 2)).toEqual(hits.slice(1));
+  expect(search("desktop.ocr")[0]).toBe("desktop.ocr");
+  expect(search("send, sessions message")[0]).toBe("sessions.message");
+  const page = roomManagementDiscovery("tools.search", {
+    group: "conversation",
+    family: "sessions",
+    query: "list desktop",
+    limit: 20,
+  });
+  expect(page.tools[0].action).toBe("sessions.list");
+  expect(page.tools.every((tool) => tool.id.startsWith("conversation:sessions."))).toBe(true);
+  expect(() => roomManagementDiscovery("tools.search", { cursor: "private" })).toThrow(
+    /cursor.*nextCursor/,
+  );
+});
 
 it("discovers only executable tools and preserves prior operation references", () => {
   const search = roomManagementDiscovery("tools.search", { query: "tasks", limit: 5 }, "project");
@@ -90,6 +115,116 @@ it("binds a real Room thread and visible target without inventing provenance", a
   allowed = false;
   await expect(dispatch(call, admission)).rejects.toThrow("authority unavailable");
   expect(execute).toHaveBeenCalledTimes(1);
+});
+
+it("proves the project of work that one project owns, but not of a tool that reads beyond it", async () => {
+  let second = false;
+  const dispatch = createRoomManagementDispatcher({
+    environmentId: "host",
+    thread: async (id) => ({ id }),
+    visibleProject: async () => true,
+    execute: async () => {
+      captureRoomProject("project", "/qualified/project");
+      if (second) captureRoomProject("other", "/qualified/other");
+      return { ok: true };
+    },
+  });
+  const admission = { environmentId: "host", deviceHash: "device", authorized: async () => true };
+  const proof = async (action: string, input: Record<string, unknown>) =>
+    (
+      await dispatch(
+        {
+          threadId: "room",
+          projectId: "project",
+          family: "conversation" as const,
+          action,
+          input,
+          requestId: "operation",
+        },
+        admission,
+      )
+    ).contributorProjectIds;
+  expect(await proof("git.status", {})).toEqual(["project"]);
+  for (const [action, input] of [
+    ["workspaces.list", {}],
+    ["crews.runs.list", {}],
+    ["stewards.list", {}],
+    ["projects.get", {}],
+  ] as const)
+    expect(await proof(action, input), action).toEqual(["project"]);
+  expect(await proof("notebook.list", {})).toBeUndefined();
+  // A folder listing can name other projects below the open one.
+  expect(await proof("projects.browse", {})).toBeUndefined();
+  second = true;
+  expect(await proof("git.status", {})).toBeUndefined();
+});
+
+it("proves per action that a computer answer is about no project, and leaves doubt unproven", async () => {
+  let shown: string[] = [];
+  const dispatch = createRoomManagementDispatcher({
+    environmentId: "host",
+    thread: async (id) => ({ id }),
+    visibleProject: async () => true,
+    execute: async (call) => {
+      if (call.projectId) captureRoomProject(call.projectId, `/qualified/${call.projectId}`);
+      for (const id of shown) captureRoomProject(id, `/qualified/${id}`);
+      return { ok: true };
+    },
+  });
+  const admission = { environmentId: "host", deviceHash: "device", authorized: async () => true };
+  const proof = async (action: string, input: Record<string, unknown>, projectId?: string) =>
+    (
+      await dispatch(
+        {
+          threadId: "room",
+          ...(projectId ? { projectId } : {}),
+          family: "conversation" as const,
+          action,
+          input,
+          requestId: "operation",
+        },
+        admission,
+      )
+    ).contributorProjectIds;
+  const requestId = "request-1";
+  const accountId = "2f3f8f0e-5a51-4c0f-9d0c-0a4b7f6f7c11";
+  const mail = { accountId, requestId, to: ["ada@example.com"], subject: "Hi", text: "Hi" };
+  const safe: [string, Record<string, unknown>][] = [
+    ["desktop.windows.list", {}],
+    ["desktop.snapshot", { app: "Calculator" }],
+    ["desktop.screenshot", { scope: "screen" }],
+    ["desktop.open", { requestId, target: "https://example.com" }],
+    ["desktop.clipboard", { requestId, action: "clear" }],
+    ["web.search", { query: "weather" }],
+    ["mail.accounts", {}],
+    ["home.status", {}],
+    ["tools.search", { query: "weather" }],
+    ["host.limits.status", {}],
+  ];
+  for (const [action, input] of safe) {
+    expect(await proof(action, input), action).toEqual([]);
+    if (roomManagementToolAllowed("conversation", action, "project"))
+      expect(await proof(action, input, "project"), action).toEqual(["project"]);
+  }
+  for (const [action, input] of [
+    ["desktop.open", { requestId, target: "C:\\work\\locked\\plan.docx" }],
+    ["desktop.open", { requestId, target: "/work/locked/plan.docx" }],
+    ["desktop.clipboard", { requestId, action: "get" }],
+    ["desktop.files.find", { query: "plan" }],
+    ["desktop.files.manage", { requestId, action: "read", path: "/work/locked/plan.pdf" }],
+    ["files.roots", {}],
+    ["files.read", { root: "home", path: "plan.md" }],
+    ["commands.run", { root: "home", command: "git", args: ["log"], requestId }],
+    ["remote.grants.list", {}],
+    ["notebook.list", {}],
+    ["mail.send", { ...mail, attachments: ["/work/locked/plan.pdf"] }],
+    ["voice.window.read", { name: "workspace.usage.report", input: {} }],
+  ] as [string, Record<string, unknown>][])
+    expect(await proof(action, input), action).toBeUndefined();
+  const window = (name: string) => proof("voice.window.call", { name, input: {} });
+  expect(await window("workspace.voice.end_call")).toEqual([]);
+  shown = ["other"];
+  expect(await window("workspace.sessions.open")).toEqual(["other"]);
 });
 
 it("fails closed on locked targets and owner revocation during an effect", async () => {

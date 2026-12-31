@@ -72,6 +72,8 @@ const OPENED_PROJECT_TOOLS = [
   "skills.search",
   "skills.read",
   "logs.monitors.list",
+  "attachments.list",
+  "attachments.read",
   "tasks.delete",
   "tasks.transfer",
   "tasks.queue.pause",

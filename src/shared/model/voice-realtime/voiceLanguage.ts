@@ -10,7 +10,7 @@ export function voiceLanguageCode(language: string) {
   } catch {
     // Older settings may contain a language name.
   }
-  return acceptedVoiceLanguage("", locale)?.split("-")[0];
+  return acceptedVoiceLanguage(locale)?.split("-")[0];
 }
 
 export function conversationLanguage(locale: string, languageLock: string) {

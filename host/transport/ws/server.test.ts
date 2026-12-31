@@ -272,6 +272,7 @@ describe("native WebSocket upgrade and negotiation", () => {
           minimized: false,
           maximized: true,
           foreground: true,
+          transientFor: "42",
           bounds: { x: 0, y: 0, width: 800, height: 600 },
         },
       ],

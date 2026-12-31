@@ -522,12 +522,7 @@ function Fixture() {
       ) : params.get("surface") === "setup" ? (
         <VoiceSetupSteps step="microphone" onValidChange={() => {}} />
       ) : params.get("surface") === "companion" ? (
-        <VoiceCompanion
-          activeId={session.id}
-          sessions={[session]}
-          onSubmit={() => false}
-          onStop={() => {}}
-        />
+        <VoiceCompanion activeId={session.id} sessions={[session]} onStop={() => {}} />
       ) : (
         <>
           <DictationSettings />

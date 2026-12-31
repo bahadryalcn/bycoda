@@ -48,3 +48,127 @@ export function processDictationText(text: string, options: DictationProcessingO
     });
   return result;
 }
+
+/** Only for ambiguous fillers in dictated drafts when the recognizer omits language.
+ * Never persist this estimate or pass it to the voice agent. */
+export function dictationFillerLanguage(text: string) {
+  if ((text.match(/[\u3040-\u30ff]/g) ?? []).length >= 2) return "ja-JP";
+  if (
+    (text.match(/\p{Script=Han}/gu) ?? []).length >= 4 &&
+    (text.match(/[的是我请你在了这]/g) ?? []).length >= 2
+  )
+    return "zh-CN";
+  const words =
+    text
+      .toLocaleLowerCase()
+      .normalize("NFC")
+      .match(/[\p{L}’']+/gu) ?? [];
+  const dictionary: Record<string, readonly string[]> = {
+    tr: [
+      "merhaba",
+      "lütfen",
+      "teşekkür",
+      "sözümü",
+      "kesme",
+      "nasılsın",
+      "bugün",
+      "istiyorum",
+      "yapmanı",
+      "durdur",
+      "notlarımı",
+      "işleri",
+      "bunu",
+    ],
+    en: [
+      "hello",
+      "thanks",
+      "please",
+      "would",
+      "could",
+      "this",
+      "that",
+      "your",
+      "with",
+      "don't",
+      "never",
+      "stop",
+      "all",
+      "job",
+      "work",
+    ],
+    de: [
+      "hallo",
+      "bitte",
+      "danke",
+      "nicht",
+      "möchte",
+      "aufgabe",
+      "guten",
+      "morgen",
+      "arbeiten",
+      "diese",
+      "heute",
+    ],
+    fr: [
+      "bonjour",
+      "merci",
+      "veuillez",
+      "pas",
+      "cette",
+      "travail",
+      "aujourd'hui",
+      "je",
+      "voudrais",
+      "vous",
+      "plaît",
+    ],
+    es: [
+      "hola",
+      "gracias",
+      "por",
+      "favor",
+      "quiero",
+      "trabajo",
+      "esta",
+      "hoy",
+      "tarea",
+      "buenos",
+      "días",
+    ],
+    pt: [
+      "olá",
+      "obrigado",
+      "obrigada",
+      "por",
+      "favor",
+      "quero",
+      "trabalho",
+      "esta",
+      "hoje",
+      "tarefa",
+      "bom",
+      "dia",
+    ],
+  };
+  const strong = new Set([
+    "merhaba",
+    "hello",
+    "hallo",
+    "bonjour",
+    "hola",
+    "olá",
+    "obrigado",
+    "obrigada",
+    "gracias",
+  ]);
+  const scores = Object.entries(dictionary)
+    .map(([code, vocabulary]) => ({
+      code,
+      score: [...new Set(words)].reduce(
+        (sum, word) => sum + (vocabulary.includes(word) ? (strong.has(word) ? 5 : 2) : 0),
+        0,
+      ),
+    }))
+    .sort((a, b) => b.score - a.score);
+  if (scores[0].score >= 4 && scores[0].score - scores[1].score >= 3) return scores[0].code;
+}

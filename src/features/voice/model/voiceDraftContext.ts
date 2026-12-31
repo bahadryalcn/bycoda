@@ -155,13 +155,15 @@ function base64Bytes(data: string): Uint8Array {
 }
 
 /**
- * Read an ID already in this session's unsent draft, never a model-supplied path.
- * The caller must first authorize the target session. Inline images become real
- * provider image input; a tool's JSON result alone does not give a model vision.
+ * Read an ID already in this session's unsent draft or in `sent`, the files of its latest
+ * messages; never a model-supplied path. The caller must first authorize the target session.
+ * Inline images become real provider image input; a tool's JSON result alone does not give a
+ * model vision.
  */
 export async function readVoiceDraftAttachment(
   sessionId: string,
   attachmentId: string,
+  sent: () => readonly Attachment[] = () => [],
 ): Promise<VoiceDraftAttachmentResult> {
   const failed = (reason: string): VoiceDraftAttachmentResult => ({
     sessionId,
@@ -169,7 +171,9 @@ export async function readVoiceDraftAttachment(
     kind: "unavailable",
     reason,
   });
-  const file = capture(sessionId).attachments.find((entry) => entry.id === attachmentId);
+  const find = () =>
+    [...capture(sessionId).attachments, ...sent()].find((entry) => entry.id === attachmentId);
+  const file = find();
   if (!file) return failed("not_in_draft");
   const reason = unavailable(file);
   if (reason) return failed(reason);
@@ -185,7 +189,7 @@ export async function readVoiceDraftAttachment(
       const { readBinaryFile } = await import("../../../platform/tauri/fs");
       bytes = await readBinaryFile(path);
     } else return failed("no_content");
-    const current = capture(sessionId).attachments.find((entry) => entry.id === attachmentId);
+    const current = find();
     if (!current || !sameSource(file, current)) return failed("draft_changed");
     if (bytes.byteLength > VOICE_DRAFT_MAX_FILE_BYTES) return failed("too_large");
     if (imageAttachment(file))
@@ -200,7 +204,7 @@ export async function readVoiceDraftAttachment(
     const format = voiceDocumentKind(file.name, file.mimeType);
     if (format) {
       const document = await extractVoiceDocument(bytes, format);
-      const latest = capture(sessionId).attachments.find((entry) => entry.id === attachmentId);
+      const latest = find();
       if (!latest || !sameSource(file, latest)) return failed("draft_changed");
       return { sessionId, attachmentId, name: file.name, kind: "text", ...document };
     }

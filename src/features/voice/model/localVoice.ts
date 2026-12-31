@@ -15,7 +15,6 @@ import {
 import { errorText } from "../../../shared/lib/errors";
 import { removeSpeechFillers, speechTranscript } from "./voiceTranscript";
 import type { TranscriptUtterance } from "./liveTranscript";
-import type { VoiceInstantTurn } from "./voiceInstantTurn";
 import { MICROPHONE_KEPT_NOTICE, openVoiceMicrophone, swapMicrophone } from "./microphoneSwap";
 import { silenceCaptureAudioOutput, stopMicrophone } from "./microphoneAccess";
 import { VOICE_MICROPHONE_STEP_MS, voiceConnectionStep } from "./voiceConnectionStep";
@@ -25,7 +24,7 @@ import { renderSystemSpeech, shouldRenderSystemSpeech } from "./systemSpeechRend
 import { isEchoOfSpeech } from "./localVoiceEcho";
 import { joinTranscripts, splitForRecognition } from "./localVoiceSegments";
 
-export type SpeechBinding = { sessionId?: string; sequence: number; instant?: VoiceInstantTurn };
+export type SpeechBinding = { sessionId?: string; sequence: number };
 type Callbacks = {
   /** Snapshot the target at onset without cancelling the current reply. */
   start: () => SpeechBinding;
@@ -303,7 +302,9 @@ export class LocalVoice {
       responsiveBargeIn: true,
       pause: smart
         ? (audio: Int16Array, pauseId: number) => {
-            if (this.binding) void this.endpoint(audio, pauseId, this.binding, this.speechEpoch);
+            return this.binding
+              ? this.endpoint(audio, pauseId, this.binding, this.speechEpoch)
+              : Promise.resolve(undefined);
           }
         : undefined,
       limit: () =>
@@ -409,20 +410,6 @@ export class LocalVoice {
           this.hasPartial = true;
           this.lastPartialText = text;
           this.callbacks.partial?.({ id, source: "microphone", text, final: false });
-          if (binding && !this.overlapped.has(binding))
-            binding.instant?.partial(
-              text,
-              () =>
-                !this.closed &&
-                !this.muted &&
-                !this.capturePaused &&
-                !this.pushToTalkActive &&
-                !this.conversation.manualTurnEnd &&
-                !this.playbackActive &&
-                !this.overlapped.has(binding) &&
-                binding === this.binding &&
-                epoch === this.speechEpoch,
-            );
         },
         // The finished turn is recognized again and reports its own problem.
         () => {},
@@ -594,14 +581,17 @@ export class LocalVoice {
     }
   }
 
-  /** Asks at a pause whether the sentence is finished; if so, its text ends the turn. */
+  /**
+   * Asks at a pause whether the sentence is finished; if so, its text ends the turn.
+   * Resolves to the verdict, or to nothing when no check ran, so the pause asks again.
+   */
   private async endpoint(
     audio: Int16Array,
     pauseId: number,
     binding: SpeechBinding,
     epoch: number,
-  ) {
-    // A busy recognizer simply leaves the decision to the fallback silence.
+  ): Promise<boolean | undefined> {
+    // A busy recognizer is asked again later in the pause, else the fallback silence ends it.
     if (!this.info || this.closed || this.requests + (this.previewing ? 1 : 0) >= 2) return;
     this.requests++;
     let ended = false;
@@ -612,9 +602,12 @@ export class LocalVoice {
         /^[a-z]{2}$/.test(this.hint) ? this.hint : undefined,
         this.conversation.languageLock,
       );
-      if (this.closed || epoch !== this.speechEpoch || !("text" in result)) return;
+      if (this.closed || epoch !== this.speechEpoch) return;
+      if (!("text" in result)) return false;
+      // A transcript without a verdict means no detector judged the pause.
+      if (!("complete" in result)) return;
       // The speaker may have continued while the check ran; then the turn goes on.
-      if (!this.vad?.commit(pauseId)) return;
+      if (!this.vad?.commit(pauseId)) return true;
       ended = true;
       if (this.binding === binding) this.binding = undefined;
       this.speaking = false;
@@ -631,6 +624,7 @@ export class LocalVoice {
         if (!this.closed) this.callbacks.error(RECOGNITION_FAILED);
       }
       this.bindings.delete(binding);
+      return true;
     } catch {
       // The fallback silence still transcribes the turn.
     } finally {

@@ -8,8 +8,7 @@ import {
   saveVoiceMemory,
   voiceMemoryInstructions,
 } from "./voiceMemory";
-import { parseVoiceDecision } from "./voiceConversation";
-import { voiceTools } from "./realtimeVoice";
+import { voiceWindowTools } from "./voiceWindowCatalog";
 
 describe("voice memory", () => {
   beforeEach(() => localStorage.clear());
@@ -71,20 +70,9 @@ describe("voice memory", () => {
     expect(voiceMemoryInstructions({ enabled: false, notes: [] })).toContain("turned off");
   });
 
-  it("offers save/forget tools and parses local remember/forget decisions", () => {
-    expect(voiceTools.map((tool) => tool.name)).toEqual(
+  it("offers memory changes to the operator through the window", () => {
+    expect(voiceWindowTools([]).map((tool) => tool.name)).toEqual(
       expect.arrayContaining(["memory_save", "memory_forget"]),
     );
-    expect(
-      parseVoiceDecision('{"action":"remember","text":"Likes tea","reply":"**Noted.**"}', "x"),
-    ).toEqual({ action: "remember", text: "Likes tea", reply: "Noted." });
-    expect(parseVoiceDecision('{"action":"forget","id":"a1","reply":""}', "x")).toEqual({
-      action: "forget",
-      id: "a1",
-      reply: "",
-    });
-    expect(() =>
-      parseVoiceDecision('{"action":"remember","text":"x","approve":true}', "x"),
-    ).toThrow();
   });
 });

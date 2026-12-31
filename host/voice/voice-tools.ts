@@ -26,7 +26,7 @@ import {
 } from "../../src/shared/model/voiceToolScope";
 export { voiceThreadToolAllowed } from "../../src/shared/model/voiceToolScope";
 import { createHash } from "node:crypto";
-import { VoiceToolError } from "./voice-tool-error";
+import { VoiceToolError, VoiceToolInputError } from "./voice-tool-error";
 
 export type VoiceToolFamily = "conversation" | "social" | "runtime-logs";
 type Input = Record<string, unknown>;
@@ -155,16 +155,13 @@ export function parseVoiceToolCall(params: Input) {
     (key) => !(VOICE_CALL_FIELDS as readonly string[]).includes(key),
   );
   if (unexpected.length)
-    throw new VoiceToolError(
-      "VOICE_TOOL_INVALID_PARAMS",
+    throw new VoiceToolInputError(
+      `Unexpected voice tool field. Allowed fields: ${VOICE_CALL_FIELDS.join(", ")}.`,
       `Voice tools require an explicit verified project and session.${formatUnexpectedVoiceFields(unexpected, VOICE_CALL_FIELDS)}`,
-      true,
     );
   if (!object(params.input))
-    throw new VoiceToolError(
-      "VOICE_TOOL_INVALID_PARAMS",
+    throw new VoiceToolInputError(
       "Voice tools require an explicit verified project and session. Expected input to be a JSON object.",
-      true,
     );
   if (
     (params.projectId !== undefined && !identity(params.projectId)) ||
@@ -212,11 +209,7 @@ export function parseVoiceToolCall(params: Input) {
     !voiceSocialAccountless(tool.action) &&
     params.accountId === undefined
   )
-    throw new VoiceToolError(
-      "VOICE_TOOL_INVALID_PARAMS",
-      "Choose an explicitly granted social account.",
-      true,
-    );
+    throw new VoiceToolInputError("Choose an explicitly granted social account.");
   let effectiveInput = input;
   if (tool.family === "conversation") {
     if (isAssistantObservationAction(tool.action)) {
@@ -249,10 +242,8 @@ export function parseVoiceToolCall(params: Input) {
       ? SOCIAL_PROTECTED_FIELDS.filter((key) => Object.hasOwn(effectiveInput, key))
       : [];
   if (socialProtected.length)
-    throw new VoiceToolError(
-      "VOICE_TOOL_INVALID_PARAMS",
+    throw new VoiceToolInputError(
       `Social identity fields are assigned by the host. Remove protected field(s): ${socialProtected.join(", ")}.`,
-      true,
     );
   const normalized =
     tool.family === "social"

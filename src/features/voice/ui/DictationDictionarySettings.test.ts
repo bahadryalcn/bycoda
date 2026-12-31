@@ -106,6 +106,34 @@ it("edits existing aliases and project scope without widening scope or removing 
   ]);
 });
 
+it("searches terms, aliases and visible project names without changing edit or removal targets", async () => {
+  const projectId = projectKey("G:/Projects/clinical-speech-research");
+  const first = { term: "Bycoda", aliases: [] };
+  saveVoiceSettings({
+    ...loadVoiceSettings(),
+    dictationDictionary: [first, { term: "FHIR", aliases: ["fire"], projectId }],
+  });
+  await render();
+  await input("Search dictionary", " fHiR ");
+  expect(container.textContent).not.toContain("Bycoda");
+  await input("Search dictionary", "FIRE");
+  await rowAction("Edit");
+  await input("Preferred spelling", "HL7 FHIR");
+  await click("Save");
+  expect(loadVoiceSettings().dictationDictionary).toEqual([
+    first,
+    { term: "HL7 FHIR", aliases: ["fire"], projectId },
+  ]);
+  await input("Search dictionary", "clinical-speech");
+  expect(container.textContent).not.toContain("Bycoda");
+  await rowAction("Remove");
+  await confirmRemoval();
+  expect(loadVoiceSettings().dictationDictionary).toEqual([first]);
+  expect(container.textContent).toContain("No matches");
+  await click("Clear search");
+  expect(container.textContent).toContain("Bycoda");
+});
+
 it("keeps the draft and refuses to overwrite a shifted entry after a concurrent dictionary change", async () => {
   saveVoiceSettings({
     ...loadVoiceSettings(),

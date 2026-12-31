@@ -1,6 +1,5 @@
-import { getLocale } from "../../../shared/i18n/core";
 import { voiceLanguageCode } from "../../../shared/model/voice-realtime/voiceLanguage";
-import { loadVoiceSettings } from "./voiceSettings";
+import { isSameSpokenName } from "../../../shared/model/voice-realtime/voicePhoneticMatch";
 
 /** Wake and sleep phrase defaults per language; `{name}` is the assistant's saved name. */
 const DEFAULT_PHRASES: Record<string, { wake: string; sleep: string }> = {
@@ -79,46 +78,48 @@ function distanceAtMostOne(a: string, b: string): boolean {
 
 const words = (text: string) => normalizeWakeText(text).split(" ").filter(Boolean);
 
+/** A word of four or more letters may differ by one edit (recognizer slips). */
+const sameWord = (heard: string, wanted: string) =>
+  [...wanted].length >= 4 ? distanceAtMostOne(heard, wanted) : heard === wanted;
+
 /**
- * The whole utterance is the wake phrase. A word of four or more letters may differ by one
- * edit (recognizer slips); shorter words and the word count must match exactly.
+ * One run of phrase words, such as the assistant's name, may be spelled by ear if it sounds
+ * the same ("Baykudağ" for "Bycoda"). The words around it must still match as written.
+ */
+function soundsLikePhrase(transcript: string, phrase: string): boolean {
+  const spoken = (text: string): string[] => text.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+  const raw = spoken(transcript),
+    target = spoken(phrase),
+    heard = raw.map(normalizeWakeText),
+    wanted = target.map(normalizeWakeText),
+    most = Math.min(heard.length, wanted.length);
+  let before = 0;
+  while (before < most && sameWord(heard[before], wanted[before])) before++;
+  let after = 0;
+  while (
+    after < most - before &&
+    sameWord(heard[heard.length - 1 - after], wanted[wanted.length - 1 - after])
+  )
+    after++;
+  // A longer phrase needs at least one word that matched, so a name alone never passes.
+  if (wanted.length > 1 && !before && !after) return false;
+  return isSameSpokenName(
+    raw.slice(before, raw.length - after).join(" "),
+    target.slice(before, target.length - after).join(" "),
+  );
+}
+
+/**
+ * The whole utterance is the wake phrase: word by word with small slips, or with one part
+ * that sounds the same. Shorter words must match exactly.
  */
 export function matchesWakePhrase(transcript: string, phrase: string): boolean {
   const heard = words(transcript),
     wanted = words(phrase);
   if (!wanted.length) return false;
+  if (heard.length === wanted.length && wanted.every((word, i) => sameWord(heard[i], word)))
+    return true;
   // Scripts written without spaces ("ねえbycoda") are compared as one word.
-  if (heard.length !== wanted.length) return heard.join("") === wanted.join("");
-  return wanted.every((word, index) =>
-    [...word].length >= 4 ? distanceAtMostOne(heard[index], word) : heard[index] === word,
-  );
-}
-
-/** The whole utterance is the sleep phrase, optionally followed by the assistant's name. */
-export function matchesSleepPhrase(transcript: string, phrase: string, name: string): boolean {
-  const heard = normalizeWakeText(transcript),
-    wanted = normalizeWakeText(phrase);
-  if (!wanted) return false;
-  const addressed = normalizeWakeText(name || FALLBACK_NAME);
-  return heard === wanted || (!!addressed && heard === `${wanted} ${addressed}`);
-}
-
-/** Whether accepted speech asks to end the conversation; only while the owner enabled the phrases. */
-export function isSleepRequest(
-  transcript: string,
-  settings: WakeSettings,
-  profile: { name: string; language: string } | undefined,
-  locale: string,
-): boolean {
-  if (!settings.wakeEnabled || !profile) return false;
-  const { sleep } = resolveWakePhrases(settings, profile.language, locale, profile.name);
-  return matchesSleepPhrase(transcript, sleep, profile.name);
-}
-
-/** `isSleepRequest` with the saved settings and the interface language. */
-export function voiceSleepRequested(
-  transcript: string,
-  profile: { name: string; language: string } | undefined,
-): boolean {
-  return isSleepRequest(transcript, loadVoiceSettings(), profile, getLocale());
+  if (heard.length !== wanted.length && heard.join("") === wanted.join("")) return true;
+  return soundsLikePhrase(transcript, phrase);
 }

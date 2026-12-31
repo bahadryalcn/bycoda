@@ -20,7 +20,12 @@ export const CLAUDE_READ_TOOLS = "Read,Grep,Glob";
  * tool is removed instead of letting it pick any Claude model.
  */
 /** Native-tool restrictions a Claude launch carries: owner-disabled skills, crew read-only. */
-export type ClaudeNativeLimits = { disabledSkills?: readonly string[]; nativeReadOnly?: boolean };
+export type ClaudeNativeLimits = {
+  disabledSkills?: readonly string[];
+  nativeReadOnly?: boolean;
+  /** An isolated run that only answers: no built-in tool and no browser. */
+  noNativeTools?: boolean;
+};
 
 export function claudeDisallowedTools(
   input: { subagentModel?: string } & ClaudeNativeLimits,

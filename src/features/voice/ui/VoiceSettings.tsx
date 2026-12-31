@@ -11,7 +11,11 @@ import { audioDeviceChoices, useAudioDevices } from "./useAudioDevices";
 import { VoiceCloudKey } from "./VoiceCloudKey";
 import { VoiceSetupRow } from "./VoiceSetupRow";
 import { VoiceConversationStyle } from "./VoiceConversationStyle";
-import { VoiceCallVisualRow, VoiceVisualStyleRow } from "./VoiceCompanionSettings";
+import {
+  openAssistantRoom,
+  VoiceCallVisualRow,
+  VoiceVisualStyleRow,
+} from "./VoiceCompanionSettings";
 import { VoiceWakeRows } from "./VoiceWakeSettings";
 import { useVoiceSetup, type VoiceSetup } from "./useVoiceSetup";
 import { useLocalPreviewReady } from "./useLocalPreviewReady";
@@ -101,7 +105,17 @@ function VoiceAssistantGroup({
   const engine = providers.selected && speakerEngine(settings);
   const elevenLabs = local && settings.natural && settings.engine === "elevenlabs";
   return (
-    <Group title={t("Assistant")} layout="full">
+    <Group
+      title={t("Assistant")}
+      layout="full"
+      action={
+        companion ? (
+          <Button size="sm" variant="secondary" onClick={() => openAssistantRoom("settings")}>
+            {t("Assistant settings")}
+          </Button>
+        ) : undefined
+      }
+    >
       <Row
         id="voice-companion"
         label={t("Voice assistant")}
@@ -116,24 +130,6 @@ function VoiceAssistantGroup({
           onChange={(enabled) => change({ enabled })}
         />
       </Row>
-      {companion ? (
-        <Row
-          label={t("Computer use")}
-          description={t("The voice assistant and sessions use the same priority order.")}
-        >
-          <Button
-            variant="ghost"
-            size="sm"
-            endIcon={<ChevronRight className="icon-sm" />}
-            onClick={onComputerUse}
-          >
-            {t("Open settings")}
-          </Button>
-        </Row>
-      ) : null}
-      {companion && local ? (
-        <VoiceSetupRow setup={setup} settings={settings} change={change} />
-      ) : null}
       {companion ? (
         <Row
           id="voice-mode"
@@ -173,9 +169,6 @@ function VoiceAssistantGroup({
             onChange={(mode) => change({ mode: mode as VoiceMode })}
           />
         </Row>
-      ) : null}
-      {companion && local ? (
-        <ProcessingRow setup={setup} value={settings.device} change={change} />
       ) : null}
       {companion && local ? (
         <Row
@@ -274,6 +267,26 @@ function VoiceAssistantGroup({
               />
             </Row>
           ) : null}
+          {local ? (
+            <>
+              <ProcessingRow setup={setup} value={settings.device} change={change} />
+              <VoiceSetupRow setup={setup} settings={settings} change={change} />
+            </>
+          ) : null}
+          <Row
+            label={t("Computer use")}
+            description={t("Manage desktop access for the assistant and sessions.")}
+            descriptionVisible
+          >
+            <Button
+              variant="ghost"
+              size="sm"
+              endIcon={<ChevronRight className="icon-sm" />}
+              onClick={onComputerUse}
+            >
+              {t("Open settings")}
+            </Button>
+          </Row>
         </>
       ) : null}
     </Group>

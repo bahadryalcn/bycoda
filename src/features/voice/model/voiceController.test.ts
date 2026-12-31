@@ -40,7 +40,6 @@ function setup() {
     execute: vi.fn(async () => ({ status: "accepted" })),
   };
   const source = vi.fn(async () => "manager");
-  const image = vi.fn(() => ({ accepted: true }));
   const ports: VoiceControllerPorts = {
     getScope: () => state.scope,
     getProjects: () => state.projects,
@@ -49,11 +48,10 @@ function setup() {
     getTargetId: () => state.active,
     workspace,
     ensureToolSession: source,
-    image,
   };
   const controller = createVoiceController(() => ports);
   controller.captureTurn();
-  return { controller, ports, state, workspace, source, image };
+  return { controller, ports, state, workspace, source };
 }
 beforeEach(() => {
   vi.resetAllMocks();
@@ -379,11 +377,11 @@ it("discovers workspace tools before a project or session needs to exist", async
   expect(mock.discover).not.toHaveBeenCalled();
 });
 
-it("filters and pages workspace-only discovery", async () => {
+it("keeps every workspace tool reachable and pages discovery even on a search miss", async () => {
   const { controller } = setup();
   expect(
     await controller.execute("app_tools_list", { family: "workspace", query: "unmatched" }),
-  ).toMatchObject({ total: 0, tools: [], nextOffset: null });
+  ).toMatchObject({ total: 1, tools: [{ action: "workspace.sessions.create" }], nextOffset: null });
   expect(
     await controller.execute("app_tools_list", { family: "workspace", offset: 1, limit: 1 }),
   ).toMatchObject({ total: 1, tools: [], nextOffset: null });
@@ -713,7 +711,8 @@ it("cancels before dispatch when authorization changes during source preparation
 });
 
 it("supplies actual image content separately and never returns base64 as inspected text", async () => {
-  const { controller, image, workspace } = setup();
+  const { controller, workspace } = setup();
+  const image = vi.fn(() => ({ accepted: true }));
   mock.attachment.mockResolvedValue({
     sessionId: "a",
     attachmentId: "picture",
@@ -721,7 +720,13 @@ it("supplies actual image content separately and never returns base64 as inspect
     kind: "image",
     dataUrl: "data:image/png;base64,AA==",
   });
-  const result = await controller.execute("composer_attachment", { attachmentId: "picture" });
+  const result = await controller.execute(
+    "composer_attachment",
+    { attachmentId: "picture" },
+    () => true,
+    false,
+    image,
+  );
   expect(image).toHaveBeenCalledExactlyOnceWith("data:image/png;base64,AA==");
   expect(result).toMatchObject({ kind: "image", imageProvided: true });
   expect(result).not.toHaveProperty("dataUrl");
@@ -729,8 +734,38 @@ it("supplies actual image content separately and never returns base64 as inspect
   expect(mock.call).not.toHaveBeenCalled();
 });
 
+it("reports whether the operator received the picture", async () => {
+  const { controller } = setup();
+  mock.attachment.mockResolvedValue({
+    sessionId: "a",
+    attachmentId: "picture",
+    name: "p.png",
+    kind: "image",
+    dataUrl: "data:image/png;base64,AA==",
+  });
+  const attach = vi
+    .fn()
+    .mockResolvedValueOnce({ accepted: true })
+    .mockResolvedValueOnce({ accepted: false, error: "The picture could not be read." });
+  const read = () =>
+    controller.execute(
+      "composer_attachment",
+      { attachmentId: "picture" },
+      () => true,
+      false,
+      attach,
+    );
+  expect(await read()).toMatchObject({ imageProvided: true });
+  expect(await read()).toMatchObject({
+    imageProvided: false,
+    error: "The picture could not be read.",
+  });
+  expect(attach).toHaveBeenCalledWith("data:image/png;base64,AA==");
+});
+
 it("does not inject a late attachment into a replacement voice connection", async () => {
-  const { controller, image } = setup();
+  const { controller } = setup();
+  const image = vi.fn(() => ({ accepted: true }));
   const waiting = deferred<unknown>();
   mock.attachment.mockReturnValueOnce(waiting.promise);
   let active = true;
@@ -738,6 +773,8 @@ it("does not inject a late attachment into a replacement voice connection", asyn
     "composer_attachment",
     { attachmentId: "picture" },
     () => active,
+    false,
+    image,
   );
   active = false;
   waiting.resolve({
@@ -752,8 +789,7 @@ it("does not inject a late attachment into a replacement voice connection", asyn
 });
 
 it("honestly reports unsupported vision without inventing inspected image contents", async () => {
-  const { controller, image } = setup();
-  image.mockReturnValueOnce({ accepted: false });
+  const { controller } = setup();
   mock.attachment.mockResolvedValue({
     sessionId: "a",
     attachmentId: "picture",

@@ -82,7 +82,7 @@ in. All of them open the same inline name field, which sits on the tree row grid
 at the target folder's depth and shows what it creates and where. Collapse All keeps
 the selection, the open editor and any name being typed. Creating is disabled, with
 the reason, while another file operation runs; a rejected name stays editable on
-its row. **Settings > Files and folders > Explorer > Show excluded files** saves
+its row. **Settings > Files and navigation > Explorer > Show excluded files** saves
 this choice. Ignored files remain visually subordinate and retain their Git state.
 Search stays inside the Explorer pane. Match case, whole word and regular
 expression toggles sit inside the query field. The chevron opens the Replace row;

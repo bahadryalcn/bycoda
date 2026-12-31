@@ -26,6 +26,7 @@ import type {
 } from "../assistantManual";
 import type { AssistantQuickAutomationAction } from "../assistantQuickAutomation";
 import type { AssistantPolicy } from "../assistantPolicy";
+import { VoiceWindowResponseSchema, type VoiceWindowItem } from "./voice-window";
 import {
   AssistantThreadSummaryProofSchema,
   AssistantThreadSummaryStateSchema,
@@ -55,6 +56,41 @@ import {
 const text = (max: number) => z.string().min(1).max(max);
 const id = text(200);
 const version = z.number().int().nonnegative();
+/** What a voice surface knows when it hands a request over. Data for the assistant, never authority. */
+export const VoiceTurnContextSchema = z.strictObject({
+  surface: z.enum(["desktop", "phone"]),
+  dialogue: z
+    .array(z.strictObject({ role: z.enum(["user", "assistant"]), text: z.string().max(4000) }))
+    .max(40),
+  foreground: z.strictObject({ app: z.string().max(300), title: z.string().max(500) }).optional(),
+  bound: z.strictObject({ projectId: id.optional(), sessionId: id.optional() }).optional(),
+  openWork: z
+    .array(
+      z.strictObject({
+        taskId: id,
+        request: z.string().max(2000),
+        lastStep: z.string().max(200).optional(),
+      }),
+    )
+    .max(20),
+});
+export type VoiceTurnContext = z.infer<typeof VoiceTurnContextSchema>;
+export const AssistantWorkOutcomeSchema = z.enum([
+  "done",
+  "answered",
+  "failed",
+  "needs_owner",
+  "stopped",
+  "uncertain",
+  "budget",
+]);
+export type AssistantWorkOutcome = z.infer<typeof AssistantWorkOutcomeSchema>;
+/** Progress of one accepted request. `taskId` is the idempotency key of its `threads.send`. */
+export type VoiceWorkEvent =
+  /** A catalog action id, never model text. */
+  | { type: "step"; taskId: string; action: string }
+  | { type: "needs_owner"; taskId: string; text: string }
+  | { type: "done"; taskId: string; reply: string; outcome: AssistantWorkOutcome };
 const limit = z.number().int().min(1).max(100).optional();
 const manualPolicySchema = z.strictObject({
   enabled: z.boolean(),
@@ -521,7 +557,18 @@ export const AssistantRequestValidationSchema = z.union([
       sessionId: id.optional(),
       idempotencyKey: id,
       expectedHostInstance: id.optional(),
+      context: VoiceTurnContextSchema.optional(),
     }),
+    /** Adds the owner's newer words to the request that is running in this conversation. */
+    z.strictObject({
+      op: z.literal("threads.steer"),
+      threadId: id,
+      text: text(16000),
+      via: z.enum(["voice", "text"]).optional(),
+      idempotencyKey: id.optional(),
+    }),
+    /** Ends the running request of this conversation; the next send works immediately. */
+    z.strictObject({ op: z.literal("threads.stop"), threadId: id }),
     z.strictObject({
       op: z.literal("threads.sendStatus"),
       threadId: id,
@@ -697,6 +744,12 @@ export type AssistantResponse = {
   }[];
   narrationClaimed?: boolean;
   sendReceipt?: { status: "settled" | "unknown" | "refused" | "notSent" };
+  /** Answers `threads.steer` and `threads.stop`, and a `threads.send` that carried a context. */
+  work?: {
+    status: "settled" | "steered" | "stopped" | "idle";
+    taskId?: string;
+    outcome?: AssistantWorkOutcome;
+  };
   observationDeliveries?: {
     notificationId: string;
     projectId: string;
@@ -704,6 +757,8 @@ export type AssistantResponse = {
   }[];
   voiceContext?: AssistantVoiceContext;
   ownerQuestion?: AssistantOwnerQuestion | null;
+  /** Answers `VoiceWindowRequest`. */
+  voiceWindow?: { items: VoiceWindowItem[] };
   ownerQuestionReceipt?: AssistantOwnerQuestionReceipt;
   snapshot?: AssistantSnapshot;
   manual?: {
@@ -1072,6 +1127,13 @@ export const AssistantResponseValidationSchema = z.strictObject({
   sendReceipt: z
     .strictObject({ status: z.enum(["settled", "unknown", "refused", "notSent"]) })
     .optional(),
+  work: z
+    .strictObject({
+      status: z.enum(["settled", "steered", "stopped", "idle"]),
+      taskId: id.optional(),
+      outcome: AssistantWorkOutcomeSchema.optional(),
+    })
+    .optional(),
   observationDeliveries: z
     .array(
       z.strictObject({
@@ -1084,6 +1146,7 @@ export const AssistantResponseValidationSchema = z.strictObject({
     .optional(),
   voiceContext: AssistantVoiceContextSchema.optional(),
   ownerQuestion: AssistantOwnerQuestionSchema.nullable().optional(),
+  voiceWindow: VoiceWindowResponseSchema.optional(),
   ownerQuestionReceipt: AssistantOwnerQuestionReceiptSchema.optional(),
   snapshot: AssistantSnapshotSchema.optional(),
   manual: z

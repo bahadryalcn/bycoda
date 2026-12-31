@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { VoiceToolInputError } from "../voice/voice-tool-error";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { DESKTOP_SNAP_POSITIONS } from "../../src/shared/model/host-contracts/desktop-control";
 import type { HostStore } from "../store";
 import { writeModes } from "./rich-text/write";
+import { operateInput, runOperator } from "./bypilot-operator";
+import { operatorReadOnly } from "./operator-target";
 import {
   runWorkflowStep,
   workflowSteps,
@@ -12,15 +15,32 @@ import {
 } from "./bypilot-workflow";
 
 const text = { type: "string", minLength: 1, maxLength: 200 };
+const unit = { type: "number", minimum: 0, maximum: 1 };
+const target = {
+  type: "object",
+  additionalProperties: false,
+  description:
+    "One of {role,name}, {text,occurrence?} (1-based), {frameId,x,y} (normalized), or {focus:true}. A targeted read returns steps[i].text.",
+  properties: {
+    role: text,
+    name: text,
+    text,
+    occurrence: { type: "integer", minimum: 1, maximum: 500 },
+    frameId: text,
+    x: unit,
+    y: unit,
+    focus: { type: "boolean" },
+  },
+};
 export const workflowTool = {
   type: "object",
   additionalProperties: false,
   required: ["action"],
   properties: {
-    action: { type: "string", enum: ["run", "history", "replay", "forget"] },
+    action: { type: "string", enum: ["operate", "run", "history", "replay", "forget"] },
     requestId: {
       ...text,
-      description: "Required for run and replay. Use one new id per intended execution.",
+      description: "Required for operate, run and replay. Use one new id per intended execution.",
     },
     name: {
       ...text,
@@ -41,20 +61,54 @@ export const workflowTool = {
         properties: {
           kind: {
             type: "string",
-            enum: ["focus", "layout", "space", "wait", "watch", "transfer", "write"],
+            enum: [
+              "launch",
+              "focus",
+              "click",
+              "double-click",
+              "right-click",
+              "move",
+              "drag",
+              "scroll",
+              "press",
+              "type",
+              "read",
+              "wait",
+              "layout",
+              "space",
+              "watch",
+              "transfer",
+              "write",
+            ],
           },
+          windowId: text,
+          target,
+          to: { ...target, description: "Drag destination in the same window." },
+          keys: {
+            oneOf: [text, { type: "array", minItems: 1, maxItems: 32, items: text }],
+            description: "One key combination or an ordered sequence.",
+          },
+          expect: {
+            type: "object",
+            additionalProperties: false,
+            properties: { text, title: text, changed: { type: "boolean" } },
+            description: "Optional known state. Use read to learn a result.",
+          },
+          amount: { type: "integer", minimum: 1, maximum: 50 },
           text: {
             ...text,
             maxLength: 10000,
-            description:
-              "Required for write. Plain document text only. Never supply credentials. Runs containing write cannot be replayed.",
+            description: "Required for write or type. Plain text only. Never supply credentials.",
           },
           app: {
             ...text,
             description:
-              "Exact app, required except for space. For transfer this is the destination with an editable field ready.",
+              "Exact app. Operate uses the foreground window by default. Launch and focus require app.",
           },
-          title: { ...text, description: "Unique window title or title fragment." },
+          title: {
+            ...text,
+            description: "Exact title for operate. Run also accepts a unique title fragment.",
+          },
           monitor: {
             type: "integer",
             minimum: 0,
@@ -64,8 +118,8 @@ export const workflowTool = {
           position: { type: "string", enum: DESKTOP_SNAP_POSITIONS },
           direction: {
             type: "string",
-            enum: ["previous", "next", "create"],
-            description: "Virtual desktop navigation. Create is Windows only.",
+            enum: ["previous", "next", "create", "up", "down", "left", "right"],
+            description: "Scroll direction or virtual desktop navigation.",
           },
           sourceApp: text,
           sourceTitle: text,
@@ -85,7 +139,12 @@ export const workflowTool = {
             description:
               "wait: text to appear. transfer: exact starting label of one visible source line.",
           },
-          timeoutMs: { type: "integer", minimum: 100, maximum: 15000 },
+          timeoutMs: {
+            type: "integer",
+            minimum: 1,
+            maximum: 15000,
+            description: "Operate wait requires 1–5000 ms.",
+          },
         },
       },
     },
@@ -95,6 +154,7 @@ export const workflowTool = {
 const id = z.string().trim().min(1).max(200);
 const workflowId = z.string().regex(/^[0-9a-f]{64}$/);
 const inputSchema = z.discriminatedUnion("action", [
+  operateInput,
   z.strictObject({ action: z.literal("history"), workflowId: workflowId.optional() }),
   z.strictObject({ action: z.literal("forget"), workflowId }),
   z.strictObject({
@@ -115,13 +175,16 @@ type RunContext = {
   check: () => Promise<void>;
   approveApp: (app: string) => Promise<void>;
   platform: NodeJS.Platform;
+  watchOperator?: <T>(caller: string, run: (signal: AbortSignal) => Promise<T>) => Promise<T>;
 };
 
 /** A task id reserves a run before the first input. A crash or revoked grant
  * never turns an unresolved run into permission to replay it. Only selectors
  * from successful runs are reusable, never captured text, handles or grants. */
 export async function byPilotWorkflow(raw: unknown, ctx: RunContext) {
-  const input = inputSchema.parse(raw);
+  const parsed = inputSchema.safeParse(raw);
+  if (!parsed.success) throw VoiceToolInputError.fromIssue(parsed.error.issues[0]);
+  const input = parsed.data;
   const { store, owner, check } = ctx;
   await check();
   await store.ready;
@@ -212,6 +275,12 @@ export async function byPilotWorkflow(raw: unknown, ctx: RunContext) {
           : JSON.stringify({ state: "unknown", verified: false, retry: "unsafe" }),
       };
     }
+    if (input.action === "operate") {
+      await store.db
+        .prepare("INSERT INTO bypilot_runs(owner,request,fingerprint,routine) VALUES(?,?,?,?)")
+        .run(owner, request, fingerprint, digest(["operate", request]));
+      return { operator: true };
+    }
     let steps: WorkflowStep[];
     if (input.action === "run") steps = input.steps;
     else {
@@ -229,7 +298,27 @@ export async function byPilotWorkflow(raw: unknown, ctx: RunContext) {
     return { steps, routine };
   }, "critical");
   await check();
+  if (input.action === "operate") {
+    const run = (signal: AbortSignal) => runOperator(input, ctx, signal, reserved.prior);
+    const readOnly =
+      !!reserved.prior || input.steps.every((s) => s.kind === "read" || s.kind === "wait");
+    const { report, response } =
+      ctx.watchOperator && !readOnly
+        ? await ctx.watchOperator(owner, run)
+        : await operatorReadOnly.run(readOnly, () => run(new AbortController().signal));
+    if (!reserved.prior)
+      await store.transaction(
+        () =>
+          store.db
+            .prepare("UPDATE bypilot_runs SET report=? WHERE owner=? AND request=?")
+            .run(JSON.stringify(report), owner, request),
+        "critical",
+      );
+    await check();
+    return response;
+  }
   if (reserved.prior !== undefined) return { dataJson: reserved.prior };
+  if (!reserved.steps) throw new Error("Missing workflow steps.");
   const { steps, routine } = reserved;
   const start = monotonicNow();
   const records: { kind: string; verified: boolean; elapsedMs: number; evidence: string }[] = [];

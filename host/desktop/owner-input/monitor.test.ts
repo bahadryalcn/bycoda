@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createOwnerInputMonitor,
@@ -99,6 +100,28 @@ afterEach(() => {
 });
 
 describe("createOwnerInputMonitor", () => {
+  it("does not turn the first mouse sample into a hardware button press", () => {
+    expect(WINDOWS_OWNER_INPUT_CSHARP).not.toMatch(/if \(!_hasLastMouse\) \{\s*Activity\(\)/);
+    expect(WINDOWS_OWNER_INPUT_CSHARP).toContain("GetCursorPos(out");
+  });
+  it("ignores sensor jitter but flags a real movement and hardware clicks", () => {
+    const { handles, spawn } = createFakeSpawner();
+    const activity = vi.fn();
+    const event = vi.fn();
+    const monitor = createOwnerInputMonitor({
+      platform: "win32",
+      onActivity: activity,
+      onEvent: event,
+      spawnWatcher: spawn,
+    });
+    monitor.start();
+    handles[0].emitStdout('{"type":"ready"}\n{"type":"mouse","dx":1,"dy":0}\n');
+    expect(activity).not.toHaveBeenCalled();
+    handles[0].emitStdout('{"type":"mouse","dx":16,"dy":0}\n{"type":"activity"}\n');
+    expect(event).toHaveBeenCalledWith(expect.objectContaining({ type: "takeover" }));
+    expect(activity).toHaveBeenCalledOnce();
+    monitor.close();
+  });
   it("reports unavailable immediately on Linux without spawning a watcher", () => {
     const { handles, spawn } = createFakeSpawner();
     const events: OwnerInputEvent[] = [];
@@ -406,8 +429,49 @@ describe("createOwnerInputMonitor", () => {
     monitor.close();
   });
 
+  it("only reports hardware clicks, scrolling, typing and movement to a batch", () => {
+    const events: unknown[] = [];
+    let listen!: (event: unknown) => void;
+    const $ = {
+      NSFileHandle: {},
+      NSProcessInfo: {
+        processInfo: { systemUptime: 1, environment: { objectForKey: () => null } },
+      },
+      NSRunLoop: { currentRunLoop: {} },
+      _exit: () => {},
+      NSEvent: {
+        addGlobalMonitorForEventsMatchingMaskHandler: (_mask: number, handler: typeof listen) => {
+          listen = handler;
+          return true;
+        },
+      },
+      CGEventGetIntegerValueField: (fields: number[], index: number) => fields[index] ?? 0,
+      CGEventGetDoubleValueField: () => 5,
+    };
+    runInNewContext(
+      MACOS_OWNER_INPUT_JXA +
+        "\nhasListenPermission=()=>true;bindPosix=()=>{};createStdinChecker=()=>()=>true;emit=record;run()",
+      {
+        $,
+        ObjC: { import() {}, unwrap: (v: unknown) => v },
+        record: (e: unknown) => events.push(e),
+      },
+    );
+    for (const pid of [123, 0]) {
+      for (const type of [1, 22, 10, 5]) listen({ type, CGEvent: { 41: pid, 45: 1 } });
+      if (pid) expect(events).toEqual([{ type: "ready" }]);
+    }
+    expect(events).toEqual([
+      { type: "ready" },
+      { type: "activity" },
+      { type: "activity" },
+      { type: "activity" },
+      { type: "mouse", dx: 5, dy: 5, at: 0 },
+    ]);
+  });
+
   it("keeps static native watcher scripts listen-only, injected-safe, and orphan-safe", () => {
-    // Windows C# contract: low-level hooks, injected flags, Esc-only, never swallows, parent watchdog.
+    // Windows C# contract: low-level hooks, injected flags, private key codes, parent watchdog.
     expect(WINDOWS_OWNER_INPUT_CSHARP).toContain("WH_KEYBOARD_LL = 13");
     expect(WINDOWS_OWNER_INPUT_CSHARP).toContain("WH_MOUSE_LL = 14");
     expect(WINDOWS_OWNER_INPUT_CSHARP).toContain("KBD_INJECTED_MASK = 0x00000012u");

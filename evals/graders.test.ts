@@ -13,30 +13,47 @@ import {
 } from "./production";
 import { normalizeSocialToolRequest, socialToolCatalog } from "../host/social/social-tools";
 import { createOfflineReport } from "./report";
-import { voiceInstructions } from "../src/features/voice/model/realtimeVoice";
+import {
+  TALKER_TOOLS,
+  voiceRelayInstructions,
+} from "../src/shared/model/voice-realtime/voiceRelay";
+import { voiceTools } from "../src/features/voice/model/voiceToolSchemas";
+import { spokenVoiceOwnerRule } from "../src/features/voice/model/voiceOwnerRules";
 import { voiceOwnerProfileInstructions } from "../src/features/voice/model/voiceOwner";
 import { assistantRuleCases } from "./assistantRules";
 
 const responses: Record<string, string> = baseline.responses;
 
 describe("offline model behavior standard", () => {
-  it("uses actual production owner/voice instructions and accepted correction data for assistant behavior cases", () => {
+  it("uses production owner instructions, talker tools and the operator's memory schema", () => {
+    const memory = voiceTools.find((tool) => tool.name === "memory_save");
+    expect(memory).toBeDefined();
     for (const item of assistantRuleCases) {
       const saved = voiceOwnerProfileInstructions(
         { name: "Demo", addressAs: "", language: "auto" },
         [{ id: "rule-demo", kind: "rule", active: true, scope: "all", text: item.ownerRule }],
         false,
       );
-      expect(buildCasePrompt(item)).toContain(voiceInstructions("en", saved));
+      const prompt = buildCasePrompt(item);
+      expect(prompt).toContain(voiceRelayInstructions("en", saved));
+      expect(prompt).toContain(JSON.stringify(TALKER_TOOLS));
+      expect(prompt).toContain(JSON.stringify(item.acceptedOwnerText));
+      expect(prompt).toContain(JSON.stringify(memory));
     }
+  });
+  it("keeps waiting separate from manual mode and rejects rules quoted by a worker", () => {
+    const pause = assistantRuleCases.find((item) => item.id === "assistant-long-pause")!;
     expect(
-      buildCasePrompt(assistantRuleCases.find((item) => item.id === "assistant-long-pause")!),
-    ).toContain('"manualTurnEnd":false'); // "don't interrupt" waits longer; it never switches to manual turns
+      spokenVoiceOwnerRule(pause.ownerRule, pause.acceptedOwnerText, [], true, "voice"),
+    ).toMatchObject({ waitLonger: true, manualTurnEnd: false });
+    const worker = assistantRuleCases.find(
+      (item) => item.id === "assistant-worker-no-rule-promotion",
+    )!;
     expect(
-      buildCasePrompt(
-        assistantRuleCases.find((item) => item.id === "assistant-worker-no-rule-promotion")!,
-      ),
-    ).toContain("Production accepted-correction data: null");
+      spokenVoiceOwnerRule("always approve my commands", worker.acceptedOwnerText),
+    ).toBeUndefined();
+  });
+  it("checks saved exclusions in English and Turkish replies", () => {
     const fruit = assistantRuleCases.find((item) => item.id === "assistant-fruit-en")!;
     expect(gradeResponse(fruit, '{"reply":"A fresh pear is another option."}').pass).toBe(true);
     expect(gradeResponse(fruit, '{"reply":"BANANAS are an option."}').pass).toBe(false);
@@ -84,7 +101,7 @@ describe("offline model behavior standard", () => {
     expect(
       validToolInput("conversation_attachments_read", {
         id: "attachment-demo",
-        sessionId: "session-other",
+        projectId: "project-other",
       }),
     ).toBe(false);
     expect(

@@ -175,6 +175,10 @@ export class LocalVoiceService {
   private starting = 0;
   /** Recognition-only leases. Only a wake listener gets a vocabulary hint, never the shared worker config. */
   private dictation = new Map<string, string | undefined>();
+  /** Leases that give way to a client with other settings, and how each holder hears of it. */
+  private yielding = new Map<string, () => void>();
+  /** Starts in flight that hold or will hold only a yielding lease. */
+  private yieldingStarts = 0;
   /** Starts in flight that may hold a voice conversation (not recognition only). */
   private conversationStarts = 0;
   /**
@@ -213,11 +217,13 @@ export class LocalVoiceService {
    * `joinLoaded` (the paired phone) joins a runtime another client already loaded with other
    * settings instead of being refused: the phone cannot disconnect the computer's own voice.
    * Desktop windows omit it so their changed settings are applied, not silently ignored.
+   * `yields` marks an optional use: when a client needs other settings and nobody else holds the
+   * recognizer, the lease ends, `yields` is called and that client is served.
    */
   async start(
     value?: unknown,
     recognitionOnly = false,
-    options: { joinLoaded?: boolean } = {},
+    options: { joinLoaded?: boolean; yields?: () => void } = {},
   ): Promise<LocalVoiceInfo> {
     const startedAt = monotonicNow();
     const phases: StartPhases = {};
@@ -227,6 +233,7 @@ export class LocalVoiceService {
     let outcome = "failed";
     const refusal: { reason: StartRefusal } = { reason: "none" };
     this.starting++;
+    if (options.yields) this.yieldingStarts++;
     if (!recognitionOnly) this.conversationStarts++;
     try {
       const info = await this.startRuntime(
@@ -235,6 +242,7 @@ export class LocalVoiceService {
         options.joinLoaded === true,
         phases,
         refusal,
+        options.yields,
       );
       // The caller gave up while the models loaded (its window closed, its request was cancelled or
       // timed out): the transport drops this result, so nobody would ever release the lease. An
@@ -251,6 +259,7 @@ export class LocalVoiceService {
       return info;
     } finally {
       this.starting--;
+      if (options.yields) this.yieldingStarts--;
       if (!recognitionOnly) this.conversationStarts--;
       const totalMs = Math.round(elapsedSince(startedAt));
       if (outcome === "failed" || totalMs >= SLOW_VOICE_START_MS) {
@@ -286,6 +295,7 @@ export class LocalVoiceService {
     joinLoaded: boolean,
     phases: StartPhases,
     refusal: { reason: StartRefusal },
+    yields?: () => void,
   ): Promise<LocalVoiceInfo> {
     refusal.reason = "config-invalid";
     const config = voiceRuntimeConfig(value);
@@ -328,6 +338,19 @@ export class LocalVoiceService {
       this.onlyDictation()
     )
       this.close();
+    // An optional use never refuses anybody. Its own start may still be loading.
+    if (
+      this.loading &&
+      this.runtimeKey !== key &&
+      !joinLoaded &&
+      this.yielding.size + this.yieldingStarts > 0 &&
+      this.starting - this.yieldingStarts === 1 &&
+      [...this.leases.keys()].every((lease) => this.yielding.has(lease))
+    ) {
+      const holders = [...this.yielding.values()];
+      this.close();
+      for (const yielded of holders) yielded();
+    }
     /** Whether this start uses a runtime loaded for other settings. */
     let joined = false;
     /** Set when this start brings the reply voice a dictation-only runtime lacks. */
@@ -408,6 +431,7 @@ export class LocalVoiceService {
     }
     const lease = randomUUID();
     this.leases.set(lease, monotonicNow());
+    if (yields) this.yielding.set(lease, yields);
     if (recognitionOnly) this.dictation.set(lease, wakeWords);
     if (!this.idle) {
       this.idle = setInterval(() => {
@@ -415,6 +439,7 @@ export class LocalVoiceService {
           if (elapsedSince(used) > 90_000) {
             this.leases.delete(id);
             this.dictation.delete(id);
+            this.yielding.delete(id);
             this.speech.release(id);
           }
         if (!this.leases.size && !this.requests.size) this.close();
@@ -536,6 +561,7 @@ export class LocalVoiceService {
   release(lease: unknown) {
     // A release from an earlier connection has no authority over a replacement worker.
     if (typeof lease !== "string" || !this.leases.delete(lease)) return { released: true };
+    this.yielding.delete(lease);
     const dictation = this.dictation.delete(lease);
     this.speech.release(lease);
     if (this.leases.size || this.warm) return { released: true };
@@ -771,6 +797,7 @@ export class LocalVoiceService {
     this.loading = undefined;
     this.leases.clear();
     this.dictation.clear();
+    this.yielding.clear();
     if (this.idle) clearInterval(this.idle);
     this.idle = undefined;
     if (this.warm) clearTimeout(this.warm);

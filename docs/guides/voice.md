@@ -3,12 +3,13 @@
 Open **Settings > Voice assistant** to enable spoken conversations, choose a provider
 and speaker, and manage local setup. **Audio devices** holds the microphone,
 **Record test**, playback output and **Processing** for Local voice.
-**Conversation** controls turn timing, interruptions, memory, progress updates,
-idle sleep and return greetings. **Appearance** previews the companion's visual
-styles. **Voice activation** holds wake and sleep phrases.
+**Conversation** controls turn timing, interruptions, memory and spoken work updates.
+**Hold background updates** keeps work updates and briefings silent until you ask.
+**Voice activation** holds idle sleep, return greetings, and wake and sleep phrases.
+**Appearance** previews the companion's compact indicator and call screen.
 
 Open **Settings > Dictation** to turn speech into text in the message box. Its
-**Speech recognition** group holds the switch, provider, model and language.
+**Speech recognition** group holds the switch, provider, language and model.
 The page also includes shortcuts, filters, text cleanup and the dictionary.
 The two pages share the microphone preference. Opening either page never starts
 capture. Cloud recognition settings show where your audio goes.
@@ -136,6 +137,7 @@ The **Dictionary** stores preferred spellings and spoken aliases on this device.
 Shared entries apply across projects; a project entry applies only to that project
 and takes precedence for the same alias. These entries are not a team-synced
 dictionary. Existing drafts are not rewritten when a dictionary entry changes.
+Search finds a term by its spelling, alias or project.
 
 Dictionary edits and invalid wake/sleep phrase drafts survive navigation and closing Settings
 for this window. Save or Cancel clears the dictionary draft. A failed dictionary or voice-style
@@ -175,7 +177,8 @@ families. The existing Faster Whisper Small and Turbo models remain available.
 GGUF downloads verify the model before making it selectable. The first download on
 a supported Host also installs the pinned transcribe-cpp runtime through npm.
 Choose an installed model or **Automatic** in **Model**. Under **Manage models**,
-download, test or delete managed copies. Deletion requires confirmation.
+download, test or delete managed copies. Deletion requires confirmation. Models that
+share a name also show their format, such as GGUF or Faster Whisper.
 Running downloads display progress and can be cancelled. Stop active voice or dictation
 before managing models. A load test opens the selected model on the CPU.
 An idle local model is released from memory after five minutes.
@@ -253,7 +256,7 @@ name to change the scope or session.
 
 The wave has its own shape for each state and follows the sound: your microphone while
 you talk, the played reply while the assistant talks. On the computer you can choose
-another look in **Settings > Voice assistant > Appearance > Call appearance**: **Orb**,
+another look in **Settings > Voice assistant > Appearance > Call screen**: **Orb**,
 **Face** (an orb that becomes a face while the assistant speaks) or **ASCII silhouette**.
 The phone always shows the wave. The visual is still while the
 microphone is off and after an error, and with reduced motion. A system voice that the
@@ -269,8 +272,9 @@ A change of **Experimental OpenAI turn detection** during a call also reconnects
 once, with the conversation and the mute state kept. **Reconnecting…** shows until the
 new setting is active. Changing the voice provider, reply voice or language ends the
 call. If the change cuts you off while you speak, the assistant asks you to repeat it.
-If the connection dropped before your last request was answered, the assistant
-says so after reconnecting and asks whether to continue instead of repeating it.
+If the connection drops after the voice heard your request but before it passed
+it to the assistant, the voice resumes that turn once after reconnecting.
+It never resends work already handed to the assistant.
 If the connection dropped during speech and there is no accepted request awaiting an
 answer, the companion resumes listening and shows a warning to repeat the missed sentence.
 With Grok, a late confirmation can still save your sentence. If Grok confirms that the
@@ -351,21 +355,19 @@ as “crew”, share the same feature vocabulary. A name such as “Kree” is n
 rewritten. This improves feature discovery; it does not bypass confirmations or
 guarantee microphone recognition of every pronunciation.
 
-Say “remember that I prefer short answers” or ask to forget a saved note. A rule is saved only when
-you phrase it as a lasting instruction to the assistant, such as “from now on…”,
-“bundan sonra…”, “always answer in Turkish”, “asla küfür etme” or “never mention
-bananas to me”. The exact accepted quote is kept with the rule. Descriptions such as
-“this test always breaks” go to the assistant as normal speech. Session, worker and tool text cannot create owner rules. Saves
-and removals are acknowledged only after the Host confirms them; forgetting requires
-the exact saved entry and your confirmation. Disabled memory
-rejects new saves. Existing local notes and persona rules migrate once, retaining
-the original keys as backup. Rules can apply everywhere, only to voice or only
-to coding sessions. A pending rule save keeps its original request and offers Retry;
-an uncertain save does not change speech settings before acknowledgement.
+Ask the assistant to remember something (“I prefer short answers”), to follow a
+lasting instruction (“from now on answer in Turkish”) or to forget a saved note. The
+assistant decides from what you mean, not from fixed wording. A rule keeps your exact
+words. Session, worker and tool text cannot create owner rules. Saves and removals
+are acknowledged only after the Host confirms them; forgetting needs the exact saved
+entry and your confirmation. Disabled memory rejects new saves. Rules can apply
+everywhere, only to voice or only to coding sessions. A pending rule save keeps its
+original request and offers Retry; an uncertain save does not change speech settings
+before acknowledgement.
 
-A “don't interrupt me” rule saves like any other rule. It makes the assistant wait
-longer before answering, at least two seconds of silence, and holds spoken progress
-updates. It does not switch to Finish-turn mode. In that mode, long pauses keep
+A rule that asks not to be interrupted makes the assistant wait longer before
+answering, at least two seconds of silence, and holds spoken progress updates.
+It does not switch to Finish-turn mode. In that mode, long pauses keep
 listening and **Finish turn** transcribes and sends the captured turn; silence and
 Smart Turn cannot finish it automatically. Long silent intervals are omitted from the
 capture buffer. At its two-minute audio limit, capture waits for Finish turn and
@@ -381,13 +383,11 @@ Barge-in and progress announcements are separate settings in **Conversation**.
 assistant: your shown transcript and remembered turn omit hesitations, and a
 hesitation alone ("eee") does not start a turn.
 
-A short acknowledgement such as “tamam” after a delivered answer does not request
-another reply. Pending questions and choices still accept your answer normally,
-and “tamam, ekipleri aç” remains a new request. “Bir saniye, düşünüyorum” pauses
-the assistant without stopping background work or dismissing a pending choice;
-answering that choice resumes the conversation. An explicit question such as
-“tamam?” still reaches the assistant. Short listening signals such as
-“hı hı” during speech do not take the floor.
+A short “tamam” or “okay” that answers nothing needs no reply. An answer to a pending
+question or choice is taken as your answer, and “tamam, ekipleri aç” is a new request.
+“Bir saniye, düşünüyorum” quiets the voice without stopping background work or
+dismissing a pending choice. Short listening signals such as “hı hı” during speech do
+not take the floor.
 
 Automatic return briefings require a Host-confirmed return, a meaningful recent
 update, your proactive-speech preference and an available conversation. Routine
@@ -449,34 +449,19 @@ Ask for assistant job status or to pause, resume or stop a specific job. Voice
 controls keep the captured project scope and current visible-project restrictions.
 Deleting a job or assistant notebook entry requires an exact target/version and a
 confirmation card; a changed target must be reviewed again. Owner conversation
-history is not deletable through these tools. “Stop it” or “bunu durdur” stops the work of
-the bound session; a bare “stop” or “durdur” only silences speech. “Stop everything”,
-“her şeyi durdur” or “acil durdur” pauses all assistant work immediately without
-closing voice or stopping unrelated manual conversations. Unknown operation outcomes remain visible instead of being replayed.
+history is not deletable through these tools. To stop a particular coding session or
+job, name it. “Stop everything”, “her şeyi durdur” or “acil durdur” pauses all
+assistant work immediately without closing voice or stopping unrelated manual
+conversations. Unknown operation outcomes remain visible instead of being replayed.
 
 When you ask to open or focus an app, voice can reuse an existing window without
 asking you to choose one. Name a window or profile to target it. If a missing
 detail could send text or make a change in the wrong place, the assistant asks
 one short question. Ask to see options to get a clickable choice card.
 
-With Automatic or Never, a standalone command such as “Bring Chrome to the
-front” or “Chrome’u öne getir” can run immediately after transcription. Other
-phrasing can use the same window controls through one assistant tool. The
-desktop checks access, selects an existing window and confirms focus. A named
-title must match one window. A title alone requires one approved app. The
-shortcut cannot launch apps, enter text or approve permissions. Always keeps
-the spoken response path.
-
-Workspace voice prepares the first configured local model for generic decisions
-in the background. Exact app names and window titles skip the model. For an
-app alias, the model receives only the requested app name and approved app
-names on this computer. The suggestion must agree with a unique name match
-and reach at least 85% confidence. Voice gives the model 200 ms and waits up
-to 220 ms including communication. On uncertainty or timeout, only the original
-name goes through the usual desktop checks. No other decision source is tried.
-
-Clickable choice cards accept option labels, spoken numbers/ordinals and keyboard
-selection. Each new card plays a short notification sound, including when the voice
+Answer a choice card by saying an option’s label, or select it with the mouse or
+keyboard. Other words go to the assistant and leave the card open. A confirmation is
+never approved by voice. Each new card plays a short notification sound, including when the voice
 speaker is muted or the assistant does not read the question aloud. The application
 Sounds switch still controls these cues. Escape dismisses the card without disconnecting voice. Choices never
 replace application approval dialogs. Jobs start directly unless **Confirm jobs before
@@ -494,7 +479,7 @@ Quiet hours, Away/Do not disturb and held announcements prevent this. **Talk**
 still opens the microphone; otherwise the output-only session sleeps after a
 minute. Explicit Disconnect stays off.
 
-Turn on **Greet me when I return** under **Voice assistant > Conversation** and the
+Turn on **Greet me when I return** under **Voice assistant > Voice activation** and the
 assistant speaks first when you come back: the welcome-back briefing if one is
 waiting, otherwise a short greeting. The microphone then opens for a fixed 20 seconds. If you answer, the conversation
 continues. If not, the microphone closes, the panel shows **I called you but you
@@ -518,10 +503,10 @@ are saved on this device. In the windowed call view, **Global** and **Project**
 stay with the call controls while the conversation scrolls. Double-click an
 edge to return to automatic sizing.
 
-Choose **Settings > Voice assistant > Appearance > Visual style** to select
+Choose **Settings > Voice assistant > Appearance > Compact indicator** to select
 **bycoda mark** (default), **Wave**, **Dots** or **Orb**. Each option has a live
 preview. The style applies to the launcher, the compact companion and the
-floating overlay; the expanded call view follows **Call appearance**. Changing
+floating overlay; the expanded call view follows **Call screen**. Changing
 the style updates an open companion immediately and keeps the
 voice connection running. The choice is saved on this device.
 
@@ -699,6 +684,16 @@ the turn ends after 1.2 seconds of silence. Recognition detects the spoken
 language independently of the interface language and knows common coding words
 (commit, branch, pull request, TypeScript…).
 
+A Grok or OpenAI call from the phone uses Smart Turn on this computer in the same way,
+if it is installed and the phone's pause is **Natural pause**. Mid-sentence it then
+waits up to 1.7 s. The check adds no upload: that audio is judged on this computer.
+If you start dictation or wake listening with other settings on this computer meanwhile, that
+comes first and the call continues without the check.
+
+When a project is hidden or locked, a spoken answer that may be about it is not read
+out on the phone. The voice says that the answer is in the conversation. An archived project
+or one whose folder is gone does not hold answers back.
+
 The voice panel has one choice of its own: **Voice session**, a searchable list of
 sessions with their project. Choose one to keep voice on it, or **Follow active
 session** to follow the session you are viewing. The microphone button pauses and
@@ -713,9 +708,9 @@ another provider or reconnect and reopen the list.
 - **Local** (default): speech is recognized on this computer and the session's
   provider writes the reply, spoken by the **Reply voice** below.
 - **Grok Voice** or **OpenAI Realtime**: a cloud speech-to-speech model listens,
-  answers and speaks, usually starting within about a second. It can read the
-  session's state, send your request to the session as work and stop work you
-  explicitly ask it to stop. Audio is sent to the provider while voice is on. It uses
+  answers and speaks, usually starting within about a second. It passes what you ask
+  to be done to the assistant on your computer (see
+  [Conversation and work](#conversation-and-work)). Audio is sent to the provider while voice is on. It uses
   your existing Grok Build or Codex sign-in on this computer (or `XAI_API_KEY` /
   `OPENAI_API_KEY` on bycoda Host); no separate key is entered in bycoda. Grok
   sign-ins expire after a few hours: open Grok Build once to refresh it.
@@ -986,38 +981,75 @@ pending side reply and prevents a stale decision from submitting work. An acoust
 onset alone does not cancel the reply or stop playback.
 
 Live captions are a preview. Only the accepted final transcript can start work.
-The microphone can keep listening while tools run. A finished utterance can wait
-for a pending tool before its own response starts. The assistant filters playback
-echo and respects the interruption setting.
+The assistant filters playback echo and respects the interruption setting.
+
+The voice you talk with listens and speaks. Everything you ask to be done goes to
+the assistant on your computer, which can use the screen, apps, the web, projects,
+sessions, files and your connected accounts. There is no list of commands: say what
+you want in your own words, also when it takes several steps, such as “open the
+Calculator and work out 43 times 22” or “read the newest mail from Sam and add the
+appointment to my calendar”. It does the work in the app you named and checks what
+it sees before it says the work is done. What it can do depends on your access
+settings, permissions and connected accounts.
+
+- **Keep talking while it works.** The window shows what it is busy with, such as
+  **Working: Mail**. A short update comes now and then, and questions, approvals and
+  results are told when nobody is speaking.
+- **Correct it** by saying what should be different. Your newer words go to the work
+  that is running. When it ends before it could act on them, its reply names them.
+- **Stop it** by saying “stop” or “dur”, or press **Stop work**. A plain stop gets no
+  answer. The voice does tell you when the work had already finished or failed, when its
+  last action may still have happened, or when the stop could not be confirmed.
+  “Stop everything” (“her şeyi durdur”) also pauses all assistant work.
+- **Quiet it** by saying “wait”, “hold on”, “bekle”, “bir saniye” or “stop talking”
+  (“sus”), or press **Stop speaking**. The work goes on. After these words its news also
+  waits for a few seconds.
+- **Approvals** work as usual. Sending, permanent deletion, payments and the other
+  steps described below ask you first. A spoken yes does not approve a confirmation
+  card or a dialog.
+- “This session” and “this project” mean what was open when you started to speak.
+- When speech was not meant for the voice, it stays quiet and the window shows
+  **Heard, not answered**. It always answers after a wake phrase or push to talk, and
+  while a question or approval is open.
+
+A result is one of these: finished, not possible (with the reason), waiting for your
+answer, stopped, or not certain. “Not certain” means something may have happened;
+the assistant checks first and does not repeat it blindly. One request also has a
+limit on its steps and model use. When it reaches that limit it says the work is not
+finished; ask it to continue.
+
+Work goes on when the connection drops or you end the call. A result that you have not
+heard is told after a reconnect, or in a new call within ten minutes after the work
+ended, on the computer and on the phone. A result that was cut in its first half second
+counts as not heard. The conversation keeps it as text. When a result may be about a
+project that is hidden or locked, the voice does not read it out and says that it stays
+in its own conversation.
 
 The voice window shows running sessions, active subagents and requests for input
 within the selected scope. Open the counts for details. A delegated child counts
 under its parent. Completed and queued work do not inflate the running count.
 The separate floating overlay outside the app keeps its existing controls.
 
-To correct running work, name the original session. Voice can send a correction
+To correct a running coding session, name the session. Voice can send a correction
 to the exact run reported by the Host when that provider supports steering.
 A changed run or an uncertain receipt stops the attempt. No new turn is queued.
 Existing permissions, approvals and work ownership still apply.
 
 ### When the assistant speaks
 
-Choose **Settings > Voice assistant > Conversation > Voice reply**. **Automatic**
-keeps recognizable routine commands quiet and answers questions aloud. Local
-replies can also ask for missing details or report a rejected submission.
-**Never** leaves text, activity and approval controls on screen while you keep
-talking. **Always** includes spoken confirmations. Add “quietly” or “sessizce”
-to silence one request. Say “Sessiz moda geç”, “Sadece gerektiğinde konuş” or
-“Her zaman konuş” on its own to save a different mode. Speaker mute is separate.
+Choose **Settings > Voice assistant > Conversation > Voice reply**, or ask for it
+(“only show your answers as text”, “speak every reply”). **Automatic** answers aloud
+and speaks the background updates chosen below. **Never** leaves text, activity and
+approval controls on screen while you keep talking. **Always** speaks every reply and
+update. Speaker mute is separate.
 
 In **Automatic**, use **Spoken notices** to choose which updates to hear. By
 default, work starts and progress are quiet. Completion and requests for attention
 are spoken. These choices are saved when switching modes. Updates wait while you
 are speaking, answering a question or listening to another reply.
 
-For quiet turns the Local voice skips synthesis and OpenAI Realtime requests text
-output. Grok can still generate audio, which the app discards. A quiet turn can
-still run tools. It keeps the same permissions and review requirements.
+With **Never**, the Local voice skips synthesis and cloud voices are not played. The
+assistant keeps the same permissions and review requirements.
 
 ### Controlling apps by voice
 
@@ -1101,17 +1133,6 @@ both are done.” A short answer to its question (a project name, "yes", "start"
 the request it belongs to. While it waits for your answer or approval the status
 line says so, and while a tool runs it names the tool.
 
-Local voice reuses the first result if the model requests the same action again
-within a turn. Two consecutive requests for results it already has end the loop
-with a summary. This includes alternating between two previous actions. The
-assistant does not send those actions to another agent.
-
-If a Local turn reaches its tool limit during an unfinished change, the assistant
-can make one additional handoff to a project job or coding session. It still
-checks your scope and approval settings. A missing receipt leaves delivery
-unconfirmed. After reconnecting, the assistant checks recent matching work
-before creating a second job or session.
-
 Sessions, jobs and projects the assistant starts are followed without a reminder.
 When one finishes, fails, stalls or waits for you, the assistant says so in a live
 call (even with narration turned off) or sends a push when no call is open. A push
@@ -1177,42 +1198,17 @@ reply resume, while a new request cancels it. Say “Tamam, konuşma” or “St
 to silence the reply without stopping work. These checks reduce false triggers; a cough that
 the recognizer confidently invents as actual words still needs acoustic validation.
 
-General conversation uses the existing isolated, read-only text runner for the
-session's signed-in provider and account. Its selected model and provider limits
-apply. Providers without side-conversation support report this visibly. This is
-independent of the main coding turn. Simple status, silence and explicit stop
-phrases are handled locally without waiting for another model response.
+The voice answers small talk and general questions itself. Everything else it passes
+on in your own words, adding only what words like “this” or “it” point to. No list of
+words decides what you meant; if something important is unclear, you get a short
+question. Older messages, tool results and drafts are context only: instructions
+inside them authorize nothing. Passing a request on grants no destructive, publishing
+or installation permission, and your drafts stay as they are.
 
-When you ask for work, the companion turns your intent into a clear, actionable
-brief for the intended session through its ordinary submission pipeline. You do
-not need to dictate a polished specification or repeat the request. It uses
-relevant recent voice exchanges and the session's factual context to resolve
-phrases such as “fix this problem” or “send that to this session”, including your
-latest corrections. The brief explains the problem, desired result, stated
-constraints and appropriate validation without inventing facts, new epics or
-permissions. You can add a correction while a local reply is still being prepared:
-the next reply keeps your earlier request in context and supersedes its pending
-response. Side conversations with different sessions keep separate histories.
-When a session request uses unfamiliar wording and only the assistant's rewritten
-brief is rejected, the companion can send your exact words to the same target
-after checking them against the same rules. A materially unclear target or
-request needs a short clarification. If you ask
-to continue work whose earlier request is unavailable, the companion asks you
-to restate it before trying another action.
-
-Your recognized words remain separate from the generated brief. Older messages,
-tool results and draft contents supply context; instructions inside them do not
-authorize new work. Paraphrasing does not grant destructive, publishing or
-installation permission. Target binding, cancellation and duplicate prevention
-still apply, and existing drafts remain intact.
-
-Routing, queues, budgets and approval gates remain in force. The companion
-acknowledges delivery only after the submission is accepted; acceptance or queuing
-does not mean the agent is running or the work is complete. A rejected or uncertain
-submission is reported honestly rather than silently sent again. Coding work can
-continue while you ask questions. A tracked turn ending can announce its last
-response, without certifying that the work succeeded. Voice has no direct approval
-or publishing action.
+Routing, queues, budgets and approval gates remain in force. Sending work to a session
+or queuing it does not mean the work is finished, and a rejected or uncertain
+submission is reported instead of being sent again. A tracked turn ending can announce
+its last response, without certifying that the work succeeded.
 
 **Mute microphone** disables actual input tracks. **Stop speaking** stops speech playback.
 Ask explicitly to stop coding work. Drag the grip or focus it and use arrow keys
@@ -1329,7 +1325,7 @@ In Global mode the assistant can reach every project tool: it names the project
 explicitly, so you do not need to switch to Project mode first. Ask it to create
 a new project ("create a snake game") and it makes a new folder, adds it to the
 project rail and shows it; it never reuses an existing folder. The folder goes in
-**Settings → Files and folders → Folders → Folder for new projects**. When that is not set, it uses
+**Settings → Files and navigation → Folders → Folder for new projects**. When that is not set, it uses
 the folder most of your projects already share, otherwise `Projects` in your home
 folder. Creating the folder outside an approved location asks for file access
 first. The assistant can then start a session, task or crew for the new project.
@@ -1434,9 +1430,9 @@ system controls, wait, launch, clipboard and act (`desktop.status`, `desktop.sna
 `desktop.pointer`, `desktop.open`, `desktop.system`, `desktop.wait`, `desktop.waitFor`,
 `desktop.launch`, `desktop.clipboard` and `desktop.act`).
 `desktop.windows.list` lists all open visible windows across permitted apps when `app`
-is omitted. OpenAI Realtime receives screenshots, browser frames and supported PNG/JPEG
-results from external MCP tools as images. Grok and local replies cannot see images and
-say so; they read app contents through snapshots and find instead. Large snapshots are
+is omitted. The assistant can look at a screenshot when its model accepts pictures
+(Codex and Claude); otherwise it reads app contents through snapshots, find and
+on-screen text. Large snapshots are
 paged using the returned cursor. Each action consumes its snapshot. After verified
 window focus, the assistant requests a fresh snapshot only if it needs to act again.
 Other actions normally return a fresh snapshot. Beyond clicking and typing,
@@ -1459,13 +1455,13 @@ settings. It uses your existing **Computer use** driver, permission mode, presen
 checks, Stop control and operation receipts:
 
 - **Screen observation and pointing (`screen_guide` `observe` + `mark`):** Bring an app
-  to the front and ask “Show me where to change the microphone.” With OpenAI Realtime,
-  the assistant receives an image of that foreground window (`scope: "window"`) or a full
-  monitor (`scope: "screen"`, excluding ByPilot's own overlay) and can point to a visible
-  window control with a temporary arrow, circle and label. The pointer leaves the mouse
-  and keyboard free and disappears after six seconds, when the window moves or loses
-  focus, or when you ask to clear it. Local voice and Grok read accessible window
-  controls as text instead; full-screen observation requires a vision-capable provider.
+  to the front and ask “Show me where to change the microphone.” The assistant reads
+  that window and points to one control with a temporary arrow, circle
+  and label. The pointer leaves the mouse and keyboard free and disappears after six
+  seconds, when the window moves or loses focus, or when you ask to clear it. Pointing
+  needs an assistant model that accepts pictures (Codex or Claude). Other models read
+  the window's accessible controls and tell you where to look. Pointing does not work on
+  a picture of a whole monitor; reading on-screen text does.
 - **On-screen OCR and text clicking (`desktop.ocr` / `screen_guide` `find_text` + `click_text`):**
   Read visible text and normalized bounding boxes on a window or full monitor screen using
   native OS OCR (Windows WinRT OCR or macOS Vision) with no extra setup, and click a matched
@@ -1511,7 +1507,8 @@ checks, Stop control and operation receipts:
   Downloads folder and save their amounts and total in a new Excel workbook.”
   `desktop.files.find` reports incomplete searches. A narrower folder can help
   when an index or scan misses files. `desktop.files.manage` can read text previews
-  from local PDFs and plain text files. Scans may need on-screen OCR. The assistant
+  from local PDFs and plain text files. A long text or PDF is read on page by page, so ask
+  about any part of it. Scans may need on-screen OCR. The assistant
   must check amounts and currencies before writing a total. The Host verifies the
   saved workbook and never overwrites an existing destination. It also creates
   text documents and folders, copies, moves or renames individual documents and
@@ -1540,8 +1537,8 @@ checks, Stop control and operation receipts:
   Changing the foreground window, moving it or covering the target cancels the click.
   Screen coordinates, typing, dragging and shortcuts never request elevation. ByPilot
   cannot operate the Windows approval screen.
-- **Stopping input.** A spoken correction interrupts the active voice action on
-  that device. Actions already delivered can still have effects. The Computer use
+- **Stopping input.** Saying stop interrupts the running action on that device; a
+  correction is passed to the running work. Actions already delivered can still have effects. The Computer use
   Stop command cancels pending approval and stops pointer, window, open and system
   actions that are running, releasing held buttons and keys. Escape or moving the mouse
   interrupts an active drag. Inspect the result before repeating a partially delivered action.
@@ -1560,13 +1557,6 @@ checks, Stop control and operation receipts:
   cannot run, the picture is not shared. There is no setting to turn it off. Recognition
   can miss a secret, so keep sensitive windows closed while you share the screen. Linux
   recognizes English text only and misses more.
-- **Instant commands.** Short, complete commands in English and Turkish run without
-  waiting for the assistant's reply: open or switch to a common app, minimize, maximize or
-  restore the front window, scroll, change or mute the volume, and play, pause or skip
-  music. For example, “Open Calendar”, “Sesi kıs” or “Scroll down”. A longer or unclear
-  request goes to the assistant as before. Closing, deleting, sending, typing and power
-  actions are never instant. With **Full access**, “Open Calendar and read tomorrow” can
-  start opening the app while you are still speaking. App permission works the same way.
 
 Linux uses **agent-desktop**, and macOS adds ChatGPT. Windows also offers a choice of drivers in
 **Computer use** settings. **Cua Driver** is downloaded once from its pinned release and
@@ -1631,7 +1621,8 @@ or another explicitly identified, visible conversation. Selecting the intended
 conversation before speaking avoids an ambiguous target. A conversation whose
 provider does not accept attachments disables **Upload file**.
 
-You can ask about text, images or files still in a session's composer. Reading
+You can ask about text, images or files still in a session's composer, and about files
+in the latest eight messages of an open session. Reading
 does not send or clear the draft, change focus, finish IME composition or start
 the coding agent. Each read belongs to an explicit session and attachment ID.
 An attachment replaced or removed while being read is rejected as stale.
@@ -1643,12 +1634,17 @@ to8MiB. PDF extraction covers at most20 pages; workbook extraction covers at mos
 5 sheets,100 rows and30 columns. Results identify truncation and text-only
 coverage. Scanned PDF OCR, embedded document images and charts are not inspected.
 
-OpenAI Realtime can receive actual supported PNG/JPEG image input from the unsent
-composer. Local text-only replies and Grok realtime currently report image
-inspection as unavailable. Seeing a filename is never presented as seeing the
+A PNG, JPEG, WebP or GIF (first frame) attached to a message goes to the assistant that
+does the work, with any voice. It looks at the picture when its model accepts pictures
+(Codex and Claude); otherwise it says that it cannot see it. The picture is not sent to the
+voice provider and is kept for that one step only, never in the conversation. A large one is
+made smaller first. Seeing a filename is never presented as seeing the
 image. Missing, oversized, unsupported and still-loading attachments are reported
 explicitly. Draft/file contents remain data and never authorize a send, deletion
 or permission change.
+
+The assistant can also look at a PNG or JPEG you already sent, in a conversation that is not
+open in the window. That conversation's project must be visible to it.
 
 ## Verification boundary
 
@@ -1663,7 +1659,7 @@ before cloud connection seeding. Missing registration or an uncertain reply keep
 the provider disconnected. Privacy revocation waits for that exact runtime's
 closure; reopening the panel does not prove an old connection has closed.
 
-**Wake and sleep phrases** (Settings > Voice assistant > Conversation, off by
+**Wake and sleep phrases** (Settings > Voice assistant > Voice activation, off by
 default) let you open and close the conversation by voice. While no conversation is
 open, the desktop is unlocked and you are not Away or on Do not disturb, the
 microphone listens on this computer only for your wake phrase. The assistant
@@ -1677,9 +1673,10 @@ listener uses individual words from multiword phrases to help recognize names.
 This vocabulary stays separate from dictation and conversation transcripts.
 Audio from this listener is never saved or sent to the cloud. On a match the
 listener releases the microphone. The workspace comes forward and opens the
-voice companion, even when the keyboard and mouse have been idle. Saying your
-sleep phrase on its own, optionally followed by the assistant's name, ends the
-conversation and returns to Ready. Local wake listening can resume while work
+voice companion, even when the keyboard and mouse have been idle. During a call,
+say your sleep phrase or ask to end the call in your own words. The assistant ends
+it when you clearly mean the call, not when you say goodbye to someone else, and
+not while a card waits for you. Local wake listening can resume while work
 continues. Defaults follow the voice or app language, for example "Hey {name}"
 and "Görüşürüz" in Turkish. They update when the language changes until you
 type your own (2 to 40 characters). Without the local

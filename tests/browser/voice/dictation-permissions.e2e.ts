@@ -220,6 +220,14 @@ for (const theme of ["light", "dark"]) {
         .getByRole("button", { name: "Save", exact: true }),
     ).toBeEnabled();
     await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
+    const form = page.getByRole("group", { name: "New term", exact: true });
+    expect(
+      await form.evaluate(
+        (control) =>
+          control.firstElementChild!.getBoundingClientRect().width /
+          control.getBoundingClientRect().width,
+      ),
+    ).toBeGreaterThan(0.95);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
@@ -268,6 +276,25 @@ for (const { theme, width } of themeByWidth([320, 800, 1280])) {
       fullPage: true,
       animations: "disabled",
     });
+    const dictionarySearch = page.getByRole("textbox", { name: "Search dictionary" });
+    await dictionarySearch.fill("Jo");
+    await expect(page.getByRole("button", { name: "Edit Jo", exact: true })).toBeVisible();
+    await dictionarySearch.fill("Tokyo Medical");
+    await expect(page.getByRole("button", { name: "Edit Jo", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: /^Edit 株式会社/ }).click();
+    const spelling = page.getByRole("textbox", { name: "Preferred spelling", exact: true });
+    await expect(spelling).toHaveValue("株式会社東京メディカルテクノロジー");
+    expect(
+      await spelling.evaluate(
+        (field) =>
+          field.getBoundingClientRect().width /
+          field.closest(".settings-row-control")!.getBoundingClientRect().width,
+      ),
+    ).toBeGreaterThan(0.85);
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await dictionarySearch.fill("absent term");
+    await page.getByRole("button", { name: "Clear search", exact: true }).click();
+    await expect(dictionarySearch).toHaveValue("");
     await page.getByRole("radio", { name: "Empty", exact: true }).click();
     await expect(page.getByText("No terms yet.", { exact: true })).toBeVisible();
     await page.getByRole("radio", { name: "One", exact: true }).click();
@@ -288,7 +315,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(
-      `/tests/browser/voice/dictation-permissions.html?theme=${theme}&stress=1&surface=settings&engine=local${width === 800 ? "&detected-turkish" : ""}`,
+      `/tests/browser/voice/dictation-permissions.html?theme=${theme}&stress=1&surface=settings&engine=local&models=full${width === 800 ? "&detected-turkish" : ""}`,
     );
     if (width === 1280) {
       await page.getByRole("button", { name: /^Language:/ }).click({ timeout: 5000 });
@@ -296,18 +323,35 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     }
     await expect(setupReady(page)).toBeVisible();
     await page.getByText("Manage models", { exact: true }).click();
-    // The model list lives under Manage models; the dictation language above ranks and filters it.
+    await expect(
+      page.locator(
+        '[data-setting-id="dictation-language"] + [data-setting-id="dictation-local-models"]',
+      ),
+    ).toBeVisible();
+    const modelList = page.locator('[data-setting-id="dictation-local-small"]').locator("..");
+    await expect(modelList.locator("[data-setting-id]")).toHaveCount(61);
+    expect(
+      await modelList.evaluate(
+        (list) =>
+          list.clientHeight > 0 &&
+          list.clientHeight < list.scrollHeight &&
+          list.clientHeight < window.innerHeight / 2,
+      ),
+    ).toBe(true);
     const transcription = page;
     const search = transcription.getByRole("textbox", { name: "Search models" });
     await search.fill("qwen");
     await expect(transcription.getByText("Qwen3-ASR 0.6B", { exact: true })).toBeVisible();
     await search.fill("");
-    // With Turkish selected, English-only models drop out of the list and multilingual ones stay.
+    // Language ranks compatible models ahead of English-only ones without hiding them.
     await expect(transcription.getByText("Whisper large-v3-turbo", { exact: true })).toBeVisible();
-    await expect(transcription.getByText("Nemotron Streaming 3.5", { exact: true })).toHaveCount(0);
-    await expect(
-      transcription.getByText("Parakeet Unified English 0.6B", { exact: true }),
-    ).toHaveCount(0);
+    const order = await modelList
+      .locator("[data-setting-id]")
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-setting-id")));
+    expect(order).toContain("dictation-local-nemotron");
+    expect(order.indexOf("dictation-local-parakeet")).toBeGreaterThan(
+      order.indexOf("dictation-local-nemotron"),
+    );
     await transcription.screenshot({
       path: join(output, `${theme}-${width}-transcription.png`),
       animations: "disabled",

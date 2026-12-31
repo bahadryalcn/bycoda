@@ -39,6 +39,22 @@ export function VoiceSetupRow({
         id="voice-setup"
         label={t("Setup")}
         description={setup.setupHint}
+        descriptionVisible
+        info={
+          detail ? (
+            <InfoPopover label={t("Technical details")}>
+              <Text
+                as="p"
+                size="caption"
+                tone="secondary"
+                leading="normal"
+                className={styles.detail}
+              >
+                {detail}
+              </Text>
+            </InfoPopover>
+          ) : undefined
+        }
         feedback={
           setup.setupError ? (
             <SettingsFeedback state="error">{message}</SettingsFeedback>
@@ -52,13 +68,6 @@ export function VoiceSetupRow({
           <StatusText tone="running">{message}</StatusText>
         ) : setup.working ? (
           <StatusText tone="running">{t("Checking…")}</StatusText>
-        ) : null}
-        {detail ? (
-          <InfoPopover label={t("Technical details")}>
-            <Text as="p" size="caption" tone="secondary" leading="normal" className={styles.detail}>
-              {detail}
-            </Text>
-          </InfoPopover>
         ) : null}
         {!installing ? (
           <>

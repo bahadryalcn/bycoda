@@ -100,7 +100,8 @@ async function openSettings(page: Page, extra = "") {
 /** The alert owns one plain sentence; the raw Host text sits behind its Details link. */
 async function expectStatusUnavailable(page: Page, section: Locator) {
   const alert = section.getByRole("alert");
-  await expect(alert).toContainText(tr("Desktop control could not complete this."));
+  await expect(alert).toHaveCount(1);
+  await expect(alert).toContainText(tr("Computer use could not complete this."));
   await alert.getByRole("button", { name: new RegExp(`^${tr("Details")}`) }).click();
   await expect(page.getByLabel(tr("Error details"), { exact: true })).toContainText(
     "Desktop status unavailable",
@@ -171,6 +172,21 @@ for (const state of ["disabled", "enabled-idle", "active", "stopped", "unavailab
       // A failed status read leaves no stale state: the error shows and no control is offered.
       await expectStatusUnavailable(page, computer);
       await expect(toggle).toHaveCount(0);
+      const before = (await requests(page)).length;
+      await page.evaluate(() => {
+        (window as any).__desktopStatusFailure = false;
+      });
+      await computer.getByRole("button", { name: tr("Refresh"), exact: true }).click();
+      await expect(toggle).toBeVisible();
+      await expect(computer.getByRole("alert")).toHaveCount(0);
+      await expect
+        .poll(async () =>
+          (await requests(page))
+            .slice(before)
+            .filter((r) => r.input.op === "status")
+            .map((r) => r.method),
+        )
+        .toEqual(expect.arrayContaining(["desktop.request", "desktop.helper.request"]));
     } else {
       const enabled = state === "enabled-idle" || state === "active";
       await expect(toggle).toHaveAttribute("aria-checked", String(enabled));

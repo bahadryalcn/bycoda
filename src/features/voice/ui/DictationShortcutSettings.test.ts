@@ -96,7 +96,7 @@ it("shows Windows dictation controls only on Windows desktop and hides irrelevan
   // Default Windows state: bycoda scope, hold mode, auto top indicator.
   expect(row("dictation-key")).not.toBeNull();
   expect(row("dictation-global")?.textContent).toContain(
-    "using speech recognition on this computer.",
+    "Choose Windows to use the shortcut outside bycoda with speech recognition on this computer.",
   );
   expect(row("dictation-mode")).not.toBeNull();
   expect(row("dictation-hold-time")).not.toBeNull();
@@ -108,7 +108,9 @@ it("shows Windows dictation controls only on Windows desktop and hides irrelevan
 
   // Cloud engine updates the visible route explanation before enabling Windows scope.
   await act(async () => saveVoiceSettings({ ...loadVoiceSettings(), dictationEngine: "openai" }));
-  expect(row("dictation-global")?.textContent).toContain("sends audio to OpenAI.");
+  expect(row("dictation-global")?.textContent).toContain(
+    "Choose Windows to use the shortcut outside bycoda and send audio to OpenAI.",
+  );
 
   // Enable Windows scope: destination appears; switching back hides it while preserving choice.
   const windowsRadio = [
@@ -116,6 +118,13 @@ it("shows Windows dictation controls only on Windows desktop and hides irrelevan
   ].find((button) => button.textContent?.trim() === "Windows")!;
   await act(async () => windowsRadio.click());
   expect(loadVoiceSettings().dictationGlobal).toBe(true);
+  expect(row("dictation-global")?.textContent).toContain(
+    "Windows listens for your dictation shortcut outside bycoda and sends audio to OpenAI.",
+  );
+  await act(async () => saveVoiceSettings({ ...loadVoiceSettings(), dictationEngine: "local" }));
+  expect(row("dictation-global")?.textContent).toContain(
+    "Windows listens for your dictation shortcut outside bycoda using speech recognition on this computer.",
+  );
   expect(row("dictation-destination")).not.toBeNull();
 
   await chooseSelect(selectTrigger(container, "When outside bycoda"), "Insert into focused field");

@@ -371,7 +371,9 @@ export function useAppUiControl({
       if (input.view === "notes" && !loadNotesEnabled())
         throw new Error("Notes is disabled; enable it in settings first.");
       if (input.view === "social" && !isSocialExperimentalEnabled())
-        throw new Error("Social Media is disabled; enable it in Experimentals settings first.");
+        throw new Error(
+          "Social Media is disabled; enable it in Experimental features settings first.",
+        );
       if (input.view === "files" && isDetachedSessionWindow())
         throw new Error(
           "The project file sidebar is unavailable in this detached conversation window.",

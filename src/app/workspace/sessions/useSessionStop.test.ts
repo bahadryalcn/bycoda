@@ -105,6 +105,21 @@ beforeEach(() => {
   act(() => root.render(createElement(Harness)));
 });
 
+it("looks at no tab or session for a key that is not Escape", () => {
+  let reads = 0;
+  for (const ref of [deps.tabsRef, deps.sessionsRef] as { current: unknown }[]) {
+    const value = ref.current;
+    Object.defineProperty(ref, "current", {
+      configurable: true,
+      get: () => (reads++, value),
+    });
+  }
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+  expect(reads).toBe(0);
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  expect(reads).toBeGreaterThan(0);
+});
+
 it("waits for the local cancellation owner and reports an unaccepted Room stop", async () => {
   let release!: () => void;
   cancel.mockImplementationOnce(

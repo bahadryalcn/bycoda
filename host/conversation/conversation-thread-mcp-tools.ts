@@ -26,6 +26,7 @@ export async function callThreadExternalMcp(
   cwd: string | undefined,
   authorized: () => boolean | Promise<boolean>,
   signal?: AbortSignal,
+  onlyIfReads?: boolean,
 ): Promise<unknown> {
   if (!isExternalMcpTool(action) && !isMcpSignInTool(action) && !isMcpConnectionTool(action))
     throw new Error("Unsupported MCP operation.");
@@ -36,6 +37,7 @@ export async function callThreadExternalMcp(
     authorized,
     delegation: async () => undefined,
     ...(signal ? { signal } : {}),
+    ...(onlyIfReads ? { onlyIfReads } : {}),
   };
   return conversationExternalMcp(
     dependencies.mcpHub,

@@ -46,7 +46,13 @@ it("links to the Room's memory notes, toggles local memory and chooses the visua
     expect(loadVoiceMemory()).toEqual({ ...memory, enabled: false });
     await act(async () => button("Orb").click());
     expect(change).toHaveBeenCalledExactlyOnceWith({ visual: "orb" });
-    const appearance = () => selectTrigger(host, "Call appearance");
+    expect(host.querySelector('[data-setting-id="voice-visual-style"]')?.textContent).toContain(
+      "voice pill",
+    );
+    expect(host.querySelector('[data-setting-id="voice-call-visual"]')?.textContent).toContain(
+      "expand the call",
+    );
+    const appearance = () => selectTrigger(host, "Call screen");
     expect(appearance().textContent).toContain("Wave");
     await chooseSelect(appearance(), "Orb");
     expect(change).toHaveBeenLastCalledWith({ callVisual: "orb" });

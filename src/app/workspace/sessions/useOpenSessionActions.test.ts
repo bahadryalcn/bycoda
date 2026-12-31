@@ -469,3 +469,25 @@ it("opens an already mapped remote parent shell for a remote child", async () =>
     rememberRemoteSession(sessions[1].id);
   }
 });
+
+it("does not write the tab state for a session that no tab previews", () => {
+  deps.tabsRef.current = [newTab("session-0"), newTab("session-1")];
+  const write = vi.spyOn(deps, "setTabs");
+  act(() => root.render(createElement(Harness, { key: "spied" })));
+  act(() => actions.onKeepSession("session-0"));
+  expect(write).not.toHaveBeenCalled();
+});
+
+it("keeps a preview tab that is written but not yet in the committed tab list", () => {
+  const queued: ((tabs: WorkspaceTab[]) => WorkspaceTab[])[] = [];
+  const committed = [newTab("session-1")];
+  deps.tabsRef.current = committed;
+  deps.setTabs = (update) => {
+    if (typeof update === "function") queued.push(update);
+  };
+  act(() => root.render(createElement(Harness, { key: "queued" })));
+  act(() => actions.onKeepSession("session-0"));
+  const preview = { ...newTab("session-0"), previewSessionId: "session-0" };
+  const next = queued.reduce((tabs, update) => update(tabs), [...committed, preview]);
+  expect(next.find((tab) => tab.id === preview.id)?.previewSessionId).toBeUndefined();
+});

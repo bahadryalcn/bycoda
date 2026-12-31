@@ -137,7 +137,9 @@ def turn_complete(audio):
     return float(turn.run(None, {'input_features': log[None].astype(np.float32)})[0][0, 0])
 # Coding vocabulary: helps these words inside Turkish or English speech; neutral
 # on general speech (FLEURS en/tr WER within noise).
-HOTWORDS = 'commit, branch, rebase, merge, pull request, README, TypeScript, JavaScript, WebSocket, pnpm, npm, API, useState, dev server, main, build, deploy, test, bug'
+# Public product names only. Never add project, window, file or app names to a prompt.
+PRODUCT_HOTWORDS = 'Bycoda, ByPilot'
+HOTWORDS = PRODUCT_HOTWORDS + ', commit, branch, rebase, merge, pull request, README, TypeScript, JavaScript, WebSocket, pnpm, npm, API, useState, dev server, main, build, deploy, test, bug'
 
 def accepted_transcript(segments):
     """Reject failed decoding even when Whisper returns text after its retries.
@@ -172,13 +174,15 @@ for line in sys.stdin:
         hint = req.get('language') or None
         started = time.monotonic()
         probability = None
+        if req.get('endpoint') and load_turn() is None:
+            # An error is "no answer". A transcript here would end the turn at every pause.
+            print(json.dumps({'id': req['id'], 'error': 'Turn detection is unavailable.'}), flush=True)
+            continue
         if req.get('endpoint') == 'detect':
             # Cloud calls already have a transcriber. Never run Whisper for a pause check.
-            if load_turn() is not None:
-                probability = turn_complete(audio)
-            print(json.dumps({'id': req['id'], 'detected': probability is not None and probability >= 0.7}), flush=True)
+            print(json.dumps({'id': req['id'], 'detected': turn_complete(audio) >= 0.7}), flush=True)
             continue
-        if req.get('endpoint') and load_turn() is not None:
+        if req.get('endpoint'):
             # A pause: transcribe only when the sentence sounds finished.
             probability = turn_complete(audio)
             if probability < 0.7:
@@ -189,12 +193,17 @@ for line in sys.stdin:
         # and accepted_transcript would still refuse most of it.
         if device == 'cpu':
             options['temperature'] = 0.0
-        # On short Turkish commands the English coding prompt can bias "dur" to
-        # "duş". Search more candidates without that prompt, keeping every confidence gate.
+        # On short Turkish commands the English coding list biases the words ("dur" to
+        # "tuz", "geri" to "get it"). The product names alone are needed to hear them.
+        # Search more candidates, keeping every confidence gate.
+        named = False
         if req.get('wakeWords'):
             options.update(hotwords=req['wakeWords'])
         elif req.get('languageLock') == 'tr' and len(raw) <= 2 * 16000 * 2:
-            options.update(beam_size=5, hotwords=None)
+            # On a CPU there is no time to check a prompted answer, and it can turn a stop word
+            # ("bekle") into a product name. The plain decode hears commands better there.
+            named = device == 'cuda'
+            options.update(beam_size=5, hotwords=PRODUCT_HOTWORDS if named else None)
         language = req.get('languageLock') or config.get('dictationLanguage')
         if language and language != 'auto':
             options['language'] = language
@@ -204,6 +213,11 @@ for line in sys.stdin:
         if 'language' not in options and hint and info.language != hint and info.language_probability < 0.75:
             segments, info = model.transcribe(audio, language=hint, **options)
         text = accepted_transcript(segments)
+        # The product prompt still costs some ordinary commands ("bir daha" to "bir dahaki").
+        # When it heard no product, decode again without it.
+        if named and not any(name in text.lower() for name in PRODUCT_HOTWORDS.lower().split(', ')):
+            segments, info = model.transcribe(audio, **{**options, 'hotwords': None})
+            text = accepted_transcript(segments)
         print(json.dumps({'id': req['id'], 'text': text, 'language': info.language, 'inferenceMs': round((time.monotonic()-started)*1000), **({} if probability is None else {'complete': True, 'probability': round(probability, 3)})}), flush=True)
     except Exception:
         print(json.dumps({'id': req.get('id') if isinstance(req, dict) else None, 'error': 'Local speech recognition failed.'}), flush=True)

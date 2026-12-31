@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { fileDetails } from "../desktop/bypilot-files";
 import { byPilotWorkflow, workflowTool } from "../desktop/bypilot-workflow-history";
+import { voiceDesktopSignal } from "../desktop/desktop-voice-interruption";
+import { duringOperatorApproval } from "../desktop/owner-input/owner-takeover";
+import { operatorWindow } from "../desktop/operator-target";
 import type { HostStore } from "../store";
 import type { HostDesktopControl, DesktopControlPrincipal } from "../desktop/desktop-control-host";
 import {
@@ -11,7 +14,11 @@ import {
 } from "../desktop/desktop-control-permission";
 import { assertWriteInput, writeModes } from "../desktop/rich-text/write";
 import { validateSystemInput } from "../desktop/system/system-control";
-import { VoiceToolError } from "../voice/voice-tool-error";
+import {
+  VoiceToolError,
+  VoiceToolInputError,
+  voiceToolErrorDetails,
+} from "../voice/voice-tool-error";
 import type { RuntimeLogSubjectPrincipal } from "../execution/runtime-log-tools";
 import type { GlobalManagementPrincipal } from "./conversation-management-tools";
 import {
@@ -258,6 +265,17 @@ export const DESKTOP_CONTROL_CONVERSATION_TOOLS = {
         maximum: 50,
         description:
           "1-based numeric column to total after the header row. Use at most two decimal places.",
+      },
+      offset: {
+        type: "integer",
+        minimum: 0,
+        description: "For read: where the page starts. Use the returned nextOffset.",
+      },
+      maxChars: {
+        type: "integer",
+        minimum: 200,
+        maximum: 100000,
+        description: "For read: characters per page (default 12000).",
       },
     },
     ["requestId", "action", "path"],
@@ -509,7 +527,7 @@ export const isDesktopControlConversationTool = (
   Object.hasOwn(DESKTOP_CONTROL_CONVERSATION_TOOLS, action);
 export function describeDesktopControlConversationTool(action: string): string | undefined {
   if (action === "desktop.workflow")
-    return "ByPilot multi-step desktop tasks. Run ordered steps: write plain text into a document such as Word or Google Docs (at the caret, at the end, or replacing everything only on explicit request), focus a unique window, layout by monitor and position, space previous/next or Windows create, wait for a window or text, watch for title/text changes, transfer one unique visible source line to a prepared destination field. Each effect is checked before continuing. Inspect dataJson. Only verified runs save selectors scoped to this conversation; a run containing write is never saved and cannot be replayed. History returns routines, durations and success rate. Replay by workflowId with a new requestId only on owner request. Forget removes the saved routine.";
+    return "Operate an app with action=operate, requestId and up to 20 steps. Use read to learn results. Use expect only for states known in advance. Inspect dataJson.observation and screenshot. Never repeat uncertain input. Run, history, replay and forget manage saved routines.";
   if (action === "desktop.launch")
     return "Launch one application by name. The localized name works. With the physical input permission it opens in front on macOS and Linux, and the result lists its window. Check desktop.windows.list for an existing window first. On Windows use the executable name such as chrome, msedge or firefox. A window_reused receipt means an existing window was found and no launch was sent. Select its exact window ID before input. Reuse requestId and identical payload after uncertainty. Check the receipt and then observe the window before reporting what happened. Owner app and permission rules remain effective. Bycoda Browser and approved background Chrome reads are separate capabilities.";
   if (action === "desktop.clipboard")
@@ -531,7 +549,7 @@ export function describeDesktopControlConversationTool(action: string): string |
   if (action === "desktop.apps.list")
     return "List installed applications on this computer with optional name search. Read-only discovery; launch apps with desktop.launch or desktop.open.";
   if (action === "desktop.files.manage")
-    return "ByPilot local documents. Read bounded untrusted PDF/plain text, create a new text document or directory, copy/move/rename a document, archive documents into a ZIP, or write and verify an Excel .xlsx from rows with optional sumColumn. Exact local paths, never overwrite. Use a stable requestId. Read data is only returned on the first request.";
+    return "ByPilot local documents. Read untrusted PDF/plain text in pages (offset, maxChars; continue at nextOffset until it is null, with a new requestId per page), create a new text document or directory, copy/move/rename a document, archive documents into a ZIP, or write and verify an Excel .xlsx from rows with optional sumColumn. Exact local paths, never overwrite. Use a stable requestId. Read data is only returned on the first request.";
   if (action === "desktop.files.find")
     return "Search local files and folders by name with Windows Search or Spotlight and a folder scan. If fileSearch.partial, narrow the folder or query. Partial results cannot prove absence or global newest. Read-only.";
   if (action === "desktop.monitors.list")
@@ -657,7 +675,7 @@ export interface ConversationDesktopControlPorts {
   platform?: NodeJS.Platform;
   environmentId: string;
   desktop: Pick<HostDesktopControl, "request" | "actReceipt"> &
-    Partial<Pick<HostDesktopControl, "permission" | "appAllowed" | "allowApp">>;
+    Partial<Pick<HostDesktopControl, "permission" | "appAllowed" | "allowApp" | "watchOperator">>;
   presence(): Promise<{ supported: boolean; locked: boolean; ownerPresent: boolean | undefined }>;
   approveOperation?(
     input: {
@@ -708,39 +726,75 @@ export class ConversationDesktopControlTools {
     cwd: string | undefined,
     authorized: DesktopToolAuthorization,
   ): Promise<DesktopControlResponse & { allowedApps?: string[]; allowEarlyStart?: boolean }> {
+    let dispatched = false;
+    try {
+      return await this.execute(action, raw, principal, cwd, authorized, (...args) => {
+        dispatched = true;
+        return this.ports.desktop.request(...args);
+      });
+    } catch (error) {
+      if (dispatched || (error instanceof VoiceToolError && error.preEffect)) throw error;
+      throw new VoiceToolError(
+        voiceToolErrorDetails(error, false, action).code,
+        error instanceof Error ? error.message : "Desktop admission failed.",
+        true,
+      );
+    }
+  }
+
+  private async execute(
+    action: string,
+    raw: unknown,
+    principal: DesktopConversationSubject,
+    cwd: string | undefined,
+    authorized: DesktopToolAuthorization,
+    request: HostDesktopControl["request"],
+  ) {
     if (!isDesktopControlConversationTool(action))
-      throw new Error(
+      throw new VoiceToolError(
+        "VOICE_TOOL_UNKNOWN",
         `Unknown desktop conversation tool. Allowed actions: ${Object.keys(DESKTOP_CONTROL_CONVERSATION_TOOLS).join(", ")}.`,
+        true,
       );
     if (!raw || typeof raw !== "object" || Array.isArray(raw))
-      throw new Error("Strict desktop tool arguments required. Expected a JSON object.");
+      throw new VoiceToolInputError(
+        "Strict desktop tool arguments required. Expected a JSON object.",
+      );
     if (Object.hasOwn(raw, "op"))
-      throw new Error(
+      throw new VoiceToolInputError(
         "Strict desktop tool arguments required. Protected field (op) is assigned by the tool action.",
       );
     if (action === "desktop.workflow") {
       if (!this.ports.store)
-        throw new Error("ByPilot workflow storage is unavailable on this Host.");
+        throw new VoiceToolError(
+          "NOT_SUPPORTED",
+          "ByPilot workflow storage is unavailable on this Host.",
+          true,
+        );
       const captured = desktopConversationPrincipal(this.ports.environmentId, principal);
       const check = async () => {
         if (!(await authorized())) throw new Error("Desktop conversation authority was revoked.");
       };
       await check();
       await this.presence();
-      const { status } = await this.ports.desktop.request({ op: "status" }, captured, authorized);
+      const { status } = await request({ op: "status" }, captured, authorized);
       if (status && !status.enabled)
         throw new VoiceToolError("DESKTOP_DISABLED", "Computer use is off.", true);
       if (status?.stopped)
         throw new VoiceToolError("DESKTOP_STOPPED", "Computer use was stopped.", true);
       if (!status?.capabilities?.ready || !status.capabilities.byPilot)
-        throw new Error("ByPilot is unavailable.");
+        throw new VoiceToolError("NOT_SUPPORTED", "ByPilot is unavailable.", true);
       return byPilotWorkflow(raw, {
         owner: captured.id,
+        watchOperator: this.ports.desktop.watchOperator?.bind(this.ports.desktop),
         store: this.ports.store,
         platform: this.ports.platform ?? process.platform,
         check,
         approveApp: (app) => this.approveApp(app, principal, cwd, authorized),
-        call: (tool, args) => this.call(tool, args, principal, cwd, authorized),
+        call: (tool, args) => {
+          const signal = voiceDesktopSignal();
+          return this.call(tool, args, principal, cwd, () => !signal?.aborted && authorized());
+        },
       });
     }
     const aliases: Record<string, string> = {
@@ -750,14 +804,16 @@ export class ConversationDesktopControlTools {
     };
     const fixedAction = aliases[action];
     if (fixedAction && Object.hasOwn(raw, "action"))
-      throw new Error(
+      throw new VoiceToolInputError(
         `Desktop command aliases cannot override their action. Omit the action field when calling ${action}.`,
       );
-    const input = DesktopControlRequestValidationSchema.parse({
+    const parsed = DesktopControlRequestValidationSchema.safeParse({
       ...raw,
       op: fixedAction ? "act" : action.slice("desktop.".length),
       ...(fixedAction ? { action: fixedAction } : {}),
     });
+    if (!parsed.success) throw VoiceToolInputError.fromIssue(parsed.error.issues[0]);
+    const input = parsed.data;
     const captured = desktopConversationPrincipal(this.ports.environmentId, principal);
     const requireAuthority = async () => {
       if (!(await authorized())) throw new Error("Desktop conversation authority was revoked.");
@@ -776,7 +832,7 @@ export class ConversationDesktopControlTools {
       if (operation) return input.op === "act" ? { operation, refsExpired: true } : { operation };
     }
     if (input.op === "status") {
-      const response = await this.ports.desktop.request(input, captured, authorized);
+      const response = await request(input, captured, authorized);
       await requireAuthority();
       // Paths and checksums remain in the owner's settings surface, not model discovery.
       return {
@@ -802,41 +858,43 @@ export class ConversationDesktopControlTools {
     if (input.op === "screenshot") {
       const scope = input.scope ?? "window";
       if (scope === "window" && (!input.app || !input.windowId))
-        throw new Error("Window screenshot requires app and windowId.");
+        throw new VoiceToolInputError("Window screenshot requires app and windowId.");
       if (scope === "screen" && (input.app !== undefined || input.windowId !== undefined))
-        throw new Error("Screen screenshot must omit app and windowId.");
+        throw new VoiceToolInputError("Screen screenshot must omit app and windowId.");
     }
     if (input.op === "ocr") {
       const scope = input.scope ?? "screen";
       if (scope === "window" && (!input.app || !input.windowId || input.monitor !== undefined))
-        throw new Error("Window OCR requires app and windowId and forbids monitor.");
+        throw new VoiceToolInputError("Window OCR requires app and windowId and forbids monitor.");
       if (scope === "screen" && (input.app !== undefined || input.windowId !== undefined))
-        throw new Error("Screen OCR must omit app and windowId.");
+        throw new VoiceToolInputError("Screen OCR must omit app and windowId.");
     }
     if (input.op === "waitFor") {
       if (input.kind === "window") {
         if (!input.app && !input.title)
-          throw new Error("Waiting for a window requires app or title.");
+          throw new VoiceToolInputError("Waiting for a window requires app or title.");
         if (
           input.query !== undefined ||
           input.scope !== undefined ||
           input.windowId !== undefined ||
           input.monitor !== undefined
         )
-          throw new Error("Window waitFor forbids text/OCR fields.");
+          throw new VoiceToolInputError("Window waitFor forbids text/OCR fields.");
       } else {
-        if (!input.query) throw new Error("Waiting for text requires query.");
-        if (input.title !== undefined) throw new Error("Text waitFor forbids title.");
+        if (!input.query) throw new VoiceToolInputError("Waiting for text requires query.");
+        if (input.title !== undefined) throw new VoiceToolInputError("Text waitFor forbids title.");
         const scope = input.scope ?? "screen";
         if (scope === "window" && (!input.app || !input.windowId || input.monitor !== undefined))
-          throw new Error("Window text waitFor requires app and windowId and forbids monitor.");
+          throw new VoiceToolInputError(
+            "Window text waitFor requires app and windowId and forbids monitor.",
+          );
         if (scope === "screen" && (input.app !== undefined || input.windowId !== undefined))
-          throw new Error("Screen text waitFor must omit app and windowId.");
+          throw new VoiceToolInputError("Screen text waitFor must omit app and windowId.");
       }
     }
     if (input.op === "system" && input.action === "status") {
       validateSystemInput(input);
-      const response = await this.ports.desktop.request(input, captured, authorized);
+      const response = await request(input, captured, authorized);
       await requireAuthority();
       return response;
     }
@@ -853,7 +911,7 @@ export class ConversationDesktopControlTools {
         input.op === "monitors.list" ||
         input.op === "waitFor")
     ) {
-      const response = await this.ports.desktop.request(input, captured, authorized);
+      const response = await request(input, captured, authorized);
       await requireAuthority();
       return response;
     }
@@ -864,13 +922,15 @@ export class ConversationDesktopControlTools {
         observation.owner !== captured.id ||
         this.now() - observation.at > 5 * 60000
       )
-        throw new Error("A fresh desktop snapshot from this conversation is required.");
-      const response = await this.ports.desktop.request(input, captured, authorized);
+        throw new VoiceToolInputError(
+          "A fresh desktop snapshot from this conversation is required.",
+        );
+      const response = await request(input, captured, authorized);
       await requireAuthority();
       return response;
     }
     if (input.op === "snapshot" || input.op === "find") {
-      const response = await this.ports.desktop.request(input, captured, authorized);
+      const response = await request(input, captured, authorized);
       await requireAuthority();
       if (!response.snapshot && input.op === "find") return response;
       if (!response.snapshot) throw new Error("Desktop helper returned no observation.");
@@ -892,7 +952,11 @@ export class ConversationDesktopControlTools {
       input.op !== "ocr" &&
       input.op !== "waitFor"
     )
-      throw new Error("Desktop owner configuration is unavailable to conversation tools.");
+      throw new VoiceToolError(
+        "NOT_SUPPORTED",
+        "Desktop owner configuration is unavailable to conversation tools.",
+        true,
+      );
     let operation: DesktopApprovalOperation;
     const clipboard = input.op === "clipboard";
     const headed =
@@ -914,27 +978,29 @@ export class ConversationDesktopControlTools {
       operation = Object.freeze({ kind: "launch", requestId: input.requestId, app: input.app });
     } else if (input.op === "window") {
       if (input.action === "snap" && input.position === undefined)
-        throw new Error("Desktop window snap requires a position.");
+        throw new VoiceToolInputError("Desktop window snap requires a position.");
       if (
         input.action !== "snap" &&
         input.action !== "move-to-monitor" &&
         input.position !== undefined
       )
-        throw new Error("Only snap and move-to-monitor accept position.");
+        throw new VoiceToolInputError("Only snap and move-to-monitor accept position.");
       if ((input.action === "move-to-monitor") !== (input.monitor !== undefined))
-        throw new Error(
+        throw new VoiceToolInputError(
           "Desktop window move-to-monitor requires monitor; other window actions forbid it.",
         );
       if (
         (input.action === "move" && (input.x === undefined || input.y === undefined)) ||
         (input.action !== "move" && (input.x !== undefined || input.y !== undefined))
       )
-        throw new Error("Desktop window move requires x and y; other window actions forbid them.");
+        throw new VoiceToolInputError(
+          "Desktop window move requires x and y; other window actions forbid them.",
+        );
       if (
         (input.action === "resize" && (input.width === undefined || input.height === undefined)) ||
         (input.action !== "resize" && (input.width !== undefined || input.height !== undefined))
       )
-        throw new Error(
+        throw new VoiceToolInputError(
           "Desktop window resize requires width and height; other window actions forbid them.",
         );
       operation = Object.freeze({
@@ -955,9 +1021,11 @@ export class ConversationDesktopControlTools {
         input.target === "window" &&
         (!input.app || !input.windowId || input.monitor !== undefined)
       )
-        throw new Error("Window pointer actions require app and windowId and forbid monitor.");
+        throw new VoiceToolInputError(
+          "Window pointer actions require app and windowId and forbid monitor.",
+        );
       if (input.target === "screen" && (input.app !== undefined || input.windowId !== undefined))
-        throw new Error("Screen pointer actions must omit app and windowId.");
+        throw new VoiceToolInputError("Screen pointer actions must omit app and windowId.");
       const needsPoint = [
         "click",
         "double-click",
@@ -967,19 +1035,23 @@ export class ConversationDesktopControlTools {
         "drag",
       ].includes(input.action);
       if (needsPoint && (input.x === undefined || input.y === undefined))
-        throw new Error("This pointer action requires normalized x and y coordinates.");
+        throw new VoiceToolInputError(
+          "This pointer action requires normalized x and y coordinates.",
+        );
       if ((input.x !== undefined) !== (input.y !== undefined))
-        throw new Error("Pointer coordinates x and y must be supplied together.");
+        throw new VoiceToolInputError("Pointer coordinates x and y must be supplied together.");
       if (
         (input.action === "drag") !== (input.toX !== undefined || input.toY !== undefined) ||
         (input.action === "drag" && (input.toX === undefined || input.toY === undefined))
       )
-        throw new Error("Pointer drag requires toX and toY; other pointer actions forbid them.");
+        throw new VoiceToolInputError(
+          "Pointer drag requires toX and toY; other pointer actions forbid them.",
+        );
       if (
         (input.action === "scroll") !== (input.direction !== undefined) ||
         (input.action !== "scroll" && input.amount !== undefined)
       )
-        throw new Error(
+        throw new VoiceToolInputError(
           "Pointer scroll requires direction; other pointer actions forbid scroll fields.",
         );
       const needsText = ["type", "paste", "write"].includes(input.action);
@@ -989,20 +1061,26 @@ export class ConversationDesktopControlTools {
         input.expectedTitle !== undefined ||
         input.writeMode !== undefined
       )
-        throw new Error("Only pointer write accepts pid, expectedTitle and writeMode.");
+        throw new VoiceToolInputError(
+          "Only pointer write accepts pid, expectedTitle and writeMode.",
+        );
       if (
         needsText !== (input.text !== undefined) ||
         input.text?.includes("\0") ||
         (input.action === "paste" && !input.text?.length)
       )
-        throw new Error("Pointer type and paste require plain text without NUL bytes.");
+        throw new VoiceToolInputError(
+          "Pointer type and paste require plain text without NUL bytes.",
+        );
       if ((input.action === "press") !== (input.keys !== undefined))
-        throw new Error("Pointer press requires keys; other pointer actions forbid keys.");
+        throw new VoiceToolInputError(
+          "Pointer press requires keys; other pointer actions forbid keys.",
+        );
       if (
         input.keys &&
         isForbiddenDesktopShortcut(input.keys, this.ports.platform ?? process.platform)
       )
-        throw new Error("This system keyboard shortcut is unavailable.");
+        throw new VoiceToolInputError("This system keyboard shortcut is unavailable.");
       operation = Object.freeze({
         kind: "pointer" as const,
         requestId: input.requestId,
@@ -1037,8 +1115,9 @@ export class ConversationDesktopControlTools {
         target: input.target,
       });
     } else if (input.op === "system") {
-      if (!input.requestId) throw new Error("Mutating desktop.system actions require requestId.");
-      if (input.action === "status") throw new Error("Unsupported system action.");
+      if (!input.requestId)
+        throw new VoiceToolInputError("Mutating desktop.system actions require requestId.");
+      if (input.action === "status") throw new VoiceToolInputError("Unsupported system action.");
       validateSystemInput(input);
       operation = Object.freeze({
         kind: "system" as const,
@@ -1050,15 +1129,15 @@ export class ConversationDesktopControlTools {
       });
     } else if (input.op === "clipboard") {
       if (input.action === "set" && input.text === undefined)
-        throw new Error(
+        throw new VoiceToolInputError(
           'Clipboard text must match the selected plain-text command. Supply text (max 10000 characters) when action is "set".',
         );
       if (input.action !== "set" && input.text !== undefined)
-        throw new Error(
+        throw new VoiceToolInputError(
           'Clipboard text must match the selected plain-text command. Omit text when action is "get" or "clear".',
         );
       if (input.text?.includes("\0"))
-        throw new Error(
+        throw new VoiceToolInputError(
           "Clipboard text must match the selected plain-text command. Text cannot contain NUL bytes.",
         );
       operation = Object.freeze({
@@ -1074,14 +1153,16 @@ export class ConversationDesktopControlTools {
         input.text &&
         isForbiddenDesktopShortcut(input.text, this.ports.platform ?? process.platform)
       )
-        throw new Error("This system keyboard shortcut is unavailable.");
+        throw new VoiceToolInputError("This system keyboard shortcut is unavailable.");
       const observation = this.observations.get(input.snapshotId);
       if (
         !observation ||
         observation.owner !== captured.id ||
         this.now() - observation.at > 5 * 60000
       )
-        throw new Error("A fresh desktop snapshot from this conversation is required.");
+        throw new VoiceToolInputError(
+          "A fresh desktop snapshot from this conversation is required.",
+        );
       // Insertion order is also the in-app approval digest protocol. Never spread model arguments.
       operation = Object.freeze({
         requestId: input.requestId,
@@ -1110,40 +1191,45 @@ export class ConversationDesktopControlTools {
       });
     const gate = await gateNow();
     if (gate.requirePresence && before.ownerPresent !== true)
-      throw new Error(
+      throw new VoiceToolError(
+        "PRESENCE_UNKNOWN",
         clipboard
           ? "Global clipboard access requires the owner to be present and approve this exact operation."
           : "Physical desktop input requires the owner to be present and approve this exact operation.",
+        true,
       );
     let approved = false;
     if (gate.ask) {
       if (early) throw earlyStartRefused();
-      if (!this.ports.approveOperation)
-        throw new Error("Exact owner approval is unavailable for this captured conversation.");
-      const response = await this.ports.approveOperation(
-        { operation, operationHash, principal, cwd },
-        authorized,
-      );
+      await operatorWindow.getStore()?.beforeApproval?.();
+      const response = await this.approve({ operation, operationHash, principal, cwd }, authorized);
       const result = response as { approved?: unknown; operationHash?: unknown } | null;
       if (!result || result.approved !== true || result.operationHash !== operationHash)
-        throw new Error("Desktop operation was not approved; no input was dispatched.");
+        throw new VoiceToolError(
+          "INTENT_REFUSED",
+          "Desktop operation was not approved; no input was dispatched.",
+          true,
+        );
       approved = true;
     }
+    await operatorWindow.getStore()?.recheck?.(approved);
     await requireAuthority();
     // Re-evaluated inside the adapter's queue, and immediately before each native command.
     const effectAuthorized = async () => {
       if (!(await authorized())) return false;
-      const current = await this.presence();
+      const current = await this.presence(false);
       return desktopGatePermits(await gateNow(), { approved, ownerPresent: current.ownerPresent });
     };
     if (!(await effectAuthorized()))
-      throw new Error(
+      throw new VoiceToolError(
+        "AUTHORITY_REVOKED",
         "Desktop permission or owner presence changed; request exact approval before desktop input.",
+        true,
       );
     const physicalAuthorized = async () => headed && (await effectAuthorized());
     const sensitiveAuthorized = async () =>
       (clipboard || screenRead || alwaysAsk) && (await effectAuthorized());
-    const response = await this.ports.desktop.request(
+    const response = await request(
       input,
       captured,
       effectAuthorized,
@@ -1157,6 +1243,24 @@ export class ConversationDesktopControlTools {
     }
     return response;
   }
+
+  private async approve(
+    input: Parameters<NonNullable<ConversationDesktopControlPorts["approveOperation"]>>[0],
+    authorized: DesktopToolAuthorization,
+  ) {
+    try {
+      const approve = this.ports.approveOperation;
+      if (approve) return await duringOperatorApproval(() => approve(input, authorized));
+    } catch (error) {
+      if (error instanceof VoiceToolError) throw error;
+    }
+    throw new VoiceToolError(
+      "APPROVAL_UNAVAILABLE",
+      "Exact owner approval is unavailable for this captured conversation.",
+      true,
+    );
+  }
+
   private readonly appApprovals = new Map<string, Promise<void>>();
   /** Asks once for standing app access. Effects use their own permission gate. */
   private async approveApp(
@@ -1170,17 +1274,19 @@ export class ConversationDesktopControlTools {
     if (!appAllowed || !allowApp || (await appAllowed.call(this.ports.desktop, app))) return;
     // The mode was lowered after the first check.
     if (early) throw earlyStartRefused();
-    if (!isPlainDesktopAppName(app)) throw new Error("Desktop app names must be plain names.");
+    if (!isPlainDesktopAppName(app))
+      throw new VoiceToolInputError("Desktop app names must be plain names.");
     await this.presence();
-    const approve = this.ports.approveOperation;
-    if (!approve) throw new Error("Owner approval for a new app is unavailable here.");
     // Parallel calls for one app share a single dialog.
     let pending = this.appApprovals.get(app);
     if (!pending) {
       pending = (async () => {
         const operation = Object.freeze({ kind: "app" as const, app });
         const operationHash = createHash("sha256").update(JSON.stringify(operation)).digest("hex");
-        const response = await approve({ operation, operationHash, principal, cwd }, authorized);
+        const response = await this.approve(
+          { operation, operationHash, principal, cwd },
+          authorized,
+        );
         const result = response as { approved?: unknown; operationHash?: unknown } | null;
         if (!result || result.approved !== true || result.operationHash !== operationHash)
           throw new VoiceToolError(
@@ -1193,7 +1299,7 @@ export class ConversationDesktopControlTools {
       })().finally(() => this.appApprovals.delete(app));
       this.appApprovals.set(app, pending);
     }
-    await pending;
+    await duringOperatorApproval(() => pending);
     if (!(await authorized())) throw new Error("Desktop conversation authority was revoked.");
   }
   private observe(
@@ -1212,19 +1318,19 @@ export class ConversationDesktopControlTools {
   private now() {
     return this.ports.now?.() ?? Date.now();
   }
-  private async presence() {
-    const presence = await this.ports.presence();
-    if (!presence.supported)
+  private async presence(preEffect = true) {
+    const presence = await this.ports.presence().catch(() => undefined);
+    if (!presence?.supported)
       throw new VoiceToolError(
         "PRESENCE_UNKNOWN",
         "An unlocked desktop could not be confirmed; no input was dispatched.",
-        true,
+        preEffect,
       );
     if (presence.locked)
       throw new VoiceToolError(
         "SCREEN_LOCKED",
         "The screen is locked; no input was dispatched.",
-        true,
+        preEffect,
       );
     return presence;
   }

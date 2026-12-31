@@ -3353,7 +3353,6 @@ function Workspace({
                 onWorkspaceOutlet={setVoiceWorkspaceOutlet}
                 activeId={activeSessionId}
                 onStop={onStop}
-                onStopResult={(sessionId) => onStopRef.current(sessionId, false, undefined, true)}
               />
               {toolWindow && liveAgents.length > 0 ? (
                 <DetachedWorkingBar agents={liveAgents} onSelectAgent={onSelectLiveAgent} />

@@ -1,6 +1,24 @@
 // Included in the existing JXA worker. Use process-directed Unicode events.
 // The pasteboard is never opened, including for multiline text.
 export const MACOS_DOCUMENT_WRITE = String.raw`
+function protectedFocus(pid) {
+  try {
+    ObjC.import("ApplicationServices");
+    if (typeof $.IsSecureEventInputEnabled !== "function") {
+      ObjC.import("Carbon");
+      ObjC.bindFunction("IsSecureEventInputEnabled", ["bool", []]);
+    }
+    if ($.IsSecureEventInputEnabled()) return true;
+    var app = $.AXUIElementCreateApplication(pid), field = Ref();
+    $.AXUIElementSetMessagingTimeout(app, 0.25);
+    if ($.AXUIElementCopyAttributeValue(app, $("AXFocusedUIElement"), field) !== 0) return false;
+    var attr = Ref();
+    return ($.AXUIElementCopyAttributeValue(field[0], $("AXSubrole"), attr) === 0 &&
+      ObjC.unwrap(attr[0]) === "AXSecureTextField") ||
+      ($.AXUIElementCopyAttributeValue(field[0], $("AXProtectedContent"), attr) === 0 &&
+      Boolean(ObjC.unwrap(attr[0])));
+  } catch (_e) { return true; }
+}
 function writeDocument(input) {
   var attempted = false;
   function stop(code) {
@@ -25,12 +43,13 @@ function writeDocument(input) {
       return v ? ObjC.unwrap(v) : null;
     }
     function same(a, b) { return !!a && !!b && Boolean($.CFEqual(a, b)); }
-    var win = attr(app, "AXFocusedWindow");
+    var win = attr(app, "AXFocusedWindow"), writing = false;
     function current() {
       if (inputStopped() || isScreenLocked() || getFrontmostPid() !== pid ||
-          !same(win, attr(app, "AXFocusedWindow")) || value(win, "AXTitle") !== title) return false;
+          (win ? !same(win, attr(app, "AXFocusedWindow")) || (!writing && value(win, "AXTitle") !== null && value(win,"AXTitle")!==title)
+               : !!attr(app,"AXFocusedWindow"))) return false;
       var cg = verifyCgWindow(input.windowId, pid, input.app, true);
-      if (!cg.ok || !cg.onscreen || cg.title !== title) return false;
+      if (!cg.ok || !cg.onscreen || (!writing && cg.title !== title)) return false;
       var windows = getWindowList(true);
       for (var i = 0; i < windows.length; i++) {
         var w = windows[i];
@@ -39,41 +58,55 @@ function writeDocument(input) {
       }
       return false;
     }
-    var docs = title.indexOf("Google Docs") >= 0;
-    function docsFrame(node) {
-      if (!docs) return false;
-      var classes = attr(node, "AXDOMClassList");
-      return !!classes && ObjC.deepUnwrap(classes).indexOf("docs-texteventtarget-iframe") >= 0;
+    var visual = !!input.visualBody && mode === "insert-at-caret";
+    function protectedInput() {
+      try {
+        if (typeof $.IsSecureEventInputEnabled !== "function") {
+          ObjC.import("Carbon");
+          ObjC.bindFunction("IsSecureEventInputEnabled", ["bool", []]);
+        }
+        return Boolean($.IsSecureEventInputEnabled());
+      } catch (_e) { return visual && !field; }
     }
     function editor(node) {
       if (!node || value(node, "AXEnabled") === false) return false;
-      var role = value(node, "AXRole"), web = false, frame = false;
-      var browser = /Chrome|Chromium|Safari|Firefox|Edge|Brave|Opera|Vivaldi/i.test(input.app);
+      var role = value(node, "AXRole");
       var parent = node;
       for (var i = 0; parent && i < 48 && !same(parent, win); i++) {
         var kind = value(parent, "AXRole");
         if (kind === "AXToolbar" || value(parent, "AXSubrole") === "AXSecureTextField" ||
             value(parent, "AXProtectedContent")) return false;
-        if (kind === "AXWebArea") web = true;
-        if (docsFrame(parent)) frame = true;
         parent = attr(parent, "AXParent");
       }
-      if (!same(parent, win) || (browser && !web)) return false;
+      if (win ? !same(parent, win) : !visual) return false;
       if (/address bar|omnibox|urlbar|password|securetext/i.test(
           String(value(node, "AXIdentifier")) + " " + String(value(node, "AXDescription")))) return false;
-      if (docs) return frame;
-      if (/Microsoft Word/i.test(input.app)) return role === "AXDocument" || role === "AXTextArea";
-      return role === "AXTextArea" || role === "AXTextField" ||
-        (web && Boolean(value(node, "AXEditable")));
+      return role === "AXTextArea" || role === "AXTextField" || Boolean(value(node, "AXEditable")) ||
+        (visual && ["AXGroup","AXDocument","AXWebArea","AXWindow","AXUnknown"].indexOf(role)>=0);
     }
     if (!current()) return stop("target_changed");
     var field = attr(app, "AXFocusedUIElement");
-    if (!editor(field)) {
-      // Only acquire a uniquely identifiable body. Never click guessed coordinates.
+    if (value(field,"AXSubrole")==="AXSecureTextField" || value(field,"AXProtectedContent"))
+      return stop("protected_field");
+    if (visual) {
+      var cg = verifyCgWindow(input.windowId,pid,input.app,true);
+      if (!cg.ok || !cg.bounds || !current()) return stop("target_changed");
+      var pt=mapNormalizedPoint(cg.bounds,input.visualBody.x,input.visualBody.y);
+      if (!hitsWindow(pid,pt,input.windowId)) return stop("target_changed");
+      attempted=true;
+      postMouseEvent(5,pt,0,0);
+      if (!current()) return stop("target_changed");
+      postMouseEvent(1,pt,0,1);
+      postMouseEvent(2,pt,0,1);
+      delay(0.1);
+      field=attr(app,"AXFocusedUIElement");
+      if (!current() || protectedInput() || (field && !editor(field))) return stop("focus_unconfirmed");
+    } else if (!editor(field)) {
+      if (input.focusedOnly) return stop("no_editor");
       var queue = [win], body = null;
       for (var j = 0; j < queue.length && j < 160; j++) {
         var node = queue[j], role = value(node, "AXRole");
-        if (docsFrame(node) || (!docs && (role === "AXTextArea" || role === "AXDocument"))) {
+        if (role === "AXTextArea" || (role === "AXDocument" && value(node,"AXEditable"))) {
           if (body) return stop("ambiguous_editor");
           body = node;
           continue;
@@ -81,17 +114,18 @@ function writeDocument(input) {
         if (role === "AXToolbar" || role === "AXMenuBar" || role === "AXButton") continue;
         var children = attr(node, "AXChildren");
         if (!children) continue;
-        if (queue.length + Number(children.count) > 160) return stop("editor_search_limit");
+        if (queue.length + Number(children.count) > 160) return stop("no_editor");
         for (var k = 0; k < Number(children.count); k++) queue.push(children.objectAtIndex(k));
       }
       if (!body || !current() || $.AXUIElementSetAttributeValue(body, $("AXFocused"), $.kCFBooleanTrue) !== 0)
         return stop("no_editor");
       delay(0.06);
       field = attr(app, "AXFocusedUIElement");
-      if (!editor(field) || (!docs && !same(field, body))) return stop("no_editor");
+      if (!editor(field) || !same(field, body)) return stop("focus_unconfirmed");
     }
     function safe() {
-      return same(field, attr(app, "AXFocusedUIElement")) && editor(field) && current();
+      var live=attr(app,"AXFocusedUIElement");
+      return (field ? same(field,live) && editor(field) : visual && !live) && !protectedInput() && current();
     }
     function plain(v) { return v.replace(/\r\n?/g, "\n"); }
     function raw() {
@@ -125,12 +159,12 @@ function writeDocument(input) {
       if (now === null || size === null) return null;
       if (now.length) return false;
       if (now.at === size) return "";
-      return /Microsoft Word/i.test(input.app) && text !== null && text.length === size &&
-        /^(\r\n|\r|\n)$/.test(text.slice(now.at)) ? "\n" : false;
+      return text !== null && text.length === size &&
+        (text.slice(now.at)==="\r" || text.slice(now.at)==="\r\n") ? "\n" : false;
     }
     var original = raw(), before = original === null ? null : plain(original);
     var place = mode === "insert-at-caret" ? caret() : null, mark = null;
-    if (mode === "insert-at-caret" && (value(field, "AXSelectedText") || (place && place.length)))
+    if (!input.focusedOnly && mode === "insert-at-caret" && (value(field, "AXSelectedText") || (place && place.length)))
       return stop("selection_active");
     if (!safe()) return stop("target_changed");
     if (mode !== "insert-at-caret") {
@@ -146,9 +180,10 @@ function writeDocument(input) {
       }
     }
     var expected = input.text.replace(/\r\n?/g, "\n");
-    // Only the new text was added, at the caret when the editor reported one.
+    // The focused selection, if any, is replaced. All other text must survive.
     function inserted(after) {
-      if (place) return after === plain(original.slice(0, place.at)) + expected + plain(original.slice(place.at));
+      if (place) return after === plain(original.slice(0, place.at)) + expected +
+        plain(original.slice(place.at + place.length));
       if (after.length !== before.length + expected.length) return false;
       for (var i = 0; i <= before.length; i++) {
         if (after.substr(i, expected.length) === expected && after.slice(i + expected.length) === before.slice(i)) return true;
@@ -159,7 +194,7 @@ function writeDocument(input) {
     function matches(after) {
       // Word keeps its final paragraph mark although everything was selected.
       if (mode === "replace-all") return after === expected ||
-        (/Microsoft Word/i.test(input.app) && before.slice(-1) === "\n" && after === expected + "\n");
+        (original.slice(-1)==="\r" && after === expected + "\n");
       if (mode !== "append") return inserted(after);
       var end = before.length - (mark || "").length;
       return before.slice(end) === (mark || "") && after === before.slice(0, end) + expected + (mark || "");
@@ -174,11 +209,11 @@ function writeDocument(input) {
       if (!down || !up) return stop("keyboard_event_failed");
       $.CGEventKeyboardSetUnicodeString(down, ns.length, data.bytes);
       $.CGEventKeyboardSetUnicodeString(up, ns.length, data.bytes);
-      if (!start ? !safe() : (!same(field, attr(app, "AXFocusedUIElement")) ||
-          value(field, "AXSubrole") === "AXSecureTextField" || !current())) return stop("target_changed");
+      if (!safe()) return stop("target_changed");
       attempted = true;
       $.CGEventPostToPid(pid, down);
       $.CGEventPostToPid(pid, up);
+      writing = true;
       start = end;
       delay(0.005);
     }

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { VoiceToolInputError } from "../../voice/voice-tool-error";
 import type {
   AssistantObservation,
   AssistantObservationJournal,
@@ -138,10 +139,14 @@ export function validateAssistantObservationInput(
   action: string,
   input: Record<string, unknown>,
 ): void {
-  if (action === "observations.read") readInput.parse(input);
-  else if (action === "observations.ack") ackInput.parse(input);
-  else if (action === "observations.resnapshot") snapshotInput.parse(input);
-  else throw new Error("Unknown observation action.");
+  if (!isAssistantObservationAction(action)) throw new Error("Unknown observation action.");
+  const schema = {
+    "observations.read": readInput,
+    "observations.ack": ackInput,
+    "observations.resnapshot": snapshotInput,
+  }[action];
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) throw VoiceToolInputError.fromIssue(parsed.error.issues[0]);
 }
 export async function executeAssistantObservationTool(
   ports: ObservationToolPorts,

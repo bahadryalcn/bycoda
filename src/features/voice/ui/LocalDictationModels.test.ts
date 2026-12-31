@@ -399,6 +399,35 @@ describe("model action recovery", () => {
     const details = row("turbo").closest("details")!;
     expect(details.open).toBe(true);
   });
+  it("distinguishes same-name formats in both lists, actions and deletion prompts", async () => {
+    api.list.mockResolvedValue([
+      {
+        id: "small",
+        label: "Whisper Small",
+        format: "faster-whisper",
+        path: "owned/small",
+        installed: true,
+      },
+      { id: "gguf", label: "Whisper Small", format: "gguf", path: "owned/gguf", installed: true },
+    ]);
+    const change = vi.fn();
+    await render(change);
+    expect(row("small").textContent).toContain("Whisper Small (Faster Whisper)");
+    expect(row("gguf").textContent).toContain("Whisper Small (GGUF)");
+    await click("Automatic", host);
+    const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(options.map((item) => item.textContent?.trim())).toContain(
+      "Whisper Small (Faster Whisper)",
+    );
+    await act(async () =>
+      options.find((item) => item.textContent?.trim() === "Whisper Small (GGUF)")!.click(),
+    );
+    expect(change).toHaveBeenCalledExactlyOnceWith({ dictationLocalModelPath: "owned/gguf" });
+    await chooseAction("Actions for Whisper Small (GGUF)", "Delete");
+    expect(document.body.textContent).toContain("Delete Whisper Small (GGUF)?");
+    await click("Cancel", document.querySelector('[role="dialog"]')!);
+    expect(api.start).not.toHaveBeenCalled();
+  });
   it("lists every model without paging and keeps the picker to Automatic and installed models", async () => {
     api.list.mockResolvedValue(
       Array.from({ length: 12 }, (_, index) => ({

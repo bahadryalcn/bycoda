@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import {
-  shouldSilentlyAcknowledgeVoice,
-  shouldWaitForVoice,
-} from "../src/features/voice/model/voiceSpeechPolicy";
+import { shouldWaitForVoice } from "../src/features/voice/model/voiceSpeechPolicy";
+import { parseVoiceChoice, spokenVoiceChoice } from "../src/features/voice/model/voiceChoices";
+import { TalkerWork } from "../src/shared/model/voice-realtime/talkerWork";
+import { silenceRefusal } from "../src/shared/model/voice-realtime/talkerCalls";
+import { isTalkerTool } from "../src/shared/model/voice-realtime/voiceRelay";
 import { voiceSearchClauses } from "../src/shared/model/voice-realtime/voiceFeatureLexicon";
-import { voiceWorkRefusal } from "../src/features/voice/model/voiceWorkAdmission";
 import {
   mayDeliverVoiceBriefing,
   type VoiceBriefingDelivery,
@@ -22,104 +22,65 @@ import zh from "../src/shared/i18n/locales/zh-CN.json";
 // Sanitized, hand-authored decision cases; no provider or tool is invoked.
 describe("voice decision regression corpus", () => {
   it.each([
-    [
-      "Bycoda'da provider bazlı aylık token ve, model kullanımımı bir grafiğe döker misin?",
-      "display",
-    ],
-    [
-      "Baykoda'da provider bazlı aylık token ve model kullanımını bir grafiğe döker misin?",
-      "display",
-    ],
-    ["Sağlayıcıya göre aylık model ve token kullanımını grafiğe dök", "display"],
-    ["Hayır kod yazma, sadece göster", "display"],
-    ["Show my monthly token usage by provider as a chart", "display"],
-    ["Build me a chart of monthly token usage", "display"],
-    ["Bycoda uygulamasında aylık token kullanımımı göster", "display"],
-    ["Sağdaki panele grafiği ekle", "display"],
-    ["Çalışan sunucuları listele", "display"],
-    ["Ayarlar ekranını aç", "display"],
-    ["How do I fix the login issue?", "display"],
-    ["Bu konuyla ilgilenir misin?", "ambiguous"],
-    ["¿Podrías encargarte de este cambio?", "ambiguous"],
-    ["", "ambiguous"],
-    ["Sen YouTube Müzik'ten bana bir müzik aç.", "computer_action"],
-    ["Chrome'da localhost 4173 aç", "computer_action"],
-    ["Aylık token kullanım grafiği için kalıcı dashboard özelliği geliştir", undefined],
-    ["Add a reusable monthly token usage chart to the dashboard", undefined],
-    ["Fix the monthly token usage chart", undefined],
-    ["Update the page to show the error", undefined],
-  ])("admission for %s", (speech, intent) => {
-    expect(voiceWorkRefusal(speech, "give_jobs")?.intent).toBe(intent);
-    expect(voiceWorkRefusal(speech, "submit_work")?.intent).toBe(intent);
-    expect(voiceWorkRefusal(speech, "app_tool_call", "epics.create")?.intent).toBe(intent);
-    expect(voiceWorkRefusal(speech, "app_tool_call", "sessions.message")?.intent).toBe(intent);
-    expect(voiceWorkRefusal(speech, "app_tools_list")).toBeUndefined();
-    expect(voiceWorkRefusal(speech, "app_tool_call", "desktop.snapshot")).toBeUndefined();
+    "Bycoda'da provider bazlı aylık token ve model kullanımımı bir grafiğe döker misin?",
+    "¿Podrías encargarte de este cambio?",
+    "Commit the changes",
+    "Run the tests",
+    "Rename the file",
+    "Delete that file",
+    "Make the button blue",
+    "Renomme ce fichier",
+    "このファイルの名前を変更して",
+  ])("forwards the chosen ask_assistant request unchanged: %s", async (request) => {
+    const sent: string[] = [];
+    const work = new TalkerWork({
+      now: Date.now,
+      newTaskId: () => "task",
+      async send(text) {
+        sent.push(text);
+        return { status: "completed", text: "Done." };
+      },
+      steer: async () => false,
+      stop: async () => false,
+      failure: (error) => ({ status: "failed", text: String(error) }),
+      ready() {},
+    });
+    expect((await work.ask(request)).status).toBe("result");
+    expect(sent).toEqual([request]);
   });
 
   it.each([
-    ["Commit the changes", "git.commit"],
-    ["Run the tests", "commands.run"],
-    ["Rename the file", "files.rename"],
-    ["Delete that file", "files.delete"],
-    ["Make the button blue", "files.write"],
-    ["Renomme ce fichier", "files.rename"],
-    ["このファイルの名前を変更して", "files.rename"],
-  ])("preserves an explicit ordinary instruction: %s", (speech, action) => {
-    expect(voiceWorkRefusal(speech, "app_tool_call", action)).toBeUndefined();
-    expect(voiceWorkRefusal(speech, "submit_work", undefined, undefined, speech)).toBeUndefined();
+    "workspace.sessions.submit",
+    "workspace.sessions.create",
+    "sessions.message",
+    "give_jobs",
+    "submit_work",
+    "app_tool_call",
+  ])("cannot dispatch %s directly as a talker tool", (name) => {
+    expect(isTalkerTool(name)).toBe(false);
   });
 
-  it.each([
-    ["workspace.sessions.submit", { text: "Build a chart" }],
-    ["workspace.sessions.create", { prompt: "Build a chart", submit: true }],
-    ["sessions.message", { text: "Build a chart" }],
-  ])("refuses invented scope through %s", (action, args) => {
-    const speech = "¿Podrías encargarte de este cambio?";
-    expect(voiceWorkRefusal(speech, "app_tool_call", action, undefined, args)?.intent).toBe(
-      "ambiguous",
-    );
-  });
+  it.each(["tamam", "evet anladım", "okay", "bycoda'da"])(
+    "keeps %s routable when addressed or answering an open question",
+    (transcript) => {
+      const turn = { addressed: false, awaitsOwner: false, transcript, lastReply: "Tamamlandı." };
+      expect(silenceRefusal(turn)).toBeUndefined();
+      expect(silenceRefusal({ ...turn, addressed: true })).toBeDefined();
+      expect(silenceRefusal({ ...turn, awaitsOwner: true })).toBeDefined();
+      expect(silenceRefusal({ ...turn, lastReply: "Hangisi?" })).toBeDefined();
+      const choice = parseVoiceChoice({
+        question: "Hangisi?",
+        options: [{ id: "project", label: "Bycoda" }],
+      });
+      expect(spokenVoiceChoice(choice, transcript)).toBeUndefined();
+      expect(spokenVoiceChoice(choice, "Bycoda")).toEqual({
+        kind: "answered",
+        answers: { choice: ["project"] },
+      });
+      expect(spokenVoiceChoice({ ...choice, kind: "confirm" }, "Bycoda")).toBeUndefined();
+    },
+  );
 
-  const delivered = "İşlem tamamlandı.";
-  it.each([
-    ["tamam", true],
-    ["Anladım!", true],
-    ["Teşekkür ederim", true],
-    ["sağ olun", true],
-    ["hı hı", true],
-    ["evet anladım", true],
-    ["okay", true],
-    ["got it", true],
-    ["thanks", true],
-    ["merci", true],
-    ["tamam ekipleri aç", false],
-    ["hayır, ekipleri", false],
-    ["evet, oluştur", false],
-    ["tamam ama görevleri göster", false],
-    ["dur", false],
-    ["hayır", false],
-    ["bir saniye, görevleri aç", false],
-    ["anladım, devam et", false],
-    ["teşekkürler, notları oku", false],
-    ["", false],
-  ])("delivered response: %s has silent acknowledgement %s", (transcript, expected) => {
-    expect(shouldSilentlyAcknowledgeVoice({ transcript, lastDeliveredAssistant: delivered })).toBe(
-      expected,
-    );
-  });
-  it.each([
-    [{ pendingQuestion: true }, "tamam"],
-    [{ pendingChoice: true }, "tamam"],
-    [{ pendingQuestion: true }, "evet anladım"],
-    [{ pendingChoice: true }, "okay"],
-    [{ lastDeliveredAssistant: null }, "tamam"],
-    [{ lastDeliveredAssistant: " " }, "thanks"],
-  ])("keeps a pending choice or missing delivery routable: %s / %s", (state, transcript) => {
-    expect(
-      shouldSilentlyAcknowledgeVoice({ lastDeliveredAssistant: delivered, ...state, transcript }),
-    ).toBe(false);
-  });
   it.each([
     ["bir saniye", true],
     ["Bir dakika düşünüyorum", true],

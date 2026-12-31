@@ -67,6 +67,7 @@ import {
 } from "./native-delivery-epochs";
 import { z } from "zod";
 import { AssistantRequestSchema, AssistantResponseSchema } from "./assistant";
+import { VoiceWindowRequestSchema } from "./voice-window";
 import { DesktopControlRequestSchema, DesktopControlResponseSchema } from "./desktop-control";
 import { featureMethods } from "./feature-methods";
 import { pullRequestsMethods } from "./pull-requests";
@@ -560,7 +561,11 @@ export const HOST_RPC_METHODS = Object.freeze({
   "voice.call.settings.get": voiceOperation("voice.call.settings.get"),
   "voice.call.settings.set": voiceOperation("voice.call.settings.set"),
   "assistant.request": {
-    ...workflowOperation("assistant.v1", AssistantRequestSchema, AssistantResponseSchema),
+    ...workflowOperation(
+      "assistant.v1",
+      z.union([AssistantRequestSchema, VoiceWindowRequestSchema]),
+      AssistantResponseSchema,
+    ),
     // A Room send waits for the assistant's reply, which routinely takes longer than the 12 s
     // default: the socket cut every longer reply and the phone's voice call read it as "connection
     // interrupted". Owner HTTP adds no deadline here; this outlasts the phone's own 120 s wait.

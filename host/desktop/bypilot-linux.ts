@@ -129,6 +129,7 @@ const HELPER_KEYS: Record<string, string> = {
   numlock: "num_lock",
   scrolllock: "scroll_lock",
   apps: "menu",
+  multiply: "asterisk",
   quote: "apostrophe",
   backquote: "grave",
 };
@@ -148,6 +149,7 @@ const windowsSchema = z
       pid: z.number().int().positive(),
       bounds: boundsSchema.nullish(),
       is_focused: z.boolean(),
+      transient_for: z.string().min(1).max(200).nullish(),
       minimized: z.boolean().nullish(),
     }),
   )
@@ -484,6 +486,10 @@ export class ByPilotLinuxWorker {
         maximized:
           !minimized && bounds.width >= screen.width && bounds.height >= screen.height * 0.9,
         foreground: window.is_focused,
+        ...(window.transient_for &&
+        raw.some((w) => w.id === window.transient_for && w.pid === window.pid && w.id !== window.id)
+          ? { transientFor: window.transient_for }
+          : {}),
         bounds,
       };
     });
@@ -716,6 +722,11 @@ export class ByPilotLinuxWorker {
       if (validated.target === "window") {
         let found = findWindow(scene.windows, validated);
         if ("refusal" in found) return found.refusal;
+        if (
+          validated.expectedTitle !== undefined &&
+          (!found.window.foreground || found.window.title !== validated.expectedTitle)
+        )
+          return notDelivered("target_changed", "The selected window lost focus or changed.");
         if (!found.window.foreground || found.window.minimized) {
           const result = await this.effect(
             ["focus-window", `--window-id=${found.window.id}`],

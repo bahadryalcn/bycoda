@@ -359,24 +359,3 @@ export class VoiceJobBatch extends AssistantJobBatch {
     return this.linking;
   }
 }
-
-/** A spoken approval or cancellation of an open job review; other speech stays conversation. */
-export function spokenJobReviewDecision(text: string): "start" | "cancel" | undefined {
-  const input = text
-    .trim()
-    .toLocaleLowerCase()
-    .replace(/[.!?]+$/g, "");
-  if (
-    /^(?:(?:evet|yes|tamam|ok|okay),?\s+)?(?:start jobs|start them|start|approve|başlat|işleri başlat|başla|onayla|onaylıyorum|starten|iniciar|démarrer|開始|开始)(?:\s+(?:lütfen|please))?$/u.test(
-      input,
-    )
-  )
-    return "start";
-  if (
-    /^(?:cancel review|cancel|iptal|vazgeç|abbrechen|cancelar|annuler|キャンセル|取消)$/u.test(
-      input,
-    )
-  )
-    return "cancel";
-  return undefined;
-}

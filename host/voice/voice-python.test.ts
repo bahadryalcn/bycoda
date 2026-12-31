@@ -117,10 +117,13 @@ for case in request['cases']:
             calls.append([language, options.get('temperature')])
         else:
             calls.append([language, options.get('beam_size'), bool(options.get('hotwords'))] if case.get('details') else language)
-        return [], SimpleNamespace(language=language or 'en', language_probability=case['confidence'])
-    scope = dict(sys=sys, json=json, base64=base64, time=time, load_turn=lambda: None, HOTWORDS='code',
+        texts = case.get('texts', [])
+        heard = texts[len(calls) - 1] if len(calls) <= len(texts) else ''
+        return heard, SimpleNamespace(language=language or 'en', language_probability=case['confidence'])
+    scope = dict(sys=sys, json=json, base64=base64, time=time, HOTWORDS='code', PRODUCT_HOTWORDS='Bycoda, ByPilot',
+                 load_turn=lambda: case.get('turn'), turn_complete=lambda audio: 0.9,
                  np=SimpleNamespace(frombuffer=lambda *a, **k: SimpleNamespace(astype=lambda *a: 0), float32=float),
-                 model=SimpleNamespace(transcribe=transcribe), accepted_transcript=lambda segments: '',
+                 model=SimpleNamespace(transcribe=transcribe), accepted_transcript=lambda segments: segments,
                  device=case.get('device', 'cuda'),
                  config=dict(dictationLanguage=case.get('dictationLanguage')))
     payload = dict(id='id', audio=base64.b64encode(bytes(case.get('bytes', 3200))).decode(), **case['params'])
@@ -129,7 +132,8 @@ for case in request['cases']:
     sys.stdout = output
     exec(compile(ast.Module(body=[loop], type_ignores=[]), '<voice-worker>', 'exec'), scope)
     sys.stdout = sys.__stdout__
-    print(json.dumps([calls, json.loads(output.getvalue()).get('language')]))
+    reply = json.loads(output.getvalue())
+    print(json.dumps([calls, reply.get('language')] + ([reply.get('text')] if 'texts' in case else [])))
 `;
 
 it.skipIf(!available)(
@@ -137,7 +141,11 @@ it.skipIf(!available)(
   () => {
     const cases = [
       { params: { language: "en", languageLock: "tr" }, dictationLanguage: "de", confidence: 0.99 },
-      { params: { language: "tr", languageLock: "tr", endpoint: true }, confidence: 0.99 },
+      {
+        params: { language: "tr", languageLock: "tr", endpoint: true },
+        confidence: 0.99,
+        turn: true,
+      },
       { params: { language: "tr" }, confidence: 0.99 },
       { params: { language: "tr" }, confidence: 0.5 },
       { params: { language: "tr" }, dictationLanguage: "de", confidence: 0.5 },
@@ -151,6 +159,18 @@ it.skipIf(!available)(
       // One decode on a CPU: retries of unclear speech answer a minute too late.
       { params: { languageLock: "tr" }, confidence: 1, device: "cpu" },
       { params: { languageLock: "tr" }, confidence: 1, device: "cuda" },
+      { params: { languageLock: "tr" }, confidence: 1, device: "cpu", vocabulary: true },
+      // No turn model: a pause check must not be answered with a transcript.
+      { params: { languageLock: "tr", endpoint: true }, confidence: 1 },
+      { params: { endpoint: "detect" }, confidence: 1 },
+      // The product prompt costs some ordinary words: without a product name, decode again.
+      {
+        params: { languageLock: "tr" },
+        confidence: 1,
+        details: true,
+        texts: ["Bir dahaki", "Bir daha"],
+      },
+      { params: { languageLock: "tr" }, confidence: 1, details: true, texts: ["ByPilot aç"] },
     ];
     const result = spawnSync(python, ["-X", "utf8", "-c", languageHarness], {
       input: JSON.stringify({ worker: localVoicePython, cases }),
@@ -166,13 +186,21 @@ it.skipIf(!available)(
         .split("\n")
         .map((line) => JSON.parse(line)),
     ).toEqual([
-      [["tr"], "tr"],
-      [["tr"], "tr"],
+      // A short locked Turkish clip that names no product is decoded twice on a GPU.
+      [["tr", "tr"], "tr"],
+      [["tr", "tr"], "tr"],
       [[null], "en"],
       [[null, "tr"], "tr"],
       [["de"], "de"],
       [[null], "en"],
-      [[["tr", 5, false]], "tr"],
+      // Short Turkish clips drop the coding list but keep the product names.
+      [
+        [
+          ["tr", 5, true],
+          ["tr", 5, false],
+        ],
+        "tr",
+      ],
       [[["tr", 1, true]], "tr"],
       [[[null, 1, true]], "en"],
       [[["tr", "Arif, Hey"]], "tr"],
@@ -185,10 +213,52 @@ it.skipIf(!available)(
       ],
       [[[null, "code"]], "en"],
       [[["tr", 0]], "tr"],
+      [
+        [
+          ["tr", null],
+          ["tr", null],
+        ],
+        "tr",
+      ],
+      // A CPU hears a short Turkish command without any prompt, so a stop word stays itself.
       [[["tr", null]], "tr"],
+      // Replies without a language are errors, not transcripts.
+      [[], null],
+      [[], null],
+      [
+        [
+          ["tr", 5, true],
+          ["tr", 5, false],
+        ],
+        "tr",
+        "Bir daha",
+      ],
+      [[["tr", 5, true]], "tr", "ByPilot aç"],
     ]);
   },
 );
+
+it.skipIf(!available)("names only public products in the recognizer's prompts", () => {
+  const result = spawnSync(
+    python,
+    [
+      "-c",
+      String.raw`
+import ast, json, sys
+tree = ast.parse(sys.stdin.read())
+names = [n for n in tree.body if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '').endswith('HOTWORDS')]
+scope = {}
+exec(compile(ast.Module(body=names, type_ignores=[]), '<voice-worker>', 'exec'), scope)
+print(json.dumps([scope['PRODUCT_HOTWORDS'], scope['HOTWORDS']]))
+`,
+    ],
+    { input: localVoicePython, encoding: "utf8", windowsHide: true, timeout: 10_000 },
+  );
+  expect(result.stderr).toBe("");
+  const [product, all] = JSON.parse(result.stdout) as [string, string];
+  expect(product).toBe("Bycoda, ByPilot");
+  expect(all.startsWith("Bycoda, ByPilot, commit, ")).toBe(true);
+});
 
 function segment(text: string, overrides: Record<string, number> = {}) {
   return {

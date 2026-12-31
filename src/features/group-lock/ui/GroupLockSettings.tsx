@@ -179,7 +179,8 @@ export function GroupLockSettings({
   const visibleGroups = groupSearch
     ? listed.filter(({ label }) => label.toLocaleLowerCase().includes(groupSearch))
     : listed;
-  const searchable = listedGroups.length >= 6;
+  if (!listedGroups.length && groupQuery) setGroupQuery("");
+  const searchable = listedGroups.length >= 6 || groupQuery.length > 0;
   const summaryCounts = { p0: listedGroups.length, p1: protectedCount, p2: lockedCount };
   const groupSummary =
     listedGroups.length === 1

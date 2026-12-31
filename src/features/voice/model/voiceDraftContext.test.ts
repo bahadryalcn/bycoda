@@ -131,6 +131,18 @@ it("returns real image data and text contents for attachments already in the dra
   });
 });
 
+it("reads a file of a sent message only when the caller names that message's files", async () => {
+  mount({ text: "", attachments: [] });
+  const sent = [attachment({ id: "sent-1" })];
+  expect(await readVoiceDraftAttachment("draft-session", "sent-1")).toMatchObject({
+    reason: "not_in_draft",
+  });
+  expect(await readVoiceDraftAttachment("draft-session", "sent-1", () => sent)).toMatchObject({
+    kind: "text",
+    text: "hello",
+  });
+});
+
 it("cannot read an arbitrary model-supplied path or another session's file", async () => {
   mount({ text: "", attachments: [attachment()] });
   expect(await readVoiceDraftAttachment("draft-session", "C:/secret.txt")).toMatchObject({

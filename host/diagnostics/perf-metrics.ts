@@ -13,7 +13,7 @@ const LOG_RATIO = Math.log(RATIO);
 /** The window `recentLoopMaxMs` reports over before it starts a new one. */
 const LOOP_WINDOW_MS = 10_000;
 // Static RPC and MCP labels plus headroom; 768 buckets x 8 bytes each.
-export const MAX_METRICS = 640;
+export const MAX_METRICS = 672;
 type Distribution = { buckets: Float64Array; count: number; max: number };
 
 /** Fixed-size, cumulative histograms. Percentiles use upper bucket bounds
@@ -830,6 +830,8 @@ export const perfMetrics = new PerfMetrics([
   ...DESKTOP_LIVE_PART_NAMES,
   // How often a heartbeat part answered its "no news" fallback instead of the store's answer.
   ...[...DESKTOP_LIVE_PART_NAMES, "desktopLive.hostPush"].map((name) => `${name}.fallback`),
+  // One spoken request: from the end of speech to the first sound of its result.
+  ...["ask", "firstStep", "step", "work", "tell", "reply"].map((name) => `voice.stage.${name}`),
   "mcp.all",
   "mcp.conversation",
   "mcp.runtime-logs",

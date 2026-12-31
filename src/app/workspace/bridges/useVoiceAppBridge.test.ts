@@ -544,8 +544,21 @@ describe("voice work for existing chats", () => {
     }
   }
 
-  it("sends to a chat without a pane through the Host, from both voice paths", async () => {
-    const { onSubmit, projects } = await bridge(async ({ workspace, onSubmit: submitWork }) => {
+  function submit(
+    workspace: ReturnType<typeof useVoiceAppBridge>["workspace"],
+    text: string,
+    projectPath = "/project",
+  ) {
+    return workspace.execute("workspace.sessions.submit", {
+      sessionId: "chat",
+      projectPath,
+      requestId: crypto.randomUUID(),
+      text,
+    });
+  }
+
+  it("sends to a chat without a pane through the Host", async () => {
+    const { onSubmit, projects } = await bridge(async ({ workspace }) => {
       expect(
         await workspace.execute("workspace.sessions.submit", {
           sessionId: "chat",
@@ -554,9 +567,8 @@ describe("voice work for existing chats", () => {
           text: "Check the shop",
         }),
       ).toMatchObject({ status: "accepted", accepted: true });
-      expect(await submitWork("chat", "Check the shop")).toBe(true);
     });
-    expect(direct.send).toHaveBeenCalledTimes(2);
+    expect(direct.send).toHaveBeenCalledOnce();
     expect(direct.send.mock.calls[0]![0]).toMatchObject({ occasion: "voice:r1" });
     expect(onSubmit).not.toHaveBeenCalled();
     // The project is checked again up to the moment the message leaves.
@@ -569,7 +581,7 @@ describe("voice work for existing chats", () => {
   it("registers accepted follow-up work with the Host even when the call closes", async () => {
     const { assistantRequest } = await import("../../../features/assistant/model/assistantClient");
     vi.mocked(assistantRequest).mockClear();
-    await bridge(async ({ workspace, onSubmit }) => {
+    await bridge(async ({ workspace }) => {
       await workspace.execute("workspace.sessions.submit", {
         sessionId: "chat",
         projectPath: "/project",
@@ -577,7 +589,7 @@ describe("voice work for existing chats", () => {
         text: "Run checks",
       });
       direct.goes.mockResolvedValue(false);
-      expect(await onSubmit("chat", "Review results")).toBe(true);
+      expect(await submit(workspace, "Review results")).toMatchObject({ status: "accepted" });
     });
     expect(vi.mocked(assistantRequest).mock.calls.map(([input]) => input)).toEqual([
       { op: "tracked.follow", projectPath: "/project", sessionId: "chat" },
@@ -596,8 +608,8 @@ describe("voice work for existing chats", () => {
     vi.useFakeTimers();
     try {
       follow.mockClear().mockRejectedValueOnce(dropped);
-      await bridge(async ({ onSubmit }) => {
-        expect(await onSubmit("chat", "Run once")).toBe(true);
+      await bridge(async ({ workspace }) => {
+        expect(await submit(workspace, "Run once")).toMatchObject({ status: "accepted" });
       });
       await vi.advanceTimersByTimeAsync(1000);
       expect(follow).toHaveBeenCalledTimes(2);
@@ -609,8 +621,8 @@ describe("voice work for existing chats", () => {
       expect(direct.send).toHaveBeenCalledOnce();
       expect(follow.mock.calls[1]![1]).toBe("local-env");
       follow.mockClear().mockRejectedValueOnce(dropped);
-      const locked = await bridge(async ({ onSubmit }) => {
-        expect(await onSubmit("chat", "Second")).toBe(true);
+      const locked = await bridge(async ({ workspace }) => {
+        expect(await submit(workspace, "Second")).toMatchObject({ status: "accepted" });
       });
       locked.projects.length = 0;
       await vi.advanceTimersByTimeAsync(30000);
@@ -653,12 +665,15 @@ describe("voice work for existing chats", () => {
   it("never follows a rejected submission or loses acceptance when following fails", async () => {
     const { assistantRequest } = await import("../../../features/assistant/model/assistantClient");
     vi.mocked(assistantRequest).mockClear();
-    await bridge(async ({ onSubmit }) => {
+    await bridge(async ({ workspace }) => {
       direct.send.mockRejectedValueOnce(new Error("not accepted"));
-      await expect(onSubmit("chat", "Check")).rejects.toThrow("not accepted");
+      expect(await submit(workspace, "Check")).toMatchObject({
+        status: "rejected",
+        error: "not accepted",
+      });
       expect(assistantRequest).not.toHaveBeenCalled();
       vi.mocked(assistantRequest).mockRejectedValueOnce(new Error("follow offline"));
-      expect(await onSubmit("chat", "Check")).toBe(true);
+      expect(await submit(workspace, "Check")).toMatchObject({ status: "accepted" });
       expect(assistantRequest).toHaveBeenCalledOnce();
     });
   });
@@ -670,9 +685,11 @@ describe("voice work for existing chats", () => {
     remoteBridgeMock.shellMap.set("remote-chat", "chat");
     vi.useFakeTimers();
     try {
-      await bridge(async ({ onSubmit }) => {
+      await bridge(async ({ workspace }) => {
         direct.goes.mockResolvedValue(false);
-        expect(await onSubmit("chat", "Run checks")).toBe(true);
+        expect(await submit(workspace, "Run checks", "remote://remote-env-1/repo")).toMatchObject({
+          status: "accepted",
+        });
       }, "remote://remote-env-1/repo");
       expect(remoteBridgeMock.request).toHaveBeenCalledOnce();
       remoteBridgeMock.featureHost.mockResolvedValueOnce({
@@ -693,9 +710,11 @@ describe("voice work for existing chats", () => {
     remoteBridgeMock.request.mockClear();
     remoteBridgeMock.shellMap.set("remote-chat", "chat");
     try {
-      await bridge(async ({ onSubmit }) => {
+      await bridge(async ({ workspace }) => {
         direct.goes.mockResolvedValue(false);
-        expect(await onSubmit("chat", "Run checks")).toBe(true);
+        expect(await submit(workspace, "Run checks", "remote://remote-env-1/repo")).toMatchObject({
+          status: "accepted",
+        });
         expect(remoteBridgeMock.request).toHaveBeenCalledExactlyOnceWith(
           "",
           "assistant.v1",
@@ -714,7 +733,9 @@ describe("voice work for existing chats", () => {
           machine: { id: "other", environmentId: "other" },
           projectId: "other",
         });
-        expect(await onSubmit("chat", "Check again")).toBe(true);
+        expect(await submit(workspace, "Check again", "remote://remote-env-1/repo")).toMatchObject({
+          status: "accepted",
+        });
         expect(remoteBridgeMock.request).toHaveBeenCalledOnce();
         expect(assistantRequest).not.toHaveBeenCalled();
       }, "remote://remote-env-1/repo");
@@ -724,9 +745,9 @@ describe("voice work for existing chats", () => {
   });
 
   it("gives every spoken request its own occasion, also with the same text", async () => {
-    await bridge(async ({ onSubmit: submitWork }) => {
-      await submitWork("chat", "continue");
-      await submitWork("chat", "continue");
+    await bridge(async ({ workspace }) => {
+      await submit(workspace, "continue");
+      await submit(workspace, "continue");
     });
     const occasions = direct.send.mock.calls.map(([message]) => message.occasion);
     expect(new Set(occasions).size).toBe(2);
@@ -734,9 +755,9 @@ describe("voice work for existing chats", () => {
   });
 
   it("keeps using the pane of an open chat", async () => {
-    const { onSubmit } = await bridge(async ({ onSubmit: submitWork }) => {
+    const { onSubmit } = await bridge(async ({ workspace }) => {
       direct.goes.mockResolvedValue(false);
-      expect(await submitWork("chat", "Check the shop")).toBe(true);
+      expect(await submit(workspace, "Check the shop")).toMatchObject({ status: "accepted" });
     });
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith("chat", "Check the shop");
     expect(direct.send).not.toHaveBeenCalled();

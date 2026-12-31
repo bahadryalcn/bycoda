@@ -5,7 +5,7 @@ description: "Use when changing voice commands that operate the app: tool discov
 
 # Global voice management development
 
-Use for application operations through voice, independent of a coding session's lifetime. Audio recognition/playback belongs to [voice](../feature-voice/SKILL.md). Source paths below are repository-relative.
+Use for application operations through voice, independent of a coding session's lifetime. Audio recognition/playback belongs to [voice](../feature-voice/SKILL.md). The Host's assistant runs these. Source paths below are repository-relative.
 
 ## Start and workflow
 
@@ -19,8 +19,8 @@ Use for application operations through voice, independent of a coding session's 
 - Capture the default session/project at acoustic onset and activate that snapshot only after transcript acceptance, for local and realtime speech. Explicit targets must be visible/unlocked; a missing captured target must not follow a later tab.
 - Reuse existing validators and approvals. No new settings, skill-install authority or synthetic owner principals. Global Inbox pins visible projects and Jira filters. Follow-ups recheck native discoveries or board snapshots, account and visibility. Model paths grant no Inbox authority.
 - `voiceFeatureLexicon` expands localized labels and conservative Turkish suffixes for catalog discovery only. Preserve family/category filtering, exact tool IDs and target validation. Do not rewrite unknown proper names or treat a lexical match as recognition confidence or permission.
-- Management sources are separate from targeted coding sessions. Creating a source or normal user session defaults to unsent and submits no first coding turn; a spoken build or fix request submits.
-- `voiceWorkLedger`: settled by the tool promise, seeded as text, guards across connections only; carried intent is per target.
+- Keep management sources separate from coding sessions. Sessions default to unsent. Only the operator chooses to submit. Draft buttons never send.
+- `voiceWorkLedger` keeps window receipts across reconnects. `talkerWork.ts` tracks requests and corrections. Never route work by transcript patterns.
 - Room Host-session submit uses exact revision/idle/draft admission and real `assistant-room` authorship. Preserve original command receipts and canonical accepted-run ownership after voice closes. Desktop sync provenance alone is not a desktop execution lease; never substitute another owner on uncertainty.
 - Global discovery uses a real projectless Room thread and marks tools that need a visible target `requiresProject`. `workspace.projects.create` adds a new folder through native file access. `workspace.projects.actions.list` reads saved actions and manifest scripts (`projectActionCatalog`); execution uses dev server or terminal gates. Global files use owner-chosen Assistant folders (`files.roots`), and `commands.run` keeps its approval setting. Keep original source and explicit project grants.
 - Crew thread writes retain exact native review, snapshot revision and operation receipts. The operation ID differs from a run or directive request ID. A new coordinator is a real canonical session; accepted launch bookkeeping cannot restore permission for more effects after the reviewed state changes.

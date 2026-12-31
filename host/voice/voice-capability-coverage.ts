@@ -29,9 +29,9 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
       "Voice assistant controls use the dedicated assistant protocol and existing native approvals.",
   },
   attachments: {
-    tools: ["sessions.draft"],
-    sessionOnly: ["attachments.list", "attachments.read"],
-    remaining: "Only accepted same-session attachments; no arbitrary upload grants.",
+    tools: ["sessions.draft", "attachments.list", "attachments.read"],
+    remaining:
+      "Only attachments accepted into a named conversation of the call's visible project; no arbitrary upload grants or paths.",
   },
   automations: {
     tools: [
@@ -68,7 +68,16 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
       "Finite session command allowlist; session shell/send/rewind require dedicated owner workflow. commands.run is Room-only, needs exact native approval per run unless the owner enabled Run commands without asking, and runs only inside an owner-chosen folder or the project working copy.",
   },
   conversation: {
-    tools: ["tools.search", "tools.describe", "tools.selfCheck", "tools.diagnose", "tools.repair"],
+    tools: [
+      "tools.search",
+      "tools.describe",
+      "tools.selfCheck",
+      "tools.diagnose",
+      "tools.repair",
+      "voice.window.tools",
+      "voice.window.read",
+      "voice.window.call",
+    ],
     remaining: "Grant issuance and native relay are internal transport.",
   },
   crews: {

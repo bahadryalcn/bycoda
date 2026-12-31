@@ -11,6 +11,8 @@ import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Disclosure } from "../../../shared/ui/Disclosure";
+import { Divider } from "../../../shared/ui/Divider";
+import { ScrollArea } from "../../../shared/ui/ScrollArea";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { RevealedSetting, Select, SettingsFeedback } from "../../../shared/ui/settings";
 import { SearchInput } from "../../../shared/ui/SearchInput";
@@ -40,6 +42,24 @@ function safeCauseDetail(cause: unknown): string {
   const raw = cause instanceof Error ? cause.message : typeof cause === "string" ? cause : "";
   const trimmed = raw.trim();
   return trimmed ? redactDiagnosticText(trimmed).trim() : "";
+}
+
+function modelFormat(model: LocalDictationModel) {
+  return model.format === "faster-whisper"
+    ? "Faster Whisper"
+    : model.format === "gguf"
+      ? "GGUF"
+      : "";
+}
+
+/** Use the full catalog so installing or filtering a variant never changes its name. */
+function catalogLabels(models: LocalDictationModel[]) {
+  const counts = new Map<string, number>();
+  for (const { label } of models) counts.set(label, (counts.get(label) ?? 0) + 1);
+  return (model: LocalDictationModel) =>
+    counts.get(model.label) === 1
+      ? model.label
+      : `${model.label} (${modelFormat(model) || model.id})`;
 }
 
 /** Browse and manage transcription models owned by the local Host. */
@@ -158,9 +178,11 @@ export function LocalDictationModels({
       : settings.dictationLanguage;
   const preferredLabel = DICTATION_LANGUAGES.find(([id]) => id === preferred)?.[1];
   const needle = query.trim().toLowerCase();
+  const modelLabel = catalogLabels(models);
   const visibleModels = rankLocalModels(models, preferred).filter(
     (model) =>
-      (filter !== "installed" || model.installed) && model.label.toLowerCase().includes(needle),
+      (filter !== "installed" || model.installed) &&
+      modelLabel(model).toLowerCase().includes(needle),
   );
   const operationLabel =
     operation.action === "download"
@@ -183,7 +205,7 @@ export function LocalDictationModels({
   async function requestDelete(model: LocalDictationModel) {
     if (
       await confirm({
-        title: t("Delete {p0}?", { p0: model.label }),
+        title: t("Delete {p0}?", { p0: modelLabel(model) }),
         message: t("Removes this model's local files. You can download it again."),
         confirmLabel: t("Delete"),
         danger: true,
@@ -260,7 +282,7 @@ export function LocalDictationModels({
                 .filter((model) => model.installed)
                 .map((model) => ({
                   value: model.path,
-                  label: model.label,
+                  label: modelLabel(model),
                   disabled: model.available === false,
                   disabledReason:
                     model.available === false ? t("Unavailable on this platform") : undefined,
@@ -322,39 +344,39 @@ export function LocalDictationModels({
               }}
             />
           ) : null}
-          {visibleModels.map((model) => {
-            const pendingHere = pending?.id === model.id ? pending.action : null;
-            return (
-              <LocalDictationModelRow
-                key={model.id}
-                model={model}
-                busy={busy}
-                working={job.state === "working" && !pending && job.id === model.id}
-                pendingAction={pendingHere}
-                progressText={progressText}
-                progressValue={progressValue}
-                meta={[
-                  model.available === false ? t("Unavailable on this platform") : "",
-                  model.sizeBytes ? formatBytes(model.sizeBytes) : "",
-                  model.format === "faster-whisper"
-                    ? "Faster Whisper"
-                    : model.format === "gguf"
-                      ? "GGUF"
+          <ScrollArea gutter="stable" className="max-h-80">
+            {visibleModels.map((model) => {
+              const pendingHere = pending?.id === model.id ? pending.action : null;
+              const label = modelLabel(model);
+              return (
+                <LocalDictationModelRow
+                  key={model.id}
+                  model={{ ...model, label }}
+                  busy={busy}
+                  working={job.state === "working" && !pending && job.id === model.id}
+                  pendingAction={pendingHere}
+                  progressText={progressText}
+                  progressValue={progressValue}
+                  meta={[
+                    model.available === false ? t("Unavailable on this platform") : "",
+                    model.sizeBytes ? formatBytes(model.sizeBytes) : "",
+                    label === model.label ? modelFormat(model) : "",
+                    preferredLabel && model.languages && supportsDictationLanguage(model, preferred)
+                      ? preferredLabel
                       : "",
-                  preferredLabel && model.languages && supportsDictationLanguage(model, preferred)
-                    ? preferredLabel
-                    : "",
-                ]
-                  .filter(Boolean)
-                  .join(", ")}
-                cancelState={cancelState}
-                onDownload={() => void action("download", model)}
-                onTest={() => void action("test", model)}
-                onDelete={() => void requestDelete(model)}
-                onCancel={() => void cancel()}
-              />
-            );
-          })}
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                  cancelState={cancelState}
+                  onDownload={() => void action("download", model)}
+                  onTest={() => void action("test", model)}
+                  onDelete={() => void requestDelete(model)}
+                  onCancel={() => void cancel()}
+                />
+              );
+            })}
+          </ScrollArea>
+          <Divider decorative />
         </Disclosure>
       ) : null}
     </>

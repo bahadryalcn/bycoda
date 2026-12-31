@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { HostStore } from "../store";
 import { attachmentPath, writeAttachmentChunk } from "../attachments/attachments";
 import { ConversationRuntimeReadTools } from "./conversation-runtime-read-tools";
+import { splitToolResult } from "../assistant/management/assistant-turn-evidence";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -137,6 +138,95 @@ async function setup() {
 }
 
 describe("runtime read conversation tools", () => {
+  it("names the media type of what it reads", async () => {
+    const { call, id } = await setup();
+    expect(await call("attachments.read", { id })).toMatchObject({
+      name: "upload.txt",
+      mimeType: "text/plain",
+      encoding: "base64",
+    });
+    expect(await call("attachments.read", { id, sessionId: "caller" })).toMatchObject({ id });
+  });
+
+  describe("for the operator, which has no focused session", () => {
+    const png = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.alloc(900_000, 7),
+    ]);
+    async function room(image: { bytes: Buffer; mimeType: string; size?: number }) {
+      const f = await setup();
+      const id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+      for (let offset = 0; offset < image.bytes.length; offset += 512 * 1024)
+        await writeAttachmentChunk(f.store, {
+          id,
+          offset,
+          size: image.bytes.length,
+          data: image.bytes.subarray(offset, offset + 512 * 1024).toString("base64"),
+        });
+      f.session.session.blocks[2]!.attachments = [
+        {
+          id,
+          name: "photo",
+          mimeType: image.mimeType,
+          kind: "image",
+          size: image.size ?? image.bytes.length,
+          path: "",
+        },
+      ];
+      const { projectId } = f.principal;
+      const principal = { kind: "assistant-thread" as const, threadId: "room", projectId };
+      return {
+        ...f,
+        read: (input: Record<string, unknown> = {}, seesImages = true) =>
+          f.tools.call(
+            "attachments.read",
+            { id, sessionId: "caller", ...input },
+            principal as never,
+            () => true,
+            seesImages,
+          ),
+        list: (input: Record<string, unknown>) =>
+          f.tools.call("attachments.list", input, principal as never, () => true),
+      };
+    }
+    it("reads a named session of the call's project and no other", async () => {
+      const f = await room({ bytes: png, mimeType: "image/png" });
+      expect(await f.list({ sessionId: "caller" })).toMatchObject({ total: 3 });
+      expect(await f.read({ id: f.id })).toMatchObject({
+        mimeType: "text/plain",
+        nextOffset: null,
+      });
+      await expect(f.list({})).rejects.toThrow("sessionId");
+      await expect(f.read({ id: f.foreignId })).rejects.toThrow("not found");
+      f.session.projectId = "other";
+      await expect(f.read()).rejects.toThrow("another project");
+    });
+    it("hands a picture over whole, with the type its bytes have", async () => {
+      const f = await room({ bytes: png, mimeType: "image/jpeg" });
+      const shown = (await f.read()) as { data: string };
+      expect(shown).toMatchObject({ mimeType: "image/png", size: png.length });
+      expect(Buffer.from(shown.data, "base64").equals(png)).toBe(true);
+      // The turn takes the picture out of the result, so no history or saved state holds it.
+      const { value, image } = splitToolResult(shown, "attachments.read");
+      expect(image).toBe(shown.data);
+      expect(JSON.stringify(value)).not.toContain(shown.data.slice(0, 100));
+    });
+    it.each([
+      ["a model that sees none", { bytes: png, mimeType: "image/png" }, false],
+      ["an unsupported type", { bytes: Buffer.from("GIF89a....."), mimeType: "image/gif" }, true],
+      ["a false picture", { bytes: Buffer.from("not a picture"), mimeType: "image/png" }, true],
+    ])("never hands part of a picture to %s", async (_name, image, seesImages) => {
+      const f = await room(image);
+      const result = await f.read({}, seesImages);
+      expect(result).toMatchObject({ name: "photo", image: "not available" });
+      expect(result).not.toHaveProperty("data");
+    });
+    it("refuses a picture above the preview size before reading it", async () => {
+      const f = await room({ bytes: png, mimeType: "image/png", size: 5 * 1024 * 1024 });
+      expect(await f.read()).toMatchObject({ image: "not available", size: 5 * 1024 * 1024 });
+    });
+  });
+
   it("does not advertise missing host attachment bytes as readable", async () => {
     const { call, store, id } = await setup();
     unlinkSync(attachmentPath(store, id));

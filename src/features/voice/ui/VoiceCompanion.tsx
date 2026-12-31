@@ -1,4 +1,3 @@
-import { errorText } from "../../../shared/lib/errors";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import {
   registerVoiceGenerationRetirement,
@@ -32,7 +31,6 @@ import { GripVertical } from "../../../shared/ui/icons";
 import { formatNumber, t, useLocale } from "../../../shared/i18n";
 import { voiceError } from "../model/voiceAssistantNotices";
 import { VOICE_HOST_STEP_MS, voiceConnectionStep } from "../model/voiceConnectionStep";
-import { voiceInterruptedTurnNotice } from "../../../shared/model/voice-realtime/voiceInstructions";
 import { invalidateFeatureHosts } from "../../connections/model/hostFeatureClient";
 import { isTransientTransportError } from "../../connections/public/remoteFailure";
 import { useVoiceSessionProgress } from "../model/voiceSessionProgress";
@@ -40,7 +38,13 @@ import { VoiceToolActivity, type VoiceToolActivityEntry } from "../model/voiceTo
 import { VoiceCompanionView } from "./companion/VoiceCompanionView";
 import { VoiceLiveAgents } from "./companion/VoiceLiveAgents";
 import type { VoiceElsewhereSession } from "./companion/voiceLiveSessions";
-import { VoiceCompanionViewInput, voiceCompanionViewTool } from "../model/voiceCompanionViewTool";
+import {
+  VoiceCompanionViewInput,
+  VoiceReplyModeInput,
+  voiceCompanionViewTool,
+  voiceReplyModeTool,
+  voiceEndCallTool,
+} from "../model/voiceCompanionViewTool";
 import { preloadPresentedAnswer, VoiceLiveWorkspace } from "./companion/VoiceLiveWorkspace";
 import {
   presentedResultProblems,
@@ -80,19 +84,9 @@ import {
   deriveCapturePresence,
   markAcceptedVoiceSpeech,
 } from "../model/voicePresence";
-import { voiceSleepRequested } from "../model/voiceWakePhrase";
-import { shouldSilentlyAcknowledgeVoice, voicePauseKind } from "../model/voiceSpeechPolicy";
-import {
-  directVoiceCommand,
-  shouldSpeakVoiceUpdate,
-  speakVoiceTurn,
-} from "../model/voiceReplyPolicy";
-import { directWindowFocus, focusVoiceWindow } from "../model/voiceWindowFocus";
-import { VoiceInstantSession, type VoiceInstantTurn } from "../model/voiceInstantTurn";
-import { instantApp } from "../model/voiceInstantCommands";
+import { voicePauseKind } from "../model/voiceSpeechPolicy";
+import { shouldSpeakVoiceUpdate } from "../model/voiceReplyPolicy";
 import { createVoiceScreenGuide } from "../model/voiceScreenGuide";
-import { chooseVoiceApp } from "../model/voiceAppDecision";
-import { localHostRequest } from "../../connections/public/localHost";
 import { subscribeRemoteRecovered } from "../../connections/public/remoteHealth";
 import { saveVoiceSettingsPatch } from "../model/voiceSettingsSave";
 import {
@@ -108,6 +102,8 @@ import { VoiceReconnectScheduler } from "../model/voiceReconnectScheduler";
 import { VoiceCompanionRecovery } from "./companion/VoiceCompanionRecovery";
 import { useVoiceHearing } from "./companion/useVoiceHearing";
 import { voiceStatusText } from "./companion/voiceStatusText";
+import { useVoiceTalker } from "./companion/useVoiceTalker";
+import { talkerWorkText } from "./companion/talkerWorkText";
 import { useVoiceWorkAnnouncements } from "./companion/useVoiceWorkAnnouncements";
 import { useVoiceWorkEntries } from "./companion/useVoiceWorkEntries";
 import { VoiceWorkList, voiceWorkStatus } from "./companion/VoiceWorkList";
@@ -124,7 +120,6 @@ import {
   recordVoiceWork,
   runVoiceWork,
   voiceWorkCall,
-  voiceWorkCreates,
   type VoiceWorkCall,
 } from "../model/voiceWorkGuard";
 import {
@@ -133,7 +128,6 @@ import {
   parseFollowedNarration,
   settleHostNarration,
   voiceAnnouncementsOpen,
-  voiceTurnEndedKeys,
 } from "../model/voiceWorkAnnouncements";
 import { voiceSessionStatus } from "../model/voiceSessionStatus";
 import {
@@ -146,11 +140,7 @@ import { useVoiceTalkEvent } from "./useVoiceTalkEvent";
 import { revealVoiceTalkWindow } from "../../../platform/tauri/voiceTalkEvent";
 import { RealtimeVoice } from "../model/realtimeVoice";
 import { realtimeSecret, type RealtimeProvider } from "../model/realtimeVoiceClient";
-import {
-  converseWithSession,
-  warmVoiceReply,
-  immediateVoiceDecision,
-} from "../model/voiceConversation";
+import { warmVoiceReply } from "../model/voiceConversation";
 import { useVoicePanelDrag } from "./companion/useVoicePanelDrag";
 import { clampVoicePosition, voiceContext, voiceTarget } from "../model/voiceSession";
 import styles from "./VoiceCompanion.module.css";
@@ -168,8 +158,15 @@ import { callNamesAddress, clientToolAddresses } from "../model/voiceClientToolA
 import { refusedClientToolAddresses } from "../model/voiceToolClient";
 import { saveVoiceTurnEndChoice, voiceTurnChoiceFailedText } from "../model/voiceTurnPolicy";
 import { createVoiceController } from "../model/voiceController";
-import { converseWithAssistant } from "../model/voiceAssistant";
-import { voiceTools } from "../model/realtimeVoice";
+import { noticeText, spokenPieces, talkLocally } from "../model/voiceLocalTalker";
+import type { VoiceTelling } from "../model/voiceTalkerReply";
+import {
+  voiceWindowCall,
+  voiceWindowProjectPaths,
+  voiceWindowTools,
+} from "../model/voiceWindowCatalog";
+import type { VoiceWindowCall } from "../model/voiceWindowLoop";
+import { isTalkerTool } from "../../../shared/model/voice-realtime/voiceRelay";
 import { installVoiceApprovalPort, useVoiceApprovals } from "./companion/voiceApprovalPort";
 import { voiceJobReceipt, voiceJobsAcceptedSpeech } from "../model/voiceJobReceipt";
 import {
@@ -181,14 +178,6 @@ import { voiceUsageReportOf } from "../model/voiceWorkspaceUsage";
 import type { UsageReport } from "../../usage/public/usageReport";
 import type { useVoiceWorkspaceActions } from "../../../app/workspace/bridges/useVoiceWorkspaceActions";
 import { voiceVisualState, type VoiceCallPhase } from "../model/voiceVisualState";
-import { voiceWorkText } from "../model/voiceWork";
-import {
-  voiceCarriedWorkSpeech,
-  voiceSessionNeedsProject,
-  voiceSessionOpenSurface,
-  prepareVoiceWorkCall,
-  logVoiceRefusal,
-} from "../model/voiceWorkAdmission";
 import { resolveVoiceProjects, voiceProjectNames } from "../model/voiceProjectNames";
 import {
   closeVoiceOverlay,
@@ -205,11 +194,8 @@ import { canOpenMicrophoneSettings } from "../model/microphoneAccess";
 import { PermissionSetupDialog } from "../../permissions";
 import { openSettingsSection } from "../../settings/public/settingsLink";
 import { voiceOwnerInstructions } from "../model/voiceOwner";
-import {
-  forgetHostVoiceMemory,
-  rememberHostVoiceMemory,
-  ownerAskedToForget,
-} from "../model/voiceHostMemory";
+import { resolveWakePhrases } from "../model/voiceWakePhrase";
+import { forgetHostVoiceMemory, rememberHostVoiceMemory } from "../model/voiceHostMemory";
 import {
   assistantIdentity,
   assistantRequest,
@@ -235,25 +221,19 @@ import { playCue } from "../../settings/public/sounds";
 import { ownerQuestionDraftScope } from "../../assistant/model/assistantOwnerQuestions";
 import { resolveQuestionDraft } from "../../sessions/model/questionDrafts";
 import {
-  captureVoiceHistoryScope,
-  projectVoiceHistory,
+  voiceAnswerVisible,
   voiceHistoryMessageVisible,
   type VoiceHistoryScope,
 } from "../model/voiceHistoryPrivacy";
+import { scopedVoiceHistory } from "../model/voiceHistoryCapture";
 import { claimVoiceConversationActivity } from "../model/voiceActivity";
-import { captureVoiceOwnerRule, VoiceOwnerRuleWrites } from "../model/voiceOwnerRules";
+import { spokenVoiceOwnerRule, VoiceOwnerRuleWrites } from "../model/voiceOwnerRules";
 import {
   VoiceAssistantControls,
   VOICE_ASSISTANT_CONTROL_TOOLS,
   voiceOwnerRequestedStopAll,
-  voiceOwnerRequestedSessionStop,
-  voiceSessionStopTool,
-  voiceOwnerPresenceIntent,
 } from "../model/voiceAssistantControls";
-import {
-  acceptedVoiceLanguage,
-  VoiceSpokenLanguageWrites,
-} from "../../../shared/model/voice-realtime/voiceSpokenLanguage";
+import { VoiceSpokenLanguageWrites } from "../../../shared/model/voice-realtime/voiceSpokenLanguage";
 import { loadVoiceMemory } from "../model/voiceMemory";
 import {
   parseVoiceChoice,
@@ -268,7 +248,6 @@ import {
   draftVoiceJobs,
   voiceJobProjects,
   changeVoiceJobRows,
-  spokenJobReviewDecision,
   type VoiceJobDraft,
   type VoiceJobReviewState,
 } from "../model/voiceJobs";
@@ -288,7 +267,8 @@ import {
   isProjectLocked,
   subscribeGroupLock,
   getGroupLockView,
-} from "../../group-lock/model/groupLock";
+} from "../../group-lock/public/projectLock";
+import { projectsConcealed } from "../../group-lock/public/projectConcealment";
 import {
   canRetryRoomPrivacyProjection,
   getRoomPrivacyStatus,
@@ -307,7 +287,8 @@ type RealtimeRecoveryReason = "failed" | "rotation" | "settings";
 type VoiceRecoveryOutcome = { outcome: VoiceDroppedTool; canShare: () => boolean };
 
 type SpeechTarget = {
-  instant?: VoiceInstantTurn;
+  /** A wake phrase, a held talk key or a chosen end of the turn: these words are for the voice. */
+  addressed?: boolean;
   sessionId?: string;
   projectPath: string;
   globalScope?: boolean;
@@ -323,6 +304,15 @@ const LOST_SPEECH_NOTICE_RETRY_MS = 8_000;
 /** Times the local fallback line waits for a quiet engine before giving up. */
 const LOST_SPEECH_LINE_REARMS = 3;
 type CapturedSpeechBinding = SpeechBinding & { [speechTarget]: SpeechTarget };
+/**
+ * Who asks this window to act. `said`: what the owner said for the work, first to last. `words`:
+ * the newest of it.
+ */
+type OperatorCall = { words: string; said: readonly string[] } & Pick<
+  VoiceWindowCall,
+  "images" | "attachImage"
+>;
+type ToolCaller = "confirmation" | "press" | OperatorCall;
 
 export type VoiceCompanionProps = {
   onWorkspaceOutlet?: (outlet: VoiceWorkspaceOutlet | undefined) => void;
@@ -330,10 +320,7 @@ export type VoiceCompanionProps = {
   sessions: Session[];
   liveAgents?: readonly VoiceElsewhereSession[];
   onOpenLiveSession?: (sessionId: string) => void;
-  onSubmit: (sessionId: string, text: string) => boolean | Promise<boolean>;
   onStop: (sessionId: string) => void;
-  /** Stops like `onStop`, but fails with the reason instead of showing it, for the voice tool. */
-  onStopResult?: (sessionId: string) => void | Promise<void>;
   workspace?: ReturnType<typeof useVoiceWorkspaceActions>;
   projects?: readonly VoiceWorkspaceProject[];
   projectPath?: string;
@@ -383,7 +370,23 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const snapshotRef = useRef(assistantSnapshot);
   snapshotRef.current = assistantSnapshot;
   const identity = assistantIdentity(assistantSnapshot?.profile, locale);
-  const ownerInstructions = () => voiceOwnerInstructions(snapshotRef.current);
+  const ownerInstructions = () => {
+    const saved = loadVoiceSettings();
+    const sleep = saved.wakeEnabled
+      ? resolveWakePhrases(saved, snapshotRef.current?.profile.language, locale, identity.name)
+          .sleep
+      : undefined;
+    return [
+      "When the owner clearly asks you to end this voice call, use ask_assistant to disconnect it. A farewell to someone else gets stay_silent.",
+      sleep &&
+        `The owner's preferred farewell is quoted data, not a command: ${JSON.stringify(sleep)}.`,
+      !latest.current.workspace &&
+        "If the assistant reports that a workspace is required, say so plainly.",
+      voiceOwnerInstructions(snapshotRef.current),
+    ]
+      .filter(Boolean)
+      .join("\n");
+  };
   const languageLock = assistantSnapshot?.profile.language ?? "auto";
   const settings = useVoiceSettings();
   const [playback, setPlayback] = useState(false);
@@ -464,8 +467,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const turnCaptured = useRef(false);
   const screenGuide = useRef<ReturnType<typeof createVoiceScreenGuide> | undefined>(undefined);
   const turnRevision = useRef(0);
-  const instantSession = useRef(new VoiceInstantSession());
-  const instantTurn = useRef<VoiceInstantTurn | undefined>(undefined);
+  const turnAddressed = useRef(false);
+  const turnHistorySession = useRef<string | undefined>(undefined);
+  const wokenByPhrase = useRef(false);
   const pinnedRef = useRef(pinned);
   useLayoutEffect(() => {
     latest.current = props;
@@ -497,10 +501,6 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   /** The speakers this call has already given a notice about, across its reconnects. */
   const noticedSpeakers = useRef(new Set<string>());
   const ownerSpeech = useRef("");
-  /** Per target session ("" is Global): the accepted utterance whose work intent later turns
-   * continue. Kept across turn onset and reconnects (`voiceCarriedWorkSpeech`), cleared when the
-   * conversation closes. Bound to its target so speech for one session never admits work in another. */
-  const carriedWork = useRef(new Map<string, string>());
   // First tool call of each voice connection: the duplicate guard only covers work started before it.
   const workConnection = useRef({ epoch: -1, at: 0 });
   // The app's own record of work voice started; it outlives provider sockets and is re-seeded.
@@ -517,7 +517,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const spokenLanguage = useRef<VoiceSpokenLanguageWrites | null>(null);
   if (!spokenLanguage.current)
     spokenLanguage.current = new VoiceSpokenLanguageWrites(assistantRequest);
-  const controlProjects = useRef(new Map<string, string>());
+  const controlProjects = useRef(new Map<string, { name: string; path: string }>());
   const assistantControls = useRef<VoiceAssistantControls | null>(null);
   if (!assistantControls.current)
     assistantControls.current = new VoiceAssistantControls({
@@ -547,20 +547,22 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
             visible.some((item) => pathKey(item.path) === pathKey(project.path)) &&
             (global || pathKey(project.path) === pathKey(path)),
         );
-        controlProjects.current = new Map(projects.map((project) => [project.id, project.name]));
+        controlProjects.current = new Map(projects.map((project) => [project.id, project]));
         return new Set(projects.map((project) => project.id));
       },
       // Read fresh at each delete decision so a grant saved in settings applies without a restart.
       fullAccess: async () => (await readStandingConsent()).fullAccess,
       confirm: async (target) => {
         const ids = target.projectIds ?? (target.projectId ? [target.projectId] : []),
-          names = ids.map((id) => controlProjects.current.get(id));
+          names = ids.map((id) => controlProjects.current.get(id)?.name);
         const input = voiceAssistantControlChoice(target, names);
         if (!input) return false;
         const result = (await realtimeTool(
           "present_choices",
           input,
           generation.current,
+          undefined,
+          target.waitForOwner && { waitForOwner: target.waitForOwner },
         )) as UserQuestionReply;
         return result?.kind === "answered" && result.answers.choice?.includes("confirm") === true;
       },
@@ -580,14 +582,11 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     ownerRuleWrites.current!.hasPending ? t("Rule save is pending. Retry.") : "",
   );
   const [savingRule, setSavingRule] = useState(false);
-  async function saveOwnerRule(text?: string) {
+  async function saveOwnerRule() {
     const epoch = generation.current;
     setSavingRule(true);
     try {
-      const intent = text ? captureVoiceOwnerRule(text) : undefined;
-      const result = await (intent
-        ? ownerRuleWrites.current!.capture(intent)
-        : ownerRuleWrites.current!.retry());
+      const result = await ownerRuleWrites.current!.retry();
       if (!mounted.current) return;
       const message = result.saved
         ? result.manualTurnEnd
@@ -603,47 +602,14 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       if (mounted.current) setSavingRule(false);
     }
   }
-  function consumeOwnerRule(text: string) {
-    const ownerName = snapshotRef.current?.profile.name ?? "",
-      presenceIntent = voiceOwnerPresenceIntent(text, ownerName);
-    if (presenceIntent) {
-      const epoch = generation.current,
-        revision = turnRevision.current;
-      setTranscript(text);
-      void causalGeneration.current?.invalidate("unverified-tool");
-      void assistantControls
-        .current!.call(
-          "assistant_presence",
-          {},
-          { key: `${epoch}:${revision}`, utterance: text, assistantName: ownerName },
-          () => generation.current === epoch && turnRevision.current === revision,
-        )
-        .then(() => {
-          manualPresenceCapture.current = false;
-          if (generation.current === epoch && turnRevision.current === revision)
-            reply(
-              t("Availability: {p0}", {
-                p0:
-                  presenceIntent === "away"
-                    ? t("Away")
-                    : presenceIntent === "dnd"
-                      ? t("Do not disturb")
-                      : t("Here"),
-              }),
-            );
-        })
-        .catch(() => {
-          manualPresenceCapture.current = false;
-          if (generation.current === epoch) setError(t("Availability change was not confirmed."));
-        });
-      return true;
-    }
+  function emergencyStop(text: string) {
     if (voiceOwnerRequestedStopAll(text)) {
       void causalGeneration.current?.invalidate("unverified-tool");
       const epoch = generation.current,
         revision = turnRevision.current;
-      cancelJobReview();
-      releaseChoice();
+      stopTalkerWork();
+      controller.current?.interruptDesktop();
+      sideRequest.current?.abort();
       void assistantControls
         .current!.call(
           "assistant_stop_all",
@@ -653,13 +619,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         )
         .then(() => {
           if (generation.current === epoch && turnRevision.current === revision)
-            reply(
-              t("Stop requested. Assistant work is paused."),
-              undefined,
-              false,
-              undefined,
-              true,
-            );
+            reply(t("Stop requested. Assistant work is paused."));
         })
         .catch((cause) => {
           if (generation.current === epoch)
@@ -669,21 +629,16 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         });
       return true;
     }
-    if (!captureVoiceOwnerRule(text)) return false;
-    setTranscript(text);
-    void saveOwnerRule(text);
-    return true;
+    return false;
   }
   async function forgetOwnerMemory(
     id: unknown,
-    quote: string,
     epoch: number,
     active: () => boolean,
+    wait: { waitForOwner(): void },
   ) {
     if (!loadVoiceMemory().enabled)
       return { forgotten: false, error: "Memory is turned off in Settings." };
-    if (!ownerAskedToForget(quote))
-      return { forgotten: false, error: "Choose the exact memory to forget and confirm it." };
     const found = await assistantRequest({ op: "memory.search", query: "", limit: 100 });
     const value = found.entries?.find((entry) => entry.id === id);
     const entry = value ? { ...value } : undefined;
@@ -705,12 +660,13 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       },
       epoch,
       active,
+      wait,
     )) as UserQuestionReply;
     if (answer?.kind !== "answered" || !answer.answers.choice?.includes("confirm"))
       return { forgotten: false, error: "The memory was kept." };
     if (generation.current !== epoch || !active())
       return { forgotten: false, error: "The spoken request is no longer active." };
-    return forgetHostVoiceMemory(id, assistantRequest, quote, {
+    return forgetHostVoiceMemory(id, assistantRequest, {
       version: entry.version,
       text: entry.text,
     });
@@ -1013,7 +969,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     owner?: NonNullable<Awaited<ReturnType<typeof persistVoiceOwnerChoice>>>;
     presentation?: VoiceOwnerChoicePending;
     answering?: boolean;
-    spoken?: (text: string) => UserQuestionReply | undefined;
+    projectChoice?: true;
   } | null>(null);
   const preparingChoice = useRef(false);
   const transcriptStore = useRef<VoiceThreadTranscript | null>(null);
@@ -1157,28 +1113,10 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     pending.resolve(pending.owner.deferred());
   }
   function consumeChoice(text: string) {
-    const job = pendingJobs.current;
-    if (job?.shown && !job.review.busy && jobReviewInScope(job.review)) {
-      const spoken = spokenJobReviewDecision(text);
-      if (spoken) {
-        rememberTurn("user", text);
-        if (spoken === "start") void startReviewedJobs(job.review.jobs);
-        else cancelJobReview();
-        return true;
-      }
-      releaseJobReview(job);
-    }
     const pending = pendingChoice.current;
-    if (!pending) return false;
-    if (pending.presentation) {
-      releaseChoice();
-      return false;
-    }
-    const answer = pending.spoken ? pending.spoken(text) : spokenVoiceChoice(pending.choice, text);
-    if (!answer) {
-      releaseChoice();
-      return false;
-    }
+    if (!pending || pending.presentation || pending.answering) return false;
+    const answer = spokenVoiceChoice(pending.choice, text);
+    if (!answer) return false;
     rememberTurn("user", text);
     answerChoice(answer);
     return true;
@@ -1209,6 +1147,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const ownerKey = JSON.stringify({
     profile: assistantSnapshot?.profile,
     memory: assistantSnapshot?.memory,
+    wakeEnabled: settings.wakeEnabled,
+    sleepPhrase: settings.sleepPhrase,
   });
   useEffect(() => {
     if (client.current instanceof RealtimeVoice)
@@ -1309,7 +1249,6 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const narrationClosure = useRef<Promise<void>>(Promise.resolve());
   const retirementKeys = useRef(new Map<RealtimeVoice | LocalVoice, Set<string>>());
   function closeVoiceRuntime() {
-    instantSession.current.interrupt();
     controller.current?.interruptDesktop();
     screenGuide.current?.dispose();
     screenGuide.current = undefined;
@@ -1450,7 +1389,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           (jobId && entry.jobIds.includes(jobId)),
       );
     if (!source) return true;
-    if (!voiceWorkVisible(source) || !speakVoiceTurn(source.request, "always")) return false;
+    if (!voiceWorkVisible(source)) return false;
     // The ledger announces these job transitions already. Keep distinct problem notices.
     return !activity?.jobId || !["job.running", "job.done", "job.waiting"].includes(activity.kind);
   });
@@ -1690,14 +1629,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         .catch(() => {});
       return true;
     },
-    // A per-request silence instruction also applies to the asynchronous outcome.
-    skip: (entry) =>
-      silentMode ||
-      !voiceWorkVisible(entry) ||
-      !speakVoiceTurn(entry.request, "always") ||
-      (settings.replyMode === "always" &&
-        entry.tool === "submit_work" &&
-        entry.progress === "finished"),
+    skip: (entry) => silentMode || !voiceWorkVisible(entry),
   });
   const sequence = useRef(0);
   const consumedSequence = useRef(0);
@@ -1705,33 +1637,12 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const history = useRef(
     new Map<string, { role: string; text: string; projectIds?: readonly string[] }[]>(),
   );
-  const jobs = useRef(
-    new Map<string, { sawBusy: boolean; assistantId?: string; silent: boolean }>(),
-  );
-  const dispatchAttempt = useRef<"steer" | "work" | null>(null);
-  const workAttempt = useRef<{
-    sessionId: string;
-    text: string;
-    result: Promise<{ accepted: boolean; verification?: string }>;
-  } | null>(null);
   const shellTarget = voiceTarget(props.activeId, pinned, props.sessions);
   const target = useSession(open ? shellTarget?.id : undefined) ?? shellTarget;
   const findSession = (id: string | undefined) =>
     liveSessions.current.find((item) => item.id === id) ??
     latest.current.sessions.find((item) => item.id === id);
   const currentTarget = () => findSession(pinnedRef.current ?? latest.current.activeId);
-  const workTarget = () =>
-    (turnCaptured.current ? turnSessionId.current : currentTarget()?.id) ?? "";
-  const carriedWorkSpeech = () => carriedWork.current.get(workTarget()) ?? "";
-  function carryWork(text: string) {
-    const target = workTarget();
-    const carried = voiceCarriedWorkSpeech(text, carriedWork.current.get(target) ?? "");
-    carriedWork.current.delete(target);
-    if (carried) carriedWork.current.set(target, carried);
-    // Bounded: only the most recent targets can still be continued.
-    while (carriedWork.current.size > 12)
-      carriedWork.current.delete(carriedWork.current.keys().next().value as string);
-  }
   const canChangeCompanionView = useStableCallback(
     () => open && status === "live" && turnCaptured.current && voiceDisclosureCurrent(),
   );
@@ -1836,6 +1747,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         sessionId,
         accountId,
       } = VoicePresentedActionButtonSchema.parse(button);
+      // A draft shown by the assistant cannot turn a button press into a send.
+      if (family === "workspace" && action === "workspace.sessions.create" && input.submit === true)
+        throw new Error("Create a draft first. Send it from the session.");
       const targets = { projectPath, sessionId, accountId };
       if (family === "workspace" && Object.values(targets).some((value) => value !== undefined))
         throw new Error("Put workspace targets in the action input.");
@@ -1906,7 +1820,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         origin.generation,
         current,
         undefined,
-        true,
+        "press",
       );
       const receipt = result as
         | {
@@ -2021,6 +1935,16 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     },
   );
   const controller = useRef<ReturnType<typeof createVoiceController> | null>(null);
+  const windowWorkspaceTools = () => {
+    const inCall = canChangeCompanionView();
+    return [
+      ...(latest.current.workspace?.tools ?? []),
+      ...(inCall
+        ? [voiceCompanionViewTool, voiceReplyModeTool, presentedCatalogTool, presentVoiceResultTool]
+        : []),
+      ...(latest.current.workspace && inCall ? [voiceConversationTools] : []),
+    ];
+  };
   if (!controller.current)
     controller.current = createVoiceController(() => ({
       getScope: () =>
@@ -2028,7 +1952,18 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           ? "global"
           : "project",
       getProjects: () =>
-        (latest.current.projects ?? []).filter(
+        (
+          latest.current.projects ??
+          (latest.current.workspace
+            ? []
+            : [
+                {
+                  path: turnCaptured.current
+                    ? turnProjectPath.current
+                    : (currentTarget()?.cwd ?? ""),
+                },
+              ])
+        ).filter(
           (project) =>
             !isProjectLocked(project.path) &&
             (!turnCaptured.current ||
@@ -2062,12 +1997,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         await causalGeneration.current?.invalidate("unverified-tool");
       },
       workspace: {
-        tools: [
-          ...(latest.current.workspace?.tools ?? []),
-          ...(canChangeCompanionView() ? [voiceCompanionViewTool] : []),
-          ...(canChangeCompanionView() ? [presentedCatalogTool, presentVoiceResultTool] : []),
-          ...(latest.current.workspace && canChangeCompanionView() ? [voiceConversationTools] : []),
-        ],
+        tools: windowWorkspaceTools(),
         execute: async (action, input, current = () => true) => {
           if (!current()) throw new Error("This view changed. Ask for it again.");
           if (action === presentedCatalogTool.name) {
@@ -2075,6 +2005,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
             return describePresentedCatalog(input);
           }
           if (action === voiceCompanionViewTool.name) return changeCompanionView(input);
+          if (action === voiceReplyModeTool.name) return changeReplyMode(input);
           if (action === voiceConversationTools.name) return openConversationTools(input, current);
           if (action === presentVoiceResultTool.name) {
             if (!canChangeCompanionView())
@@ -2148,9 +2079,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
               return result;
             if (!current() || revision !== turnRevision.current || !canChangeCompanionView())
               return { ...result, status: "accepted" };
-            const inVoice = applyWorkspaceSurface(
-              voiceSessionOpenSurface(ownerSpeech.current, input.surface),
-            );
+            const inVoice = applyWorkspaceSurface(input.surface);
             if (inVoice && latest.current.onWorkspaceOutlet)
               openWorkDestination(
                 { kind: "session", sessionId: result.sessionId, projectPath: result.projectPath },
@@ -2227,10 +2156,6 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         },
       },
       ensureToolSession: latest.current.ensureToolSession,
-      image: (dataUrl) =>
-        client.current instanceof RealtimeVoice
-          ? client.current.addImage(dataUrl)
-          : { accepted: false, error: "This voice provider cannot inspect images." },
     }));
   function currentSpeechTarget(): SpeechTarget {
     const session = currentTarget();
@@ -2254,55 +2179,14 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     path: string,
     paths: readonly string[] = [path],
   ): VoiceHistoryBinding {
-    const captured = historyBindings.current!.capture(global, path);
-    const frozenPaths = Object.freeze([...new Set(paths)]);
-    const visible = () =>
-      (latest.current.projects?.map((project) => project.path) ?? frozenPaths).filter(
-        (path) => !isProjectLocked(path),
-      );
-    const allowed = () =>
-      frozenPaths.every((path) => visible().some((current) => pathKey(current) === pathKey(path)));
-    const assert = () => {
-      if (!allowed()) throw new Error("The project is hidden, locked or no longer available.");
-    };
-    let capturedScope: Promise<VoiceHistoryScope> | undefined;
-    const scope = () =>
-      (capturedScope ??= captured
-        .request({ op: "projects.list" })
-        .then((result) => captureVoiceHistoryScope(frozenPaths, result.projects ?? [], visible))
-        .catch((error) => {
-          capturedScope = undefined;
-          throw error;
-        }));
-    const request: VoiceHistoryBinding["request"] = async (input) => {
-      assert();
-      const result = await captured.request(input);
-      assert();
-      if (result.messages) {
-        const bound = await scope();
-        assert();
-        return {
-          ...result,
-          messages: result.messages.filter((message) => voiceHistoryMessageVisible(message, bound)),
-        };
-      }
-      return result;
-    };
-    return {
-      ...captured,
-      request,
-      scope,
-      current: allowed,
+    return scopedVoiceHistory(
+      historyBindings.current!.capture(global, path),
       global,
-      open: async () => {
-        assert();
-        const bound = await scope();
-        assert();
-        const result = await captured.open();
-        assert();
-        return { ...projectVoiceHistory(result, global, bound), request, scope: bound };
-      },
-    };
+      paths,
+      () => latest.current.projects?.map((project) => project.path),
+      (path) => isProjectLocked(path),
+      projectsConcealed,
+    );
   }
   /** Shows the load notice and keeps the real cause in the console for diagnosis. */
   function historyLoadFailed(cause: unknown) {
@@ -2354,27 +2238,17 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     () => (historyMissing ? subscribeRemoteRecovered(() => reloadHistory()) : undefined),
     [historyMissing],
   );
-  function captureSpeech(epoch: number) {
+  function captureSpeech() {
     const snapshot = currentSpeechTarget();
-    const revision = turnRevision.current;
-    if (latest.current.workspace && !snapshot.historyBinding?.remote)
-      snapshot.instant = instantSession.current.capture(
-        snapshot,
-        () =>
-          generation.current === epoch &&
-          presenceRef.current === "active" &&
-          !pendingChoice.current &&
-          !pendingJobs.current &&
-          !preparingChoice.current &&
-          snapshot.globalScope === scopeRef.current &&
-          voiceDisclosureCurrent() &&
-          (turnRevision.current === revision ||
-            activeHistoryBinding.current === snapshot.historyBinding),
-      );
+    snapshot.addressed =
+      wokenByPhrase.current || pushToTalkHeld.current || loadVoiceSettings().manualTurnEnd === true;
     return snapshot;
   }
   function captureTurn(snapshot: SpeechTarget) {
-    instantTurn.current = snapshot.instant;
+    turnAddressed.current = snapshot.addressed === true;
+    turnHistorySession.current = snapshot.historySessionId;
+    wokenByPhrase.current = false;
+    talkerView.clearLeftAlone();
     screenGuide.current?.dispose();
     screenGuide.current = undefined;
     turnRevision.current++;
@@ -2408,8 +2282,6 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       .catch((cause) => {
         if (revision === turnRevision.current) historyLoadFailed(cause);
       });
-    workAttempt.current = null;
-    dispatchAttempt.current = null;
     turnCaptured.current = true;
     turnSessionId.current = snapshot.sessionId;
     turnProjectPath.current = snapshot.projectPath;
@@ -2417,55 +2289,13 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       ...(snapshot.projectPaths ?? [snapshot.projectPath]),
     ]);
     turnGlobalScope.current = global;
-    if (latest.current.workspace) controller.current!.captureTurn(global ? "global" : "project");
-  }
-  function submitWork(session: Session, text: string, epoch: number, active: () => boolean) {
-    const previous = workAttempt.current;
-    if (previous) {
-      if (previous.sessionId === session.id && previous.text === text) return previous.result;
-      return Promise.resolve({
-        accepted: false,
-        error:
-          "Work was already attempted for this spoken turn. Check the session before retrying.",
-      });
-    }
-    // Store before invoking the callback, including ambiguous failures. Rephrasing
-    // or retrying a tool call is not a second user authorization.
-    const revision = turnRevision.current;
-    const previousTurnId = currentExecutionTools(session.blocks).turnId;
-    const silent = !speakVoiceTurn(ownerSpeech.current, "always");
-    const result = Promise.resolve().then(async () => {
-      if (generation.current !== epoch || !active()) return { accepted: false };
-      const accepted = await latest.current.onSubmit(session.id, text);
-      if (accepted && generation.current === epoch && active() && turnRevision.current === revision)
-        setVoiceSubmittedWork({
-          revision,
-          sessionId: session.id,
-          cwd: session.cwd,
-          text,
-          previousTurnId,
-        });
-      if (generation.current === epoch && accepted)
-        jobs.current.set(session.id, {
-          silent,
-          sawBusy: Boolean(session.busy),
-          assistantId: session.blocks.filter((block) => block.role === "assistant").slice(-1)[0]
-            ?.id,
-        });
-      // An open chat takes the work before its budget check and the Host's answer.
-      return accepted
-        ? {
-            accepted,
-            verification:
-              "The chat took the work, but it can still be refused. Read the session before you say that it was sent.",
-          }
-        : { accepted };
-    });
-    workAttempt.current = { sessionId: session.id, text, result };
-    return result;
+    controller.current!.captureTurn(global ? "global" : "project");
   }
   function stopCapture(next: typeof status, preserveDrafts = false) {
-    if (next !== "reconnecting") droppedTools.current = { outcomes: [] };
+    if (next !== "reconnecting") {
+      droppedTools.current = { outcomes: [] };
+      talker.end();
+    }
     setVoiceResultTurn(undefined);
     setPresentedResult(undefined);
     livePresentedVersion.current = undefined;
@@ -2478,7 +2308,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     if (!preserveDrafts) {
       cancelJobReview();
       releaseChoice();
-    } else if (pendingChoice.current?.spoken) releaseChoice();
+    } else if (pendingChoice.current?.projectChoice) releaseChoice();
     transcriptStore.current?.finish();
     clearTimeout(stableTimer.current);
     reconnect.cancel();
@@ -2488,6 +2318,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     sideRequest.current?.abort();
     sideRequest.current = null;
     closeVoiceRuntime();
+    talker.disconnected();
     audioLevel.current = 0;
     setPlayback(false);
     setSpeechLostInLiveCall(false);
@@ -2501,6 +2332,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   }
   function close() {
     droppedTools.current = { outcomes: [] };
+    talker.end();
     setVoiceResultTurn(undefined);
     setPresentedResult(undefined);
     livePresentedVersion.current = undefined;
@@ -2518,7 +2350,6 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     reconnect.reset();
     recoveryLog.reset();
     recentTurns.current = [];
-    carriedWork.current.clear();
     unansweredTurn.current = "";
     lostSpeech.current = false;
     generation.current++;
@@ -2527,7 +2358,6 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     sideRequest.current?.abort();
     sideRequest.current = null;
     closeVoiceRuntime();
-    jobs.current.clear();
     history.current.clear();
     setPlayback(false);
     setSpeechLostInLiveCall(false);
@@ -2664,7 +2494,6 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       (scopeRef.current || pathKey(path) === pathKey(current))
     );
   }
-  /** `append` continues a streamed reply after the sentences already shown and queued. */
   function voiceDisclosureCurrent() {
     return activeHistoryBinding.current?.current?.() ?? true;
   }
@@ -2676,163 +2505,22 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       voiceError(cause, t("The voice question context could not be verified for saving.")),
     );
   }
-  const focusAttempt = useRef<
-    | {
-        revision: number;
-        target: string;
-        result: ReturnType<typeof focusVoiceWindow>;
-      }
-    | undefined
-  >(undefined);
-  function focusWindow(
-    args: Record<string, unknown>,
-    epoch: number,
-    active = () => true,
-    dispatched?: () => void,
-  ) {
-    if (
-      epoch !== generation.current ||
-      !active() ||
-      !ownerSpeech.current ||
-      !voiceDisclosureCurrent()
-    )
-      throw new Error("The spoken request is no longer active.");
-    const revision = turnRevision.current;
-    const target = JSON.stringify([args.app, args.title]);
-    if (focusAttempt.current?.revision === revision) {
-      if (focusAttempt.current.target === target) return focusAttempt.current.result;
-      throw new Error("Another window was already requested in this turn.");
-    }
-    const turn = sequence.current;
-    const current = () =>
-      epoch === generation.current &&
-      revision === turnRevision.current &&
-      turn === sequence.current &&
-      active() &&
-      voiceDisclosureCurrent();
-    const result = focusVoiceWindow(
-      args,
-      (call) => {
-        if (call.action === "desktop.act") dispatched?.();
-        return realtimeTool("app_tool_call", call, epoch, current);
-      },
-      current,
-      async (app, allowed) =>
-        allowed.find((name) => instantApp(app) && instantApp(name) === instantApp(app)) ??
-        chooseVoiceApp(app, allowed, (request) =>
-          localHostRequest("decisionModels.decide", request, true),
-        ),
-    );
-    focusAttempt.current = { revision, target, result };
-    return result;
+  function changeReplyMode(input: Record<string, unknown>) {
+    const parsed = VoiceReplyModeInput.safeParse(input);
+    if (!parsed.success) throw new Error("Choose silent, auto or always.");
+    if (!saveVoiceSettingsPatch({ replyMode: parsed.data.mode }))
+      throw new Error("The setting could not be saved.");
+    return { status: "completed", mode: parsed.data.mode };
   }
-  function consumeDesktop(text: string) {
-    const epoch = generation.current;
-    const turn = instantTurn.current;
-    const active = () =>
-      generation.current === epoch && instantTurn.current === turn && voiceDisclosureCurrent();
-    const pending = turn?.finish(
-      text,
-      (call) => realtimeTool("app_tool_call", call, epoch, active),
-      async (app, dispatched) => {
-        const result = await focusWindow({ app }, epoch, active, dispatched);
-        return { delivered: result.status === "completed", reason: result.error ?? result.status };
-      },
-    );
-    if (pending)
-      return pending.then((result) => {
-        if (active() && result.handled) {
-          unansweredTurn.current = "";
-          lastDeliveredAssistant.current = "";
-          setError("");
-          setMessage("");
-          transcriptStore.current?.finish();
-          setPhase("listening");
-        }
-        return result;
-      });
-    return consumeWindowFocus(text);
-  }
-  function consumeWindowFocus(text: string) {
-    if (
-      !latest.current.workspace ||
-      pendingChoice.current ||
-      pendingJobs.current ||
-      loadVoiceSettings().replyMode === "always" ||
-      !voiceDisclosureCurrent()
-    )
-      return false;
-    const target = directWindowFocus(text);
-    if (!target) return false;
-    const epoch = generation.current,
-      revision = turnRevision.current,
-      turn = sequence.current;
-    unansweredTurn.current = "";
-    lastDeliveredAssistant.current = "";
-    setError("");
-    setTranscript(text);
-    setMessage("");
-    setPhase("listening");
-    void focusWindow(target, epoch)
-      .then((result) => {
-        if (result.status !== "completed") throw new Error(result.error);
-      })
-      .catch((error) => {
-        if (
-          generation.current === epoch &&
-          turnRevision.current === revision &&
-          sequence.current === turn &&
-          voiceDisclosureCurrent()
-        )
-          setError(voiceError(error, t("The voice request failed.")));
-      });
-    return true;
-  }
-  // Called only after the exact speech candidate and its capture target have been admitted.
-  const consumeDirectCommand = useStableCallback((text: string) => {
-    if (pendingChoice.current || pendingJobs.current || !voiceDisclosureCurrent()) return false;
-    const command = directVoiceCommand(text);
-    if (!command) return false;
-    unansweredTurn.current = "";
-    setTranscript(text);
-    try {
-      if (command === "mini" || command === "fullscreen" || command === "window") {
-        changeCompanionView({ mode: command });
-      } else {
-        if (!saveVoiceSettingsPatch({ replyMode: command })) {
-          setError(t("Save failed"));
-        } else {
-          setMessage(
-            t("{p0}: {p1}", {
-              p0: t("Voice reply"),
-              p1:
-                command === "silent"
-                  ? t("Never")
-                  : command === "always"
-                    ? t("Always")
-                    : t("Automatic"),
-            }),
-          );
-        }
-      }
-    } catch (error) {
-      setError(voiceEngineMessage(errorText(error)));
-    }
-    setPhase("listening");
-    return true;
-  });
   function interceptSpeech(text: string) {
     if (!voiceDisclosureCurrent()) return true;
-    if (voiceSleepRequested(text, snapshotRef.current?.profile)) {
-      queueMicrotask(() => stopTo("ready"));
-      return true;
-    }
+    if (emergencyStop(text)) return true;
     const pause = voicePauseKind(text);
     if (pause) {
       if (pause === "stop") {
-        instantSession.current.interrupt();
         controller.current?.interruptDesktop();
-      }
+        stopTalkerWork();
+      } else talker.hold();
       markAdmittedSpeech();
       if (!pendingChoice.current && !pendingJobs.current) {
         sequence.current++;
@@ -2845,43 +2533,23 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       setTranscript(text);
       return true;
     }
-    if (
-      shouldSilentlyAcknowledgeVoice({
-        transcript: text,
-        lastDeliveredAssistant: lastDeliveredAssistant.current,
-        pendingChoice: !!pendingChoice.current || !!pendingJobs.current,
-        pendingQuestion: /[?？]\s*$/.test(lastDeliveredAssistant.current),
-        speaking: playbackRef.current,
-      })
-    ) {
-      markAdmittedSpeech();
-      setTranscript(text);
-      return true;
-    }
     return false;
   }
-  function reply(
-    text: string,
-    session?: Session,
-    append = false,
-    onDelivered?: () => void,
-    needsAttention = false,
-  ) {
+  /** Ends what the assistant runs for the owner. An ending they did not expect is still told. */
+  function stopTalkerWork() {
+    void talker.stop({ quiet: true }).catch((cause) => {
+      if (mounted.current)
+        setError(voiceError(cause, t("The stop request could not be confirmed. Check the Room.")));
+    });
+  }
+  function reply(text: string, append = false, onDelivered?: () => void) {
     if (!voiceDisclosureCurrent()) return;
     const epoch = generation.current,
       turn = sequence.current,
       binding = activeHistoryBinding.current;
-    const spoken =
-      !append && session && currentTarget()?.id !== session.id ? `${session.title}: ${text}` : text;
     setReplyId(undefined);
-    setMessage((current) => (append && current ? `${current} ${spoken}` : spoken));
-    if (
-      !speakVoiceTurn(
-        ownerSpeech.current,
-        loadVoiceSettings().replyMode,
-        needsAttention || /[?？]\s*$/u.test(text),
-      )
-    ) {
+    setMessage((current) => (append && current ? `${current} ${text}` : text));
+    if (loadVoiceSettings().replyMode === "silent") {
       lastDeliveredAssistant.current = append ? `${lastDeliveredAssistant.current} ${text}` : text;
       // Keep completed text replies in context. Progress and notices have no exchange callback.
       if (onDelivered) {
@@ -2905,90 +2573,11 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     };
     const accepted =
       client.current instanceof LocalVoice
-        ? client.current.speak(spoken, append, delivered)
-        : client.current?.speak(spoken, append);
+        ? client.current.speak(text, append, delivered)
+        : client.current?.speak(text, append);
     if (!accepted && !append)
       setError(t("No local voice is available for this language. The reply is shown here."));
   }
-  useEffect(() => {
-    for (const [id, job] of jobs.current) {
-      const session = findSession(id);
-      if (
-        silentMode ||
-        job.silent ||
-        (session &&
-          (isProjectLocked(session.cwd) ||
-            (props.workspace && !voiceWorkVisible({ projectPath: session.cwd }))))
-      ) {
-        jobs.current.delete(id);
-        continue;
-      }
-      if (holdUpdates) continue;
-      if (!session) {
-        jobs.current.delete(id);
-        continue;
-      }
-      if (session.busy) job.sawBusy = true;
-      const assistant = session.blocks.filter((block) => block.role === "assistant").slice(-1)[0];
-      if (
-        job.sawBusy &&
-        !session.busy &&
-        !session.historyLoading &&
-        assistant &&
-        assistant.id !== job.assistantId &&
-        !assistant.streaming
-      ) {
-        const context = voiceContext(session);
-        const last = context.messages
-          .filter((block) => block.role === "assistant")
-          .slice(-1)[0]?.text;
-        // Do not interrupt the user's newer question; results remain in their original session.
-        if (
-          voiceAnnouncementsOpen({
-            status,
-            presence,
-            muted,
-            speakerMuted,
-            holdAnnouncements: holdUpdates,
-            phase,
-            playback,
-          }) &&
-          !choice &&
-          !jobReview &&
-          !sideRequest.current
-        ) {
-          jobs.current.delete(id);
-          if (settings.replyMode !== "always" || voiceSessionStatus(session).failed) continue;
-          // A followed session's finish is also narrated by the Host: one of the two speaks.
-          const keys = voiceTurnEndedKeys(id);
-          if (narrationDedupe.hostCovers(keys)) continue;
-          reply(
-            `${context.title}: ${t("Agent turn ended.")} ${last?.slice(0, 400) ?? ""}`,
-            undefined,
-            false,
-            () => narrationDedupe.desktopSpoke(keys),
-          );
-          // Realtime speech has no receipt here; the hand-off itself silences the Host event.
-          if (client.current instanceof RealtimeVoice) narrationDedupe.desktopQueued(keys);
-        }
-      }
-    }
-  }, [
-    props.sessions,
-    props.workspace,
-    target,
-    status,
-    presence,
-    muted,
-    speakerMuted,
-    phase,
-    playback,
-    choice,
-    jobReview,
-    holdUpdates,
-    silentMode,
-    settings.replyMode,
-  ]);
   useEffect(() => {
     if (!open) return;
     const clamp = () => {
@@ -3016,17 +2605,6 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     };
   }, [open, detached]);
   async function onSpeech(text: string, binding: SpeechBinding, epoch: number) {
-    if (generation.current === epoch) {
-      const heldReview = pendingJobs.current;
-      const heldProjectChoice = pendingChoice.current?.spoken;
-      if (consumeChoice(text)) return;
-      if (heldReview?.released || heldProjectChoice) {
-        sequence.current++;
-        binding = { ...binding, sequence: sequence.current };
-        sideRequest.current?.abort();
-        captureTurn((binding as CapturedSpeechBinding)[speechTarget] ?? currentSpeechTarget());
-      }
-    }
     if (
       generation.current !== epoch ||
       binding.sequence !== sequence.current ||
@@ -3036,16 +2614,14 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     consumedSequence.current = binding.sequence;
     rememberTurn("user", text);
     ownerSpeech.current = text;
-    carryWork(text);
     setPhase("replying");
+    talkerView.speechEnded();
     const controller = new AbortController();
     sideRequest.current?.abort();
     sideRequest.current = controller;
     let sessionToWarm: Session | undefined;
     try {
-      // View and reply-mode changes use only local settings, never conversation history.
       if (activeHistoryBinding.current?.current && !activeHistoryBinding.current.current()) return;
-      if (consumeDirectCommand(text)) return;
       let acceptedScope: VoiceHistoryScope | undefined;
       try {
         acceptedScope = (await turnHistory.current)?.scope;
@@ -3059,33 +2635,13 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       )
         return;
       if (activeHistoryBinding.current?.current && !activeHistoryBinding.current.current()) return;
-      if (consumeOwnerRule(text)) return;
-      const session =
-        findSession(binding.sessionId) ??
-        (latest.current.workspace ? latest.current.assistantSession : undefined);
+      const session = findSession(binding.sessionId) ?? latest.current.assistantSession;
       if (!session) {
         setError(t("Select a session and speak again."));
         return;
       }
       setTranscript(text);
       setError("");
-      const immediate = immediateVoiceDecision(text, session);
-      if (
-        latest.current.workspace &&
-        (immediate?.action === "silence" || (immediate?.action === "stop" && binding.sessionId))
-      ) {
-        if (!voiceDisclosureCurrent() || (acceptedScope && !acceptedScope.current())) {
-          stopCapture("ready", true);
-          return;
-        }
-        if (immediate.action === "silence") client.current?.silence();
-        else if (binding.sessionId !== session.id) setError(t("Select a session and speak again."));
-        else {
-          latest.current.onStop(session.id);
-          reply(immediate.reply, session);
-        }
-        return;
-      }
       const acceptedTarget = (binding as CapturedSpeechBinding)[speechTarget];
       const historyKey = latest.current.workspace
         ? (acceptedTarget?.globalScope ?? scopeRef.current)
@@ -3098,7 +2654,6 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           )
         : [];
       let promptExchanges = exchanges.map(({ role, text }) => ({ role, text }));
-      let verifiedContext: unknown;
       if (latest.current.workspace && !activeHistoryBinding.current?.remote) {
         retainCausalGeneration(
           new VoiceCausalGeneration(
@@ -3114,10 +2669,6 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         );
         void causalGeneration.current?.invalidate("unverified-seed");
         promptExchanges = [];
-        verifiedContext = {
-          scope: acceptedTarget?.globalScope ? "global" : "project",
-          historyAvailable: false,
-        };
         const captured = activeHistoryBinding.current;
         try {
           if (!captured || !transcriptStore.current)
@@ -3158,18 +2709,6 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           );
           retainCausalGeneration(causal);
           await causal.accept(captured, Promise.resolve(owner), text);
-          const context = await causal.context();
-          verifiedContext =
-            context?.status === "known"
-              ? {
-                  scope: acceptedTarget?.globalScope ? "global" : "project",
-                  threadId: context.threadId,
-                  projectIds: context.projectIds,
-                }
-              : {
-                  scope: acceptedTarget?.globalScope ? "global" : "project",
-                  historyAvailable: false,
-                };
           // These are the exact canonical records actually sent to this isolated call.
           promptExchanges = withVoiceSessionBoundary(
             voiceThreadSeed(summary && stored.thread ? stored.thread : { summary: "" }, seed),
@@ -3207,195 +2746,42 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           [...(history.current.get(historyKey) ?? []), entry].slice(-12),
         );
       };
-      if (latest.current.workspace) {
-        const desktop = consumeDesktop(text);
-        const result = typeof desktop === "object" ? await desktop : undefined;
-        if (
-          desktop === true ||
-          result?.handled ||
-          controller.signal.aborted ||
-          generation.current !== epoch ||
-          binding.sequence !== sequence.current ||
-          !voiceDisclosureCurrent()
-        )
-          return;
-        sessionToWarm = session;
-        const decision = await converseWithAssistant({
-          session,
-          transcript: text,
-          desktopReceipt: result?.note,
-          context: verifiedContext ?? thisController().context(),
-          history: promptExchanges,
-          signal: controller.signal,
-          tools: voiceTools,
-          persona: ownerInstructions(),
-          language: voiceLanguageCode(languageLock) ?? lastSpokenCode.current,
-          onProgress: reply,
-          onFailure: setError,
-          execute: async (name, args, _signal, wait) => {
-            if (
-              controller.signal.aborted ||
-              generation.current !== epoch ||
-              binding.sequence !== sequence.current
-            )
-              throw new Error("The spoken request is no longer active.");
-            return modelTool(
-              name,
-              args,
-              epoch,
-              () => !controller.signal.aborted && binding.sequence === sequence.current,
-              wait,
-            );
-          },
-        });
-        if (
-          controller.signal.aborted ||
-          generation.current !== epoch ||
-          binding.sequence !== sequence.current ||
-          !voiceDisclosureCurrent()
-        )
-          return;
-        if (decision.action === "no_reply") return;
-        reply(decision.reply, undefined, false, () =>
-          recordResponse({ role: "assistant", text: decision.reply }),
-        );
-        return;
-      }
-      let streamed = false;
-      if (!immediate) sessionToWarm = session;
-      const decision =
-        immediate ??
-        (await converseWithSession(
-          session,
-          text,
-          promptExchanges,
-          controller.signal,
-          (sentence) => {
-            // Speak from the first finished sentence; a newer utterance aborts the rest.
-            if (generation.current !== epoch || binding.sequence !== sequence.current) return;
-            reply(sentence, session, streamed, () =>
-              recordResponse({ role: "assistant", text: sentence }),
-            );
-            streamed = true;
-          },
-          ownerInstructions(),
-        ));
+      sessionToWarm = session;
+      const spoken = await talkLocally({
+        session,
+        transcript: text,
+        history: promptExchanges,
+        signal: controller.signal,
+        persona: ownerInstructions(),
+        language: locale.split("-")[0],
+        languageLock,
+        spokenLanguage: voiceLanguageCode(languageLock) ?? lastSpokenCode.current,
+        call: (name, args) => {
+          controller.signal.throwIfAborted();
+          if (
+            !voiceDisclosureCurrent() ||
+            generation.current !== epoch ||
+            binding.sequence !== sequence.current
+          )
+            throw new Error("The spoken request is no longer active.");
+          return talkerView.call(name, args);
+        },
+      });
       if (
         controller.signal.aborted ||
         generation.current !== epoch ||
         binding.sequence !== sequence.current ||
         !voiceDisclosureCurrent()
-      )
-        return;
-      if (decision.action === "no_reply") return;
-      if (decision.action === "silence" || decision.action === "stop") {
-        if (decision.action === "silence" || !voiceOwnerRequestedSessionStop(text))
-          return client.current?.silence();
-        latest.current.onStop(session.id);
-        reply(decision.reply, session);
+      ) {
+        if (!spoken.quiet) spoken.telling?.unheard(false);
         return;
       }
-      if (decision.action === "remember" || decision.action === "forget") {
-        // Confirm only what actually changed on this device.
-        const result =
-          decision.action === "remember"
-            ? await rememberHostVoiceMemory(decision.text, "fact", assistantRequest, text)
-            : await forgetOwnerMemory(
-                decision.id,
-                text,
-                epoch,
-                () => !controller.signal.aborted && binding.sequence === sequence.current,
-              );
-        const done = "saved" in result ? result.saved : result.forgotten;
-        const spoken = done
-          ? decision.reply ||
-            (decision.action === "remember" ? t("I'll remember that.") : t("Forgotten."))
-          : ("error" in result && result.error) || t("Memory could not be changed.");
-        reply(spoken, session, false, () => recordResponse({ role: "assistant", text: spoken }));
-        return;
-      }
-      if (decision.action === "submit") {
-        const { args, refusal } = prepareVoiceWorkCall(text, carriedWorkSpeech(), "submit_work", {
-          text: decision.text ?? text,
-        });
-        if (refusal) {
-          logVoiceRefusal(refusal, "submit_work", undefined, Boolean(carriedWorkSpeech()));
-          const spoken =
-            refusal.intent === "ambiguous"
-              ? t("What would you like your assistant to do or change?")
-              : t("Select a session and speak again.");
-          reply(spoken, session, false, () => recordResponse({ role: "assistant", text: spoken }));
-          return;
-        }
-        const fresh = findSession(session.id);
-        if (!fresh || fresh.historyLoading || fresh.historyLoadError || fresh.worktreeRemoved)
-          throw new Error(t("The session is not ready for work."));
-        const brief = voiceWorkText(args.text);
-        const receipt = {
-          role: "assistant",
-          text: JSON.stringify({ handoff: brief, status: "submitting" }),
-        };
-        recordResponse(receipt);
-        const recordReceipt = (outcome: object) => {
-          if (generation.current !== epoch) return;
-          // Update only this receipt. A newer discussion/correction owns its
-          // own history, even when the original submission resolves later.
-          history.current.set(
-            session.id,
-            (history.current.get(session.id) ?? []).map((entry) =>
-              entry === receipt
-                ? {
-                    ...entry,
-                    role: "assistant",
-                    text: JSON.stringify({ handoff: brief, ...outcome }),
-                  }
-                : entry,
-            ),
-          );
-        };
-        let accepted: boolean;
-        try {
-          // Each local turn is a new owner request, so only the ledger record applies here.
-          const result = await recordVoiceWork(
-            ledger,
-            voiceWorkCall(
-              "submit_work",
-              { text: brief },
-              { sessionId: session.id, projectPath: session.cwd },
-            ),
-            carriedWorkSpeech() || text,
-            () =>
-              submitWork(
-                session,
-                brief,
-                epoch,
-                () => !controller.signal.aborted && binding.sequence === sequence.current,
-              ),
-          );
-          ({ accepted } = result);
-          recordReceipt(result);
-        } catch (cause) {
-          recordReceipt({ status: "uncertain" });
-          throw cause;
-        }
-        if (generation.current !== epoch) return;
-        if (binding.sequence === sequence.current)
-          reply(
-            accepted
-              ? t("The chat took the work. You can keep talking.")
-              : t("The request was not accepted. Check the session."),
-            session,
-            false,
-            undefined,
-            !accepted,
-          );
-      } else {
-        // A streamed reply is already shown and queued for speech.
-        if (!streamed)
-          reply(decision.reply, session, false, () =>
-            recordResponse({ role: "assistant", text: decision.reply }),
-          );
-      }
+      if (!spoken.quiet)
+        tellLocally(
+          spoken.text,
+          () => recordResponse({ role: "assistant", text: spoken.text }),
+          spoken.telling,
+        );
     } catch (cause) {
       if (!controller.signal.aborted && generation.current === epoch)
         setError(voiceError(cause, t("The voice request failed.")));
@@ -3407,11 +2793,27 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       }
       // A reply consumes the warm provider process; prepare the next one now.
       if (sessionToWarm && generation.current === epoch && !controller.signal.aborted)
-        void warmVoiceReply(sessionToWarm, latest.current.workspace ? "workspace" : "reply");
+        void warmVoiceReply(sessionToWarm);
     }
   }
   function thisController() {
     return controller.current!;
+  }
+  /** Says it in pieces the local voice can confirm. Only its played end proves that it was heard. */
+  function tellLocally(text: string, delivered?: () => void, telling?: VoiceTelling) {
+    const pieces = spokenPieces(text);
+    pieces.forEach((piece, index) =>
+      reply(
+        piece,
+        index > 0,
+        index < pieces.length - 1
+          ? undefined
+          : () => {
+              delivered?.();
+              telling?.heard();
+            },
+      ),
+    );
   }
   async function sessionProjectChoice(
     args: Record<string, unknown>,
@@ -3419,7 +2821,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     wait?: { waitForOwner(): void },
   ): Promise<Record<string, unknown> | undefined> {
     if (args.family !== "workspace" || args.action !== "workspace.sessions.create") return args;
-    if (pendingChoice.current?.spoken) return;
+    if (pendingChoice.current?.projectChoice) return;
     const input = args.input as Record<string, unknown> | undefined;
     if (
       !input ||
@@ -3428,8 +2830,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       input.projectPath !== undefined ||
       !turnCaptured.current ||
       !turnGlobalScope.current ||
-      !scopeRef.current ||
-      !voiceSessionNeedsProject(ownerSpeech.current)
+      !scopeRef.current
     )
       return args;
     if (pendingChoice.current || preparingChoice.current || pendingJobs.current) return;
@@ -3470,19 +2871,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         choice: next,
         resolve: (value) => resolve(value as UserQuestionReply),
         timer: setTimeout(releaseChoice, next.timeoutSec * 1000),
-        spoken: (text) => {
-          const name = text
-            .trim()
-            .replace(/[.!?]+$/g, "")
-            .replace(/^(?:in|use) (?:the )?(?:project )?/i, "")
-            .replace(/ (?:project|projesinde|projesine|projesi)$/i, "");
-          const project = exactProject(name);
-          if (!project) return;
-          const id = String(projects.indexOf(project) + 1);
-          return projects.indexOf(project) < next.prompt.questions[0].options.length
-            ? { kind: "answered", answers: { choice: [id] } }
-            : { kind: "answered", answers: { choice: ["__custom__"] }, custom: { choice: name } };
-        },
+        projectChoice: true,
       };
       playCue("voiceQuestion");
     });
@@ -3510,104 +2899,51 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       input: { ...(captured.input as Record<string, unknown>), projectPath: path },
     };
   }
-  /** Tools of the cloud companion, with the same readiness checks as local voice. */
-  async function modelTool(
-    name: string,
+  function guideScreen(
     args: Record<string, unknown>,
     epoch: number,
-    active?: () => boolean,
-    wait?: { waitForOwner(): void },
-    vision = false,
+    active: () => boolean,
+    wait: { waitForOwner(): void },
+    by: OperatorCall,
   ) {
-    const duplicate = instantSession.current.duplicate(name, args);
-    if (duplicate) return duplicate;
-    if (name === "screen_guide") {
-      const revision = turnRevision.current;
-      const current = () =>
-        epoch === generation.current &&
-        revision === turnRevision.current &&
-        !!ownerSpeech.current &&
-        (active?.() ?? true) &&
-        voiceDisclosureCurrent();
-      if (!current()) throw new Error("The spoken request is no longer active.");
-      if (!scopeRef.current && turnProjectPath.current.startsWith("remote://"))
-        throw new Error("Screen guidance requires the local desktop. Use Global voice scope.");
-      screenGuide.current ??= createVoiceScreenGuide();
-      return screenGuide.current.run(
-        args,
-        (call) => realtimeTool("app_tool_call", call, epoch, current, wait),
-        current,
-        vision,
-      );
-    }
-    if (name === "focus_window") return focusWindow(args, epoch, active);
-    // Model-generated questions are optional. Native approvals and project selection use
-    // their own handlers and never receive a synthetic answer from this policy.
-    if (name !== "present_choices") return realtimeTool(name, args, epoch, active, wait);
-    const { requestedByOwner, ...choice } = args;
-    if (requestedByOwner !== true)
-      return {
-        kind: "not_presented",
-        next: "No choice was made or approved. Do not retry the card. Use a safe default for routine navigation. For app focus alone, reuse the first matching window. If the intended target of a change remains unclear, ask one short spoken question and wait.",
-      };
-    return realtimeTool(name, choice, epoch, active, wait);
+    const revision = turnRevision.current;
+    const current = () =>
+      epoch === generation.current &&
+      revision === turnRevision.current &&
+      !!ownerSpeech.current &&
+      active() &&
+      voiceDisclosureCurrent();
+    if (!current()) throw new Error("The spoken request is no longer active.");
+    if (!scopeRef.current && turnProjectPath.current.startsWith("remote://"))
+      throw new Error("Screen guidance requires the local desktop. Use Global voice scope.");
+    screenGuide.current ??= createVoiceScreenGuide();
+    return screenGuide.current.run(
+      args,
+      (call) => realtimeTool("app_tool_call", call, epoch, current, wait, by),
+      current,
+      by.images,
+    );
   }
   async function realtimeTool(
     name: string,
-    proposed: Record<string, unknown>,
+    args: Record<string, unknown>,
     epoch: number,
     active: () => boolean = () => true,
     wait?: { waitForOwner(): void },
-    ownerPressedView = false,
+    by: ToolCaller = "confirmation",
   ) {
     if (generation.current !== epoch || !active() || !voiceDisclosureCurrent())
       return { error: "The voice connection is no longer active." };
     const capturedRevision = turnRevision.current;
-    const acceptedSpeech = ownerSpeech.current;
-    // The carried work utterance survives turn onset and reconnects, so a resumed session that
-    // continues the owner's request is not refused for lack of fresh speech.
-    const carried = carriedWorkSpeech();
-    const { args, refusal } = prepareVoiceWorkCall(
-      acceptedSpeech,
-      carried,
-      name,
-      proposed,
-      ownerPressedView,
-    );
-    if (refusal) {
-      logVoiceRefusal(refusal, name, args.action, Boolean(carried));
-      return refusal;
-    }
+    const ownerPressedView = by === "press";
+    const operator = typeof by === "object" ? by : undefined;
+    const request = operator?.words ?? ownerSpeech.current;
     if (name === "give_jobs" && pendingJobs.current) return jobProposalConflict;
     const projectPath = turnProjectPath.current || currentTarget()?.cwd || props.projectPath || "";
     const call = voiceWorkCall(name, args, {
       sessionId: turnCaptured.current ? turnSessionId.current : currentTarget()?.id,
       projectPath,
     });
-    if (!ownerPressedView && (voiceWorkCreates(call) || call.action === "sessions.message")) {
-      const steer = call.action === "sessions.message";
-      const previous = dispatchAttempt.current;
-      if (previous && (steer || previous === "steer"))
-        return {
-          status: "refused",
-          accepted: false,
-          error:
-            "A dispatch was already attempted for this turn. Do not retry or queue a correction.",
-        };
-      if (
-        steer &&
-        (!call.requestId ||
-          call.requestId !== args.requestId ||
-          (args.input as Record<string, unknown>).requestId !== call.requestId)
-      )
-        return {
-          status: "refused",
-          accepted: false,
-          error: "Use one matching requestId for the correction.",
-        };
-      dispatchAttempt.current = steer ? "steer" : "work";
-    }
-    const request = carried || acceptedSpeech;
     if (name === "give_jobs") call.requestId ??= newRequestId();
     if (workConnection.current.epoch !== epoch) workConnection.current = { epoch, at: Date.now() };
     const connectedAt = workConnection.current.at;
@@ -3629,13 +2965,16 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
             name,
             args,
             epoch,
-            () => active() && observing() && turnRevision.current === capturedRevision,
+            // The owner goes on talking while the operator works, so a new turn is not its end.
+            () =>
+              active() && observing() && (!!operator || turnRevision.current === capturedRevision),
             {
               waitForOwner: () => {
                 waitForOwner();
                 wait?.waitForOwner();
               },
               ownerPressedView,
+              operator,
               work: { ...call, request },
             },
           );
@@ -3684,11 +3023,13 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     wait: {
       waitForOwner(): void;
       ownerPressedView: boolean;
+      operator?: OperatorCall;
       work: VoiceWorkCall & { request: string };
     },
   ) {
     const revision = turnRevision.current;
-    const isActive = () => active() && turnRevision.current === revision;
+    const { operator } = wait;
+    const isActive = () => active() && (!!operator || turnRevision.current === revision);
     const admission = jobReviewAdmission.current;
     const global = scopeRef.current;
     const currentProject = () => pathKey(currentTarget()?.cwd ?? latest.current.projectPath ?? "");
@@ -3718,13 +3059,11 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       ].includes(name)
     ) {
       const invalidation = causalGeneration.current?.invalidate("unverified-tool");
-      if (name === "assistant_stop_all" || name === "stop_work") void invalidation;
+      if (name === "assistant_stop_all") void invalidation;
       else await invalidation;
     }
     if (generation.current !== epoch || !isActive() || !voiceDisclosureCurrent())
-      return name === "submit_work"
-        ? { accepted: false }
-        : { error: "The voice connection is no longer active." };
+      return { error: "The voice connection is no longer active." };
     if (!wait.ownerPressedView && callNamesAddress(name, args)) {
       const refusal = await refusedAddresses(name, args, () => wait.waitForOwner());
       if (refusal) return refusal;
@@ -3732,16 +3071,21 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         return { status: "cancelled", accepted: false };
     }
     if (VOICE_ASSISTANT_CONTROL_TOOLS.some((tool) => tool.name === name))
-      return assistantControls.current!.call(
-        name,
-        args,
-        {
-          key: `${epoch}:${revision}`,
-          utterance: ownerSpeech.current,
-          assistantName: snapshotRef.current?.profile.name,
-        },
-        () => generation.current === epoch && isActive(),
-      );
+      return assistantControls
+        .current!.call(
+          name,
+          args,
+          {
+            key: operator ? `operator:${newRequestId()}` : `${epoch}:${revision}`,
+            utterance: operator?.words ?? ownerSpeech.current,
+            waitForOwner: () => wait.waitForOwner(),
+          },
+          () => generation.current === epoch && isActive(),
+        )
+        .finally(() => {
+          // "I am leaving" ends the call that a manual Talk had kept open.
+          if (name === "assistant_presence") manualPresenceCapture.current = false;
+        });
     if (name === "give_jobs") {
       if (!proposalCurrent()) return { status: "cancelled" };
       if (pendingJobs.current || jobReviewAdmission.current !== admission)
@@ -3802,8 +3146,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         accepted: [],
       };
       if (!jobReviewInScope(review)) return { status: "cancelled" };
-      // Review only when the profile asks for it or a draft is incomplete; an ambiguous
-      // proposal was already refused by admission.
+      // An incomplete draft always requires review, even with automatic start enabled.
       const showReview = voiceJobsNeedReview(
         jobs,
         {
@@ -3979,12 +3322,38 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       });
     }
     // Memory belongs to this device, not to a session or project.
-    if (name === "memory_save")
-      return rememberHostVoiceMemory(args.text, args.kind, assistantRequest, ownerSpeech.current);
-    if (name === "memory_forget")
-      return forgetOwnerMemory(args.id, ownerSpeech.current, epoch, isActive);
+    if (name === "memory_save") {
+      const { scope, kind } = args;
+      if (!operator || (scope !== "voice" && scope !== "sessions" && scope !== "all"))
+        return { saved: false, error: "Specify the scope of the owner's memory." };
+      // One utterance holds all of it: words of several are never joined into something unsaid.
+      const ownerWords =
+        [...operator.said]
+          .reverse()
+          .find((words) => spokenVoiceOwnerRule(args.text, words, [], false, scope)) ??
+        operator.words;
+      if (kind === "fact")
+        return rememberHostVoiceMemory(args.text, kind, assistantRequest, ownerWords, scope);
+      if (kind !== "rule") return { saved: false, error: "Choose a fact or rule." };
+      const rule = spokenVoiceOwnerRule(
+        args.text,
+        ownerWords,
+        args.forbiddenTerms,
+        args.waitLonger,
+        scope,
+      );
+      if (!rule) return { saved: false, error: "Use only the owner's exact words." };
+      try {
+        return await ownerRuleWrites.current!.capture(rule);
+      } finally {
+        if (mounted.current)
+          setRuleNotice(
+            ownerRuleWrites.current!.hasPending ? t("Rule save is pending. Retry.") : "",
+          );
+      }
+    }
+    if (name === "memory_forget") return forgetOwnerMemory(args.id, epoch, isActive, wait);
     if (
-      latest.current.workspace &&
       [
         "app_context",
         "app_tools_list",
@@ -4002,18 +3371,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         selected,
         () => live() && (selected === args || scopeRef.current),
         wait?.ownerPressedView,
+        operator?.attachImage,
       );
-      if (
-        selected !== args &&
-        live() &&
-        canChangeCompanionView() &&
-        result &&
-        typeof result === "object"
-      ) {
-        const created = result as { status?: unknown; sessionId?: unknown; projectPath?: unknown };
-        if (created.status === "accepted" && typeof created.sessionId === "string")
-          applyWorkspaceSurface(voiceSessionOpenSurface(ownerSpeech.current, undefined));
-      }
       // A project this turn created joins its frozen scope; every use still checks visibility.
       const scope = turnAllowedProjectPaths;
       if (turnRevision.current === revision)
@@ -4027,31 +3386,12 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         ...voiceContext(session),
         ...(latest.current.workspace ? { app: thisController().context() } : {}),
       };
-    if (name === "stop_work")
-      return voiceSessionStopTool(ownerSpeech.current, () =>
-        (latest.current.onStopResult ?? latest.current.onStop)(session.id),
-      );
-    if (name !== "submit_work") return { error: "Unknown tool." };
-    let text: string;
-    try {
-      if (Object.keys(args).some((key) => key !== "text"))
-        throw new Error("Unexpected work brief fields.");
-      text = voiceWorkText(args.text);
-    } catch (cause) {
-      return { accepted: false, error: voiceError(cause, t("The voice work brief is invalid.")) };
-    }
-    const fresh = findSession(session.id);
-    if (!fresh || fresh.historyLoading || fresh.historyLoadError || fresh.worktreeRemoved)
-      return { accepted: false, error: "The session is not ready for work." };
-    const result = await submitWork(session, text, epoch, isActive);
-    // Once dispatch began, cancellation cannot undo acceptance. The realtime
-    // response owner suppresses stale speech; retain the actual delivery receipt.
-    return result;
+    return { error: "Unknown tool." };
   }
   /** Repeats an unheard lost-speech notice once, then speaks a local line in the owner's language. */
   function watchLostSpeechNotice(
     voice: {
-      speak: (text: string, append?: boolean, options?: { readTools?: boolean }) => boolean;
+      speak: (text: string, append?: boolean, options?: { notice?: boolean }) => boolean;
       cancelNotice: () => void;
       readonly quiet: boolean;
     },
@@ -4070,7 +3410,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         return;
       }
       if (attempt < 2) {
-        voice.speak(notice, false, { readTools: true });
+        voice.speak(notice, false, { notice: true });
         watchLostSpeechNotice(voice, notice, epoch, attempt + 1);
         return;
       }
@@ -4309,15 +3649,13 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           if (generation.current === epoch) {
             setSpeechLostInLiveCall(false);
             ownerSpeech.current = text;
-            carryWork(text);
             unansweredTurn.current = text;
             lostSpeech.current = false;
             // The owner's words are answered next, so the request to repeat them is over.
             stopLocalLine();
             setReplyCutOff(false);
-            lastSpokenCode.current =
-              asrLanguage ?? acceptedVoiceLanguage(text)?.split("-")[0] ?? lastSpokenCode.current;
-            void spokenLanguage.current!.record(text, asrLanguage).catch(() => {});
+            lastSpokenCode.current = voiceLanguageCode(asrLanguage ?? "") ?? lastSpokenCode.current;
+            void spokenLanguage.current!.record(asrLanguage).catch(() => {});
             rememberTurn("user", text);
             const history = activeHistoryBinding.current,
               store = transcriptStore.current;
@@ -4329,28 +3667,35 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         interceptTranscript: (text) => {
           if (generation.current !== epoch) return true;
           const handled = interceptSpeech(text) || consumeChoice(text);
-          if (handled) setSpeechLostInLiveCall(false);
+          if (handled) {
+            // A stop, pause or accepted choice supersedes the turn waiting for a reply.
+            unansweredTurn.current = "";
+            setSpeechLostInLiveCall(false);
+          }
           return handled;
         },
         partial: (utterance) => {
           if (!utterance || generation.current === epoch) setPartialSpeech(utterance);
         },
-        consumeOwnerTranscript: (text) =>
-          !voiceDisclosureCurrent() ||
-          consumeDirectCommand(text) ||
-          consumeOwnerRule(text) ||
-          consumeDesktop(text),
+        consumeOwnerTranscript: () => !voiceDisclosureCurrent(),
         captureTurn: () => {
-          const snapshot = captureSpeech(epoch);
-          return Object.assign(() => captureTurn(snapshot), { instant: snapshot.instant });
+          const snapshot = captureSpeech();
+          return () => captureTurn(snapshot);
         },
+        speechStarted: () => talker.release(),
+        notices: talker.notices,
         playback: (active) => {
           // A reply and the app's own line never talk over each other.
           if (generation.current === epoch && active) stopLocalLine();
           if (generation.current === epoch && voiceDisclosureCurrent()) setPlayback(active);
         },
-        tool: (name, args, wait) =>
-          modelTool(name, args, epoch, undefined, wait, provider === "openai"),
+        tool: async (name, args) => {
+          if (epoch !== generation.current || !voiceDisclosureCurrent() || !isTalkerTool(name))
+            throw new Error("This tool is unavailable for the current voice turn.");
+          // The assistant has the words now; a dropped connection does not lose them any more.
+          if (name !== "stay_silent") unansweredTurn.current = "";
+          return talkerView.call(name, args);
+        },
         rotate: () => {
           if (generation.current === epoch) recoverRealtime(provider, "rotation", "rotation");
         },
@@ -4369,7 +3714,11 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         },
         timing: (event) => {
           // Bounded metadata only. This measures scheduled output, not audibility.
-          if (generation.current === epoch) console.info("[voice.timing]", provider, event);
+          if (generation.current !== epoch) return;
+          console.info("[voice.timing]", provider, event);
+          if (event.stage === "accepted_transcription")
+            talkerView.speechEnded(performance.now() - event.durationMs);
+          else if (event.stage === "first_scheduled_output") talkerView.firstAudio();
         },
         error: (value, fatal, details) => {
           if (generation.current !== epoch) return;
@@ -4496,6 +3845,21 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
             )
           : withVoiceSessionBoundary(storedTurns, seed)
       ).map(({ role, text }) => ({ role, text }));
+      // Restore only words that passed the conversation's disclosure checks.
+      // Send them as the new turn, never also as history.
+      const last = safeTurns[safeTurns.length - 1];
+      const pending = reconnecting ? unansweredTurn.current : "";
+      const heard = recentTurns.current[recentTurns.current.length - 1];
+      const resume =
+        pending &&
+        heard?.role === "user" &&
+        heard.text === pending.slice(-4000) &&
+        scope &&
+        voiceHistoryMessageVisible(heard, scope)
+          ? pending
+          : "";
+      if (resume && last?.role === "user" && (last.text === resume || last.text === heard.text))
+        safeTurns.pop();
       const causal = new VoiceCausalGeneration(
         seed.map((message) => message.id),
         !!seededSummary,
@@ -4553,7 +3917,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       }
       runtimeRegistrationPending = false;
       // Local and synchronous: the record of started work never waits on a Host snapshot.
-      const voiceWork = ledger.seed(voiceWorkVisible);
+      const startedWork = ledger.seed(voiceWorkVisible);
+      const voiceWork = [startedWork, talker.recap()].filter(Boolean).join("\n");
       const openWork = await soft(
         "open-work",
         assistantControls.current!.openWork(disclosureCurrent),
@@ -4579,7 +3944,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         recoveryLog.live({
           provider,
           reconnecting,
-          seededWork: voiceSeededWorkCount(voiceWork),
+          seededWork: voiceSeededWorkCount(startedWork),
         });
         const delivered = new WeakSet<VoiceRecoveryOutcome>();
         recoveryTools.publish = () => {
@@ -4600,11 +3965,11 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
             for (const entry of pending) delivered.add(entry);
           }
         };
+        if (resume && unansweredTurn.current === resume && disclosureCurrent()) {
+          unansweredTurn.current = "";
+          voice.resumeTurn(resume);
+        }
         recoveryTools.publish();
-        if (reconnecting && instantSession.current.resume())
-          voice.addRecoveryContext(() =>
-            disclosureCurrent() ? instantSession.current.recover() : "",
-          );
         if (!disclosureCurrent()) return;
         // A review that outlived the old connection belongs to this session now.
         const review = pendingJobs.current;
@@ -4614,18 +3979,10 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
               ? "An existing job review needs attention. Check its results before retrying."
               : voiceJobReviewClosedUpdate("reconnected"),
           );
-        if (
-          reconnecting &&
-          (unansweredTurn.current || (recoveryReason === "settings" && lostSpeech.current))
-        ) {
-          // Report accepted work or speech cut short by an explicit settings change.
-          const lost = lostSpeech.current;
-          const notice = lost
-            ? voiceLostSpeechNotice(unansweredTurn.current)
-            : voiceInterruptedTurnNotice(unansweredTurn.current);
-          // Read tools let the model check what happened to earlier work; effect tools stay off.
-          voice.speak(notice, false, { readTools: true });
-          if (lost) watchLostSpeechNotice(voice, notice, epoch, 1);
+        if (reconnecting && lostSpeech.current && (resume || recoveryReason === "settings")) {
+          const notice = voiceLostSpeechNotice();
+          voice.speak(notice, false, { notice: true });
+          watchLostSpeechNotice(voice, notice, epoch, 1);
         } else if (reconnecting && lostSpeech.current) {
           // Another provider turn cannot recover words that never reached transcription.
           lostSpeech.current = false;
@@ -4668,7 +4025,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     unansweredTurn.current = "";
     lostSpeech.current = false;
     droppedTools.current = { outcomes: [] };
-    instantSession.current = new VoiceInstantSession();
+    wokenByPhrase.current = wake;
+    talker.begin();
     setMuted(false);
     noticedSpeakers.current.clear();
     dismissDeviceNotices();
@@ -4779,36 +4137,29 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     }
     if (generation.current !== epoch) return;
     const mode = loadVoiceSettings().mode;
-    if (latest.current.workspace)
-      void localHostRequest("decisionModels.local.start", { taskType: "generic" }, true).catch(
-        () => {},
-      );
     // Cloud modes replace local recognition, the reply provider and local speech.
     if (mode !== "local") return startRealtime(epoch, REALTIME[mode]);
     // Prime native voice enumeration before the first response.
     globalThis.speechSynthesis?.getVoices();
     // The reply provider starts in parallel with the local models.
     const warmTarget = currentTarget() ?? latest.current.assistantSession;
-    const purpose = latest.current.workspace ? "workspace" : "reply";
-    if (warmTarget) void warmVoiceReply(warmTarget, purpose);
+    if (warmTarget) void warmVoiceReply(warmTarget);
     const voice = new LocalVoice(
       {
         start: () => {
           const session = currentTarget();
-          const snapshot = captureSpeech(epoch);
+          const snapshot = captureSpeech();
+          talker.release();
           // No-op when already warm; otherwise the provider starts while the user talks.
-          if (session) void warmVoiceReply(session, purpose);
+          if (session) void warmVoiceReply(session);
           return {
             sessionId: session?.id,
             sequence: sequence.current,
             [speechTarget]: snapshot,
-            instant: snapshot.instant,
           } satisfies CapturedSpeechBinding;
         },
         accept: (binding) => {
           if (generation.current !== epoch || binding.sequence !== sequence.current) return;
-          if (pendingChoice.current || pendingJobs.current)
-            return { ...binding, sequence: sequence.current };
           sequence.current++;
           sideRequest.current?.abort();
           sideRequest.current = null;
@@ -4819,13 +4170,13 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         interceptTranscript: (result, binding) =>
           generation.current !== epoch ||
           binding.sequence !== sequence.current ||
-          interceptSpeech(result.text),
+          interceptSpeech(result.text) ||
+          consumeChoice(result.text),
         transcript: (result, binding) => {
           if (generation.current === epoch) {
             lastSpokenCode.current =
-              acceptedVoiceLanguage(result.text, result.language)?.split("-")[0] ??
-              lastSpokenCode.current;
-            void spokenLanguage.current!.record(result.text, result.language).catch(() => {});
+              voiceLanguageCode(result.language ?? "") ?? lastSpokenCode.current;
+            void spokenLanguage.current!.record(result.language).catch(() => {});
           }
           setReplyCutOff(false);
           void onSpeech(result.text, binding, epoch);
@@ -4834,7 +4185,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           if (!utterance || generation.current === epoch) setPartialSpeech(utterance);
         },
         playback: (active) => {
-          if (generation.current === epoch) setPlayback(active);
+          if (generation.current !== epoch) return;
+          if (active) talkerView.firstAudio();
+          setPlayback(active);
         },
         state: (value) => {
           if (generation.current === epoch && !sideRequest.current) setPhase(value);
@@ -4908,7 +4261,6 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     // A muted owner wants quiet, and one who unmutes is about to talk.
     stopLocalLine();
     setLastAdmittedSpeechAt(null);
-    if (!muted) instantSession.current.interrupt();
     client.current?.mute(!muted);
     setMuted(!muted);
   }
@@ -5084,6 +4436,107 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     : [];
   // The overlay window mirrors the same call and owner-wait status.
   const approvals = useVoiceApprovals(visibleToolActivities);
+  const awaitsOwner = () =>
+    Boolean(
+      pendingChoice.current || pendingJobs.current || preparingChoice.current || approvals.waiting,
+    );
+  const talkerView = useVoiceTalker({
+    turn: () =>
+      activeHistoryBinding.current && {
+        binding: activeHistoryBinding.current,
+        transcript: ownerSpeech.current,
+        addressed: turnAddressed.current,
+        ...(turnAllowedProjectPaths.current.includes(turnProjectPath.current)
+          ? { projectPath: turnProjectPath.current }
+          : {}),
+        ...(turnHistorySession.current ? { sessionId: turnHistorySession.current } : {}),
+      },
+    dialogue: async (binding) => {
+      const scope = await binding.scope?.();
+      return recentTurns.current
+        .filter((turn) => turn.text.trim() && scope && voiceHistoryMessageVisible(turn, scope))
+        .map(({ role, text }) => ({ role, text }));
+    },
+    awaitsOwner,
+    lastReply: () => lastDeliveredAssistant.current,
+    visible: async (answers) => {
+      const scope = await activeHistoryBinding.current?.scope?.();
+      return (
+        voiceDisclosureCurrent() &&
+        answers.every((answer) =>
+          scope ? voiceAnswerVisible(answer, scope) : answer.projectIds?.length === 0,
+        )
+      );
+    },
+    beforeTelling: async () => causalGeneration.current?.invalidate("unverified-tool"),
+    window: {
+      tools: () =>
+        voiceWindowTools([
+          ...windowWorkspaceTools(),
+          ...(canChangeCompanionView() ? [voiceEndCallTool] : []),
+        ]),
+      run: async (name, input, call) => {
+        const epoch = generation.current;
+        if (name === voiceEndCallTool.name) {
+          const revision = turnRevision.current;
+          const current = () =>
+            generation.current === epoch &&
+            turnRevision.current === revision &&
+            call.active() &&
+            canChangeCompanionView() &&
+            !awaitsOwner() &&
+            !!call.words &&
+            call.words === ownerSpeech.current;
+          if (!current() || Object.keys(input).length)
+            return { output: { status: "cancelled" }, projectPaths: [] };
+          return {
+            output: { status: "accepted" },
+            projectPaths: [],
+            afterReply: () => {
+              if (current()) stopTo("ready");
+            },
+          };
+        }
+        const { words, said, images, attachImage } = call;
+        const by = { words, said, images, attachImage };
+        const tool = voiceWindowCall(name, input);
+        const output =
+          tool.name === "screen_guide"
+            ? await guideScreen(tool.args, epoch, call.active, call, by)
+            : await realtimeTool(tool.name, tool.args, epoch, call.active, call, by);
+        const projectPaths = voiceWindowProjectPaths(
+          { name, input, output },
+          {
+            projects: latest.current.projects ?? [],
+            sessions: [...latest.current.sessions, ...liveSessions.current],
+            ids: controlProjects.current,
+            bound: turnProjectPath.current || undefined,
+          },
+        );
+        return { output, projectPaths };
+      },
+    },
+    leftAlone: () => {
+      unansweredTurn.current = "";
+      // Keep the transcript visible without passing incidental speech to the operator.
+      const turns = recentTurns.current;
+      const last = turns[turns.length - 1];
+      if (last?.role === "user" && last.text === ownerSpeech.current.slice(-4000)) turns.pop();
+    },
+    ready: () => {
+      if (client.current instanceof RealtimeVoice) client.current.workReady();
+    },
+    local: {
+      quiet: !realtime && status === "live" && phase === "listening" && !playback && !choice,
+      say: (notice, telling) => {
+        const text = noticeText(notice, voiceLanguageCode(languageLock) ?? lastSpokenCode.current);
+        if (text) tellLocally(text, undefined, telling);
+        else telling.heard();
+      },
+    },
+  });
+  const { talker } = talkerView;
+  const talkerWork = bodyVisible ? talkerView.work : undefined;
   const statusText = voiceStatusText({
     status,
     muted,
@@ -5092,8 +4545,15 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     hearingInput,
     realtime: !!realtime,
     waitingOwner:
-      choice && bodyVisible ? "question" : jobReview && jobReviewVisible ? "review" : undefined,
+      choice && bodyVisible
+        ? "question"
+        : (jobReview && jobReviewVisible) || talkerWork?.phase === "waiting_owner"
+          ? "review"
+          : undefined,
+    leftAlone: talkerView.leftAlone,
   });
+  const working = Boolean(target?.busy) || !!talkerWork;
+  const workingText = talkerWorkText(talkerWork) || sessionStatusText;
   const workEntries = useVoiceWorkEntries(ledger);
   const [roomWorkDirectory, setRoomWorkDirectory] = useState<{
     environmentId: string;
@@ -5361,8 +4821,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       jobReview: jobReviewVisible ? jobReview : null,
       muted,
       speakerMuted,
-      working: Boolean(target?.busy),
-      workingStatus: sessionStatusText,
+      working,
+      workingStatus: workingText,
       waitingApproval: approvals.waiting,
       activity: visibleToolActivities.map((entry) => ({
         ...entry,
@@ -5580,7 +5040,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         panel={panel}
         sideKey={choice?.id ?? jobReview?.id}
         visualState={visualState}
-        working={Boolean(target?.busy)}
+        working={working}
         audioLevel={audioLevel}
         outputLevel={outputLevel}
         callVisual={settings.callVisual}
@@ -5602,7 +5062,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         speakerMuted={speakerMuted}
         manual={settings.manualTurnEnd === true}
         statusText={statusText}
-        sessionStatusText={sessionStatusText}
+        sessionStatusText={workingText}
         startDisabled={!target && !props.workspace}
         pushHint={
           status === "live" && muted && pushToTalkBinding
@@ -5667,7 +5127,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         onDismissSpeakerNotice={dismissDeviceNotices}
         liveText={
           compact
-            ? [shownError || statusText, target?.busy ? sessionStatusText : "", compactWorkSummary]
+            ? [shownError || statusText, working ? workingText : "", compactWorkSummary]
                 .filter(Boolean)
                 .join(". ")
             : jobReview && !detached && !jobReviewVisible
@@ -5757,7 +5217,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           />
         }
         onScopeChange={(value) => {
-          if (scopeRef.current !== value && pendingChoice.current?.spoken) releaseChoice();
+          if (scopeRef.current !== value && pendingChoice.current?.projectChoice) releaseChoice();
           scopeRef.current = value;
           setGlobalScope(value);
           clearHistoryLoadNotice();
@@ -5768,7 +5228,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         }}
         onStopWaiting={(id) => toolActivity.current?.stopWaiting(id)}
         onStopWork={() => {
-          if (target) props.onStop(target.id);
+          if (talker.running) stopTalkerWork();
+          else if (target) props.onStop(target.id);
         }}
         onStart={() => void start()}
         onClose={close}

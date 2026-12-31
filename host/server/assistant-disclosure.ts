@@ -27,6 +27,7 @@ export function createAssistantDisclosureRuntime(
     | "visibilityAdmission"
     | "assistant"
     | "observationJournal"
+    | "desktop"
   >,
 ) {
   dependencies.social.retireAssistantVoiceGenerations = async (generations, effect) => {
@@ -193,6 +194,10 @@ export function createAssistantDisclosureRuntime(
     } catch {
       return false;
     }
+  };
+  dependencies.assistantPorts.roomNothingHidden = async (caller) => {
+    const { live } = dependencies.desktop;
+    return live.nothingConcealed(live.groupLock.access(caller?.deviceHash));
   };
   const withRoomProjectScope = async <T>(
     call: import("../assistant/management/assistant-management-turn").RoomManagementCall,

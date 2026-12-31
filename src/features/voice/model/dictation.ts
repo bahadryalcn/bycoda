@@ -8,7 +8,11 @@ import { VoiceVad, pcmBase64, resamplePcm } from "../../../shared/model/voice-re
 import { errorText } from "../../../shared/lib/errors";
 import { openMicrophone, silenceCaptureAudioOutput, stopMicrophone } from "./microphoneAccess";
 import { t } from "../../../shared/i18n";
-import { processDictationText, type DictationProcessingOptions } from "./dictationProcessing";
+import {
+  dictationFillerLanguage,
+  processDictationText,
+  type DictationProcessingOptions,
+} from "./dictationProcessing";
 import { reportDictationLanguage } from "./dictationActivity";
 import type { TranscriptUtterance } from "./liveTranscript";
 import { LocalPreview, PREVIEW_SECONDS } from "./localPreview";
@@ -402,12 +406,16 @@ export class Dictation {
         const recognized = await pending;
         if (this.closed) return;
         const raw = recognized.text.trim();
-        const spoken = raw && acceptedVoiceLanguage(raw, recognized.language);
+        const spoken = raw && acceptedVoiceLanguage(recognized.language);
         const detected = spoken || recognized.language;
         if (raw && detected) reportDictationLanguage(detected);
         let text = processDictationText(raw, {
           ...this.processing,
-          language: this.processing.language || detected || this.language,
+          language:
+            this.processing.language ||
+            detected ||
+            (this.processing.removeFillers && dictationFillerLanguage(raw)) ||
+            this.language,
         });
         if (text && this.processing.cleanup?.enabled && !this.closed) {
           this.report(id, text, false, raw);

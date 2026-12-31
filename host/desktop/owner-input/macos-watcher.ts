@@ -4,7 +4,7 @@ import type { OwnerInputChild } from "./windows-watcher";
 // Fixed static JXA script: never interpolated with runtime values.
 // Preflights Accessibility / Input Monitoring without prompting so missing
 // permissions degrade cleanly to `unavailable`. Never swallows, delays, or logs
-// keys: only Esc press times and real HID mouse deltas are emitted on stdout.
+// keys: only Esc times, real HID mouse deltas and anonymous activity are emitted.
 // Distinguishes hardware HID input from synthetic CGEventPost input via event
 // source PID (`kCGEventSourceUnixProcessID === 0`) and source state
 // (`kCGEventSourceStateID === kCGEventSourceStateHIDSystemState`).
@@ -138,7 +138,8 @@ function run() {
   // Primary listen-only path: AppKit global monitor inspecting the underlying CGEvent
   // source PID (kCGEventSourceUnixProcessID = 41) and state (kCGEventSourceStateID = 45).
   var monitor = null;
-  var mask = (1 << 5) | (1 << 6) | (1 << 7) | (1 << 10) | (1 << 27);
+  var mask = (1 << 1) | (1 << 3) | (1 << 5) | (1 << 6) | (1 << 7) | (1 << 10) |
+    (1 << 12) | (1 << 22) | (1 << 25) | (1 << 27);
   try {
     monitor = $.NSEvent.addGlobalMonitorForEventsMatchingMaskHandler(mask, function (event) {
       try {
@@ -156,9 +157,11 @@ function run() {
           var isRepeat = Number($.CGEventGetIntegerValueField(cgEvent, 8)) !== 0; // kCGKeyboardEventAutorepeat
           if (keyCode === 53 && !isRepeat) {
             emit({ type: "esc", at: monotonicMs() });
-          }
+          } else if (!isRepeat) emit({ type: "activity" });
           return;
         }
+        if (evType === 1 || evType === 3 || evType === 12 || evType === 22 || evType === 25)
+          emit({ type: "activity" });
         if (evType === 5 || evType === 6 || evType === 7 || evType === 27) {
           var dx = Number($.CGEventGetDoubleValueField(cgEvent, 4));
           var dy = Number($.CGEventGetDoubleValueField(cgEvent, 5));
@@ -183,7 +186,7 @@ function run() {
     }
     // Leave without removeMonitor: it frees a handler block the script engine still owns and
     // crashes osascript. The system drops the monitor with the process.
-    $._exit(0);
+    return $._exit(0);
   }
 
   // Fallback listen-only path when JXA cannot bridge the ObjC block parameter:
@@ -223,6 +226,9 @@ function run() {
       var ageOther = Number($.CGEventSourceSecondsSinceLastEventType(1, 27));
       var hidAge = Math.min(ageMove, ageLeft, ageRight, ageOther);
       var uptime = Number($.NSProcessInfo.processInfo.systemUptime);
+      if ([1, 3, 10, 12, 22, 25].some(function (kind) {
+        return Number($.CGEventSourceSecondsSinceLastEventType(1, kind)) <= uptime - sampledAt;
+      })) emit({ type: "activity" });
       // Only a hardware event since the last sample can explain this movement.
       var hidEventFresh = Number.isFinite(hidAge) && hidAge <= uptime - sampledAt;
       sampledAt = uptime;

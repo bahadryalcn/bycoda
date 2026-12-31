@@ -294,16 +294,34 @@ describe("ByPilot Linux input", () => {
     expect(effects()).toEqual([]);
   });
 
+  it("preserves a reported transient parent and uses punctuation keysyms", async () => {
+    const { helper, effects } = desktop({
+      windows: [raw(BROWSER, "Studio", 20), raw(EDITOR, "Studio", 20, { transient_for: BROWSER })],
+    });
+    const linux = engine(helper);
+    expect((await linux.listWindows())[1].transientFor).toBe(BROWSER);
+    for (const keys of ["*", "?", "+", "quote", "backquote"])
+      await linux.pointerAction({ target: "screen", action: "press", keys });
+    expect(effects().map((args) => args[1])).toEqual([
+      "asterisk",
+      "question",
+      "plus",
+      "apostrophe",
+      "grave",
+    ]);
+  });
   it("spells keys the helper's way and keeps forbidden shortcuts blocked", async () => {
     const { helper, effects } = desktop();
     const linux = engine(helper);
     await linux.pointerAction({ target: "screen", action: "press", keys: "Super+Delete" });
     expect(effects()).toEqual([["press", "super+forwarddelete", "--headed"]]);
+    await linux.pointerAction({ target: "screen", action: "press", keys: "Ctrl+add" });
+    expect(effects().at(-1)).toEqual(["press", "ctrl+plus", "--headed"]);
     for (const keys of ["alt+f4", "super+l"])
       await expect(
         linux.pointerAction({ target: "screen", action: "press", keys }),
       ).rejects.toBeInstanceOf(DesktopNotDelivered);
-    expect(effects()).toHaveLength(1);
+    expect(effects()).toHaveLength(2);
   });
 
   it("types into the deepest focused field, and says so when there is none", async () => {

@@ -30,10 +30,7 @@ const READ_ACTIONS = new Set([
   "tools.selfCheck",
 ]);
 
-/**
- * Whether a tool call may run in a recovery notice response. The notice lets the model read
- * what happened to earlier work; it never authorizes starting, changing or stopping anything.
- */
+/** The window catalog uses these classifications for operator reads. Recovery notices have no tools. */
 export function voiceNoticeToolAllowed(name: string, args: Record<string, unknown>): boolean {
   if (READ_TOOLS.has(name)) return true;
   return (

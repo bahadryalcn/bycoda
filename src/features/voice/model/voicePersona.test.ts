@@ -7,7 +7,6 @@ import {
   saveVoicePersona,
   voicePersonaInstructions,
 } from "./voicePersona";
-import { buildVoicePrompt } from "../../../shared/model/voice-realtime/voicePrompt";
 import { realtimeSession } from "./realtimeVoice";
 
 describe("voice persona", () => {
@@ -75,16 +74,12 @@ describe("voice persona", () => {
     expect(text).toContain("calmly");
   });
 
-  it("reaches the local and realtime prompts after the core rules", () => {
+  it("includes the owner persona only when configured", () => {
     const persona = voicePersonaInstructions({
       ...DEFAULT_VOICE_PERSONA,
       status: "configured",
       name: "Nova",
     });
-    const local = buildVoicePrompt({}, "merhaba", [], persona);
-    expect(local.indexOf("Nova")).toBeGreaterThan(local.indexOf("Never approve or publish"));
-    expect(local.indexOf("Nova")).toBeLessThan(local.indexOf("SESSION DATA"));
-    expect(buildVoicePrompt({}, "merhaba", [])).not.toContain("OWNER PERSONA");
     expect(realtimeSession("openai", "m", "tr", undefined, persona).instructions).toContain("Nova");
     expect(realtimeSession("xai", "m", "tr").instructions).not.toContain("OWNER PERSONA");
   });

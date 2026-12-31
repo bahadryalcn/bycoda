@@ -42,7 +42,8 @@ import { assistantRequest as ownerRequest } from "../model/assistantClient";
 import { assistantPresenceRecheckDelay, assistantPresenceState } from "../model/assistantBriefing";
 import { ownerQuestionVisible } from "../model/assistantOwnerQuestions";
 import { useVisibleProjects } from "../../group-lock/hooks/useGroupLock";
-import { isProjectLocked } from "../../group-lock/model/groupLock";
+import { isProjectLocked, subscribeGroupLock } from "../../group-lock/model/groupLock";
+import { projectsConcealed } from "../../group-lock/public/projectConcealment";
 import { assistantJobVisible } from "../model/assistantJobs";
 import { AssistantPresenceIndicator } from "./AssistantPresenceIndicator";
 import { AssistantSetup } from "./AssistantSetup";
@@ -94,6 +95,11 @@ export function AssistantView(props: AssistantViewProps) {
     roomPrivacy,
     useVisibleProjects,
     isProjectLocked,
+    projectsConcealed: useSyncExternalStore(
+      subscribeGroupLock,
+      projectsConcealed,
+      projectsConcealed,
+    ),
   });
   // Retry only when the privacy projection can settle it; otherwise the reason stands alone.
   // A failed recovery republishes its reason through the privacy status store.

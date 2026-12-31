@@ -41,7 +41,7 @@ import {
   withRoomPrivacyMutation,
   type PrivacyMutationToken,
 } from "../../../features/group-lock/model/roomPrivacyProjection";
-import { newTab, type WorkspaceTab } from "../../../features/workspace/model/layout";
+import { leafIds, newTab, type WorkspaceTab } from "../../../features/workspace/model/layout";
 import {
   planOpenSessionsSideBySide,
   SIDE_BY_SIDE_LIMIT,
@@ -104,12 +104,21 @@ export function useOpenSessionActions({
   );
   const onKeepSession = useCallback(
     (sessionId: string) => {
+      // Every keystroke in a chat lands here, and a tab write walks every session.
+      // Skip it when the committed tabs show this chat without a preview. A preview tab
+      // that is written but not committed yet is not shown there, so it still goes through.
+      const committed = tabsRef.current;
+      if (
+        !committed.some((tab) => tab.previewSessionId === sessionId) &&
+        committed.some((tab) => leafIds(tab.layout).includes(sessionId))
+      )
+        return;
       setTabs((tabs) => {
         if (!tabs.some((tab) => tab.previewSessionId === sessionId)) return tabs;
         return tabs.map((tab) => (tab.previewSessionId === sessionId ? keepSessionTab(tab) : tab));
       });
     },
-    [setTabs],
+    [setTabs, tabsRef],
   );
   useEffect(
     () =>

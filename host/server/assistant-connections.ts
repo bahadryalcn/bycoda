@@ -8,6 +8,7 @@ import { SmartHomeConnectionService } from "../smart-home/smart-home-connection"
 import { SmartHomeConversationTools } from "../smart-home/smart-home-tools";
 import { OsSocialCredentials } from "../social/social-credentials";
 import { VoiceDiagnosis } from "../voice/diagnosis/tools";
+import { VoiceWindows } from "../voice/voice-window";
 import { WebResearchOwnerService, WebResearchTools } from "../web-research/web-research-tools";
 import { WebSources } from "./assistant-web-sources";
 
@@ -27,6 +28,8 @@ export class AssistantConnections {
   constructor(
     private readonly directory: string,
     private readonly environment: string,
+    /** The voice windows open on the owner's computers now. */
+    readonly windows = new VoiceWindows(),
   ) {
     const root = join(directory, "smart-home");
     this.home = new SmartHomeConnectionService({
@@ -75,6 +78,7 @@ export class AssistantConnections {
 
   close() {
     this.shutdown.abort();
+    this.windows.close();
     this.diagnoses.clear();
     this.webSources.clear();
     this.mail = undefined;

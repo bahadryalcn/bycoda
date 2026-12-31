@@ -60,7 +60,10 @@ import {
   validateRoomWorkspaceAction,
 } from "../assistant/room/assistant-room-workspace";
 import { isGlobalRuntimeRead } from "../conversation/conversation-management-runtime";
-import { isHostWideRuntimeRead } from "../conversation/conversation-runtime-read-tools";
+import {
+  isAttachmentRead,
+  isHostWideRuntimeRead,
+} from "../conversation/conversation-runtime-read-tools";
 import { isDesktopControlConversationTool } from "../conversation/conversation-desktop-control-tools";
 import {
   isManagementAction,
@@ -487,6 +490,7 @@ export function registerRoomManagement(
               undefined,
               authorized,
               admission.signal,
+              admission.onlyIfReads,
             );
           if (call.action === "tools.selfCheck")
             return roomToolSelfCheck(call.input, undefined, {
@@ -601,6 +605,7 @@ export function registerRoomManagement(
             cwd,
             authorized,
             admission.signal,
+            admission.onlyIfReads,
           );
         }
         if (isRoomBrowserAction(call.action))
@@ -745,6 +750,18 @@ export function registerRoomManagement(
               durable,
             );
           });
+        }
+        if (isAttachmentRead(call.action)) {
+          const action = call.action;
+          return dependencies.withRoomProjectScope(call, authorized, (valid) =>
+            dependencies.conversationRuntimeReads.call(
+              action,
+              call.input,
+              principal,
+              async () => valid() && (await authorized()) && valid(),
+              admission.seesImages === true,
+            ),
+          );
         }
         if (isRoomAppRead(call.action)) {
           if (call.action === "devices.list")

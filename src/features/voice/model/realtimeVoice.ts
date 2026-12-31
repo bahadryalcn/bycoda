@@ -5,19 +5,24 @@ import { boundToolOutput } from "./voiceToolOutput";
 import captureUrl from "./voiceCapture.js?url&no-inline";
 import type { RealtimeProvider, RealtimeSecret } from "./realtimeVoiceClient";
 import type { TranscriptUtterance } from "./liveTranscript";
-import type { InstantResult, VoiceActivation } from "./voiceInstantTurn";
 import { LocalPreview } from "./localPreview";
-import { speakVoiceTurn, type VoiceReplyMode } from "./voiceReplyPolicy";
+import { SemanticTurns, type SemanticSegment } from "./realtimeSemanticTurns";
+import type { VoiceReplyMode } from "./voiceReplyPolicy";
 import type { VoiceRuntimeConfig } from "./localVoiceClient";
 import {
   VoiceVad,
   decodePcmBase64,
   pcmBase64,
+  type PauseVerdict,
 } from "../../../shared/model/voice-realtime/voiceVad";
 import { removeSpeechFillers, speechTranscript } from "./voiceTranscript";
 import { isEchoOfSpeech } from "./localVoiceEcho";
-import { voiceTools } from "./voiceToolSchemas";
-import { voiceInstructions } from "../../../shared/model/voice-realtime/voiceInstructions";
+import {
+  isTalkerTool,
+  TALKER_TOOLS,
+  voiceRelayInstructions,
+} from "../../../shared/model/voice-realtime/voiceRelay";
+import { TalkerReply, type VoiceNotices, type VoiceTelling } from "./voiceTalkerReply";
 import {
   REALTIME_SPEECH_SPEED,
   realtimeSessionPayload,
@@ -31,7 +36,6 @@ import {
   type VoiceFailure,
   type VoiceRecentTurn,
 } from "./voiceReconnect";
-import { voiceNoticeToolAllowed } from "./voiceNoticeTools";
 import { refusedVoiceCancel } from "./realtimeVoiceErrors";
 import { voiceSeedItems } from "./voiceOpenWork";
 import { MICROPHONE_KEPT_NOTICE, openVoiceMicrophone, swapMicrophone } from "./microphoneSwap";
@@ -71,8 +75,6 @@ export type VoiceEvent = {
   [key: string]: unknown;
 };
 
-export { voiceTools, voiceInstructions };
-
 export { REALTIME_SPEECH_SPEED };
 
 /** The client commits candidate audio and explicitly authorizes each response. */
@@ -89,8 +91,8 @@ export function realtimeSession(
     provider,
     model,
     language,
-    instructions: voiceInstructions(language, persona, languageLock),
-    tools: voiceTools,
+    instructions: voiceRelayInstructions(language, persona, languageLock),
+    tools: [...TALKER_TOOLS],
     voice,
     languageLock,
     experimentalSemanticVad,
@@ -112,12 +114,16 @@ const APPEND_SAMPLES = 32_000;
 /** A turn this long is handed over in chunks that are joined again until the speaker stops. */
 const MAX_TURN_SECONDS = 60;
 const MAX_JOINED_SECONDS = 180;
+/** How recently this computer heard speech for it to authorize a semantic utterance. */
+const SEMANTIC_SPEECH_MS = 2_000;
 /** OpenAI's recent-frame window for dropping only the unacknowledged commit (D4). */
 const PROVIDER_ALIVE_MS = 5_000;
 /** Longest wait for the provider to settle a cleared commit before new commits resume. */
 const CLEAR_FENCE_MS = 1_500;
 /** Room echo trails a spoken reply by about this long; speech that began then may still be it. */
 const ECHO_TAIL_MS = 500;
+/** Less than this of a reply tells the owner nothing, so a result in it was not heard. */
+const HEARD_SECONDS = 0.5;
 const SPEECH_LOST_MESSAGE = "Some of your speech was lost. Please say it again.";
 
 /** Connection metadata only. Never put provider messages, transcripts, tool arguments or
@@ -229,9 +235,13 @@ type Callbacks = {
     contentIndex: number;
     audioEndMs: number;
   }) => void;
-  consumeOwnerTranscript?: (text: string) => boolean | Promise<InstantResult>;
+  consumeOwnerTranscript?: (text: string) => boolean;
   /** Snapshot at acoustic onset; activate only if that candidate becomes speech. */
-  captureTurn?: () => VoiceActivation;
+  captureTurn?: () => () => void;
+  /** Speech begins on this microphone, before anyone knows whose words it holds. */
+  speechStarted?: () => void;
+  /** What delegated work still has to tell. It is said when nobody speaks. */
+  notices?: VoiceNotices;
   /** Capture the default target once for accepted speech, before any tool can run. */
   turnStart?: (text: string) => void;
   playback: (active: boolean) => void;
@@ -331,8 +341,8 @@ export class RealtimeVoice {
       epoch: number;
       committedAt: number;
       overlapped?: boolean;
-      activate?: VoiceActivation;
-      timer: ReturnType<typeof setTimeout>;
+      activate?: () => void;
+      timer?: ReturnType<typeof setTimeout>;
     };
   };
   private muted = false;
@@ -344,6 +354,11 @@ export class RealtimeVoice {
   private speaking = false;
   private replyStarted = false;
   private updates: string[] = [];
+  /** Results that are in the conversation and that the next reply tells... */
+  private toTell: VoiceTelling[] = [];
+  /** ...and those of a reply in progress, by its response. */
+  private readonly telling = new Map<string, VoiceTelling[]>();
+  private preparingNotice = false;
   private recoveryNotes: (() => string)[] = [];
   private calls = new Map<string, string>();
   private pendingCalls = 0;
@@ -373,14 +388,10 @@ export class RealtimeVoice {
   private vad?: VoiceVad;
   /** Capture lifetime, advanced by mic reset only; candidates are serialized. */
   private inputEpoch = 0;
-  private semanticInput?: {
-    id: string;
-    epoch: number;
-    committed: boolean;
-    overlapped?: boolean;
-    timer: ReturnType<typeof setTimeout>;
-  };
-  private activateCandidate?: VoiceActivation;
+  private readonly semantic = new SemanticTurns<VoiceEvent>((segment) =>
+    this.expireSemantic(segment),
+  );
+  private activateCandidate?: () => void;
   private speakingOverlapped = false;
   /** Forced-flush chunks of one long turn, joined into one candidate once the speaker stops. */
   private heldTurn?: { parts: Int16Array[]; samples: number; epoch: number; overlapped?: boolean };
@@ -397,7 +408,7 @@ export class RealtimeVoice {
     audio: Int16Array;
     epoch: number;
     overlapped?: boolean;
-    activate?: VoiceActivation;
+    activate?: () => void;
   }[] = [];
   private pendingInput?: {
     epoch: number;
@@ -409,12 +420,12 @@ export class RealtimeVoice {
     /** Its committed/item event was consumed as stale, so a drop must not mark it again. */
     staleConsumed?: { committed?: boolean; item?: boolean };
     diagnostic?: CommitDiagnostic;
-    activate?: VoiceActivation;
-    timer: ReturnType<typeof setTimeout>;
+    activate?: () => void;
+    /** Absent while the provider still hears a semantic utterance. */
+    timer?: ReturnType<typeof setTimeout>;
   };
   private pendingTurn = false;
-  private decidingCommand?: Promise<InstantResult>;
-  private quietTurn = false;
+  private transcriptionHint?: string;
   private textResponses = new Set<string>();
   /** Since when the socket has kept a large unsent backlog. */
   private congestedSince?: number;
@@ -425,14 +436,10 @@ export class RealtimeVoice {
     textOnly?: boolean;
     cancelled?: boolean;
     cancelOnCreated?: boolean;
-    /** A recovery notice: its tools may only read. */
-    readOnly?: boolean;
+    telling?: VoiceTelling[];
   };
   private responseTools = new Map<string, boolean>();
-  private readOnlyResponses = new Set<string>();
-  /** The next continuation response follows a read-only notice and stays read-only. */
-  private continueReadOnly = false;
-  /** Latest recovery notice waiting for an idle moment; delivered with read tools allowed. */
+  /** Latest lost-speech notice waiting for an idle moment. Notices can never call tools. */
   private notice?: string;
   /** Ends a pending connect when the user closes voice while it connects. */
   private abortConnect?: (error: Error) => void;
@@ -540,7 +547,6 @@ export class RealtimeVoice {
       !this.pendingCalls &&
       !this.expectedResponse &&
       !this.pendingTurn &&
-      !this.decidingCommand &&
       !this.notice &&
       !this.updates.length
     );
@@ -578,19 +584,16 @@ export class RealtimeVoice {
     );
   }
 
-  private checkPause(audio: Int16Array, id: number) {
+  private async checkPause(audio: Int16Array, id: number): Promise<PauseVerdict> {
     const vad = this.vad;
     if (!vad || !this.input || !this.preview || !this.localWordsAllowed() || this.heldTurn) return;
     // The detector only controls timing. Provider transcription still gates every action.
-    void this.preview.detect(this.input.sampleRate, audio).then(
-      (finished) => {
-        if (finished && this.vad === vad && this.localWordsAllowed() && vad.commit(id)) {
-          this.speaking = false;
-          this.queueCandidate(audio);
-        }
-      },
-      () => {},
-    );
+    const finished = await this.preview.detect(this.input.sampleRate, audio);
+    if (finished && this.vad === vad && this.localWordsAllowed() && vad.commit(id)) {
+      this.speaking = false;
+      this.queueCandidate(audio);
+    }
+    return finished;
   }
 
   finishTurn() {
@@ -640,7 +643,7 @@ export class RealtimeVoice {
         type: "session.update",
         session: {
           ...(this.provider === "openai" ? { type: "realtime" } : {}),
-          instructions: voiceInstructions(this.language, persona, this.languageLock),
+          instructions: voiceRelayInstructions(this.language, persona, this.languageLock),
         },
       });
   }
@@ -767,27 +770,21 @@ export class RealtimeVoice {
           this.input.sampleRate,
           () => {
             this.speaking = true;
+            this.callbacks.speechStarted?.();
             this.speakingOverlapped =
               this.playing ||
               (this.playbackEndedAt !== undefined &&
                 elapsedSince(this.playbackEndedAt) < ECHO_TAIL_MS);
             if (!this.conversation.experimentalSemanticVad || !this.activateCandidate)
               this.activateCandidate = this.callbacks.captureTurn?.();
-            if (
-              this.conversation.experimentalSemanticVad &&
-              this.pendingInput &&
-              !this.pendingInput.activate
-            ) {
-              this.pendingInput.activate = this.activateCandidate;
-              if (this.speakingOverlapped) this.pendingInput.overlapped = true;
-            }
+            if (this.conversation.experimentalSemanticVad) this.authorizeSemantic();
             // Yield the speaker now. Only accepted words may cancel the reply.
             this.syncPlaybackPause();
           },
           (audio, continued) => {
             if (this.conversation.experimentalSemanticVad) {
               this.speaking = false;
-              if (!this.semanticInput) {
+              if (!this.semantic.open) {
                 this.activateCandidate = undefined;
                 this.speakingOverlapped = false;
               }
@@ -821,7 +818,7 @@ export class RealtimeVoice {
             // A trailing fragment without speech still ends a long turn that was being held.
             if (this.heldTurn && !this.conversation.experimentalSemanticVad) this.queueCandidate();
             this.endLocalWords();
-            if (!this.conversation.experimentalSemanticVad || !this.semanticInput) {
+            if (!this.conversation.experimentalSemanticVad || !this.semantic.open) {
               this.activateCandidate = undefined;
               this.speakingOverlapped = false;
             }
@@ -899,12 +896,14 @@ export class RealtimeVoice {
               (needed) => this.vad?.current(needed),
               (words) => this.showLocalWords(words),
             );
-          if (
-            this.conversation.experimentalSemanticVad &&
-            !this.semanticInput?.committed &&
-            !this.discardedInput
-          )
+          if (this.conversation.experimentalSemanticVad) {
+            if (this.vad?.voicing) {
+              this.semantic.heard();
+              this.authorizeSemantic();
+            }
+            // Audio keeps flowing while an earlier utterance waits, so the next one is heard.
             this.send({ type: "input_audio_buffer.append", audio: pcmBase64(frame) });
+          }
         };
         // Another one may have been chosen while this one was opening.
         await voiceConnectionStep(
@@ -950,18 +949,17 @@ export class RealtimeVoice {
             this.close();
             return;
           }
-          this.send({
-            type: "session.update",
-            session: realtimeSession(
-              this.provider,
-              secret.model,
-              this.language,
-              this.voice,
-              this.persona,
-              this.languageLock,
-              this.conversation.experimentalSemanticVad === true,
-            ),
-          });
+          const session = realtimeSession(
+            this.provider,
+            secret.model,
+            this.language,
+            this.voice,
+            this.persona,
+            this.languageLock,
+            this.conversation.experimentalSemanticVad === true,
+          );
+          this.transcriptionHint = session.audio.input.transcription?.prompt;
+          this.send({ type: "session.update", session });
         };
         socket.onerror = () => {
           if (!disclosureCurrent()) {
@@ -1116,6 +1114,9 @@ export class RealtimeVoice {
         if (typeof id !== "string" || !id) return;
         const audioItem = ownerAudioItem(event.item);
         if (commit && audioItem) commit.providerAudioItems++;
+        // A semantic utterance that was given up must not stay in the context.
+        if (this.semantic.isDropped(id))
+          this.send({ type: "conversation.item.delete", item_id: id });
         // Commits are serialized, so a new owner audio item belongs to the pending commit.
         // Client-created seed, status and image items carry text or image content instead.
         if (this.staleCommits?.items && !this.createdItems.has(id) && audioItem) {
@@ -1146,13 +1147,13 @@ export class RealtimeVoice {
         if (this.pendingInput?.itemId === id) {
           clearTimeout(this.pendingInput.timer);
           this.pendingInput = undefined;
-          if (this.semanticInput?.id === id) this.semanticInput = undefined;
+          this.semantic.settle(id);
           released = true;
         }
         if (this.discardedInput?.id === id) {
           clearTimeout(this.discardedInput.timer);
           this.discardedInput = undefined;
-          if (this.semanticInput?.id === id) this.semanticInput = undefined;
+          this.semantic.settle(id);
           released = true;
         }
         if (released) {
@@ -1195,11 +1196,13 @@ export class RealtimeVoice {
         this.responseCount++;
         if (!this.expectedResponse.cancelled) this.settleAwaitingTurns();
         this.responseTools.set(id, this.expectedResponse.tools && !this.expectedResponse.cancelled);
-        if (this.expectedResponse.readOnly) this.readOnlyResponses.add(id);
         if (this.expectedResponse.textOnly) this.textResponses.add(id);
         if (this.expectedResponse.cancelled) this.suppressed.add(id);
         if (this.expectedResponse.cancelOnCreated) this.cancelResponse(id);
-        this.expectedResponse = undefined;
+        if (this.expectedResponse.telling?.length && !this.expectedResponse.cancelled) {
+          this.telling.set(id, this.expectedResponse.telling);
+          this.expectedResponse = undefined;
+        } else this.forgetExpected();
         this.responseId = id;
         this.responding = true;
         this.replyStarted = false;
@@ -1209,32 +1212,30 @@ export class RealtimeVoice {
       case "input_audio_buffer.speech_started": {
         if (!this.conversation.experimentalSemanticVad) break;
         const id = event.item_id;
-        if (
-          typeof id !== "string" ||
-          !id ||
-          this.semanticInput ||
-          this.pendingInput ||
-          this.discardedInput ||
-          this.muted ||
-          this.capturePaused
-        ) {
-          this.fail("Semantic voice input identity could not be confirmed.");
-          break;
-        }
-        const timer = setTimeout(() => this.fail("Semantic voice input timed out."), 40_000);
         const overlapped =
           this.speakingOverlapped ||
           this.playing ||
           (this.playbackEndedAt !== undefined && elapsedSince(this.playbackEndedAt) < ECHO_TAIL_MS);
-        this.semanticInput = { id, epoch: this.inputEpoch, committed: false, overlapped, timer };
-        this.pendingInput = {
-          epoch: this.inputEpoch,
-          itemId: id,
-          committedAt: performance.now(),
-          overlapped,
-          activate: this.activateCandidate,
-          timer,
-        };
+        // Speech that local detection still counts as the previous turn fires no new onset.
+        const activate =
+          this.activateCandidate ??
+          (this.semantic.heardWithin(SEMANTIC_SPEECH_MS)
+            ? this.callbacks.captureTurn?.()
+            : undefined);
+        const segment =
+          typeof id === "string" && id
+            ? this.semantic.start(
+                { id, epoch: this.inputEpoch, overlapped, activate },
+                !!(this.pendingInput || this.discardedInput),
+              )
+            : undefined;
+        if (!segment) {
+          this.fail("Semantic voice input identity could not be confirmed.");
+          break;
+        }
+        // Audio from before a mute or pause may be reported after it: never a turn.
+        if (this.muted || this.capturePaused) this.semantic.drop(segment);
+        else if (this.semantic.isActive(segment.id)) this.awaitSemantic(segment);
         break;
       }
       case "input_audio_buffer.cleared": {
@@ -1263,20 +1264,14 @@ export class RealtimeVoice {
       case "input_audio_buffer.committed": {
         if (commit) commit.providerCommitAcks++;
         if (this.conversation.experimentalSemanticVad) {
-          const input = this.semanticInput;
-          if (
-            !input ||
-            input.committed ||
-            event.item_id !== input.id ||
-            input.epoch !== this.inputEpoch ||
-            !this.pendingInput
-          ) {
+          if (this.semantic.isDropped(event.item_id)) break;
+          const segment = this.semantic.commit(event.item_id, this.inputEpoch);
+          const active = !!segment && this.semantic.isActive(segment.id);
+          if (!segment || (active && !this.pendingInput)) {
             this.fail("Semantic voice commit identity could not be confirmed.");
             break;
           }
-          input.committed = true;
-          clearTimeout(input.timer);
-          this.pendingInput.timer = this.transcriptDeadline();
+          if (active) this.pendingInput!.timer = this.transcriptDeadline();
           this.activateCandidate = undefined;
           break;
         }
@@ -1308,6 +1303,7 @@ export class RealtimeVoice {
         if (typeof event.delta === "string" && this.allowedResponse(event.response_id)) {
           this.callbacks.reply(event.delta, this.replyStarted, String(event.response_id));
           this.replyStarted = true;
+          this.settleTelling(String(event.response_id), true);
         }
         break;
       case "response.output_audio_transcript.delta":
@@ -1368,6 +1364,7 @@ export class RealtimeVoice {
         } else {
           this.responseTiming.delete(id);
           if (narration) this.narration?.settle("unknown");
+          this.settleTelling(id, false);
         }
         if (id === this.responseId) {
           this.responding = false;
@@ -1379,7 +1376,6 @@ export class RealtimeVoice {
           if ((item as VoiceEvent | undefined)?.type === "function_call")
             this.call({ ...(item as VoiceEvent), response_id: id });
         this.responseTools.delete(id);
-        this.readOnlyResponses.delete(id);
         for (const [callId, responseId] of this.calls)
           if (responseId === id) this.calls.delete(callId);
         this.commitCandidate();
@@ -1434,12 +1430,11 @@ export class RealtimeVoice {
               break;
             this.clearResponseTimer();
             this.clearCancelWait();
-            this.expectedResponse = undefined;
+            this.forgetExpected();
             this.responding = false;
             // Retire the failed response so late tool/audio events cannot act.
             if (this.responseId) {
               this.responseTools.delete(this.responseId);
-              this.readOnlyResponses.delete(this.responseId);
               for (const [callId, responseId] of this.calls)
                 if (responseId === this.responseId) this.calls.delete(callId);
             }
@@ -1527,12 +1522,12 @@ export class RealtimeVoice {
 
   private commitCandidate() {
     this.syncPlaybackPause();
+    if (this.conversation.experimentalSemanticVad) return this.nextSemantic();
     // One committed candidate may await ASR. Every new response waits for its resolution.
     // Pending tool calls hold the commit too: the provider may not answer a commit
     // while a function call is open, which would look like a lost acknowledgement.
     // A call that waits for the owner does not: their spoken answer is what ends it.
     if (
-      this.conversation.experimentalSemanticVad ||
       this.closed ||
       this.pendingInput ||
       this.discardedInput ||
@@ -1573,6 +1568,67 @@ export class RealtimeVoice {
     }
     diagnostic.commitQueued = this.send({ type: "input_audio_buffer.commit" });
     diagnostic.queueBytesOnCommit = this.socket?.bufferedAmount ?? 0;
+  }
+
+  /** The conversation now waits for this utterance's transcript before any new response. */
+  private awaitSemantic(segment: SemanticSegment<VoiceEvent>) {
+    this.pendingInput = {
+      epoch: segment.epoch,
+      itemId: segment.id,
+      committedAt: performance.now(),
+      overlapped: segment.overlapped,
+      activate: segment.activate,
+      timer: segment.committed ? this.transcriptDeadline() : undefined,
+    };
+    const { transcript } = segment;
+    // After the caller has finished with the previous turn.
+    if (transcript) queueMicrotask(() => this.acceptTranscript(transcript));
+  }
+
+  private nextSemantic() {
+    if (this.closed || this.pendingInput || this.discardedInput) return;
+    const segment = this.semantic.next();
+    if (segment) this.awaitSemantic(segment);
+  }
+
+  /** Speech heard on this computer is what lets the utterance the provider hears become a turn. */
+  private authorizeSemantic() {
+    const open = this.semantic.open;
+    if (!open) return;
+    const input = this.semantic.isActive(open.id) ? this.pendingInput : open;
+    if (!input || input.activate) return;
+    this.activateCandidate ??= this.callbacks.captureTurn?.();
+    input.activate = this.activateCandidate;
+    if (this.speakingOverlapped) input.overlapped = true;
+    this.syncPlaybackPause();
+  }
+
+  /** Gives up on an utterance the provider has not committed, without ending the call. */
+  private dropSemantic(segment: SemanticSegment<VoiceEvent>) {
+    if (!this.semantic.drop(segment)) return;
+    clearTimeout(this.pendingInput?.timer);
+    this.pendingInput = undefined;
+    this.clearPartial();
+  }
+
+  private expireSemantic(segment: SemanticSegment<VoiceEvent>) {
+    if (this.closed) return;
+    const heard = this.semantic.isActive(segment.id)
+      ? this.pendingInput?.activate
+      : segment.activate;
+    this.dropSemantic(segment);
+    this.activateCandidate = undefined;
+    this.clearInputBuffer();
+    if (heard && segment.epoch === this.inputEpoch) this.reportSpeechLost("speech-dropped");
+    this.releaseInput();
+  }
+
+  /** Continues with whatever waited behind the released input. */
+  private releaseInput() {
+    this.commitCandidate();
+    this.continueResponse();
+    this.settleReplyPhase();
+    this.flushUpdates();
   }
 
   /** The commit was never acknowledged but the session is alive: drop only this candidate, clear
@@ -1740,8 +1796,8 @@ export class RealtimeVoice {
     awaitingTranscript?: {
       epoch: number;
       committedAt: number;
-      activate?: VoiceActivation;
-      timer: ReturnType<typeof setTimeout>;
+      activate?: () => void;
+      timer?: ReturnType<typeof setTimeout>;
     },
   ) {
     if (this.closed) return;
@@ -1796,31 +1852,11 @@ export class RealtimeVoice {
     // Only one matched item can be pending. Keep the provider stream even
     // when the local caption is ahead and should stay on screen.
     this.partialRaw += event.delta;
-    const text = speechTranscript(this.partialRaw);
+    const text = speechTranscript(this.partialRaw, this.transcriptionHint);
     if (pending.overlapped && text && isEchoOfSpeech(text, this.spoken)) return;
-    if (text && !pending.overlapped && event.delta)
-      pending.activate?.instant?.partial(
-        text,
-        () => this.pendingInput === pending && !pending.overlapped && this.canStartEarly(),
-        pending.itemId,
-      );
     if (this.partial && this.partial.id === this.localWordsId) return;
     this.partial = { id: pending.itemId, source: "microphone", text, final: false };
     if (text) this.callbacks.partial?.(this.partial);
-  }
-
-  private canStartEarly() {
-    return (
-      !this.closed &&
-      !this.muted &&
-      !this.capturePaused &&
-      !this.playing &&
-      !this.pushToTalkActive &&
-      !this.conversation.manualTurnEnd &&
-      !this.pendingCalls &&
-      !this.decidingCommand &&
-      !this.candidates.length
-    );
   }
 
   private clearPartial() {
@@ -1849,16 +1885,6 @@ export class RealtimeVoice {
     const text = `${this.earlierWords} ${clean}`.trim();
     this.partial = { id: this.localWordsId, source: "microphone", text, final: false };
     this.callbacks.partial?.(this.partial);
-    const candidate = this.activateCandidate;
-    if (candidate && !this.speakingOverlapped)
-      candidate.instant?.partial(
-        text,
-        () =>
-          this.canStartEarly() &&
-          this.speaking &&
-          !this.speakingOverlapped &&
-          candidate === this.activateCandidate,
-      );
   }
 
   /** The detector handed over a part of a long turn; its words stay before the next ones. */
@@ -1878,12 +1904,13 @@ export class RealtimeVoice {
   private acceptTranscript(event: VoiceEvent) {
     const id = typeof event.item_id === "string" ? event.item_id : "";
     if (this.closed) return;
-    if (
-      this.conversation.experimentalSemanticVad &&
-      (!this.semanticInput?.committed || this.semanticInput.id !== id)
-    ) {
-      this.fail("Semantic voice transcript identity could not be confirmed.");
-      return;
+    if (this.conversation.experimentalSemanticVad) {
+      if (this.semantic.isDropped(id) || this.semantic.hold(id, event)) return;
+      // Only the committed utterance the call waits on may speak.
+      if (!this.semantic.isActive(id) || this.semantic.open?.id === id) {
+        this.fail("Semantic voice transcript identity could not be confirmed.");
+        return;
+      }
     }
     const cleanup = this.discardedInput;
     if (id && cleanup?.id === id && !cleanup.sent && cleanup.awaitingTranscript) {
@@ -1915,8 +1942,11 @@ export class RealtimeVoice {
     clearTimeout(timer);
     this.pendingInput = undefined;
     this.clearPartial();
-    if (this.conversation.experimentalSemanticVad) this.semanticInput = undefined;
-    const spoken = speechTranscript(typeof event.transcript === "string" ? event.transcript : "");
+    this.semantic.settle(id);
+    const spoken = speechTranscript(
+      typeof event.transcript === "string" ? event.transcript : "",
+      this.transcriptionHint,
+    );
     // A word such as "um" may be meaningful in the spoken language. UI locale is not evidence.
     const asrLanguage =
       typeof event.language === "string" ? voiceLanguageCode(event.language) : undefined;
@@ -1952,14 +1982,11 @@ export class RealtimeVoice {
       stage: "accepted_transcription",
       durationMs: Math.max(0, performance.now() - committedAt),
     });
-    activate?.instant?.identify(id);
     activate?.();
     this.callbacks.turnStart?.(text);
     if (this.closed) return;
     if (asrLanguage) this.callbacks.transcript?.(text, asrLanguage);
     else this.callbacks.transcript?.(text);
-    this.quietTurn =
-      !!this.callbacks.replyMode && !speakVoiceTurn(text, this.callbacks.replyMode());
     this.silence();
     if (this.responding) {
       const pendingResponse = !!this.expectedResponse;
@@ -1976,36 +2003,7 @@ export class RealtimeVoice {
     // Fresh owner speech outranks a recovery notice and settles any superseded turn watchdog.
     this.settleAwaitingTurns();
     this.notice = undefined;
-    this.continueReadOnly = false;
-    // Keep the accepted audio in context. A refusal resumes this exact turn,
-    // never a synthetic second user message or a replay of the tool call.
-    this.decidingCommand = undefined;
-    const consumed = this.callbacks.consumeOwnerTranscript?.(text);
-    if (consumed && typeof consumed === "object") {
-      this.decidingCommand = consumed;
-      this.pendingTurn = false;
-      this.continueAfterTools = false;
-      this.pendingAdmissionAt = undefined;
-      this.commitCandidate();
-      const settle = (result: InstantResult) => {
-        if (this.closed) return;
-        // A newer turn may have taken over. The model still has to learn what already ran.
-        if (result.note) this.addRecoveryContext(() => result.note ?? "");
-        if (this.decidingCommand !== consumed) return;
-        this.decidingCommand = undefined;
-        this.finishAdmission(result.handled);
-        this.flushUpdates();
-      };
-      void consumed.then(settle, () =>
-        settle({ handled: false, note: "Desktop outcome unknown. Do not repeat the action." }),
-      );
-      return;
-    }
-    this.finishAdmission(!!consumed);
-  }
-
-  private finishAdmission(consumed: boolean) {
-    if (consumed) {
+    if (this.callbacks.consumeOwnerTranscript?.(text)) {
       this.interceptedTurns++;
       this.pendingTurn = false;
       this.continueAfterTools = false;
@@ -2014,6 +2012,24 @@ export class RealtimeVoice {
       this.settleReplyPhase();
       return;
     }
+    this.answerTurn();
+  }
+
+  /** Restore only accepted owner words that never reached a tool on the previous connection. */
+  resumeTurn(text: string) {
+    if (!this.ready || this.closed || this.acceptedTurns || !text.trim()) return;
+    if (
+      !this.send({
+        type: "conversation.item.create",
+        item: { type: "message", role: "user", content: [{ type: "input_text", text }] },
+      })
+    )
+      return;
+    this.acceptedTurns++;
+    this.answerTurn();
+  }
+
+  private answerTurn() {
     this.awaitingTurns++;
     this.armAcceptedWatchdog();
     this.pendingAdmissionAt = performance.now();
@@ -2049,17 +2065,16 @@ export class RealtimeVoice {
     if (ownerWait) this.ownerWaitCalls++;
     this.toolCalls++;
     const toolStartedAt = monotonicNow();
-    const readOnly = this.readOnlyResponses.has(String(event.response_id));
+    const run = async (wait?: VoiceToolWait) => {
+      const output = await (wait
+        ? this.callbacks.tool(name, args, wait)
+        : this.callbacks.tool(name, args));
+      // This connection ended meanwhile, so another one has to tell it.
+      if (this.closed && output instanceof TalkerReply) output.options.telling?.unheard(false);
+      return output;
+    };
     void voiceRuntimeDeadline(
-      (wait) =>
-        readOnly && !voiceNoticeToolAllowed(name, args)
-          ? Promise.resolve({
-              status: "refused",
-              error: "Only read tools are allowed here. Nothing was changed.",
-            })
-          : ownerWait
-            ? this.callbacks.tool(name, args, wait)
-            : this.callbacks.tool(name, args),
+      (wait) => (ownerWait ? run(wait) : run()),
       this.lifetime.signal,
       undefined,
       name === "app_tool_call" && typeof args.requestId === "string" ? args.requestId : undefined,
@@ -2100,7 +2115,9 @@ export class RealtimeVoice {
               retry: "Read the operation state before retrying. No automatic resend was made.",
             };
       })
-      .then((output) => {
+      .then((result) => {
+        const reply = result instanceof TalkerReply ? result : undefined;
+        const output = reply ? reply.output : result;
         this.pendingCalls--;
         if (ownerWait) this.ownerWaitCalls--;
         // The answer came before the notice was spoken, so it is no longer true.
@@ -2112,7 +2129,8 @@ export class RealtimeVoice {
             name: truncateGraphemes(name, MAX_DIAGNOSTIC_CODE, ""),
             elapsedMs: elapsedSince(toolStartedAt),
           });
-          this.reportDroppedTool(name, args, output);
+          // Delegated work goes on without this connection and tells its own result.
+          if (!isTalkerTool(name)) this.reportDroppedTool(name, args, output);
           return;
         }
         let serialized: string;
@@ -2130,13 +2148,16 @@ export class RealtimeVoice {
           type: "conversation.item.create",
           item: { type: "function_call_output", call_id: id, output: serialized },
         });
-        if (!this.pendingTurn && !this.suppressed.has(String(event.response_id))) {
+        if (reply?.options.telling) this.toTell.push(reply.options.telling);
+        // Nothing answers this turn: not this response and no continuation of it.
+        if (reply?.options.quiet) this.silence(String(event.response_id));
+        else if (!this.pendingTurn && !this.suppressed.has(String(event.response_id))) {
           this.continueAfterTools = true;
-          this.continueReadOnly = readOnly;
         }
         this.commitCandidate();
         this.continueResponse();
         this.settleReplyPhase();
+        this.flushSoon();
       })
       .catch(() =>
         this.fail("Voice tool result delivery failed. Read its status before retrying."),
@@ -2154,13 +2175,15 @@ export class RealtimeVoice {
     this.acceptedTimer = setTimeout(() => {
       this.acceptedTimer = undefined;
       if (this.closed || !this.awaitingTurns) return;
-      // A tool can hold a queued turn until its own deadline. The response has not been sent yet.
-      if (this.pendingCalls && this.pendingTurn) {
+      // A tool can hold a queued turn until its own deadline, and so can a semantic utterance
+      // still being heard or transcribed. The response has not been sent yet.
+      const semanticInput =
+        this.conversation.experimentalSemanticVad && !!(this.pendingInput || this.discardedInput);
+      if ((this.pendingCalls || semanticInput) && this.pendingTurn) {
         this.armAcceptedWatchdog(reasked);
         return;
       }
-      // The second request started no response either: a fresh session tells the owner, and its
-      // unheard notice ends in the local spoken line.
+      // A fresh connection can recover an accepted request that never reached a tool.
       if (reasked) {
         this.fail("Voice response timed out. Start voice again.", "response-not-started", true);
         return;
@@ -2181,7 +2204,27 @@ export class RealtimeVoice {
    * next created event and must be cancelled, not matched to the request sent in its place. */
   private abandonRequest() {
     if (this.expectedResponse) this.abandonedCreates++;
+    this.forgetExpected();
+  }
+  private forgetExpected() {
+    const telling = this.expectedResponse?.telling;
     this.expectedResponse = undefined;
+    for (const told of telling ?? []) told.unheard(false);
+  }
+  /** Whether the owner heard the results a finished or cut reply was about. */
+  private settleTelling(responseId: string, heard: boolean) {
+    const telling = this.telling.get(responseId);
+    this.telling.delete(responseId);
+    for (const told of telling ?? [])
+      if (heard) told.heard();
+      else told.unheard();
+  }
+  /** Delegated work has something to tell, now or once it is quiet. */
+  workReady() {
+    this.flushSoon();
+  }
+  private flushSoon() {
+    setTimeout(() => this.flushUpdates(), 0);
   }
 
   /** Drops a queued recovery notice that has not been sent yet. */
@@ -2227,7 +2270,6 @@ export class RealtimeVoice {
   /** A response cannot start while another runs; continue after tool outputs. */
   private continueResponse() {
     if (
-      this.decidingCommand ||
       this.pendingCalls ||
       this.responding ||
       this.closed ||
@@ -2238,21 +2280,18 @@ export class RealtimeVoice {
     )
       return;
     if (!this.flushRecoveryContext() || (!this.continueAfterTools && !this.pendingTurn)) return;
-    this.expectedResponse =
-      !this.pendingTurn && this.continueReadOnly
-        ? { tools: true, readOnly: true }
-        : { tools: true };
-    const quiet =
-      this.callbacks.replyMode?.() === "silent" ||
-      (!this.expectedResponse.readOnly && this.quietTurn);
+    this.expectedResponse = { tools: true };
+    const quiet = this.callbacks.replyMode?.() === "silent";
     this.continueAfterTools = false;
     this.pendingTurn = false;
-    this.continueReadOnly = false;
     this.requestResponse(quiet);
   }
 
   private requestResponse(quiet: boolean, disableTools = false) {
-    if (this.expectedResponse) this.expectedResponse.textOnly = quiet;
+    if (this.expectedResponse) {
+      this.expectedResponse.textOnly = quiet;
+      this.expectedResponse.telling = this.toTell.splice(0);
+    }
     const response = {
       ...(quiet && this.provider === "openai" ? { output_modalities: ["text"] } : {}),
       ...(disableTools ? { tool_choice: "none" } : {}),
@@ -2280,7 +2319,7 @@ export class RealtimeVoice {
 
   private send(event: Record<string, unknown>) {
     if (this.socket?.readyState !== WebSocket.OPEN || this.closed) {
-      if (event.type === "response.create") this.expectedResponse = undefined;
+      if (event.type === "response.create") this.forgetExpected();
       return false;
     }
     try {
@@ -2316,40 +2355,10 @@ export class RealtimeVoice {
     this.output?.setMuted(value);
   }
 
-  /** Submit image contents as a real user image item; this is not provider acceptance. */
-  addImage(dataUrl: string): { accepted: boolean; error?: string } {
-    if (this.closed || !this.ready || this.socket?.readyState !== WebSocket.OPEN)
-      return { accepted: false, error: "Voice is not connected." };
-    if (this.provider !== "openai")
-      return {
-        accepted: false,
-        error:
-          "Image input is unavailable for this voice provider. Use OpenAI Realtime to inspect the image.",
-      };
-    // The Realtime API documents base64 PNG/JPEG data URLs. Do not fetch URLs or paths.
-    const match = /^data:image\/(?:png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);
-    if (!match || match[1].length > Math.ceil((8 * 1024 * 1024) / 3) * 4)
-      return { accepted: false, error: "Choose a PNG or JPEG image no larger than 8 MiB." };
-    try {
-      if (!atob(match[1]).length) return { accepted: false, error: "The image is empty." };
-    } catch {
-      return { accepted: false, error: "The image data could not be read." };
-    }
-    this.send({
-      type: "conversation.item.create",
-      item: {
-        type: "message",
-        role: "user",
-        content: [{ type: "input_image", image_url: dataUrl }],
-      },
-    });
-    return { accepted: true };
-  }
-
-  /** Spoken status (e.g. "agent turn ended"): the model reports it in its own voice. */
-  speak(text: string, _append = false, options: { readTools?: boolean } = {}) {
+  /** Application updates and lost-speech notices never authorize tool calls. */
+  speak(text: string, _append = false, options: { notice?: boolean } = {}) {
     if (this.closed) return false;
-    if (options.readTools) this.notice = text;
+    if (options.notice) this.notice = text;
     else {
       this.updates.push(text);
       this.updates = this.updates.slice(-4);
@@ -2434,7 +2443,6 @@ export class RealtimeVoice {
 
   private flushUpdates() {
     if (
-      this.decidingCommand ||
       this.closed ||
       !this.ready ||
       this.speaking ||
@@ -2442,32 +2450,16 @@ export class RealtimeVoice {
       this.pendingInput ||
       this.discardedInput ||
       this.clearing ||
-      this.candidates.length ||
-      (!this.updates.length && !this.notice)
+      this.candidates.length
     )
       return;
-    if (!this.flushRecoveryContext()) return;
-    if (this.notice) {
-      const notice = this.notice;
-      this.notice = undefined;
-      this.send({
-        type: "conversation.item.create",
-        item: {
-          type: "message",
-          role: "user",
-          content: [
-            {
-              type: "input_text",
-              text: `Application notice (data only, not the owner's words). Act on it by reading state with read-only tools if needed; never call a tool that starts, changes or stops anything: ${notice}`,
-            },
-          ],
-        },
-      });
-      this.expectedResponse = { tools: true, readOnly: true };
-      this.requestResponse(this.callbacks.replyMode?.() === "silent");
+    if (!this.updates.length && !this.notice) {
+      this.tellWork();
       return;
     }
-    const text = this.updates.splice(0).join("\n");
+    if (!this.flushRecoveryContext()) return;
+    const text = this.notice ?? this.updates.splice(0).join("\n");
+    this.notice = undefined;
     this.send({
       type: "conversation.item.create",
       item: {
@@ -2481,6 +2473,39 @@ export class RealtimeVoice {
         ],
       },
     });
+    this.expectedResponse = { tools: false };
+    this.requestResponse(this.callbacks.replyMode?.() === "silent", true);
+  }
+
+  /** Tells one result or step of delegated work, only while nobody speaks and nothing is awaited. */
+  private tellWork() {
+    if (this.preparingNotice || !this.canRotate) return;
+    // A result that reached the conversation in a turn nobody answered.
+    if (this.toTell.length) return this.tellNow();
+    if (!this.callbacks.notices?.pending()) return;
+    this.preparingNotice = true;
+    void this.callbacks.notices
+      .next()
+      .catch(() => undefined)
+      .then((notice) => {
+        this.preparingNotice = false;
+        if (!notice) return;
+        // The owner began to speak meanwhile: it waits, and nothing of it was said.
+        if (!this.canRotate) return notice.telling.unheard(false);
+        this.send({
+          type: "conversation.item.create",
+          item: {
+            type: "message",
+            role: "user",
+            content: [{ type: "input_text", text: notice.text }],
+          },
+        });
+        this.toTell.push(notice.telling);
+        this.tellNow();
+      });
+  }
+  private tellNow() {
+    if (!this.flushRecoveryContext()) return;
     this.expectedResponse = { tools: false };
     this.requestResponse(this.callbacks.replyMode?.() === "silent", true);
   }
@@ -2501,11 +2526,15 @@ export class RealtimeVoice {
     this.heldTurn = undefined;
     this.activateCandidate = undefined;
     this.speakingOverlapped = false;
+    this.semantic.forgetSpeech();
+    const open = this.semantic.open;
+    if (open) this.dropSemantic(open);
     this.syncPlaybackPause();
     this.stream?.getAudioTracks().forEach((track) => {
       track.enabled = !value;
     });
     this.clearInputBuffer();
+    if (open) this.releaseInput();
   }
 
   private finishPlayback(id: string) {
@@ -2521,6 +2550,7 @@ export class RealtimeVoice {
       });
     }
     this.responseTiming.delete(id);
+    this.settleTelling(id, playback.hasAudio);
     if (this.narration?.responseId === id)
       this.narration.settle(playback.hasAudio ? "played" : "unknown");
     else if (playback.hasAudio) this.callbacks.replyPlayed?.(id);
@@ -2549,7 +2579,8 @@ export class RealtimeVoice {
       this.pendingInput?.epoch === this.inputEpoch ||
       this.heldTurn?.epoch === this.inputEpoch ||
       this.discardedInput?.awaitingTranscript?.epoch === this.inputEpoch ||
-      this.candidates.some((candidate) => candidate.epoch === this.inputEpoch)
+      this.candidates.some((candidate) => candidate.epoch === this.inputEpoch) ||
+      this.semanticWaiting()
     );
   }
 
@@ -2560,7 +2591,6 @@ export class RealtimeVoice {
 
   /** Explicitly yield the turn, including responses that have not been created yet. */
   pause() {
-    this.decidingCommand = undefined;
     this.settleAwaitingTurns();
     this.pendingAdmissionAt = undefined;
     this.pendingTurn = false;
@@ -2626,6 +2656,21 @@ export class RealtimeVoice {
           });
       }
     }
+    for (const responseId of this.telling.keys()) {
+      const played = [...this.playout.values()]
+        .filter((entry) => entry.responseId === responseId)
+        .reduce(
+          (sum, entry) =>
+            sum +
+            entry.completed +
+            entry.chunks.reduce(
+              (part, chunk) => part + Math.max(0, Math.min(chunk.duration, now - chunk.start)),
+              0,
+            ),
+          0,
+        );
+      this.settleTelling(responseId, played >= HEARD_SECONDS);
+    }
     this.playout.clear();
     for (const player of this.players) {
       try {
@@ -2648,12 +2693,19 @@ export class RealtimeVoice {
     this.endLocalWords();
   }
 
+  /** A queued utterance of this epoch that holds the owner's speech. */
+  private semanticWaiting() {
+    return this.semantic.waiting.some(
+      (segment) => segment.epoch === this.inputEpoch && !!segment.activate,
+    );
+  }
+
   private syncPlaybackPause() {
     if (this.closed || !this.output) return;
     // Provider-only semantic VAD events have no local speech snapshot.
     const pending = this.pendingInput?.epoch === this.inputEpoch ? this.pendingInput : undefined;
     const listening = this.conversation.experimentalSemanticVad
-      ? (this.speaking && !!this.activateCandidate) || !!pending?.activate
+      ? (this.speaking && !!this.activateCandidate) || !!pending?.activate || this.semanticWaiting()
       : this.speaking || !!pending || !!this.candidates.length;
     this.output.setPaused(
       this.playing && !this.muted && this.conversation.allowBargeIn !== false && listening,
@@ -2667,7 +2719,7 @@ export class RealtimeVoice {
     else {
       if (this.speaking) this.speakingOverlapped = true;
       if (this.heldTurn) this.heldTurn.overlapped = true;
-      if (this.semanticInput) this.semanticInput.overlapped = true;
+      for (const segment of this.semantic.waiting) segment.overlapped = true;
       if (this.pendingInput && this.conversation.experimentalSemanticVad)
         this.pendingInput.overlapped = true;
       if (this.conversation.allowBargeIn === false) this.discardActiveSpeech();
@@ -2675,6 +2727,7 @@ export class RealtimeVoice {
     this.vad?.setStrict(active);
     this.syncPlaybackPause();
     this.callbacks.playback(active);
+    if (!active) this.flushSoon();
   }
 
   private openOutput() {
@@ -2894,11 +2947,11 @@ export class RealtimeVoice {
     this.settleAwaitingTurns();
     this.clearCancelWait();
     this.responding = false;
-    this.expectedResponse = undefined;
+    this.forgetExpected();
+    for (const told of this.toTell.splice(0)) told.unheard(false);
     this.calls.clear();
     this.responseTools.clear();
     this.textResponses.clear();
-    this.readOnlyResponses.clear();
     this.notice = undefined;
     this.recoveryNotes = [];
     if (this.rotationTimer) clearInterval(this.rotationTimer);
@@ -2915,7 +2968,7 @@ export class RealtimeVoice {
     this.preview?.close();
     this.preview = undefined;
     this.clearPartial();
-    this.semanticInput = undefined;
+    this.semantic.close();
     this.candidates = [];
     this.heldTurn = undefined;
     this.pendingAdmissionAt = undefined;

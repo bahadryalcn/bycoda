@@ -189,7 +189,7 @@ describe("assistant routing", () => {
       vi.useRealTimers();
     }
   });
-  it("uses local advice once per ambiguous voice job, keeps other jobs in order and honors fixed choices", async () => {
+  it("uses local advice once per voice job, keeps other jobs in order and honors fixed choices", async () => {
     const draft = state();
     draft.entries[0].model = "gpt-6-astra";
     draft.entries[1].model = "gpt-6-luna";
@@ -198,11 +198,12 @@ describe("assistant routing", () => {
       const id = voiceRouteKey(job);
       records.set(id, { id, value: "pending", version: 1 });
     }
-    const decide = vi.fn<DecisionService["decide"]>().mockResolvedValue({
+    const fast: Awaited<ReturnType<DecisionService["decide"]>> = {
       answers: { workload: { value: "fast", confidence: 0.97, sourceId: "local", model: "test" } },
       durationMs: 20,
       sourceChain: ["local"],
-    });
+    };
+    const decide = vi.fn<DecisionService["decide"]>().mockResolvedValue(fast);
     const { resolve } = setup(draft);
     const selector = createAssistantModelSelector({
       routing: () => ({ resolve }) as unknown as ModelRoutingService,
@@ -216,6 +217,12 @@ describe("assistant routing", () => {
     });
     const run = (id: string, request: string) =>
       selector("worker", profile, undefined, { id, request, cwds: ["/one", "/two"] });
+    decide.mockResolvedValueOnce(fast);
+    decide.mockResolvedValueOnce({
+      answers: { workload: { value: "deep", confidence: 0.97, sourceId: "local", model: "test" } },
+      durationMs: 20,
+      sourceChain: ["local"],
+    });
     const [short, long] = await Promise.all([
       run("short", "Kısaca özetle"),
       run("long", "Kök nedenini araştır"),
@@ -226,7 +233,8 @@ describe("assistant routing", () => {
       expect.objectContaining({ cwd: "/one", additionalCwds: ["/two"] }),
     );
     expect(await run("other", "Kısaca özetle")).toMatchObject({ rowId: "a" });
-    expect(decide).not.toHaveBeenCalled();
+    expect(decide).toHaveBeenCalledTimes(2);
+    decide.mockClear();
     for (let attempt = 0; attempt < 2; attempt++)
       expect(await run("ambiguous", "Review tickets")).toMatchObject({ rowId: "b" });
     expect(decide).toHaveBeenCalledOnce();
@@ -256,19 +264,13 @@ describe("assistant routing", () => {
     });
     expect(decide).not.toHaveBeenCalled();
   });
-  it("routes plain document commands immediately while analysis keeps priority", async () => {
-    const decide = vi.fn();
-    expect(await classifyVoiceJob("Word’e merhaba yaz", { decide })).toBe("fast");
-    expect(await classifyVoiceJob("Word’ü aç", { decide })).toBe("fast");
-    for (const command of [
-      "Hesap Makinesi’ni aç",
-      "Arama alanına merhaba yaz",
-      "Kaydet düğmesine tıkla",
-      "Open Photo Studio",
-    ])
-      expect(await classifyVoiceJob(command, { decide }), command).toBe("fast");
-    expect(await classifyVoiceJob("Word'e mimariyi analiz et ve yaz", { decide })).toBe("deep");
-    expect(decide).not.toHaveBeenCalled();
+  it("never infers priority from the words in a voice job", async () => {
+    const decide = vi.fn().mockResolvedValue({ answers: {} });
+    for (const command of ["Word’ü aç", "Bu buton neden mavi?", "Kısaca özetle"]) {
+      expect(await classifyVoiceJob(command)).toBeUndefined();
+      expect(await classifyVoiceJob(command, { decide })).toBeUndefined();
+    }
+    expect(decide).toHaveBeenCalledTimes(3);
   });
   it("never waits on a cold classifier or accepts a below-threshold recommendation", async () => {
     vi.useFakeTimers();

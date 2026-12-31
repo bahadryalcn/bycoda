@@ -34,6 +34,7 @@ import { withTimeout } from "../../src/shared/lib/withTimeout";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import {
   DESKTOP_POINTER_ACTIONS,
+  DESKTOP_MODIFIER_ALIASES,
   DESKTOP_SNAP_POSITIONS,
   DESKTOP_WINDOW_ACTIONS,
   isForbiddenDesktopShortcut,
@@ -51,6 +52,7 @@ export type ByPilotBounds = {
 };
 
 export type ByPilotWindow = {
+  transientFor?: string;
   id: string;
   title: string;
   app: string;
@@ -98,6 +100,7 @@ export type ByPilotCaptureResult = {
 };
 
 export type ByPilotPointerInput = {
+  visualBody?: { x: number; y: number };
   target: "window" | "screen";
   app?: string;
   windowId?: string;
@@ -113,6 +116,7 @@ export type ByPilotPointerInput = {
   text?: string;
   keys?: string;
   expectedTitle?: string;
+  focusedOnly?: boolean;
   writeMode?: (typeof writeModes)[number];
 };
 
@@ -258,27 +262,57 @@ const WINDOW_ACTION_SET = new Set<string>(DESKTOP_WINDOW_ACTIONS);
 const SNAP_POSITION_SET = new Set<string>(DESKTOP_SNAP_POSITIONS);
 const POINTER_ACTION_SET = new Set<string>(DESKTOP_POINTER_ACTIONS);
 
+const punctuation = new Map([
+  ["plus", "+"],
+  ["minus", "-"],
+  ["multiply", "*"],
+  ["slash", "/"],
+  ["equal", "="],
+  ["comma", ","],
+  ["period", "."],
+  ["semicolon", ";"],
+  ["quote", "'"],
+  ["bracketleft", "["],
+  ["bracketright", "]"],
+  ["backslash", "\\"],
+  ["backquote", "`"],
+  ["question", "?"],
+  ["exclam", "!"],
+  ["quotedbl", '"'],
+  ["numbersign", "#"],
+  ["dollar", "$"],
+  ["percent", "%"],
+  ["ampersand", "&"],
+  ["parenleft", "("],
+  ["parenright", ")"],
+  ["colon", ":"],
+  ["less", "<"],
+  ["greater", ">"],
+  ["at", "@"],
+  ["asciicircum", "^"],
+  ["underscore", "_"],
+  ["braceleft", "{"],
+  ["bar", "|"],
+  ["braceright", "}"],
+  ["asciitilde", "~"],
+]);
+
+export function byPilotPunctuation(key: string) {
+  return (
+    punctuation.get(key) ?? (/^[\p{P}\p{S}]$/u.test(key) && key.length === 1 ? key : undefined)
+  );
+}
+
 const KEY_ALIASES: Record<string, string> = {
-  ctrl: "ctrl",
-  control: "ctrl",
-  lctrl: "ctrl",
-  rctrl: "ctrl",
-  shift: "shift",
-  lshift: "shift",
-  rshift: "shift",
-  alt: "alt",
-  option: "alt",
-  menu: "alt",
-  lalt: "alt",
-  ralt: "alt",
-  win: "win",
-  windows: "win",
-  meta: "win",
-  super: "win",
-  cmd: "win",
-  command: "win",
-  lwin: "win",
-  rwin: "win",
+  ...Object.fromEntries(
+    [...punctuation].flatMap(([name, char]) => [
+      [name, name],
+      [char, name],
+    ]),
+  ),
+  divide: "slash",
+  asterisk: "multiply",
+  ...DESKTOP_MODIFIER_ALIASES,
   enter: "enter",
   return: "enter",
   ret: "enter",
@@ -373,32 +407,9 @@ const KEY_ALIASES: Record<string, string> = {
   mediastop: "media_stop",
   stoptrack: "media_stop",
   stop_track: "media_stop",
-  minus: "minus",
-  "-": "minus",
   subtract: "minus",
-  equal: "equal",
   equals: "equal",
-  "=": "equal",
-  plus: "equal",
-  add: "equal",
-  comma: "comma",
-  ",": "comma",
-  period: "period",
-  ".": "period",
-  slash: "slash",
-  "/": "slash",
-  semicolon: "semicolon",
-  ";": "semicolon",
-  quote: "quote",
-  "'": "quote",
-  bracketleft: "bracketleft",
-  "[": "bracketleft",
-  bracketright: "bracketright",
-  "]": "bracketright",
-  backslash: "backslash",
-  "\\": "backslash",
-  backquote: "backquote",
-  "`": "backquote",
+  add: "plus",
 };
 
 function hasControlChars(value: string): boolean {
@@ -552,16 +563,18 @@ export function parseByPilotKeys(combo: string, platform: NodeJS.Platform = "win
   if (isForbiddenDesktopShortcut(trimmed, platform)) {
     throw new Error("That system shortcut is forbidden for desktop automation.");
   }
-  const rawParts = trimmed.split("+").map((part) => part.trim().toLowerCase());
+  // A final literal plus is distinct from a trailing separator ("ctrl++" vs "ctrl+").
+  const chord = trimmed.replace(/(^|\+\s*)\+$/u, "$1plus");
+  const rawParts = chord.split("+").map((part) => part.trim().toLowerCase());
   if (rawParts.some((part) => part.length === 0)) {
     throw new Error("Key combination contains an empty key token.");
   }
   const modifiers: string[] = [];
   const mainKeys: string[] = [];
   for (const part of rawParts) {
-    let canonical = KEY_ALIASES[part];
+    let canonical = Object.hasOwn(KEY_ALIASES, part) ? KEY_ALIASES[part] : undefined;
     if (!canonical) {
-      if (/^[a-z0-9]$/.test(part)) {
+      if (/^[a-z0-9]$/.test(part) || byPilotPunctuation(part)) {
         canonical = part;
       } else if (/^f([1-9]|1\d|2[0-4])$/.test(part)) {
         canonical = part;
@@ -759,7 +772,7 @@ function validatePointerInput(
       if (typeof input.keys !== "string" || input.keys.trim().length === 0) {
         throw new Error("press action requires a key combination.");
       }
-      const parsedKeys = parseByPilotKeys(input.keys);
+      const parsedKeys = parseByPilotKeys(input.keys).map((key) => byPilotPunctuation(key) ?? key);
       return { ...input, parsedKeys };
     }
     case "write":
@@ -1004,6 +1017,24 @@ public static class BycodaByPilot {
   [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
   [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hwnd);
   [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetClassNameW(IntPtr hwnd,StringBuilder name,int size);
+  [StructLayout(LayoutKind.Sequential)]
+  private struct GuiInfo {
+    public int size, flags;
+    public IntPtr active, focus, capture, menu, move, caret;
+    public RECT caretRect;
+  }
+  [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread,ref GuiInfo info);
+  private static bool ActiveMenu(IntPtr hwnd, IntPtr fg) {
+    uint p, q;
+    var name = new StringBuilder(64);
+    if (GetClassNameW(hwnd,name,64)==0 || name.ToString()!="#32768" ||
+        GetWindowThreadProcessId(hwnd,out p)!=GetWindowThreadProcessId(fg,out q)||p!=q) return false;
+    var info = new GuiInfo { size=Marshal.SizeOf(typeof(GuiInfo)) };
+    return GetGUIThreadInfo(0,ref info) && (info.flags & 4)!=0 && info.menu!=IntPtr.Zero &&
+      GetAncestor(info.menu,2)==fg;
+  }
   [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
   [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hwnd);
   [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int nCmdShow);
@@ -1041,6 +1072,8 @@ public static class BycodaByPilot {
   [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT lpPoint);
   [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
   [DllImport("user32.dll", SetLastError=true)] private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+  [DllImport("user32.dll")] private static extern IntPtr GetKeyboardLayout(uint threadId);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode, ExactSpelling=true)] private static extern short VkKeyScanExW(char ch, IntPtr layout);
   [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
   [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
   [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
@@ -1139,16 +1172,18 @@ public static class BycodaByPilot {
     var cache = new Dictionary<uint, string>();
     var titleBuf = new StringBuilder(4001);
     IntPtr fg = GetForegroundWindow();
+    bool menuFront = false;
     bool complete = EnumWindows(delegate(IntPtr hwnd, IntPtr data) {
       if (!IsWindowVisible(hwnd)) return true;
+      bool menu = !privacy && !menuFront && ActiveMenu(hwnd,fg);
+      IntPtr owner = menu ? fg : GetWindow(hwnd,4);
       int exStyle = GetWindowLongW(hwnd, -20);
-      if (!privacy && ((exStyle & 0x00000080) != 0 && (exStyle & 0x00040000) == 0)) return true;
+      if (!privacy && !menu && hwnd!=fg && ((exStyle & 0x00000080) != 0 && (exStyle & 0x00040000) == 0)) return true;
       int cloaked = 0;
       if (DwmGetWindowAttribute(hwnd, 14, out cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
       int len = GetWindowTextW(hwnd, titleBuf, titleBuf.Capacity);
-      if (!privacy && len <= 0) return true;
       string title = len > 0 ? titleBuf.ToString() : "";
-      if (!privacy && string.IsNullOrWhiteSpace(title)) return true;
+      if (!privacy && !menu && string.IsNullOrWhiteSpace(title) && owner==IntPtr.Zero) return true;
       if (privacy && IsIconic(hwnd)) return true;
       uint pid;
       if (GetWindowThreadProcessId(hwnd, out pid) == 0) return true;
@@ -1167,14 +1202,16 @@ public static class BycodaByPilot {
         RECT raw;
         if (GetWindowRect(hwnd, out raw) || !IsWindow(hwnd)) return true;
       }
+      if (menu) menuFront=true;
       rows.Add(new {
         id = hwnd.ToInt64().ToString(CultureInfo.InvariantCulture),
+        transientFor = owner==IntPtr.Zero ? null : owner.ToInt64().ToString(CultureInfo.InvariantCulture),
         title = title,
         app = name,
         pid = (int)pid,
         minimized = IsIconic(hwnd),
         maximized = IsZoomed(hwnd),
-        foreground = hwnd == fg,
+        foreground = menu || (!menuFront && hwnd == fg),
         bounds = BoundsObj(r)
       });
       return privacy || rows.Count < 200;
@@ -1776,17 +1813,6 @@ public static class BycodaByPilot {
       case "media_prev": vk = 0xB1; extended = true; return true;
       case "media_stop": vk = 0xB2; extended = true; return true;
       case "media_play_pause": vk = 0xB3; extended = true; return true;
-      case "minus": vk = 0xBD; return true;
-      case "equal": vk = 0xBB; return true;
-      case "comma": vk = 0xBC; return true;
-      case "period": vk = 0xBE; return true;
-      case "slash": vk = 0xBF; return true;
-      case "semicolon": vk = 0xBA; return true;
-      case "quote": vk = 0xDE; return true;
-      case "bracketleft": vk = 0xDB; return true;
-      case "bracketright": vk = 0xDD; return true;
-      case "backslash": vk = 0xDC; return true;
-      case "backquote": vk = 0xC0; return true;
       default: return false;
     }
   }
@@ -1807,10 +1833,62 @@ public static class BycodaByPilot {
     return input;
   }
 
+  private static INPUT[] BuildChord(string[] keys, IntPtr layout) {
+    var down = new List<INPUT>();
+    foreach (string key in keys) {
+      ushort vk; bool extended;
+      if (ResolveKey(key, out vk, out extended)) {
+        down.Add(MakeKeyVk(vk, extended, false));
+        continue;
+      }
+      if (key.Length != 1) return null;
+      char ch = key[0];
+      // Standalone arithmetic keys have layout-independent keypad equivalents.
+      if (keys.Length == 1 && "+-*/".IndexOf(ch) >= 0) {
+        vk = (ushort)(ch == '+' ? 0x6B : ch == '-' ? 0x6D : ch == '*' ? 0x6A : 0x6F);
+        down.Add(MakeKeyVk(vk, ch == '/', false));
+        continue;
+      }
+      int scan = layout == IntPtr.Zero ? -1 : VkKeyScanExW(ch, layout);
+      if (scan < 0 || (scan & 0xF800) != 0) {
+        if (keys.Length != 1) return null; // Unicode packets cannot represent a shortcut.
+        down.Add(MakeKeyUnicode(ch, false));
+        continue;
+      }
+      // Windows represents AltGr with Ctrl+Alt. Never press an explicit modifier twice.
+      foreach (ushort modifier in new ushort[] { 0x10, 0x11, 0x12 }) {
+        if ((scan & (0x100 << (modifier - 0x10))) != 0 &&
+            !down.Exists(input => input.u.ki.wVk == modifier))
+          down.Add(MakeKeyVk(modifier, false, false));
+      }
+      down.Add(MakeKeyVk((ushort)(scan & 0xFF), false, false));
+    }
+    for (int i = down.Count - 1; i >= 0; i--) {
+      INPUT up = down[i];
+      up.u.ki.dwFlags |= 0x0002;
+      down.Add(up);
+    }
+    return down.ToArray();
+  }
+
+  private static uint SendChord(INPUT[] chord) {
+    int size = Marshal.SizeOf(typeof(INPUT));
+    uint sent = 0;
+    try {
+      sent = SendInput((uint)chord.Length, chord, size);
+      return sent;
+    } finally {
+      // The mirrored suffix releases exactly the downs Windows accepted. Never gate cleanup on stop.
+      int held = Math.Min((int)sent, chord.Length - (int)sent);
+      for (int i = chord.Length - held; i < chord.Length; i++)
+        SendInput(1, new INPUT[] { chord[i] }, size);
+    }
+  }
+
   public static object PointerAction(
     string target, string windowId, long pid, string app, int monitorIndex,
     string action, bool hasCoords, double nx, double ny, bool hasTo, double toX, double toY,
-    string direction, int amount, string text, string[] keys, string inputPermit
+    string direction, int amount, string text, string[] keys, string inputPermit, bool pinned, string expectedTitle
   ) {
     if (IsSessionLocked()) {
       return new { ok = false, verified = false, delivery = "not_delivered", code = "session_locked", message = "Desktop session is locked." };
@@ -1829,9 +1907,16 @@ public static class BycodaByPilot {
         return new { ok = false, verified = false, delivery = "not_delivered", code = code, message = message };
       }
       GetWindowThreadProcessId(hwnd, out windowPid);
+      bool menu = ActiveMenu(hwnd,GetForegroundWindow());
+      if (pinned) {
+        var name = new StringBuilder(4001);
+        GetWindowTextW(hwnd,name,name.Capacity);
+        if (name.ToString()!=expectedTitle || (!menu && hwnd!=GetForegroundWindow()))
+          return new { ok=false, verified=false, delivery="not_delivered", code="target_changed" };
+      }
       bool needsFocus = click || action == "drag" || action == "type"
                      || action == "paste" || action == "press";
-      if (needsFocus && GetForegroundWindow() != hwnd) {
+      if (needsFocus && !menu && GetForegroundWindow() != hwnd) {
         if (!BringToForeground(hwnd)) {
           return new { ok = false, verified = false, delivery = "not_delivered", code = "focus_failed", message = "Could not bring target window to foreground." };
         }
@@ -1861,10 +1946,12 @@ public static class BycodaByPilot {
     int px = rect.Left + (int)Math.Round(nx * Math.Max(1, rw - 1));
     int py = rect.Top + (int)Math.Round(ny * Math.Max(1, rh - 1));
 
-    if (hwnd != IntPtr.Zero && action != "move") {
+    if (hwnd != IntPtr.Zero && (action != "move" || pinned)) {
       uint currentPid;
       if (GetWindowThreadProcessId(hwnd, out currentPid) == 0 || currentPid != windowPid ||
-          (action != "scroll" && GetForegroundWindow() != hwnd) ||
+          (action != "scroll" && GetForegroundWindow() != hwnd && !ActiveMenu(hwnd,GetForegroundWindow())) ||
+          (action == "move" && !HitsWindow(hwnd,px,py)) ||
+          (action == "drag" && !HitsWindow(hwnd,rect.Left+(int)Math.Round(toX*(rw-1)),rect.Top+(int)Math.Round(toY*(rh-1)))) ||
           ((click || action == "drag" || (hasCoords && (action == "paste" || action == "scroll"))) && !HitsWindow(hwnd, px, py))) {
         return new { ok = false, verified = false, delivery = "not_delivered", code = "target_changed", message = "The window lost focus, changed or is covered. Refresh the target." };
       }
@@ -1963,6 +2050,17 @@ public static class BycodaByPilot {
       }
     }
     if (action == "type") {
+#if DOCUMENT_WRITE
+      if (pinned) {
+        try {
+          var focused = AutomationElement.FocusedElement;
+          if (focused != null && focused.Current.IsPassword)
+            return new { ok = false, verified = false, delivery = "not_delivered", code = "protected_field", message = "Protected input." };
+        } catch {
+          return new { ok = false, verified = false, delivery = "not_delivered", code = "focus_unconfirmed", message = "Cannot check focused control." };
+        }
+      }
+#endif
       string normalized = (text ?? "").Replace("\r\n", "\n").Replace("\r", "\n");
       var batch = new List<INPUT>(64);
       int size = Marshal.SizeOf(typeof(INPUT));
@@ -2016,11 +2114,7 @@ public static class BycodaByPilot {
           MakeKeyVk(0x56, false, true),
           MakeKeyVk(0x11, false, true)
         };
-        sent = SendInput((uint)chord.Length, chord, Marshal.SizeOf(typeof(INPUT)));
-        if (sent > 0 && sent < 4) {
-          var release = sent == 2 ? new INPUT[] { chord[2], chord[3] } : new INPUT[] { chord[3] };
-          SendInput((uint)release.Length, release, Marshal.SizeOf(typeof(INPUT)));
-        }
+        sent = SendChord(chord);
         Thread.Sleep(80);
       } finally {
         uint unused;
@@ -2038,27 +2132,16 @@ public static class BycodaByPilot {
       if (keys == null || keys.Length == 0) {
         return new { ok = false, verified = false, delivery = "not_delivered", code = "invalid_keys", message = "No keys provided." };
       }
-      var vks = new List<ushort>();
-      var exts = new List<bool>();
-      for (int i = 0; i < keys.Length; i++) {
-        ushort vk; bool ext;
-        if (!ResolveKey(keys[i], out vk, out ext)) {
-          return new { ok = false, verified = false, delivery = "not_delivered", code = "invalid_keys", message = "Unsupported key: " + keys[i] };
-        }
-        vks.Add(vk); exts.Add(ext);
-      }
-      var seq = new List<INPUT>(vks.Count * 2);
-      for (int i = 0; i < vks.Count; i++) seq.Add(MakeKeyVk(vks[i], exts[i], false));
-      for (int i = vks.Count - 1; i >= 0; i--) seq.Add(MakeKeyVk(vks[i], exts[i], true));
-      var arr = seq.ToArray();
-      int size = Marshal.SizeOf(typeof(INPUT));
-      uint sent = SendInput((uint)arr.Length, arr, size);
-      bool ok = sent == (uint)arr.Length;
-      if (!ok && sent > 0) {
-        int held = Math.Min((int)sent, arr.Length - (int)sent);
-        var release = seq.GetRange(arr.Length - held, held).ToArray();
-        SendInput((uint)release.Length, release, size);
-      }
+      IntPtr targetWindow = hwnd != IntPtr.Zero ? hwnd : GetForegroundWindow();
+      uint targetPid;
+      uint thread = GetWindowThreadProcessId(targetWindow, out targetPid);
+      var chord = BuildChord(keys, thread == 0 ? IntPtr.Zero : GetKeyboardLayout(thread));
+      if (chord == null)
+        return new { ok = false, verified = false, delivery = "not_delivered", code = "invalid_keys", message = "Unsupported shortcut on the target keyboard layout." };
+      if (InputStopped(inputPermit) || (targetWindow != GetForegroundWindow() && !ActiveMenu(targetWindow, GetForegroundWindow())))
+        return new { ok = false, verified = false, delivery = "not_delivered", code = "owner_takeover", message = "Desktop input was interrupted." };
+      uint sent = SendChord(chord);
+      bool ok = sent == (uint)chord.Length;
       return new { ok = ok, verified = false, delivery = sent > 0 ? "delivered_unverified" : "not_delivered", code = ok ? null : sent > 0 ? "partial_input" : "input_blocked", message = ok ? null : "Key press was blocked by Windows." };
     }
     return new { ok = false, verified = false, delivery = "not_delivered", code = "unknown_action", message = "Unsupported pointer action." };
@@ -2477,9 +2560,10 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       if ($inp.action -eq 'write' -and -not $script:documentWrite) {
         $res = @{ ok = $false; verified = $false; delivery = 'not_delivered'; code = 'document_write_unavailable'; message = 'Windows UI Automation is unavailable, so the document could not be checked.' }
       } elseif ($inp.action -eq 'write') {
-        $res = [BycodaByPilot]::WriteDocument($widVal, $pidVal, $appVal, [string]$inp.expectedTitle, [string]$inp.writeMode, $txtVal, [string]$req.inputPermit)
+        $body = $inp.visualBody
+        $res = [BycodaByPilot]::WriteDocument($widVal, $pidVal, $appVal, [string]$inp.expectedTitle, [string]$inp.writeMode, $txtVal, [string]$req.inputPermit, [double]$body.x, [double]$body.y, [bool]$inp.focusedOnly)
       } else {
-        $res = [BycodaByPilot]::PointerAction([string]$inp.target, $widVal, $pidVal, $appVal, $monVal, [string]$inp.action, $hasCoords, $nx, $ny, $hasTo, $tx, $ty, $dirVal, $amtVal, $txtVal, $keysVal, [string]$req.inputPermit)
+        $res = [BycodaByPilot]::PointerAction([string]$inp.target, $widVal, $pidVal, $appVal, $monVal, [string]$inp.action, $hasCoords, $nx, $ny, $hasTo, $tx, $ty, $dirVal, $amtVal, $txtVal, $keysVal, [string]$req.inputPermit, ($null -ne $inp.expectedTitle), [string]$inp.expectedTitle)
       }
     } elseif ($op -eq 'openTarget') {
       # Without a handler Windows offers its store and still reports success.
@@ -3007,6 +3091,10 @@ const BoundsSchema = z.object({
 });
 
 const WindowSchema = z.object({
+  transientFor: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
   id: z.string().min(1),
   title: z.string(),
   app: z.string().min(1),

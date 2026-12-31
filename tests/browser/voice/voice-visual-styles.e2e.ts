@@ -356,10 +356,10 @@ for (const { theme, width } of workViewports) {
       .poll(() =>
         page.evaluate(() => {
           const fixture = (window as Window & { fixtureVoice?: FixtureVoice }).fixtureVoice!;
-          return { reads: fixture.actions, submits: fixture.submits, jobs: fixture.jobs.length };
+          return { reads: fixture.actions, jobs: fixture.jobs.length };
         }),
       )
-      .toEqual({ reads: ["usage:month-to-date:cost"], submits: 0, jobs: 0 });
+      .toEqual({ reads: ["usage:month-to-date:cost"], jobs: 0 });
     await panel.screenshot({ path: join(directory, `${theme}-${width}-report.png`) });
     const models = drawer.locator("figure").filter({ hasText: "Models" });
     await models.scrollIntoViewIfNeeded();
@@ -847,7 +847,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     expect(selected.settings).toMatchObject({ manualTurnEnd: true, manualTurnEndRevision: 1 });
     expect(selected.runtime.connects).toBe(1);
     expect(selected.runtime.finishes).toBe(0);
-    expect(selected.runtime.submits).toBe(0);
+    expect(selected.runtime.actions).not.toContain("workspace.sessions.submit");
     expect(selected.runtime.turnPolicies.at(-1)).toMatchObject({ manualTurnEnd: true });
     await panel.screenshot({ path: join(output, `${theme}-${width}-full-manual.png`) });
     // Expanded, the turn mode button is named after the current mode.
@@ -1075,7 +1075,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       await panelCompact(page, visual, theme, width);
     }
     await page.getByRole("button", { name: "Expand voice companion", exact: true }).click();
-    const picker = page.getByRole("radiogroup", { name: "Visual style", exact: true });
+    const picker = page.getByRole("radiogroup", { name: "Compact indicator", exact: true });
     await picker.scrollIntoViewIfNeeded();
     await picker.getByRole("radio", { name: "Wave", exact: true }).click();
     await expect(picker.getByRole("radio", { name: "Wave", exact: true })).toHaveAttribute(

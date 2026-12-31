@@ -154,6 +154,31 @@ it("checks destination first and source last before rollback unlink, keeping des
   expect(await readFile(dst, "utf8")).toBe("precious-data");
 });
 
+it("reads a long text document to its end in pages", async () => {
+  const path = file("journal.log");
+  // Above the size an MCP media row is decoded at, and far above one page.
+  const text = Array.from({ length: 150_000 }, (_, i) => `line ${i} ğ😀`).join("\n");
+  await writeFile(path, text);
+  const read = async (more: object) =>
+    JSON.parse(
+      (await manageByPilotFile({ ...base, action: "read", path, ...more }, check)).dataJson,
+    );
+  const first = await read({});
+  expect(first).toMatchObject({ offset: 0, totalChars: text.length, nextOffset: 12_000 });
+  let joined = first.text;
+  for (let offset = first.nextOffset; offset !== null;) {
+    const page = await read({ offset, maxChars: 100_000 });
+    joined += page.text;
+    offset = page.nextOffset;
+  }
+  expect(joined).toBe(text);
+  expect(await read({ offset: text.length + 1 })).toMatchObject({ text: "", nextOffset: null });
+  // Paging belongs to reading only.
+  await expect(
+    manageByPilotFile({ ...base, action: "create", path, text: "x", offset: 1 }, check),
+  ).rejects.toThrow("do not match");
+});
+
 it.runIf(process.platform === "win32")(
   "normalizes only the Windows drive letter for reads and renames while rejecting redirected parents",
   async () => {

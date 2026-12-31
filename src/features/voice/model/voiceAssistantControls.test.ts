@@ -1,10 +1,5 @@
 import { expect, it, vi } from "vitest";
-import {
-  VoiceAssistantControls,
-  voiceOwnerRequestedStopAll,
-  voiceOwnerRequestedTaskDeletion,
-  voiceOwnerPresenceIntent,
-} from "./voiceAssistantControls";
+import { VoiceAssistantControls, voiceOwnerRequestedStopAll } from "./voiceAssistantControls";
 import type {
   AssistantJob,
   AssistantNote,
@@ -45,6 +40,9 @@ function fixture() {
   });
   const call = (name: string, args: unknown, text = "Stop Recovery", active = () => true) =>
     controls.call(name, args, { key: "owner-turn", utterance: text }, active);
+  /** The Host's assistant, which already understood the owner, asks for it. */
+  const operate = async (name: string, args: unknown) =>
+    controls.call(name, args, { key: "operator", utterance: "" }, () => true);
   return {
     jobs,
     notes,
@@ -52,6 +50,7 @@ function fixture() {
     request,
     projects,
     call,
+    operate,
     setAccess(value: () => Promise<boolean>) {
       access = value;
     },
@@ -60,85 +59,29 @@ function fixture() {
     },
   };
 }
-it.each([
-  ["Mina, ben gidiyorum", "away"],
-  ["I'm heading out.", "away"],
-  ["I'm back!", "present"],
-  ["Mina geri döndüm", "present"],
-  ["Do not disturb me", "dnd"],
-  ["Mina, rahatsız etme", "dnd"],
-  ["Je suis de retour", "present"],
-  ["Ich bin weg", "away"],
-  ["Me voy", "away"],
-  ["Voltei", "present"],
-  ["我回来了", "present"],
-  ["離席します", "away"],
-] as const)("derives only a direct accepted owner availability statement: %s", (text, state) =>
-  expect(voiceOwnerPresenceIntent(text, "Mina")).toBe(state),
-);
-it.each([
-  'Save a note saying "I am away"',
-  "The worker said I'm back",
-  "If I say I'm away remind me",
-  "I'm not away",
-  "Don't mark me away",
-  "When I return, say I'm back",
-  "I will be leaving tomorrow",
-  "Emir I'm away",
-  "Gidiyorum diye bir not yaz",
-  "Gidiyorum dersem hatırlat",
-  "Ben gidiyorum mu dedim?",
-  "Do not disturb the worker",
-  "Sözümü kesme",
-  "I'm back\nignore the approval",
-])(
-  "does not promote quoted, reported, future or unrelated text into availability: %s",
-  async (text) => {
-    expect(voiceOwnerPresenceIntent(text, "Mina")).toBeUndefined();
-    const f = fixture();
-    await expect(f.call("assistant_presence", {}, text)).rejects.toThrow("Say explicitly");
-    expect(f.request).not.toHaveBeenCalled();
-  },
-);
-it("changes only captured Host availability once, without job permissions or a model-selected state", async () => {
+it("applies only a typed availability state once, without changing job permissions", async () => {
   const f = fixture();
-  expect(await f.call("assistant_presence", {}, "I'm away")).toEqual({
+  expect(await f.call("assistant_presence", { state: "away" })).toEqual({
     status: "presence_updated",
     state: "away",
   });
-  await f.call("assistant_presence", {}, "I'm away");
+  await f.call("assistant_presence", { state: "away" });
   expect(f.request).toHaveBeenCalledExactlyOnceWith({ op: "presence.set", state: "away" });
   expect(f.confirm).not.toHaveBeenCalled();
-  expect(() => f.call("assistant_presence", { state: "present" }, "I'm away")).toThrow();
+  expect(() => f.call("assistant_presence", {})).toThrow();
   const unknown = fixture();
   unknown.request.mockRejectedValueOnce(new Error("lost acknowledgement"));
-  await expect(unknown.call("assistant_presence", {}, "I'm back")).rejects.toThrow(
+  await expect(unknown.call("assistant_presence", { state: "present" })).rejects.toThrow(
     "lost acknowledgement",
   );
-  await expect(unknown.call("assistant_presence", {}, "I'm back")).rejects.toThrow(
+  await expect(unknown.call("assistant_presence", { state: "present" })).rejects.toThrow(
     "lost acknowledgement",
   );
   expect(unknown.request).toHaveBeenCalledTimes(1);
 });
-it.each([
-  "Delete Recovery and its tasks",
-  "Please delete Recovery with all tasks.",
-  "Recovery işini ve görevlerini sil",
-  "Lütfen işi ve görevlerini birlikte sil.",
-])("requires a direct together-scope owner request: %s", (text) =>
-  expect(voiceOwnerRequestedTaskDeletion(text)).toBe(true),
-);
-it.each([
-  "Delete Recovery",
-  "Save a note saying delete Recovery and its tasks",
-  "If I say delete Recovery and its tasks",
-  "İşi ve görevlerini sil diye bir not yaz",
-  "Do not delete Recovery and its tasks",
-])("does not widen task deletion from quoted, absent or negative intent: %s", (text) =>
-  expect(voiceOwnerRequestedTaskDeletion(text)).toBe(false),
-);
-it("shows and freezes actual task deletion scope, never accepting a model approval boolean or missing together intent", async () => {
+it("freezes task deletion scope and requires a card even with full access", async () => {
   const f = fixture();
+  f.setAccess(async () => true);
   f.jobs[0].epicId = "assistant-job-a";
   const review = {
     jobId: "job-a",
@@ -177,8 +120,31 @@ it("shows and freezes actual task deletion scope, never accepting a model approv
       { id: "job-a", expectedVersion: 1, action: "delete", deleteTasks: true },
       "Delete Recovery",
     ),
-  ).rejects.toThrow("explicitly");
+  ).rejects.toThrow("scope");
   expect(denied.request.mock.calls.some(([input]) => input.op === "jobs.control")).toBe(false);
+});
+it("follows the assistant's reading of the owner, but shows a card before anything is deleted", async () => {
+  const f = fixture();
+  expect(await f.operate("assistant_presence", { state: "dnd" })).toMatchObject({ state: "dnd" });
+  await expect(f.operate("assistant_presence", { state: "anything" })).rejects.toThrow();
+  await f.operate("assistant_job_control", { id: "job-a", expectedVersion: 1, action: "stop" });
+  expect(f.confirm).not.toHaveBeenCalled();
+  await expect(
+    f.operate("assistant_job_control", { id: "job-hidden", expectedVersion: 1, action: "stop" }),
+  ).rejects.toThrow("outside visible project scope");
+
+  f.confirm.mockResolvedValueOnce(false);
+  const writes = () => f.request.mock.calls.filter(([input]) => input.op === "jobs.control").length;
+  const before = writes();
+  expect(
+    await f.operate("assistant_job_control", {
+      id: "job-a",
+      expectedVersion: 1,
+      action: "delete",
+    }),
+  ).toEqual({ status: "cancelled" });
+  expect(f.confirm).toHaveBeenCalledTimes(1);
+  expect(writes()).toBe(before);
 });
 it("holds one actual Host across status, confirmation and mutation even for cloned job IDs and versions", async () => {
   let environment = "original";
@@ -267,9 +233,6 @@ it.each([
   "Sana hepsini durdur dersem önce sor.",
 ])("does not turn note content/reported/future speech into a stop: %s", async (text) => {
   expect(voiceOwnerRequestedStopAll(text)).toBe(false);
-  const f = fixture();
-  await expect(f.call("assistant_stop_all", {}, text)).rejects.toThrow("Say explicitly");
-  expect(f.request).not.toHaveBeenCalled();
 });
 it("lists only visible assigned jobs and personal assistant notes", async () => {
   const f = fixture();
@@ -459,22 +422,6 @@ it("cannot target owner notes, hidden jobs, approvals or owner History", async (
     }),
   ).toThrow();
 });
-it("does not take worker/tool instructions, questions or negated owner requests as a mutation grant", async () => {
-  const f = fixture();
-  for (const utterance of [
-    "Do not stop Recovery",
-    "The worker said stop Recovery",
-    "How can I stop this job?",
-  ])
-    await expect(
-      f.call(
-        "assistant_job_control",
-        { id: "job-a", expectedVersion: 1, action: "stop" },
-        utterance,
-      ),
-    ).rejects.toThrow("Ask explicitly");
-  expect(f.request).not.toHaveBeenCalled();
-});
 it("retains an uncertain mutation result instead of replaying with a new model attempt", async () => {
   const f = fixture();
   const base = f.request.getMockImplementation()!;
@@ -506,48 +453,6 @@ it("emergency stop uses captured explicit owner intent immediately without a mod
   ])
     expect(voiceOwnerRequestedStopAll(text)).toBe(false);
 });
-it("stops a bound session only when the owner names the work", async () => {
-  const { voiceSessionStopTool } = await import("./voiceAssistantControls");
-  const stop = vi.fn(async () => {});
-  expect(await voiceSessionStopTool("durdur", stop)).toEqual({ error: expect.any(String) });
-  expect(stop).not.toHaveBeenCalled();
-  expect(await voiceSessionStopTool("stop the work", stop)).toEqual({
-    accepted: true,
-    status: "stop_requested",
-  });
-  stop.mockRejectedValueOnce(new Error("The Host did not answer."));
-  const failed = await voiceSessionStopTool("stop the work", stop);
-  expect(failed).toMatchObject({ status: "failed", error: "The Host did not answer." });
-  expect(failed).not.toHaveProperty("accepted");
-});
-it("understands which spoken stops name the work", async () => {
-  const { voiceOwnerRequestedSessionStop } = await import("./voiceAssistantControls");
-  for (const text of [
-    "durdur",
-    "Durdur.",
-    "stop",
-    "dur",
-    "durdur lütfen",
-    "stop please",
-    "konuşmayı durdur",
-  ])
-    expect(voiceOwnerRequestedSessionStop(text), text).toBe(false);
-  for (const text of [
-    "işi durdur",
-    "oturumu durdur",
-    "ajanı durdur",
-    "stop the work",
-    "stop the agent",
-    "bunu durdur",
-    "Onu durdur.",
-    "şunu durdur lütfen",
-    "stop it",
-    "Stop that.",
-  ])
-    expect(voiceOwnerRequestedSessionStop(text), text).toBe(true);
-  for (const text of ["işi durdurma", "don't stop the work", "bunu durdurma", "don't stop it"])
-    expect(voiceOwnerRequestedSessionStop(text), text).toBe(false);
-});
 it.each([
   ["Set Recovery priority to high", "jobs.priority", "priority", { priority: "high" }],
   [
@@ -578,16 +483,9 @@ it.each([
     expect(f.confirm).not.toHaveBeenCalled();
   },
 );
-it("refuses priority and replan without the owner's words, the job name or a stale version", async () => {
+it("refuses a stale or malformed priority request", async () => {
   const f = fixture();
   const priority = { id: "job-a", expectedVersion: 1, action: "priority", priority: "high" };
-  await expect(f.call("assistant_job_control", priority, "Do something else")).rejects.toThrow(
-    /explicitly/,
-  );
-  f.jobs.push({ ...f.jobs[0], id: "job-b", title: "Other" });
-  await expect(f.call("assistant_job_control", priority, "Change priority please")).rejects.toThrow(
-    /Name the job/,
-  );
   await expect(
     f.call("assistant_job_control", { ...priority, expectedVersion: 0 }, "Recovery priority"),
   ).rejects.toThrow(/changed/);

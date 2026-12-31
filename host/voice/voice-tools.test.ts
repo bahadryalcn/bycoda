@@ -8,6 +8,7 @@ import { HostStore } from "../store";
 import { HostEngine } from "../engine";
 import { createHostServer } from "../server";
 import { socialToolCatalog } from "../social/social-tools";
+import { voiceToolErrorDetails } from "./voice-tool-error";
 import {
   parseVoiceToolCall,
   prepareVoiceToolDispatch,
@@ -779,6 +780,20 @@ it("accepts an exact account target only for a projectless social Room", () => {
   expect(() => parseVoiceToolCall({ ...call, projectId: "project" })).toThrow();
   expect(() => parseVoiceToolCall({ ...call, sessionId: "session" })).toThrow();
   expect(() => parseVoiceToolCall({ ...call, family: "conversation" })).toThrow();
+});
+
+it("describes the expected envelope without repeating unrecognized keys or values", () => {
+  for (const fields of [{ input: "privateText" }, { privateField: "privateText" }]) {
+    try {
+      parseVoiceToolCall({ ...request(), ...fields });
+    } catch (error) {
+      const result = voiceToolErrorDetails(error);
+      expect(result.error).toContain("privateField" in fields ? "Allowed fields" : "JSON object");
+      expect(result.error).not.toContain("private");
+      continue;
+    }
+    throw new Error("Invalid envelope accepted.");
+  }
 });
 
 it("throws typed pre-effect errors with stable codes", () => {

@@ -441,8 +441,7 @@ it("shows the words so far without admitting them, and settles them once", async
 
 it("binds a live preview to the same Local voice candidate and revokes it on mute", async () => {
   setup();
-  const instant = { partial: vi.fn(), identify: vi.fn(), finish: vi.fn() };
-  const events = { ...callbacks(), partial: vi.fn(), start: () => ({ sequence: 1, instant }) };
+  const events = { ...callbacks(), partial: vi.fn(), start: () => ({ sequence: 1 }) };
   const voice = new LocalVoice(events, "tr");
   await voice.connect();
   backend.transcribe.mockResolvedValueOnce({
@@ -451,12 +450,13 @@ it("binds a live preview to the same Local voice candidate and revokes it on mut
     inferenceMs: 1,
   });
   pushFrames(voicedFrame, 20);
-  await vi.waitFor(() => expect(instant.partial).toHaveBeenCalledOnce());
-  const [text, live] = instant.partial.mock.calls[0];
-  expect(text).toBe("Takvim'i aç ve");
-  expect(live()).toBe(true);
+  await vi.waitFor(() =>
+    expect(events.partial).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "Takvim'i aç ve" }),
+    ),
+  );
   voice.mute(true);
-  expect(live()).toBe(false);
+  expect(events.partial).toHaveBeenLastCalledWith(undefined);
   expect(events.transcript).not.toHaveBeenCalled();
   voice.close();
 });
@@ -555,7 +555,12 @@ it("keeps playback on an empty endpoint result and drops speech accepted after m
     device: "cuda",
     turn: true,
   } as any);
-  backend.endpoint.mockResolvedValueOnce({ text: "", language: "tr", inferenceMs: 1 });
+  backend.endpoint.mockResolvedValueOnce({
+    text: "",
+    language: "tr",
+    inferenceMs: 1,
+    complete: true,
+  });
   const events = { ...callbacks(), accept: vi.fn((binding) => binding) };
   const voice = new LocalVoice(events, "tr");
   await voice.connect();
@@ -576,7 +581,7 @@ it("keeps playback on an empty endpoint result and drops speech accepted after m
   for (let i = 0; i < 5; i++) nodes[0].port.onmessage({ data: voicedFrame().buffer });
   for (let i = 0; i < 4; i++) nodes[0].port.onmessage({ data: new Int16Array(1024).buffer });
   voice.mute(true);
-  finish({ text: "stop the work", language: "en", inferenceMs: 1 });
+  finish({ text: "stop the work", language: "en", inferenceMs: 1, complete: true });
   await Promise.resolve();
   await Promise.resolve();
   expect(events.transcript).not.toHaveBeenCalled();
@@ -1221,6 +1226,8 @@ it("ends a finished sentence at the short pause with Smart Turn and keeps listen
   await vi.waitFor(() => expect(backend.endpoint).toHaveBeenCalledOnce());
   expect(backend.endpoint).toHaveBeenCalledWith("local", expect.any(String), "en", "tr");
   expect(events.transcript).not.toHaveBeenCalled();
+  // The first answer arrives before the speaker goes on: one check runs at a time.
+  await new Promise((resolve) => setTimeout(resolve, 0));
   // The sentence ends: its text arrives with the pause check, after ~0.25 s of silence.
   backend.endpoint.mockResolvedValueOnce({
     text: "Testleri çalıştır.",
@@ -1236,6 +1243,73 @@ it("ends a finished sentence at the short pause with Smart Turn and keeps listen
   for (let i = 0; i < 30; i++) quiet();
   await Promise.resolve();
   expect(backend.transcribe).not.toHaveBeenCalled();
+  voice.close();
+});
+
+async function smartCall(events: ReturnType<typeof callbacks>) {
+  setup();
+  backend.start.mockResolvedValueOnce({
+    lease: "local",
+    model: "turbo",
+    device: "cuda",
+    turn: true,
+  } as any);
+  const voice = new LocalVoice(events, "tr");
+  await voice.connect();
+  const speech = () => {
+    for (let i = 0; i < 5; i++) nodes[0].port.onmessage({ data: voicedFrame().buffer });
+  };
+  const quiet = async (frames: number) => {
+    for (let i = 0; i < frames; i++) {
+      nodes[0].port.onmessage({ data: new Int16Array(1024).buffer });
+      for (let tick = 0; tick < 5; tick++) await Promise.resolve();
+    }
+  };
+  speech();
+  return { voice, quiet };
+}
+
+it("asks the turn check again when it had no answer instead of waiting out the pause", async () => {
+  backend.endpoint.mockRejectedValueOnce(new Error("busy")).mockResolvedValueOnce({
+    text: "Testleri çalıştır.",
+    language: "tr",
+    inferenceMs: 100,
+    complete: true,
+  });
+  const events = callbacks();
+  const { voice, quiet } = await smartCall(events);
+  await quiet(8); // 0.51 s
+  expect(backend.endpoint).toHaveBeenCalledTimes(2);
+  expect(events.transcript).toHaveBeenCalledOnce();
+  expect(backend.transcribe).not.toHaveBeenCalled();
+  voice.close();
+});
+
+it("keeps listening about 1.7 s when the turn check hears a speaker mid-thought", async () => {
+  backend.endpoint.mockResolvedValueOnce({ complete: false });
+  const events = callbacks();
+  const { voice, quiet } = await smartCall(events);
+  await quiet(26); // 1.66 s
+  expect(backend.transcribe).not.toHaveBeenCalled();
+  expect(backend.endpoint).toHaveBeenCalledOnce();
+  await quiet(1);
+  expect(backend.transcribe).toHaveBeenCalledOnce();
+  voice.close();
+});
+
+it("does not treat a transcript without a turn verdict as a finished sentence", async () => {
+  // A Host whose turn model failed to load used to transcribe every pause check.
+  const unchecked = { text: "Şey,", language: "tr", inferenceMs: 1 };
+  backend.endpoint
+    .mockResolvedValueOnce(unchecked)
+    .mockResolvedValueOnce(unchecked)
+    .mockResolvedValueOnce(unchecked);
+  const events = callbacks();
+  const { voice, quiet } = await smartCall(events);
+  await quiet(20); // 1.28 s
+  expect(events.transcript).not.toHaveBeenCalled();
+  await quiet(1); // the usual pause still ends the turn
+  expect(backend.transcribe).toHaveBeenCalledOnce();
   voice.close();
 });
 

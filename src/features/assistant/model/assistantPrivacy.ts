@@ -9,6 +9,7 @@ import { assistantJobProjectIds, assistantJobVisible } from "./assistantJobs";
 
 export type AssistantPrivacyScope = {
   projectIds: ReadonlySet<string>;
+  /** No project is hidden or locked, so content that cannot name its projects may show. */
   unrestricted: boolean;
   key: string;
 };
@@ -23,15 +24,20 @@ export function assistantPrivacyScope(
   known: readonly ManualProject[] | null,
   visible: readonly ManualProject[],
   snapshot: AssistantSnapshot | null,
+  /** Whether a project is hidden or locked. Unknown: only a list that shows every project says no. */
+  concealed?: boolean,
 ): AssistantPrivacyScope {
   const projectIds = new Set(visible.flatMap((project) => (project.id ? [project.id] : [])));
+  const identified =
+    concealed === false ? new Set((known ?? []).map((project) => project.id)) : projectIds;
   const referenced = [
     ...(known ?? []).map((project) => project.id),
     ...(snapshot?.jobs ?? []).flatMap(assistantJobProjectIds),
     ...(snapshot?.threads ?? []).map((thread) => thread.projectId),
     ...(snapshot?.manualGrants ?? []).map((grant) => grant.source.projectId),
   ].filter((id): id is string => !!id);
-  const unrestricted = known !== null && referenced.every((id) => projectIds.has(id));
+  const unrestricted =
+    known !== null && concealed !== true && referenced.every((id) => identified.has(id));
   return { projectIds, unrestricted, key: JSON.stringify([unrestricted, [...projectIds].sort()]) };
 }
 const globalActivity = new Set([

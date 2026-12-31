@@ -22,6 +22,8 @@ export class LocalPreview {
   private closed = false;
   /** The recognition in progress; it settles without an error. */
   running?: Promise<void>;
+  /** A pause check is out. It may wait behind a caption, which cannot be interrupted. */
+  private detecting = false;
   /** Length of the current speech (samples) when it was last recognized. */
   private previewed = 0;
   /** Changes with each utterance, so late words cannot appear in the next one. */
@@ -65,7 +67,8 @@ export class LocalPreview {
     show: (text: string) => void,
   ) {
     const { lease, turn } = this;
-    if (!lease || this.running) return;
+    // A waiting pause check decides when the turn ends, so captions wait for it.
+    if (!lease || this.running || this.detecting) return;
     // Long speech is recognized less often, because each preview covers all of it.
     const step = Math.max(rate * PREVIEW_SECONDS, this.previewed * 0.1);
     const audio = speech(this.previewed + step);
@@ -95,24 +98,26 @@ export class LocalPreview {
     return this.detectsTurns && !this.closed;
   }
 
-  /** Reuse the preview lease, yielding to a busy recognizer and the normal silence timer. */
-  async detect(rate: number, audio: Int16Array): Promise<boolean> {
+  /**
+   * Asks on the preview lease whether the speech so far sounds finished. `undefined` means no
+   * answer (unavailable, busy, failed or about older speech), never "not finished". A running
+   * caption does not stop the check: the recognizer takes it next.
+   */
+  async detect(rate: number, audio: Int16Array): Promise<boolean | undefined> {
     const { lease, turn } = this;
-    if (!lease || !this.canDetect || this.running) return false;
-    let complete = false;
+    if (!lease || !this.canDetect || this.detecting) return;
+    this.detecting = true;
     // The local detector uses at most the last eight seconds.
     const tail = audio.subarray(-8 * rate);
-    this.running = localVoiceBackend
-      .detectTurn(lease, pcmBase64(resamplePcm(tail, rate)))
-      .then((result) => {
-        complete = result.complete === true;
-      })
-      .catch(() => {})
-      .finally(() => {
-        this.running = undefined;
-      });
-    await this.running;
-    return complete && !this.closed && this.turn === turn;
+    try {
+      const result = await localVoiceBackend.detectTurn(lease, pcmBase64(resamplePcm(tail, rate)));
+      if (!this.closed && this.turn === turn && typeof result.complete === "boolean")
+        return result.complete;
+    } catch {
+      // The pause keeps its normal silence time.
+    } finally {
+      this.detecting = false;
+    }
   }
 
   /** The current speech ended or was dropped. */

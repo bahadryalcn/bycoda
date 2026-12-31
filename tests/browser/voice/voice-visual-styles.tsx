@@ -470,10 +470,6 @@ function FixtureCompanion({
       <Companion
         activeId={params.has("no-active") ? undefined : current.id}
         sessions={navigation ? [work, second] : [work]}
-        onSubmit={() => {
-          fixtureVoice.submits++;
-          return false;
-        }}
         onStop={() => {
           fixtureVoice.stops++;
         }}

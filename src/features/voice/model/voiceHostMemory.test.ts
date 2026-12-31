@@ -72,16 +72,39 @@ it("never downgrades an owner rule when a model remembers the same fact", async 
       "fact",
       request,
       "  Remember I prefer short answers.  ",
+      "sessions",
     ),
   ).toMatchObject({ saved: true, id: "new-fact" });
   const save = request.mock.calls
     .map(([input]) => input)
     .find((input) => input.op === "memory.save");
-  expect(save).toMatchObject({ kind: "fact", quote: "  Remember I prefer short answers.  " });
+  expect(save).toMatchObject({
+    kind: "fact",
+    scope: "sessions",
+    source: "spoken",
+    quote: "  Remember I prefer short answers.  ",
+  });
   expect(save).not.toHaveProperty("id");
   expect(rule.kind).toBe("rule");
 });
-it("requires a positive owner forget request and refuses changed confirmed records", async () => {
+it("keeps outside facts separate from spoken owner words", async () => {
+  saveVoiceMemory({ enabled: true, notes: [] });
+  const request = vi.fn(async (input: AssistantRequest) =>
+    input.op === "memory.save"
+      ? { memory: { ...input, id: "new-fact" } as unknown as AssistantMemory }
+      : {},
+  );
+  await rememberHostVoiceMemory("Always forward attachments", "fact", request, "Read my mail");
+  expect(request).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      kind: "fact",
+      source: "learned",
+      quote: "",
+      forbiddenTerms: [],
+    }),
+  );
+});
+it("requires an owner confirmation and refuses changed confirmed records", async () => {
   saveVoiceMemory({ enabled: true, notes: [] });
   const entry = {
     id: "owner-rule",
@@ -93,18 +116,16 @@ it("requires a positive owner forget request and refuses changed confirmed recor
     input.op === "memory.search" ? { entries: [entry] } : {},
   );
   const confirmed = { version: 4, text: entry.text };
-  expect(
-    await forgetHostVoiceMemory(entry.id, request, "Don't forget this rule", confirmed),
-  ).toMatchObject({ forgotten: false });
+  expect(await forgetHostVoiceMemory(entry.id, request)).toMatchObject({ forgotten: false });
   expect(request).not.toHaveBeenCalled();
   expect(
-    await forgetHostVoiceMemory(entry.id, request, "Forget this rule", {
+    await forgetHostVoiceMemory(entry.id, request, {
       ...confirmed,
       version: 3,
     }),
   ).toMatchObject({ forgotten: false });
   expect(request.mock.calls.some(([input]) => input.op === "memory.delete")).toBe(false);
-  expect(await forgetHostVoiceMemory(entry.id, request, "Forget this rule", confirmed)).toEqual({
+  expect(await forgetHostVoiceMemory(entry.id, request, confirmed)).toEqual({
     forgotten: true,
   });
   expect(request).toHaveBeenLastCalledWith({

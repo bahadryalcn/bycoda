@@ -98,6 +98,15 @@ export function mcpCallApproval(input: {
   return "ask";
 }
 
+/** The caller may only read here, and the Hub does not know this tool as a read. Nothing ran. */
+export class McpWriteRefused extends Error {
+  readonly preEffect = true;
+  constructor() {
+    super("This conversation can call read-only MCP tools only.");
+    this.name = "McpWriteRefused";
+  }
+}
+
 /** A delegated child is never more permissive than its parent. */
 export function narrowerMode(child: string | undefined, parent: string | undefined): RuntimeMode {
   const a = modeOf(child);

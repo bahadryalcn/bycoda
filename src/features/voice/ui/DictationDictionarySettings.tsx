@@ -11,6 +11,7 @@ import { ContinuousList } from "../../../shared/ui/ContinuousList";
 import { Pencil, Trash2 } from "../../../shared/ui/icons";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
+import { SearchInput } from "../../../shared/ui/SearchInput";
 import { TagInput } from "../../../shared/ui/TagInput";
 import { TextField } from "../../../shared/ui/TextField";
 import { Text } from "../../../shared/ui/Text";
@@ -74,6 +75,18 @@ export function DictationDictionarySettings({
   const { confirm, dialog } = useConfirm();
   const entries = settings.dictationDictionary;
   const rows = rowIdentities(entries);
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  // Filter after assigning storage indices and keys, including for legacy duplicates.
+  const visibleRows = needle
+    ? rows.filter(({ entry }) =>
+        [
+          entry.term,
+          ...entry.aliases,
+          entry.projectId ? scopeName(entry.projectId) : t("Shared across projects"),
+        ].some((value) => value.toLowerCase().includes(needle)),
+      )
+    : rows;
   const editingIndex = typeof editing === "number" ? editing : null;
   const full = entries.length >= DICTIONARY_LIMIT;
   const candidate: Entry = { term: term.trim(), aliases, ...(projectId ? { projectId } : {}) };
@@ -219,7 +232,7 @@ export function DictationDictionarySettings({
       {dialog}
       {editing !== null ? (
         <Row label={editing === "new" ? t("New term") : t("Edit term")} stacked>
-          <div className="flex min-w-0 flex-col gap-3">
+          <div className="flex w-full min-w-0 flex-col gap-3">
             <TextField
               label={t("Preferred spelling")}
               value={term}
@@ -323,53 +336,74 @@ export function DictationDictionarySettings({
         ) : null
       ) : (
         <Row label={t("Terms")} stacked>
-          <ContinuousList
-            stateKey="voice-dictation-dictionary"
-            label={t("Dictionary")}
-            items={rows}
-            itemKey={(row) => row.key}
-            requiredKey={editingIndex === null ? null : (rows[editingIndex]?.key ?? null)}
-            renderItem={({ entry, index }) => (
-              <div className="flex min-w-0 items-start gap-2 py-2">
-                <div className="min-w-0 flex-1">
-                  <Text as="div" wrap="anywhere">
-                    {entry.term}
-                  </Text>
-                  {entry.projectId || entry.aliases.length ? (
-                    <MetaLine
-                      items={[
-                        entry.projectId ? scopeName(entry.projectId) : "",
-                        entry.aliases.join(", "),
-                      ]}
-                    />
-                  ) : null}
-                </div>
-                <Button
-                  iconOnly
-                  variant="ghost"
-                  size="sm"
-                  disabled={editing !== null}
-                  disabledReason={t("Save or cancel the term you are editing first.")}
-                  label={t("Edit {p0}", { p0: entry.term })}
-                  onClick={() => begin(index)}
-                >
-                  <Pencil className="icon-sm" />
-                </Button>
-                <Button
-                  iconOnly
-                  variant="ghost"
-                  size="sm"
-                  tone="danger"
-                  disabled={editing !== null}
-                  disabledReason={t("Save or cancel the term you are editing first.")}
-                  label={t("Remove {p0}", { p0: entry.term })}
-                  onClick={() => void remove(entry, index)}
-                >
-                  <Trash2 className="icon-sm" />
-                </Button>
-              </div>
+          <div className="flex w-full min-w-0 flex-col gap-2">
+            <SearchInput
+              appearance="field"
+              aria-label={t("Search dictionary")}
+              placeholder={t("Search dictionary")}
+              clearable={visibleRows.length > 0}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            {visibleRows.length === 0 ? (
+              <EmptyState
+                size="inline"
+                context="list"
+                kind="filtered"
+                description={t("No matches")}
+                resetLabel={t("Clear search")}
+                onReset={() => setQuery("")}
+              />
+            ) : (
+              <ContinuousList
+                stateKey="voice-dictation-dictionary"
+                label={t("Dictionary")}
+                items={visibleRows}
+                itemKey={(row) => row.key}
+                requiredKey={editingIndex === null ? null : (rows[editingIndex]?.key ?? null)}
+                renderItem={({ entry, index }) => (
+                  <div className="flex min-w-0 items-start gap-2 py-2">
+                    <div className="min-w-0 flex-1">
+                      <Text as="div" wrap="anywhere">
+                        {entry.term}
+                      </Text>
+                      {entry.projectId || entry.aliases.length ? (
+                        <MetaLine
+                          items={[
+                            entry.projectId ? scopeName(entry.projectId) : "",
+                            entry.aliases.join(", "),
+                          ]}
+                        />
+                      ) : null}
+                    </div>
+                    <Button
+                      iconOnly
+                      variant="ghost"
+                      size="sm"
+                      disabled={editing !== null}
+                      disabledReason={t("Save or cancel the term you are editing first.")}
+                      label={t("Edit {p0}", { p0: entry.term })}
+                      onClick={() => begin(index)}
+                    >
+                      <Pencil className="icon-sm" />
+                    </Button>
+                    <Button
+                      iconOnly
+                      variant="ghost"
+                      size="sm"
+                      tone="danger"
+                      disabled={editing !== null}
+                      disabledReason={t("Save or cancel the term you are editing first.")}
+                      label={t("Remove {p0}", { p0: entry.term })}
+                      onClick={() => void remove(entry, index)}
+                    >
+                      <Trash2 className="icon-sm" />
+                    </Button>
+                  </div>
+                )}
+              />
             )}
-          />
+          </div>
         </Row>
       )}
     </Group>

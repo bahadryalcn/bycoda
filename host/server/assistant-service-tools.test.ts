@@ -14,7 +14,6 @@ import {
   validateSessionConversationTool,
 } from "../conversation/conversation-tools";
 import { voiceToolsForScope } from "../voice/voice-tool-scope";
-import { assistantSearchAction } from "../../src/shared/model/voice-realtime/voiceFeatureLexicon";
 import { registerRoomManagement } from "./assistant-room-management";
 import { callAssistantService } from "./assistant-service-tools";
 import { reviewClientTool } from "./assistant-address-review";
@@ -225,17 +224,17 @@ it.each(["denied", "revoked", "mismatch", "oversize", "accepted"])(
   },
 );
 
+it("keeps matching actions outside a guessed service visible", () => {
+  const page = roomManagementDiscovery("tools.search", { query: "check my inbox", limit: 20 });
+  expect(page.tools.some((tool) => tool.action.startsWith("inbox."))).toBe(true);
+});
+
 it.each([
-  ["mail var mı", "mail.list"],
-  ["yarın ne var", "calendar.events"],
-  ["ışıkları kapat", "home.control"],
-  ["internette ara", "web.search"],
-  ["check my inbox", "mail.list"],
-  ["what's on my calendar tomorrow", "calendar.events"],
-  ["turn off the lights", "home.control"],
-  ["search the web", "web.search"],
+  ["mail list", "mail.list"],
+  ["calendar events", "calendar.events"],
+  ["home control", "home.control"],
+  ["search web", "web.search"],
 ])("discovers %s only in Assistant catalogs", (query, action) => {
-  expect(assistantSearchAction(query!)).toBe(action);
   const page = roomManagementDiscovery("tools.search", { query });
   expect(page.tools.some((t) => t.action === action)).toBe(true);
   for (const catalog of [
@@ -655,6 +654,103 @@ it("ends the dialog in time for the effect, inside the limit of the whole call",
   expect(options.signal.aborted).toBe(false);
   expect(options.timeoutMs).toBeGreaterThan(180_000);
   expect(options.timeoutMs).toBeLessThanOrEqual(ASSISTANT_SERVICE_LIMIT_MS - 30_000);
+});
+
+describe("the open voice window", () => {
+  const setup = (projectPaths: string[]) => {
+    const target = fixture();
+    const windows = {
+      tools: vi.fn(() => ({ tools: [] })),
+      call: vi.fn(async () => ({ value: { draft: "hi" }, projectPaths })),
+    };
+    Object.assign(target.deps.connections, { windows });
+    Object.assign(target.deps.assistantPorts, {
+      withRoomProjectDisclosure: async (
+        _threadId: string,
+        _projectIds: string[],
+        _admission: unknown,
+        effect: (current: () => boolean) => unknown,
+      ) => effect(() => true),
+    });
+    Object.assign(target.assistant, {
+      request: async () => ({ projects: [{ id: "p1", path: "C:/work/one" }] }),
+    });
+    return { ...target, windows };
+  };
+  it("reaches only the window of the calling device", async () => {
+    const target = setup([]);
+    const input = { name: "composer_context", input: { sessionId: "s1", projectId: "p1" } };
+    expect(await target.voice("voice.window.read", input)).toEqual({ draft: "hi" });
+    expect(target.windows.call).toHaveBeenCalledWith(
+      "room",
+      "a".repeat(64),
+      "composer_context",
+      input.input,
+      expect.objectContaining({ readOnly: true }),
+    );
+  });
+  it("keeps an answer about a project this Host cannot verify to the window", async () => {
+    const read = (paths: string[]) =>
+      setup(paths).voice("voice.window.read", { name: "composer_context", input: {} });
+    expect(await read(["c:\\work\\one"])).toEqual({ draft: "hi" });
+    expect(JSON.stringify(await read(["C:/work/one", "D:/unknown"]))).not.toContain('"hi"');
+  });
+  it("says whether the model can look at a picture and withholds one of an unknown project", async () => {
+    const read = async (paths: string[], seesImages?: boolean) => {
+      const target = setup(paths);
+      target.windows.call.mockResolvedValue({
+        value: { draft: "hi", image: { mimeType: "image/png", data: "QUJD" } } as never,
+        projectPaths: paths,
+      });
+      const value = await callAssistantService(
+        target.deps as never,
+        {
+          threadId: "room",
+          family: "conversation",
+          action: "voice.window.read",
+          input: { name: "composer_attachment", input: {} },
+          requestId: "see-1",
+        },
+        {
+          environmentId: "host",
+          deviceHash: "a".repeat(64),
+          authorized: async () => true,
+          ...(seesImages ? { seesImages } : {}),
+        },
+        async () => true,
+      );
+      return { value, options: (target.windows.call.mock.calls[0] as unknown[])[4] };
+    };
+    expect(await read([], true)).toMatchObject({
+      value: { image: { data: "QUJD" } },
+      options: { images: true },
+    });
+    expect((await read([])).options).toMatchObject({ images: false });
+    expect(JSON.stringify((await read(["D:/unknown"], true)).value)).not.toContain("QUJD");
+  });
+  it("is closed to work nobody is present for", async () => {
+    const target = setup([]);
+    await expect(
+      callAssistantService(
+        target.deps as never,
+        {
+          threadId: "room",
+          family: "conversation",
+          action: "voice.window.tools",
+          input: {},
+          requestId: "auto-2",
+        },
+        {
+          environmentId: "host",
+          deviceHash: "a".repeat(64),
+          authorized: async () => true,
+          unattended: { ownerText: "" },
+        },
+        async () => true,
+      ),
+    ).rejects.toMatchObject({ code: "VOICE_WINDOW_CLOSED" });
+    expect(target.windows.tools).not.toHaveBeenCalled();
+  });
 });
 
 describe("unattended Room automation", () => {

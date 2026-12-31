@@ -57,6 +57,7 @@ export async function rememberHostVoiceMemory(
   kind: unknown,
   request: Request,
   ownerQuote?: string,
+  scope: "voice" | "sessions" | "all" = "all",
 ) {
   if (kind === "rule")
     return {
@@ -72,43 +73,40 @@ export async function rememberHostVoiceMemory(
   const existing = found.entries?.find(
     (entry) =>
       entry.kind === "fact" &&
-      entry.scope === "all" &&
+      entry.scope === scope &&
       entry.text.toLocaleLowerCase() === clean.toLocaleLowerCase(),
   );
-  const nextKind = "fact";
-  const result =
-    existing && existing.kind === nextKind && existing.active
-      ? { memory: existing }
-      : await request({
-          op: "memory.save",
-          ...(existing ? { id: existing.id, expectedVersion: existing.version } : {}),
-          kind: nextKind,
-          text: clean,
-          scope: "all",
-          source: "spoken",
-          quote: ownerQuote && ownerQuote.length <= 4000 ? ownerQuote : "",
-          active: true,
-          forbiddenTerms: [],
-        });
+  // Operator output may also come from mail, browser pages or other tool results.
+  const normalized = (value: string) => value.normalize("NFC").toLowerCase().replace(/\s+/gu, " ");
+  const quote =
+    ownerQuote && ownerQuote.length <= 4000 && normalized(ownerQuote).includes(normalized(clean))
+      ? ownerQuote
+      : "";
+  const result = existing?.active
+    ? { memory: existing }
+    : await request({
+        op: "memory.save",
+        ...(existing ? { id: existing.id, expectedVersion: existing.version } : {}),
+        kind: "fact",
+        text: clean,
+        scope,
+        source: quote ? "spoken" : "learned",
+        quote,
+        active: true,
+        forbiddenTerms: [],
+      });
   if (!result.memory) return { saved: false, error: t("Memory could not be changed.") };
   return { saved: true, id: result.memory.id };
-}
-export function ownerAskedToForget(text: string) {
-  return (
-    /\bforget\b|\bunut\b|\bsil\b/iu.test(text) &&
-    !/(?:do not|don['’]?t|never).{0,15}forget|unutma|silme/iu.test(text)
-  );
 }
 export async function forgetHostVoiceMemory(
   id: unknown,
   request: Request,
-  ownerQuote?: string,
   confirmed?: { version: number; text: string },
 ) {
   if (!loadVoiceMemory().enabled)
     return { forgotten: false, error: t("Memory is turned off in Settings.") };
   if (typeof id !== "string") return { forgotten: false, error: t("The note was not found.") };
-  if (!ownerQuote || !ownerAskedToForget(ownerQuote) || !confirmed)
+  if (!confirmed)
     return { forgotten: false, error: t("Choose the exact memory to forget and confirm it.") };
   const result = await request({ op: "memory.search", query: "", limit: 100 });
   const entry = result.entries?.find((value) => value.id === id);

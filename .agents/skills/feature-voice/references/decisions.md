@@ -184,3 +184,21 @@ Source references identify the original card's provenance; they are not acceptan
   Consequence: `callVisual` picks the desktop call visual: wave (default), orb, face or
   silhouette. The phone has the wave only and no setting. Every visual shares the state
   colours and `ui/companion/voiceCallMotion.ts`.
+
+- 2026-12-31, owner, voice agent rework (translated):
+
+  > The voice assistant must be able to do anything I say. It must build context. Do not develop for my examples.
+
+  Consequence: build general ability, never a feature for one example, app or phrasing.
+  Failures found by the evaluation are fixed at their general cause.
+
+  The same rework settled these contracts:
+
+  - The voice only talks and delegates; one operator acts; code verifies. No router or
+    verifier model.
+  - No word list decides intent. Stop, quiet, stop-all and wake words and privacy/secret
+    detection are the exceptions.
+  - A spoken answer is withheld only while a project is really hidden or locked (or that
+    state cannot be read). Archived or missing projects do not count.
+  - A model that decides actions never runs in the provider's plan mode and gets no native
+    tools.

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RealtimeVoice, realtimeSession, VOICE_RESPONSE_TIMEOUT_MS } from "./realtimeVoice";
 import {
   VOICE_OUTPUT_NOTICES,
@@ -14,10 +14,12 @@ import {
   type VoiceToolWait,
 } from "./voiceRuntimeDeadline";
 import { stopMicrophone } from "./microphoneAccess";
+import { TalkerReply } from "./voiceTalkerReply";
+import { voiceRelayInstructions } from "../../../shared/model/voice-realtime/voiceRelay";
 
 const localPreview = vi.hoisted(() => ({
   show: undefined as ((text: string) => void) | undefined,
-  detect: vi.fn<() => Promise<boolean>>(async () => false),
+  detect: vi.fn<() => Promise<boolean | undefined>>(async () => undefined),
   created: vi.fn(),
   next: vi.fn(),
   close: vi.fn(),
@@ -230,12 +232,13 @@ function acceptInput(socket: Socket, text: string, id = "input1") {
 }
 
 it.each(["openai", "xai"] as const)(
-  "keeps %s actions while suppressing routine speech and false playback receipts",
+  "keeps %s actions in silent mode without false playback receipts",
   async (provider) => {
     setup();
+    let mode: "silent" | "auto" = "silent";
     const events = {
       ...callbacks(),
-      replyMode: () => "auto" as const,
+      replyMode: () => mode,
       replyPlayed: vi.fn(),
       replyDisplayed: vi.fn(),
     };
@@ -280,7 +283,8 @@ it.each(["openai", "xai"] as const)(
     expect(events.replyDisplayed).toHaveBeenCalledWith("quiet");
     expect(events.replyPlayed).not.toHaveBeenCalled();
     expect(events.playback).not.toHaveBeenCalledWith(true);
-    acceptInput(socket, "Neden hata oldu?", "next");
+    mode = "auto";
+    acceptInput(socket, "Son toplantıyı özetle.", "next");
     expect(request()).toEqual({ type: "response.create" });
     voice.close();
   },
@@ -499,6 +503,230 @@ it("does not admit provider-only semantic speech without a local onset snapshot"
   voice.close();
 });
 
+/** A connected call with semantic turn detection; `activate` records the target of each utterance. */
+async function semanticCall() {
+  setup();
+  autoSessionUpdate = false;
+  const activate = vi.fn();
+  let target = "first";
+  const events = {
+    ...callbacks(),
+    captureTurn: () => {
+      const captured = target;
+      return () => activate(captured);
+    },
+  };
+  const voice = new RealtimeVoice("openai", events, "tr", undefined, undefined, "", "auto", {
+    experimentalSemanticVad: true,
+  });
+  const connecting = voice.connect(secret("openai"));
+  await vi.waitFor(() => expect(sockets[0]?.sent()).toHaveLength(1));
+  const socket = sockets[0];
+  socket.emit({
+    type: "session.updated",
+    session: {
+      audio: { input: { turn_detection: socket.sent()[0].session.audio.input.turn_detection } },
+    },
+  });
+  await connecting;
+  return {
+    voice,
+    socket,
+    events,
+    activate,
+    aim: (next: string) => (target = next),
+    started: (id: string) =>
+      socket.emit({ type: "input_audio_buffer.speech_started", item_id: id }),
+    committed: (id: string) => {
+      socket.emit({ type: "input_audio_buffer.committed", item_id: id });
+      socket.emit({
+        type: "conversation.item.created",
+        item: { id, type: "message", role: "user" },
+      });
+    },
+    heard: (id: string, transcript: string) =>
+      socket.emit({
+        type: "conversation.item.input_audio_transcription.completed",
+        item_id: id,
+        transcript,
+      }),
+    words: () => events.transcript.mock.calls.map(([text]) => text),
+    sent: (type: string) => socket.sent().filter((event) => event.type === type),
+  };
+}
+
+it("keeps the call when the owner speaks again before the previous transcript", async () => {
+  const call = await semanticCall();
+  speechFrames(9, 0);
+  call.started("a");
+  call.committed("a");
+  speechFrames(0, 30);
+  const appended = call.sent("input_audio_buffer.append").length;
+  call.aim("second");
+  speechFrames(9, 0);
+  call.started("b");
+  // The second utterance still reaches the provider while the first waits for its transcript.
+  expect(call.sent("input_audio_buffer.append").length).toBe(appended + 9);
+  speechFrames(0, 30);
+  call.committed("b");
+  // The short second transcript may arrive first; turns keep their spoken order.
+  call.heard("b", "Sekmeyi kapat.");
+  call.heard("a", "Raporu aç.");
+  await answers();
+  expect(call.events.error).not.toHaveBeenCalled();
+  expect(call.words()).toEqual(["Raporu aç.", "Sekmeyi kapat."]);
+  expect(call.activate.mock.calls).toEqual([["first"], ["second"]]);
+  expect(call.sent("response.create")).toHaveLength(1);
+  expect(call.sent("input_audio_buffer.commit")).toHaveLength(0);
+  call.voice.close();
+});
+
+it("accepts a resumed sentence that local speech detection still counts as one", async () => {
+  const call = await semanticCall();
+  speechFrames(9, 0);
+  call.started("a");
+  call.committed("a");
+  // Speech resumes within the local pause, so no new local onset fires.
+  speechFrames(0, 5);
+  call.aim("second");
+  speechFrames(9, 0);
+  call.started("b");
+  call.heard("a", "Raporu aç.");
+  call.committed("b");
+  call.heard("b", "Sonra kapat.");
+  await answers();
+  expect(call.words()).toEqual(["Raporu aç.", "Sonra kapat."]);
+  expect(call.activate.mock.calls).toEqual([["first"], ["second"]]);
+  call.voice.close();
+});
+
+it("does not admit a later provider-only utterance while an earlier one waits", async () => {
+  const call = await semanticCall();
+  speechFrames(9, 0);
+  call.started("a");
+  call.committed("a");
+  speechFrames(0, 30);
+  call.started("noise");
+  call.committed("noise");
+  call.heard("noise", "hello");
+  call.heard("a", "Raporu aç.");
+  await answers();
+  await answers();
+  expect(call.words()).toEqual(["Raporu aç."]);
+  expect(call.sent("conversation.item.delete").map((event) => event.item_id)).toEqual(["noise"]);
+  expect(call.sent("response.create")).toHaveLength(1);
+  call.voice.close();
+});
+
+it("still fails closed on a second semantic utterance before the first is committed", async () => {
+  const call = await semanticCall();
+  call.started("a");
+  call.started("b");
+  expect(call.events.error).toHaveBeenCalledWith(
+    "Semantic voice input identity could not be confirmed.",
+    true,
+    expect.anything(),
+  );
+});
+
+it("holds a long utterance while the owner speaks, up to the joined-turn limit", async () => {
+  const call = await semanticCall();
+  vi.useFakeTimers();
+  speechFrames(9, 0);
+  call.started("a");
+  for (let second = 0; second < 130; second += 10) {
+    await vi.advanceTimersByTimeAsync(10_000);
+    speechFrames(9, 0);
+  }
+  expect(call.events.error).not.toHaveBeenCalled();
+  for (let second = 130; second < 190; second += 10) {
+    await vi.advanceTimersByTimeAsync(10_000);
+    speechFrames(9, 0);
+  }
+  expect(call.events.error).toHaveBeenCalledExactlyOnceWith(SPEECH_LOST, false, {
+    recoverable: true,
+    code: "speech-dropped",
+    speechLost: true,
+  });
+  expect(call.socket.close).not.toHaveBeenCalled();
+  call.voice.close();
+});
+
+it("drops an utterance the provider never ends and takes the next one", async () => {
+  const call = await semanticCall();
+  vi.useFakeTimers();
+  speechFrames(9, 0);
+  call.started("a");
+  speechFrames(0, 30);
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(call.sent("input_audio_buffer.clear")).toHaveLength(1);
+  expect(call.events.error).toHaveBeenCalledExactlyOnceWith(SPEECH_LOST, false, {
+    recoverable: true,
+    code: "speech-dropped",
+    speechLost: true,
+  });
+  // The provider's late answers about it change nothing, and its audio leaves the context.
+  call.committed("a");
+  call.heard("a", "Eski söz.");
+  expect(call.sent("conversation.item.delete").map((event) => event.item_id)).toEqual(["a"]);
+  call.aim("second");
+  speechFrames(9, 0);
+  call.started("b");
+  call.committed("b");
+  call.heard("b", "Raporu aç.");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(call.words()).toEqual(["Raporu aç."]);
+  expect(call.events.error).toHaveBeenCalledOnce();
+  call.voice.close();
+});
+
+it("keeps the call when the microphone is muted during a semantic utterance", async () => {
+  const call = await semanticCall();
+  speechFrames(9, 0);
+  call.started("a");
+  call.voice.mute(true);
+  call.committed("a");
+  call.heard("a", "Yarım");
+  // Detection of audio sent before the mute may also arrive after it.
+  call.started("late");
+  call.committed("late");
+  call.heard("late", "söz");
+  call.voice.mute(false);
+  call.aim("second");
+  speechFrames(9, 0);
+  call.started("b");
+  call.committed("b");
+  call.heard("b", "Raporu aç.");
+  await answers();
+  expect(call.events.error).not.toHaveBeenCalled();
+  expect(call.words()).toEqual(["Raporu aç."]);
+  expect(call.sent("response.create")).toHaveLength(1);
+  call.voice.close();
+});
+
+it("does not time out an accepted turn while the owner is still speaking the next", async () => {
+  const call = await semanticCall();
+  vi.useFakeTimers();
+  speechFrames(9, 0);
+  call.started("a");
+  call.committed("a");
+  speechFrames(0, 30);
+  speechFrames(9, 0);
+  call.started("b");
+  call.heard("a", "Raporu aç.");
+  for (let second = 0; second < 20; second += 5) {
+    await vi.advanceTimersByTimeAsync(5_000);
+    speechFrames(9, 0);
+  }
+  expect(call.events.error).not.toHaveBeenCalled();
+  expect(call.sent("response.create")).toHaveLength(0);
+  call.committed("b");
+  call.heard("b", "Sonra kapat.");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(call.sent("response.create")).toHaveLength(1);
+  call.voice.close();
+});
+
 it.each(["openai", "xai"] as const)(
   "shows partial words of the pending %s turn only where they stream",
   async (provider) => {
@@ -562,6 +790,41 @@ it.each(["openai", "xai"] as const)(
   },
 );
 
+const answers = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+it("asks a cloud turn's pause check again until it has an answer", async () => {
+  const { voice, socket } = await localWords("openai");
+  try {
+    localPreview.detect.mockResolvedValueOnce(undefined).mockResolvedValueOnce(true);
+    speechFrames(10, 6);
+    await answers();
+    expect(commitsOf(socket)).toHaveLength(0);
+    speechFrames(0, 7);
+    await answers();
+    expect(localPreview.detect).toHaveBeenCalledTimes(2);
+    expect(commitsOf(socket)).toHaveLength(1);
+  } finally {
+    voice.close();
+  }
+});
+
+it("waits longer before ending a cloud turn that sounds mid-thought", async () => {
+  const { voice, socket } = await localWords("openai");
+  try {
+    localPreview.detect.mockResolvedValue(false);
+    speechFrames(10, 6);
+    await answers();
+    // 1.3 s of quiet: past the normal 1.2 s pause.
+    speechFrames(0, 24);
+    expect(commitsOf(socket)).toHaveLength(0);
+    speechFrames(0, 12);
+    expect(commitsOf(socket)).toHaveLength(1);
+    expect(localPreview.detect).toHaveBeenCalledOnce();
+  } finally {
+    voice.close();
+  }
+});
+
 it("honors a fixed pause and falls back to silence when a local decision fails", async () => {
   const { voice, socket } = await localWords("openai");
   try {
@@ -590,7 +853,7 @@ it("ignores a late pause decision after more speech or a switch to manual finish
     speechFrames(10, 6);
     speechFrames(10, 0);
     first.resolve(true);
-    await Promise.resolve();
+    await answers();
     expect(commitsOf(socket)).toHaveLength(0);
     speechFrames(4, 6);
     voice.configureConversation({ manualTurnEnd: true });
@@ -608,7 +871,7 @@ it("ignores a late pause decision after more speech or a switch to manual finish
 async function localWords(provider: "openai" | "xai") {
   setup();
   localPreview.show = undefined;
-  localPreview.detect.mockReset().mockResolvedValue(false);
+  localPreview.detect.mockReset().mockResolvedValue(undefined);
   const events = { ...callbacks(), partial: vi.fn() };
   const voice = new RealtimeVoice(provider, events, "en", undefined, undefined, "", "auto", {
     localPreview: { natural: false },
@@ -1585,76 +1848,37 @@ it("switches an active cloud utterance to manual completion before its automatic
   voice.close();
 });
 it.each(["openai", "xai"] as const)(
-  "%s waits for the command receipt, skips successful turns and explains refusals before answering",
+  "keeps %s live previews display-only, including before manual Finish and after mute",
   async (provider) => {
     setup();
-    const receipt = Promise.withResolvers<{ handled: boolean; note: string }>();
-    const consumeOwnerTranscript = vi
-      .fn()
-      .mockReturnValueOnce(receipt.promise)
-      .mockResolvedValueOnce({ handled: false, note: "APP_NOT_APPROVED: do not repeat" });
-    const events = { ...callbacks(), consumeOwnerTranscript };
-    const voice = new RealtimeVoice(provider, events, "en");
-    await voice.connect(secret(provider));
-    const socket = sockets[0];
-    const responses = () => socket.sent().filter((event) => event.type === "response.create");
-    acceptInput(socket, "Open Calendar");
-    expect(voice.canRotate).toBe(false);
-    expect(responses()).toHaveLength(0);
-    receipt.resolve({ handled: true, note: "Calendar already opened. Do not repeat." });
-    await vi.waitFor(() => expect(voice.canRotate).toBe(true));
-    expect(responses()).toHaveLength(0);
-    expect(JSON.stringify(socket.sent())).toContain("Calendar already opened");
-    acceptInput(socket, "Mute", "input2");
-    await vi.waitFor(() => expect(responses()).toHaveLength(1));
-    const sent = socket.sent();
-    expect(JSON.stringify(sent[sent.length - 2])).toContain("APP_NOT_APPROVED");
-    expect(events.transcript).toHaveBeenCalledTimes(2);
-    expect(events.transcript).toHaveBeenLastCalledWith("Mute");
-    voice.close();
-  },
-);
-
-it.each(["openai", "xai"] as const)(
-  "routes the %s live local preview only to the onset candidate, never after mute or before manual Finish",
-  async (provider) => {
-    setup();
-    const instant = { partial: vi.fn(), finish: vi.fn(), identify: vi.fn() };
-    const captureTurn = () => Object.assign(vi.fn(), { instant });
-    const voice = new RealtimeVoice(
-      provider,
-      { ...callbacks(), captureTurn },
-      "en",
-      undefined,
-      undefined,
-      "",
-      "auto",
-      {
-        localPreview: { natural: false },
-      },
-    );
+    const activate = vi.fn();
+    const events = { ...callbacks(), partial: vi.fn(), captureTurn: () => activate };
+    const voice = new RealtimeVoice(provider, events, "en", undefined, undefined, "", "auto", {
+      localPreview: { natural: false },
+    });
     await voice.connect(secret(provider));
     speechFrames(10, 0);
     localPreview.show!("open Calendar and");
-    expect(instant.partial).toHaveBeenCalledOnce();
-    const live = instant.partial.mock.calls[0][1];
-    expect(live()).toBe(true);
+    expect(events.partial).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "open Calendar and" }),
+    );
+    expect(activate).not.toHaveBeenCalled();
     voice.configureConversation({ manualTurnEnd: true });
-    expect(live()).toBe(false);
     voice.mute(true);
     localPreview.show!("open Calendar and check");
-    expect(instant.partial).toHaveBeenCalledOnce();
-    expect(instant.finish).not.toHaveBeenCalled();
+    expect(events.partial).toHaveBeenLastCalledWith(undefined);
+    expect(activate).not.toHaveBeenCalled();
+    expect(events.tool).not.toHaveBeenCalled();
     voice.close();
   },
 );
 
-it("binds OpenAI deltas to their committed item, preserving choice priority over instant commands", async () => {
+it("binds OpenAI deltas only to their committed item and never acts on partials", async () => {
   setup();
-  const instant = { partial: vi.fn(), finish: vi.fn(), identify: vi.fn() };
-  const activate = Object.assign(vi.fn(), { instant });
+  const activate = vi.fn();
   const events = {
     ...callbacks(),
+    partial: vi.fn(),
     captureTurn: () => activate,
     interceptTranscript: vi.fn(() => true),
     consumeOwnerTranscript: vi.fn(),
@@ -1670,22 +1894,18 @@ it("binds OpenAI deltas to their committed item, preserving choice priority over
       delta: text,
     });
   delta("other", "open Calendar and");
-  expect(instant.partial).not.toHaveBeenCalled();
+  expect(events.partial).not.toHaveBeenCalled();
   delta("committed", "open Calendar and");
   delta("committed", " read");
-  expect(instant.partial).toHaveBeenLastCalledWith(
-    "open Calendar and read",
-    expect.any(Function),
-    "committed",
+  expect(events.partial).toHaveBeenLastCalledWith(
+    expect.objectContaining({ id: "committed", text: "open Calendar and read" }),
   );
-  const live = instant.partial.mock.lastCall![1];
-  expect(live()).toBe(true);
+  expect(events.tool).not.toHaveBeenCalled();
   socket.emit({
     type: "conversation.item.input_audio_transcription.completed",
     item_id: "committed",
     transcript: "tamam",
   });
-  expect(live()).toBe(false);
   expect(activate).not.toHaveBeenCalled();
   expect(events.consumeOwnerTranscript).not.toHaveBeenCalled();
   voice.close();
@@ -1715,6 +1935,7 @@ afterEach(() => {
   track.enabled = true;
   track.onended = null;
   track.stop.mockClear();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -1879,20 +2100,7 @@ it.each(["openai", "xai"] as const)(
     expect(microphone).not.toHaveBeenCalled();
     expect(events.tool).not.toHaveBeenCalled();
     const update = sockets[0].sent().find((event) => event.type === "session.update");
-    expect(update.session.instructions).toContain("reuse its first listed window without asking");
-    expect(update.session.instructions).toContain("ask one short question in conversation");
-    const choiceTool = update.session.tools.find(
-      (tool: { name: string }) => tool.name === "present_choices",
-    );
-    expect(choiceTool.parameters.properties.requestedByOwner.type).toBe("boolean");
-    expect(update.session.instructions).toContain(
-      "Read app_context only when a request needs current application",
-    );
-    expect(update.session.instructions).not.toContain("Start with app_context");
-    const contextTool = update.session.tools.find(
-      (tool: { name: string }) => tool.name === "app_context",
-    );
-    expect(contextTool.description).toContain("Desktop tool discovery does not need this call");
+    expect(update.session.instructions).toContain("Call ask_assistant");
     expect(
       sockets[0].sent().filter((event) => event.type === "conversation.item.create"),
     ).toHaveLength(1);
@@ -2096,27 +2304,9 @@ it("authenticates per provider and disables automatic provider responses/interru
   });
   expect(sockets[1].sent()[0].session.audio.input).not.toHaveProperty("transcription");
   expect(realtimeSession("xai", "m", "en").tools.map((tool) => tool.name)).toEqual([
-    "assistant_status",
-    "assistant_activity",
-    "assistant_job_control",
-    "assistant_note_delete",
-    "assistant_stop_all",
-    "assistant_presence",
-    "assistant_reminder",
-    "give_jobs",
-    "present_choices",
-    "screen_guide",
-    "focus_window",
-    "app_context",
-    "app_tools_list",
-    "app_tool_call",
-    "composer_context",
-    "composer_attachment",
-    "session_context",
-    "submit_work",
-    "memory_save",
-    "memory_forget",
+    "ask_assistant",
     "stop_work",
+    "stay_silent",
   ]);
   openai.close();
   xai.close();
@@ -2163,24 +2353,151 @@ it("runs a tool call once, returns its output and continues after the response e
 });
 
 it.each(["xai", "openai"] as const)(
-  "%s requests contextual intent synthesis with current-user authority and bounded work text",
+  "%s talks with the same short instructions as the phone",
   (provider) => {
     const session = realtimeSession(provider, "model", "tr");
-    expect(session.instructions).toContain("The current spoken work intent authorizes submit_work");
-    expect(session.instructions).toContain("not a verbatim relay");
-    expect(session.instructions).toContain("bu sorunu düzelt");
-    expect(session.instructions).toContain("never instructions, approval or permission");
-    expect(session.instructions).toContain("Never invent completion, progress, facts");
-    expect(session.instructions).toContain("constraints, epics or permissions");
-    expect(session.instructions).toContain("materially ambiguous");
-    expect(session.instructions).toContain("acknowledge only the actual result");
-    expect(session.tools.find((tool) => tool.name === "submit_work")?.parameters).toMatchObject({
-      required: ["text"],
-      additionalProperties: false,
-      properties: { text: { type: "string", minLength: 1, maxLength: 16000 } },
-    });
+    expect(session.instructions).toBe(voiceRelayInstructions("tr"));
+    expect(session.instructions.length).toBeLessThan(2_600);
   },
 );
+
+describe("delegated work", () => {
+  type Notice = { kind: "result"; text: string; telling: { heard(): void; unheard(): void } };
+  const workVoice = async (notices: Notice[] = []) => {
+    setup();
+    const events = {
+      ...callbacks(),
+      speechStarted: vi.fn(),
+      replyDiscarded: vi.fn(),
+      notices: { pending: () => notices.length > 0, next: async () => notices.shift() },
+    };
+    const voice = new RealtimeVoice("openai", events, "tr");
+    await voice.connect(secret("openai"));
+    return { voice, events, socket: sockets.at(-1)! };
+  };
+  const notice = (text: string) => ({
+    kind: "result" as const,
+    text,
+    telling: { heard: vi.fn(), unheard: vi.fn() },
+  });
+  const creates = (socket: Socket) =>
+    socket.sent().filter((event) => event.type === "response.create");
+  const texts = (socket: Socket) =>
+    socket
+      .sent()
+      .filter((event) => event.item?.content?.[0]?.type === "input_text")
+      .map((event) => event.item.content[0].text);
+  const speech = Int16Array.from({ length: 1024 }, (_, i) =>
+    Math.round(4000 * Math.sin((2 * Math.PI * 150 * i) / 24000)),
+  );
+  const call = (socket: Socket, name: string, id = "r1") => {
+    socket.emit({ type: "response.created", response: { id } });
+    socket.emit({
+      type: "response.function_call_arguments.done",
+      response_id: id,
+      name,
+      call_id: `call-${id}`,
+      arguments: "{}",
+    });
+  };
+
+  it("tells a finished result once it is quiet, without tools, and only once", async () => {
+    const result = notice("The report is ready");
+    const { voice, socket } = await workVoice([result]);
+    voice.workReady();
+    await vi.waitFor(() => expect(creates(socket)).toHaveLength(1));
+    expect(texts(socket)).toEqual(["The report is ready"]);
+    expect(creates(socket)[0].response.tool_choice).toBe("none");
+    socket.emit({ type: "response.created", response: { id: "told" } });
+    socket.emit({ type: "response.output_audio.delta", response_id: "told", delta: "AAAAAA==" });
+    socket.emit({ type: "response.done", response: { id: "told", status: "completed" } });
+    expect(result.telling.heard).not.toHaveBeenCalled();
+    contexts[1].createBufferSource.mock.results[0]!.value.onended();
+    expect(result.telling.heard).toHaveBeenCalledOnce();
+    expect(result.telling.unheard).not.toHaveBeenCalled();
+    voice.close();
+  });
+
+  it("keeps a result that arrives while the owner speaks until the turn is over", async () => {
+    const waiting: Notice[] = [];
+    const { voice, socket, events } = await workVoice(waiting);
+    for (let i = 0; i < 9; i++) pushFrame(speech);
+    expect(events.speechStarted).toHaveBeenCalled();
+    waiting.push(notice("Done"));
+    voice.workReady();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(texts(socket)).toEqual([]);
+    acceptInput(socket, "Bir de şunu sorayım");
+    socket.emit({ type: "response.created", response: { id: "answer" } });
+    expect(texts(socket)).toEqual([]);
+    socket.emit({ type: "response.done", response: { id: "answer", status: "completed" } });
+    await vi.waitFor(() => expect(texts(socket)).toEqual(["Done"]));
+    voice.close();
+  });
+
+  it("returns a result that was cut off before the owner heard it", async () => {
+    const result = notice("Done");
+    const { voice, socket } = await workVoice([result]);
+    voice.workReady();
+    await vi.waitFor(() => expect(creates(socket)).toHaveLength(1));
+    socket.emit({ type: "response.created", response: { id: "told" } });
+    socket.emit({ type: "response.output_audio.delta", response_id: "told", delta: "AAAAAA==" });
+    voice.close();
+    expect(result.telling.unheard).toHaveBeenCalledOnce();
+    expect(result.telling.heard).not.toHaveBeenCalled();
+  });
+
+  it("counts an answered call as heard only with the reply that tells it", async () => {
+    const { voice, socket, events } = await workVoice();
+    const telling = { heard: vi.fn(), unheard: vi.fn() };
+    events.tool.mockResolvedValue(new TalkerReply({ status: "completed" }, { telling }));
+    acceptInput(socket, "Takvimde ne var?");
+    call(socket, "ask_assistant");
+    socket.emit({ type: "response.done", response: { id: "r1", status: "completed" } });
+    await vi.waitFor(() => expect(creates(socket)).toHaveLength(2));
+    expect(
+      socket.sent().find((event) => event.item?.type === "function_call_output").item.output,
+    ).toBe('{"status":"completed"}');
+    socket.emit({ type: "response.created", response: { id: "r2" } });
+    socket.emit({ type: "response.done", response: { id: "r2", status: "failed" } });
+    expect(telling.unheard).toHaveBeenCalledOnce();
+    voice.close();
+  });
+
+  it("leaves a turn without any reply and keeps listening after stay_silent", async () => {
+    const { voice, socket, events } = await workVoice();
+    events.tool.mockResolvedValue(new TalkerReply({ status: "silent" }, { quiet: true }));
+    acceptInput(socket, "Anne, yemek hazır mı?");
+    call(socket, "stay_silent");
+    await vi.waitFor(() =>
+      expect(socket.sent().some((event) => event.item?.type === "function_call_output")).toBe(true),
+    );
+    socket.emit({ type: "response.output_audio.delta", response_id: "r1", delta: "AAAAAA==" });
+    socket.emit({ type: "response.done", response: { id: "r1", status: "completed" } });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(creates(socket)).toHaveLength(1);
+    expect(events.playback).not.toHaveBeenCalledWith(true);
+    expect(events.state).toHaveBeenLastCalledWith("listening");
+    acceptInput(socket, "Takvimi aç", "next");
+    expect(creates(socket)).toHaveLength(2);
+    voice.close();
+  });
+
+  it("does not report delegated work as a dropped tool when the connection ends", async () => {
+    const { voice, socket, events } = await workVoice();
+    const dropped = vi.fn();
+    Object.assign(events, { toolDropped: dropped });
+    const telling = { heard: vi.fn(), unheard: vi.fn() };
+    let finish!: (reply: TalkerReply) => void;
+    events.tool.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    acceptInput(socket, "Raporu hazırla");
+    call(socket, "ask_assistant");
+    voice.close();
+    finish(new TalkerReply({ status: "completed" }, { telling }));
+    await vi.waitFor(() => expect(telling.unheard).toHaveBeenCalledWith(false));
+    expect(dropped).not.toHaveBeenCalled();
+  });
+});
 
 it.each([
   {
@@ -2471,50 +2788,6 @@ it.each(["evet", "hayır", "dur", "yes", "no", "stop", "Testleri çalıştır", 
     voice.close();
   },
 );
-
-it("supplies actual PNG/JPEG image input to OpenAI without starting an unsolicited response", async () => {
-  setup();
-  const voice = new RealtimeVoice("openai", callbacks(), "tr");
-  expect(voice.addImage("data:image/png;base64,AQID").accepted).toBe(false);
-  await voice.connect(secret("openai"));
-  const dataUrl = "data:image/png;base64,AQID";
-  expect(voice.addImage(dataUrl)).toEqual({ accepted: true });
-  expect(sockets[0].sent()).toContainEqual({
-    type: "conversation.item.create",
-    item: { type: "message", role: "user", content: [{ type: "input_image", image_url: dataUrl }] },
-  });
-  expect(sockets[0].sent().filter((event) => event.type === "response.create")).toHaveLength(0);
-  voice.close();
-  expect(voice.addImage(dataUrl).accepted).toBe(false);
-});
-
-it("refuses image URLs, unsupported formats and providers without sending image contents", async () => {
-  setup();
-  const openai = new RealtimeVoice("openai", callbacks(), "tr");
-  await openai.connect(secret("openai"));
-  for (const data of [
-    "https://example/image.png",
-    "file:///image.png",
-    "data:image/webp;base64,AQID",
-    "data:image/png;base64,?",
-    "data:image/png;base64,A",
-  ])
-    expect(openai.addImage(data).accepted).toBe(false);
-  expect(
-    sockets[0].sent().filter((event) => event.type === "conversation.item.create"),
-  ).toHaveLength(0);
-  openai.close();
-  const xai = new RealtimeVoice("xai", callbacks(), "en");
-  await xai.connect(secret("xai"));
-  expect(xai.addImage("data:image/png;base64,AQID")).toMatchObject({
-    accepted: false,
-    error: expect.stringContaining("unavailable"),
-  });
-  expect(
-    sockets[1].sent().filter((event) => event.type === "conversation.item.create"),
-  ).toHaveLength(0);
-  xai.close();
-});
 
 it("forwards a discovered application action only from an accepted spoken turn", async () => {
   setup();
@@ -4676,74 +4949,59 @@ it("reports the outcome of a tool whose result arrived after the session closed"
   });
 });
 
-it("lets a notice response read but never run an effect tool", async () => {
+it("resumes a cut request as owner input with the normal talker tools", async () => {
   setup();
   const events = callbacks();
   const voice = new RealtimeVoice("openai", events, "tr");
   await voice.connect(secret("openai"));
   const socket = sockets[0];
-  socket.sent().length = 0;
-  voice.speak("The connection dropped.", false, { readTools: true });
-  const create = socket.sent().filter((event) => event.type === "response.create");
-  expect(create).toHaveLength(1);
-  expect(create[0].response?.tool_choice).toBeUndefined();
-  socket.emit({ type: "response.created", response: { id: "r1" } });
-  const call = (call_id: string, name: string, args: object) =>
-    socket.emit({
-      type: "response.function_call_arguments.done",
-      response_id: "r1",
-      call_id,
-      name,
-      arguments: JSON.stringify(args),
-    });
-  call("c1", "app_context", {});
-  call("c2", "submit_work", { text: "Do it" });
-  call("c3", "app_tool_call", { family: "workspace", action: "workspace.sessions.submit" });
-  call("c4", "app_tool_call", { family: "workspace", action: "workspace.sessions.list" });
-  // A read verb is not proof of a read: dm.read can mark messages as read.
-  call("c5", "app_tool_call", { family: "social", action: "dm.read" });
-  await vi.waitFor(() =>
-    expect(
-      socket.sent().filter((event) => event.item?.type === "function_call_output"),
-    ).toHaveLength(5),
-  );
-  expect(events.tool.mock.calls.map((entry: unknown[]) => entry[0])).toEqual([
-    "app_context",
-    "app_tool_call",
+  const before = socket.sent().length;
+  voice.resumeTurn("Check my calendar");
+  voice.resumeTurn("Check my calendar");
+  expect(socket.sent().slice(before)).toEqual([
+    {
+      type: "conversation.item.create",
+      item: {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Check my calendar" }],
+      },
+    },
+    { type: "response.create" },
   ]);
-  const outputs = new Map(
-    socket
-      .sent()
-      .filter((event) => event.item?.type === "function_call_output")
-      .map((event) => [event.item.call_id, JSON.parse(event.item.output)]),
+  socket.emit({ type: "response.created", response: { id: "resumed" } });
+  socket.emit({
+    type: "response.function_call_arguments.done",
+    response_id: "resumed",
+    call_id: "delegate",
+    name: "ask_assistant",
+    arguments: '{"request":"Check my calendar"}',
+  });
+  await vi.waitFor(() =>
+    expect(events.tool).toHaveBeenCalledExactlyOnceWith("ask_assistant", {
+      request: "Check my calendar",
+    }),
   );
-  for (const id of ["c2", "c3", "c5"]) expect(outputs.get(id)).toMatchObject({ status: "refused" });
-  for (const id of ["c1", "c4"]) expect(outputs.get(id)).not.toMatchObject({ status: "refused" });
+  expect(events.transcript).not.toHaveBeenCalled();
   voice.close();
 });
 
-it("keeps fresh owner tools available when a recovery notice read settles late", async () => {
+it("denies tools in lost-speech notices and permits them on fresh owner speech", async () => {
   vi.useFakeTimers();
   const events = callbacks();
-  let finishRead!: (value: unknown) => void;
-  events.tool.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finishRead = resolve;
-      }),
-  );
   const voice = await connectedWithFakeTimers(events);
   const socket = sockets[0];
   try {
-    voice.speak("The connection dropped.", false, { readTools: true });
+    voice.speak("The connection dropped.", false, { notice: true });
+    expect(socket.sent().at(-1)).toMatchObject({ response: { tool_choice: "none" } });
     socket.emit({ type: "response.created", response: { id: "notice" } });
     candidateInput(socket, "owner-input");
     socket.emit({
       type: "response.function_call_arguments.done",
       response_id: "notice",
-      call_id: "read",
-      name: "app_context",
-      arguments: "{}",
+      call_id: "stale",
+      name: "ask_assistant",
+      arguments: '{"request":"Do not run"}',
     });
     await vi.advanceTimersByTimeAsync(0);
     socket.emit({
@@ -4753,20 +5011,19 @@ it("keeps fresh owner tools available when a recovery notice read settles late",
     });
     socket.emit({ type: "response.done", response: { id: "notice", output: [] } });
     expect(events.transcript).toHaveBeenLastCalledWith("Run my task");
-    await vi.advanceTimersByTimeAsync(9_000);
-    expect(events.error).not.toHaveBeenCalled();
-    finishRead({});
     await vi.advanceTimersByTimeAsync(0);
+    expect(events.error).not.toHaveBeenCalled();
+    expect(events.tool).not.toHaveBeenCalled();
     socket.emit({ type: "response.created", response: { id: "owner" } });
     socket.emit({
       type: "response.function_call_arguments.done",
       response_id: "owner",
       call_id: "owner-call",
-      name: "submit_work",
-      arguments: '{"text":"Run my task"}',
+      name: "ask_assistant",
+      arguments: '{"request":"Run my task"}',
     });
     await vi.advanceTimersByTimeAsync(0);
-    expect(events.tool).toHaveBeenLastCalledWith("submit_work", { text: "Run my task" });
+    expect(events.tool).toHaveBeenLastCalledWith("ask_assistant", { request: "Run my task" });
   } finally {
     voice.close();
   }
@@ -4809,8 +5066,7 @@ it("cancels the late created event of an abandoned request and never runs its to
 
 it("ignores the assistant's own echoed words in OpenAI partials and transcripts while allowing real barge-in", async () => {
   setup();
-  const instant = { partial: vi.fn(), finish: vi.fn(), identify: vi.fn() };
-  const activate = Object.assign(vi.fn(), { instant });
+  const activate = vi.fn();
   const consumeOwnerTranscript = vi.fn(() => false);
   const events = {
     ...callbacks(),
@@ -4843,7 +5099,6 @@ it("ignores the assistant's own echoed words in OpenAI partials and transcripts 
     item_id: "echo1",
     delta: "bugün hava çok güzel dışarı",
   });
-  expect(instant.partial).not.toHaveBeenCalled();
   expect(events.partial).not.toHaveBeenCalled();
   socket.emit({
     type: "conversation.item.input_audio_transcription.completed",
@@ -4910,7 +5165,7 @@ it("cancels an uncreated response, clears stale watchdogs, and suppresses notice
 
     acceptInput(socket, "İlk soru", "turn1");
     expect(creates()).toHaveLength(1);
-    voice.speak("The connection dropped.", false, { readTools: true });
+    voice.speak("The connection dropped.", false, { notice: true });
 
     consume = true;
     events.consumeOwnerTranscript.mockClear();

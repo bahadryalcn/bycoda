@@ -389,50 +389,48 @@ export function roomAutomationPorts(
             0,
             key,
           );
-          if (sources?.calls.length) {
-            const turnId = `room-automation-turn:${occurrence}`;
-            const putRuntime = async (id: string, value: unknown) =>
-              repository.put(
-                "runtime",
-                { id, version: 0, createdAt: now, updatedAt: now, value },
-                0,
-                id,
-              );
-            await putRuntime(turnId, {
-              threadId,
-              phase: "settled",
-              context: "{}",
-              calls: sources.calls.map(({ call, result }) => ({
-                call,
-                status: "completed",
-                createdAt: now,
-                contributorAccounts: result.contributorAccounts,
-                contributorProjects: result.contributorProjects,
-                contributorNativeProofs: result.contributorNativeProofs,
-              })),
-              result: {
-                text,
-                ...(sources.calls.every(({ result }) => result.contributorProjectIds !== undefined)
-                  ? { contributorProjectIds: message.projectIds }
-                  : {}),
-                contributorAccounts: sources.calls.flatMap(
-                  ({ result }) => result.contributorAccounts ?? [],
-                ),
-                contributorProjects: sources.calls.flatMap(
-                  ({ result }) => result.contributorProjects ?? [],
-                ),
-                contributorNativeProofs: sources.calls.flatMap(
-                  ({ result }) => result.contributorNativeProofs ?? [],
-                ),
-              },
-            });
-            await putRuntime(`messageScopeSources:${message.id}`, {
-              threadId,
-              messageIds: [],
-              summaryUsed: false,
-              managementTurnId: turnId,
-            });
-          }
+          // Written for a report without tools too: the record is what says it touched no project.
+          // Without the project list of every call the report is unproven: the operator reads it
+          // while nothing is hidden for the caller, like its own answers.
+          const calls = sources?.calls ?? [];
+          const turnId = `room-automation-turn:${occurrence}`;
+          const putRuntime = async (id: string, value: unknown) =>
+            repository.put(
+              "runtime",
+              { id, version: 0, createdAt: now, updatedAt: now, value },
+              0,
+              id,
+            );
+          await putRuntime(turnId, {
+            threadId,
+            phase: "settled",
+            context: "{}",
+            calls: calls.map(({ call, result }) => ({
+              call,
+              status: "completed",
+              createdAt: now,
+              contributorAccounts: result.contributorAccounts,
+              contributorProjects: result.contributorProjects,
+              contributorNativeProofs: result.contributorNativeProofs,
+            })),
+            result: {
+              text,
+              ...(calls.every(({ result }) => result.contributorProjectIds !== undefined)
+                ? { contributorProjectIds: message.projectIds }
+                : {}),
+              contributorAccounts: calls.flatMap(({ result }) => result.contributorAccounts ?? []),
+              contributorProjects: calls.flatMap(({ result }) => result.contributorProjects ?? []),
+              contributorNativeProofs: calls.flatMap(
+                ({ result }) => result.contributorNativeProofs ?? [],
+              ),
+            },
+          });
+          await putRuntime(`messageScopeSources:${message.id}`, {
+            threadId,
+            messageIds: [],
+            summaryUsed: false,
+            managementTurnId: turnId,
+          });
           // Existing Assistant policy and phone preferences own push eligibility.
           // Persist notification with message so retry/restart keeps exact occurrence.
           const notificationId = `room-automation:${occurrence}`;

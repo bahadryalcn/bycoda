@@ -57,6 +57,21 @@ it("offers Install as a secondary row action when Python is present", async () =
   expect(primaries()).toEqual([]);
 });
 
+it("places technical details beside Setup and keeps installation controls separate", async () => {
+  await render({ detail: "Missing model", setupHint: "Downloads voice files once." });
+  const label = container.querySelector(".settings-row-label")!;
+  expect(label.querySelector('button[aria-label="Technical details"]')).not.toBeNull();
+  expect(label.textContent).toContain("Downloads voice files once.");
+  expect(button("Install")?.closest(".settings-row-control")).toBeTruthy();
+});
+
+it("keeps the installation hint visible even without technical details", async () => {
+  await render({ installing: true, setupHint: "You can leave this page. Setup will continue." });
+  expect(container.querySelector(".settings-description")?.textContent).toContain(
+    "Setup will continue.",
+  );
+});
+
 it("offers Get Python and no Install when Python is missing", async () => {
   const setup = await render({ pythonMissing: true });
   expect(button("Get Python")).toBeDefined();

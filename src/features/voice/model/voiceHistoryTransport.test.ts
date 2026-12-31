@@ -149,11 +149,11 @@ it("retains its original machine/project through failed lookup and changed direc
 });
 it("refuses wrong environments, unsupported Hosts and arbitrary owner operations", async () => {
   const route = captureRemoteVoiceHistory(project.key);
-  await expect(route.request({ op: "pauseAll", paused: true })).rejects.toThrow("only stores");
+  await expect(route.request({ op: "pauseAll", paused: true })).rejects.toThrow("only serves");
   expect(mocks.rpc).not.toHaveBeenCalled();
   await expect(
     route.request({ op: "memory.search", query: "private", scope: "all" }),
-  ).rejects.toThrow("only stores");
+  ).rejects.toThrow("only serves");
   expect(mocks.rpc).not.toHaveBeenCalled();
   mocks.rpc.mockResolvedValueOnce({ environmentId: "foreign", capabilities: ["assistant.v1"] });
   await expect(route.request({ op: "projects.list" })).rejects.toThrow("compatible");

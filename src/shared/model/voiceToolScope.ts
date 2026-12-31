@@ -182,6 +182,9 @@ export function voiceGlobalToolAllowed(family: string, action: string) {
       "web.read",
       "tools.diagnose",
       "tools.repair",
+      "voice.window.tools",
+      "voice.window.read",
+      "voice.window.call",
       "models.pool.list",
       // Host-wide reads: no project identity involved.
       "host.limits.status",
@@ -369,6 +372,8 @@ export function voiceThreadToolAllowed(family: string, action: string) {
       "skills.read",
       "devices.list",
       "logs.monitors.list",
+      "attachments.list",
+      "attachments.read",
       // runNow is natively reviewed with the stored steward; changing one stays in a session.
       "stewards.list",
       "stewards.get",
@@ -472,6 +477,9 @@ export function voiceThreadToolAllowed(family: string, action: string) {
       "web.read",
       "tools.diagnose",
       "tools.repair",
+      "voice.window.tools",
+      "voice.window.read",
+      "voice.window.call",
       "tasks.list",
       "tasks.get",
       "tasks.create",

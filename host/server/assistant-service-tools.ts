@@ -17,6 +17,9 @@ import type { WebSearchResponse } from "../../src/shared/model/host-contracts/we
 import { escapeReview } from "../personal/errors";
 import { personalToolCatalog } from "../personal/tools";
 import { VoiceToolError } from "../voice/voice-tool-error";
+import { isVoiceWindowAction } from "../voice/voice-window-tools";
+import { captureRoomProject } from "../assistant/management/assistant-management-dispatch";
+import { pathKey } from "../../src/shared/lib/paths";
 import { isSmartHomeConversationTool } from "../smart-home/smart-home-tools";
 import { normalizeWebReadUrl } from "../web-research/web-read";
 import { isWebResearchConversationTool } from "../web-research/web-research-tools";
@@ -56,6 +59,47 @@ function reviewFields(review: string): Record<string, unknown> {
   return { review: readable(review) };
 }
 
+/** Runs something in the voice window the owner talks to, with that window's own checks. */
+async function callVoiceWindow(
+  { connections, assistant }: Services,
+  { action, threadId, input }: RoomManagementCall,
+  admission: RoomManagementAdmission,
+  signal: AbortSignal,
+) {
+  if (admission.unattended)
+    throw new VoiceToolError("VOICE_WINDOW_CLOSED", "Nobody is in a voice call now.", true);
+  const { windows } = connections;
+  const device = admission.deviceHash;
+  if (action === "voice.window.tools")
+    return windows.tools(threadId, device, input.names as string[] | undefined);
+  const { value, projectPaths } = await windows.call(
+    threadId,
+    device,
+    String(input.name),
+    input.input as Record<string, unknown>,
+    {
+      readOnly: action === "voice.window.read",
+      signal,
+      images: admission.seesImages === true,
+    },
+  );
+  if (!projectPaths.length) return value;
+  // The answer may only go on to a model while every project it tells about stays visible.
+  const { projects = [] } = await assistant.request({ op: "projects.list" }, "owner");
+  const known = new Map(projects.map((project) => [pathKey(project.path), project]));
+  const named = new Set(projectPaths.map(pathKey));
+  if ([...named].some((key) => !known.has(key)))
+    return {
+      status: "completed",
+      note: "The owner's window shows it. Its content belongs to a project this computer cannot verify, so it is not repeated here.",
+    };
+  for (const key of named) {
+    const project = known.get(key)!;
+    captureRoomProject(project.id, project.path);
+  }
+  return value;
+}
+
 export async function callAssistantService(
   services: Services,
   call: RoomManagementCall,
@@ -76,6 +120,7 @@ export async function callAssistantService(
   if (!(await authorized()) || !!projectId !== !!cwd)
     throw new Error("Assistant authority unavailable.");
   const context = { authorized, signal };
+  if (isVoiceWindowAction(action)) return callVoiceWindow(services, call, admission, signal);
   /** Asks with readable `fields`; `reviewed` is the exact operation they stand for. */
   const approve = (fields: Record<string, unknown>, reviewed: unknown = fields) =>
     askOwner(

@@ -7,8 +7,14 @@ vi.mock("../../../src/integrations/harness/core/register", () => ({
 }));
 vi.mock("../../../src/integrations/harness/core/registry", () => ({
   runHarnessTextPrompt: vi.fn(),
+  canAttachTextPromptImage: (harness: string) => harness === "codex" || harness === "claude",
+  canKeepTextConversation: (harness: string) => harness === "codex" || harness === "claude",
+  stopHarnessTextConversation: vi.fn(async () => undefined),
 }));
-import { runHarnessTextPrompt } from "../../../src/integrations/harness/core/registry";
+import {
+  runHarnessTextPrompt,
+  stopHarnessTextConversation,
+} from "../../../src/integrations/harness/core/registry";
 import { assistantText } from "./assistant-text";
 import type { AssistantProfile } from "../../../src/shared/model/host-contracts/assistant";
 
@@ -57,11 +63,13 @@ it("keeps isolated reasoning and accounts monotonic valid provider metrics", asy
       harness: "codex",
       model: "test",
       modelSettings: { effort: "low" },
-      intent: "plan",
+      noNativeTools: true,
       ephemeral: true,
       timeoutMs: 90000,
     }),
   );
+  // Plan mode tells the model to refuse every change, so the operator would only make excuses.
+  expect(vi.mocked(runHarnessTextPrompt).mock.calls[0]![0].intent).toBeUndefined();
 });
 it("retains only a valid provider-reported context window for the next Chief admission", async () => {
   vi.mocked(runHarnessTextPrompt).mockImplementation(async (input) => {
@@ -104,7 +112,7 @@ it("opts only the Chief into its durably captured provider thread", async () => 
       ephemeral: false,
       threadId: "chief-thread",
       onThreadId: expect.any(Function),
-      intent: "plan",
+      noNativeTools: true,
     }),
   );
   // The runner wraps the callback (abort checks, model memory), so assert forwarding.
@@ -272,4 +280,66 @@ it("persists the resolved Chief identity before exposing its provider thread", a
   });
   expect(order).toEqual(["pin", "context"]);
   expect(select.rememberThread).toHaveBeenCalledWith("provider-thread", choice);
+});
+
+it("keeps every step of a conversation on its first model and hands over the image", async () => {
+  vi.mocked(runHarnessTextPrompt).mockResolvedValue("Answer");
+  const path = mkdtempSync(join(tmpdir(), "bycoda-assistant-text-"));
+  paths.push(path);
+  const choose = vi.fn(async () => ({
+    execution: {
+      harness: "claude" as const,
+      model: `claude:choice-${choose.mock.calls.length}`,
+      modelSettings: {},
+      runtimeMode: "auto" as const,
+      maxRunMinutes: 5,
+    },
+    rowId: "r",
+    reason: "first",
+  }));
+  const run = assistantText(path, "reply", choose as never);
+  const step = (value: object) =>
+    run(profile, "Whole", undefined, undefined, undefined, undefined, {
+      conversationId: "c",
+      ...value,
+    });
+  await step({});
+  expect(await step({ continuation: "New", image: "iVBORw0KGgo" })).toMatchObject({
+    seesImages: true,
+  });
+  expect(runHarnessTextPrompt).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      model: "claude-choice-1",
+      conversationId: "c",
+      prompt: "Whole",
+      continuation: "New",
+      previewImage: "iVBORw0KGgo",
+    }),
+  );
+  await run.endConversation("c");
+  expect(stopHarnessTextConversation).toHaveBeenCalledWith("claude", "c");
+  await step({});
+  expect(runHarnessTextPrompt).toHaveBeenLastCalledWith(
+    expect.objectContaining({ model: "claude-choice-2" }),
+  );
+});
+it("tells a text-only model that it cannot see the image", async () => {
+  vi.mocked(runHarnessTextPrompt).mockResolvedValue("Answer");
+  const textOnly = {
+    execution: { harness: "opencode", model: "opencode:test", modelSettings: {} },
+  } as unknown as AssistantProfile;
+  const answer = await runner()(textOnly, "Whole", undefined, undefined, undefined, undefined, {
+    conversationId: "c",
+    continuation: "New",
+    image: "iVBORw0KGgo",
+  });
+  expect(answer).not.toHaveProperty("seesImages");
+  // It answers every step from the whole prompt, so the caller has to count all of it.
+  expect(answer.rereads).toBe(true);
+  const sent = vi.mocked(runHarnessTextPrompt).mock.calls[0]![0];
+  expect(sent).not.toHaveProperty("previewImage");
+  for (const text of [sent.prompt, sent.continuation!]) {
+    expect(text).toContain("this model receives text only");
+    expect(text).not.toContain("iVBORw0KGgo");
+  }
 });

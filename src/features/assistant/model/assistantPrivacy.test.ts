@@ -169,6 +169,29 @@ it("removes a newly hidden selection immediately and restores canonical resource
 it("never treats incomplete discovery or unknown project identities as unrestricted", () => {
   expect(assistantPrivacyScope(null, visible, source()).unrestricted).toBe(false);
   expect(assistantPrivacyScope(visible, visible, source()).unrestricted).toBe(false);
+  expect(assistantPrivacyScope(null, visible, source(), false).unrestricted).toBe(false);
+  expect(assistantPrivacyScope(visible, visible, source(), false).unrestricted).toBe(false);
+});
+it("shows an unproven answer beside a project that is only gone or archived, not beside a concealed one", () => {
+  const raw = source(),
+    known = [...visible, hidden];
+  const shown = (concealed: boolean) =>
+    visibleAssistantMessages(
+      [
+        { id: "ordinary", threadId: "global", jobIds: [], unverifiedToolContext: true },
+        {
+          id: "names-the-absent-one",
+          threadId: "global",
+          jobIds: [],
+          visibilityProjectIds: ["hidden"],
+          unverifiedToolContext: true,
+        },
+      ] as any,
+      raw,
+      assistantPrivacyScope(known, visible, raw, concealed),
+    ).map((message) => message.id);
+  expect(shown(false)).toEqual(["ordinary"]);
+  expect(shown(true)).toEqual([]);
 });
 it("reads only briefings with trusted visible contributors, including proven global ones", () => {
   const raw = source(),

@@ -298,7 +298,11 @@ describe("assistant thread MCP calls", () => {
         callArgs,
         context({ principal: thread, cwd: undefined, runtimeMode: undefined }),
       ),
-    ).rejects.toThrow("Owner denied");
+    ).rejects.toMatchObject({
+      message: expect.stringContaining("Owner denied"),
+      // The operator must not take a declined call for an uncertain effect.
+      preEffect: true,
+    });
     expect(callAssistantThread).toHaveBeenCalledWith(
       "mcp.call.authorize",
       expect.objectContaining({ server: "fs", tool: "write" }),
@@ -325,6 +329,26 @@ describe("assistant thread MCP calls", () => {
       principal,
       expect.any(Function),
     );
+  });
+
+  it("refuses a change before asking or running it when the caller may only read", async () => {
+    const extra = { principal: thread, cwd: undefined, onlyIfReads: true };
+    // Not even Full access turns a change into a read.
+    for (const runtimeMode of [undefined, "full-access"]) {
+      const { mcp, tools, desktop, context } = fixture();
+      await expect(
+        mcp.call("mcp.tools.call", callArgs, context({ ...extra, runtimeMode })),
+      ).rejects.toMatchObject({ name: "McpWriteRefused", preEffect: true });
+      expect(desktop.call).not.toHaveBeenCalled();
+      expect(tools.call).not.toHaveBeenCalled();
+    }
+    const { mcp, tools, context } = fixture({ kind: "read" });
+    await mcp.call("mcp.tools.call", callArgs, context(extra));
+    expect(tools.call).toHaveBeenCalledOnce();
+    await expect(
+      mcp.call("mcp.tools.call", callArgs, context({ ...extra, authorized: () => false })),
+    ).rejects.toThrow("revoked");
+    expect(tools.call).toHaveBeenCalledOnce();
   });
 });
 

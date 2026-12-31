@@ -10,6 +10,8 @@ import {
   MAX_REMOTE_ATTACHMENT_BYTES,
 } from "../attachments/attachments";
 import { scrubRuntimeLogText } from "../execution/runtime-logs";
+import { MAX_STEP_IMAGE_CHARS, sniffImageMime } from "../../src/shared/lib/imageMime";
+import { VoiceToolInputError } from "../voice/voice-tool-error";
 
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({
   type: "object",
@@ -17,17 +19,26 @@ const object = (properties: Record<string, unknown>, required: string[] = []) =>
   required,
   additionalProperties: false,
 });
+const attachmentSession = {
+  type: "string",
+  minLength: 1,
+  maxLength: 200,
+  description:
+    "The conversation that holds the attachments, from sessions.list. Required in the Room; a coding session only reads its own.",
+};
 export const RUNTIME_READ_CONVERSATION_TOOLS = {
   "host.limits.status": object({}),
   "shell.profiles": object({}),
   "models.pool.list": object({}),
   "attachments.list": object({
+    sessionId: attachmentSession,
     offset: { type: "integer", minimum: 0 },
     limit: { type: "integer", minimum: 1, maximum: 100 },
   }),
   "attachments.read": object(
     {
       id: { type: "string", minLength: 1, maxLength: 300 },
+      sessionId: attachmentSession,
       offset: { type: "integer", minimum: 0 },
       maxBytes: { type: "integer", minimum: 3, maximum: 49152 },
     },
@@ -44,6 +55,11 @@ export const isRuntimeReadConversationTool = (
 /** Reads about this Host itself; a thread needs no project for them. */
 export const isHostWideRuntimeRead = (action: string) =>
   action === "host.limits.status" || action === "shell.profiles";
+/** Attachments of one conversation. The Room names a session of the call's project. */
+export const isAttachmentRead = (
+  action: string,
+): action is "attachments.list" | "attachments.read" =>
+  action === "attachments.list" || action === "attachments.read";
 export function describeRuntimeReadConversationTool(action: string): string | undefined {
   if (action === "host.limits.status")
     return "Read allowlisted host scheduler concurrency and today's aggregate agent-minute limits/usage. Machine-wide aggregate, not provider billing, quota or another project's task/session details. Does not change limits.";
@@ -52,9 +68,9 @@ export function describeRuntimeReadConversationTool(action: string): string | un
   if (action === "shell.profiles")
     return "Discover the host's installed command-shell profiles and default/chosen IDs. Returns shell metadata, not environment variables or profile contents; does not select a shell or execute a command.";
   if (action === "attachments.list")
-    return "List attachments already accepted into this session's transcript (including managed generated images) with pagination. Returns metadata (id, name, mimeType, size, readable) without paths or inline payloads; read-only.";
+    return "List attachments already accepted into this session's transcript (including managed generated images) with pagination. The Room names the session with sessionId. Returns metadata (id, name, mimeType, size, readable) without paths or inline payloads; read-only.";
   if (action === "attachments.read")
-    return "Read exact base64 bytes of an accepted transcript attachment by id in bounded chunks (default 12 KiB, max 48 KiB) using offset and maxBytes; continue with nextOffset. Read-only; no arbitrary paths or other sessions.";
+    return "Read an accepted transcript attachment by id: its name, mimeType and exact base64 bytes in bounded chunks (default 12 KiB, max 48 KiB) using offset and maxBytes; continue with nextOffset. The Room names the session with sessionId and sees a PNG or JPEG as a picture. Read-only; no arbitrary paths.";
   return undefined;
 }
 
@@ -194,6 +210,8 @@ export class ConversationRuntimeReadTools {
     input: Record<string, unknown>,
     principal: RuntimeLogSubjectPrincipal,
     authorized: () => boolean | Promise<boolean>,
+    /** Whether the Room's model is shown a picture; its bytes never go there as text. */
+    seesImages = false,
   ): Promise<unknown> {
     const check = async () => {
       if (!(await authorized())) throw new Error("Session authority revoked.");
@@ -210,29 +228,40 @@ export class ConversationRuntimeReadTools {
     await this.store.project(principal.projectId);
     if (action === "host.limits.status") return await this.hostLimits();
     if (action === "shell.profiles") return this.shellProfiles();
-    if (principal.kind !== "session") throw new Error("This tool requires a real focused session.");
-    const session = await this.session(principal.sessionId);
+    const named = typeof input.sessionId === "string" ? input.sessionId : undefined;
+    if (principal.kind === "session" && named !== undefined && named !== principal.sessionId)
+      throw new Error(formatUnexpectedRuntimeReadFields(["sessionId"], allowed));
+    const sessionId = principal.kind === "session" ? principal.sessionId : named;
+    if (!sessionId)
+      throw new VoiceToolInputError("Name the conversation: add its sessionId from sessions.list.");
+    const session = await this.session(sessionId);
     if (session.projectId !== principal.projectId)
       throw new Error("Session belongs to another project.");
+    const { entries, unsupportedCount } = this.attachments(session);
     if (action === "attachments.read") {
       // The existing chunk reader proves transcript membership and resolves only
       // managed IDs; no caller-supplied filesystem path ever reaches it.
+      const read = async (offset: number) => {
+        const chunk = await this.read(
+          this.store,
+          { sessionId, id: input.id, offset },
+          this.session,
+        );
+        await check();
+        return chunk;
+      };
+      const entry = entries.get(String(input.id))?.entry;
+      if (principal.kind !== "session" && !entry) throw new Error("Session attachment not found");
+      const about = { id: input.id, ...(entry && { name: entry.name, mimeType: entry.mimeType }) };
+      if (principal.kind !== "session" && entry?.mimeType.startsWith("image/"))
+        return { ...about, ...(await this.picture(entry.size, seesImages, read)) };
       const offset = Number(input.offset ?? 0);
-      const chunk = await this.read(
-        this.store,
-        {
-          sessionId: principal.sessionId,
-          id: input.id,
-          offset,
-        },
-        this.session,
-      );
-      await check();
+      const chunk = await read(offset);
       const cap = 3 * Math.floor(Number(input.maxBytes ?? 12288) / 3);
       const bytes = Buffer.from(chunk.data, "base64").subarray(0, cap);
       const next = offset + bytes.length;
       return {
-        id: input.id,
+        ...about,
         encoding: "base64",
         data: bytes.toString("base64"),
         offset,
@@ -240,6 +269,49 @@ export class ConversationRuntimeReadTools {
         nextOffset: next < chunk.size ? next : null,
       };
     }
+    const pending = [...entries.values()],
+      offset = Number(input.offset ?? 0),
+      limit = Number(input.limit ?? 30),
+      page = pending.slice(offset, offset + limit);
+    // Only the returned page touches the disk, so a long transcript never blocks the Host loop.
+    await forEachBounded(page, LIST_PROBE_CONCURRENCY, async ({ entry, probe }) => {
+      entry.readable = await isReadableAttachment(probe);
+    });
+    await check();
+    return {
+      items: page.map(({ entry }) => entry),
+      total: pending.length,
+      unsupportedCount,
+      nextOffset: offset + limit < pending.length ? offset + limit : null,
+    };
+  }
+
+  /** A picture whole or not at all: `splitToolResult` attaches these bytes to the model's step. */
+  private async picture(
+    size: number,
+    seesImages: boolean,
+    read: (offset: number) => Promise<{ data: string; offset: number; size: number }>,
+  ) {
+    const refused = (reason: string) => ({ size, image: "not available", reason });
+    if (!seesImages) return refused("The model of this request cannot see pictures.");
+    if (Math.ceil(size / 3) * 4 > MAX_STEP_IMAGE_CHARS)
+      return refused("The picture is larger than a preview may be.");
+    const parts: Buffer[] = [];
+    for (let offset = 0; offset < size;) {
+      const chunk = await read(offset);
+      if (chunk.size !== size || chunk.offset <= offset)
+        throw new Error("The attachment changed while reading.");
+      parts.push(Buffer.from(chunk.data, "base64"));
+      offset = chunk.offset;
+    }
+    const bytes = Buffer.concat(parts);
+    const mimeType = sniffImageMime(bytes);
+    return mimeType === "image/png" || mimeType === "image/jpeg"
+      ? { size, mimeType, data: bytes.toString("base64") }
+      : refused("Only PNG and JPEG pictures can be shown.");
+  }
+
+  private attachments(session: Awaited<ReturnType<HostStore["session"]>>) {
     const entries = new Map<string, PendingAttachment>();
     let unsupportedCount = 0;
     for (const block of session.session.blocks) {
@@ -291,20 +363,6 @@ export class ConversationRuntimeReadTools {
         });
       }
     }
-    const pending = [...entries.values()],
-      offset = Number(input.offset ?? 0),
-      limit = Number(input.limit ?? 30),
-      page = pending.slice(offset, offset + limit);
-    // Only the returned page touches the disk, so a long transcript never blocks the Host loop.
-    await forEachBounded(page, LIST_PROBE_CONCURRENCY, async ({ entry, probe }) => {
-      entry.readable = await isReadableAttachment(probe);
-    });
-    await check();
-    return {
-      items: page.map(({ entry }) => entry),
-      total: pending.length,
-      unsupportedCount,
-      nextOffset: offset + limit < pending.length ? offset + limit : null,
-    };
+    return { entries, unsupportedCount };
   }
 }

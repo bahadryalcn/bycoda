@@ -63,6 +63,42 @@ async function setup(enabled = true, Page = VoiceSettings) {
   await act(async () => root!.render(createElement(Page)));
 }
 
+it("puts provider and voice choices before setup and links to the Room from Assistant", async () => {
+  await setup();
+  await advance();
+  const assistant = container
+    .querySelector('[data-setting-id="voice-companion"]')!
+    .closest(".settings-group")!;
+  expect(
+    [...assistant.querySelectorAll("[data-setting-id]")].map((row) =>
+      row.getAttribute("data-setting-id"),
+    ),
+  ).toEqual([
+    "voice-companion",
+    "voice-mode",
+    "voice-engine",
+    "voice-speaker",
+    "voice-device",
+    "voice-setup",
+  ]);
+  expect(
+    assistant.querySelector('[data-setting-id="voice-setup"]')?.nextElementSibling?.textContent,
+  ).toContain("Computer use");
+  const links = [...container.querySelectorAll("button")].filter(
+    (button) => button.textContent?.trim() === "Assistant settings",
+  );
+  expect(links).toHaveLength(1);
+  expect(assistant.querySelector(".settings-group-heading")?.contains(links[0])).toBe(true);
+  const open = vi.fn();
+  window.addEventListener("bycoda:open-assistant", open);
+  try {
+    await act(async () => links[0].click());
+    expect((open.mock.calls[0]![0] as CustomEvent).detail).toEqual({ tab: "settings" });
+  } finally {
+    window.removeEventListener("bycoda:open-assistant", open);
+  }
+});
+
 it("shows the wake rows only once voice is on, without changing any opt-in", async () => {
   await setup(false);
   const row = (id: string) => container.querySelector(`[data-setting-id="${id}"]`);
@@ -114,6 +150,11 @@ it("enables dictation independently without microphone capture or companion sett
   });
   expect(backend.inspect).toHaveBeenLastCalledWith({ natural: false });
   expect(container.textContent).toContain("Setup");
+  expect(
+    container
+      .querySelector('[data-setting-id="dictation-language"]')
+      ?.nextElementSibling?.getAttribute("data-setting-id"),
+  ).toBe("dictation-local-models");
   expect(container.querySelector('[data-setting-id="voice-mode"]')).toBeNull();
   expect(container.querySelector('[data-setting-id="voice-microphone-input"]')).not.toBeNull();
   expect(capture).not.toHaveBeenCalled();
@@ -452,7 +493,7 @@ it("does not apply a completed background job over newer voice preferences", asy
 it("chooses visual previews with radio arrows and keeps runtime setup unchanged", async () => {
   await setup();
   await advance();
-  const group = container.querySelector('[role="radiogroup"][aria-label="Visual style"]')!;
+  const group = container.querySelector('[role="radiogroup"][aria-label="Compact indicator"]')!;
   const radios = [...group.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
   expect(radios.map((radio) => radio.textContent?.trim())).toEqual([
     "bycoda mark",
@@ -861,10 +902,18 @@ it("persists Automatic spoken notice choices across reply mode changes with row-
         .find((button) => button.textContent?.trim() === label)!
         .click(),
     );
+  const hold = () =>
+    container.querySelector<HTMLButtonElement>(
+      '[data-setting-id="voice-hold-announcements"] [role="switch"]',
+    );
+  await act(async () => hold()!.click());
+  expect(loadVoiceSettings().holdAnnouncements).toBe(true);
   await reply("Never");
+  expect(hold()).toBeNull();
   expect(loadVoiceSettings().replyMode).toBe("silent");
   expect(row()).toBeNull();
   await reply("Always");
+  expect(hold()?.getAttribute("aria-checked")).toBe("true");
   expect(loadVoiceSettings().replyMode).toBe("always");
   expect(row()).toBeNull();
   await reply("Automatic");

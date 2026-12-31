@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DesktopNotDelivered } from "../desktop-not-delivered";
 import type { OwnerInputMonitor, OwnerInputMonitorOptions } from "./monitor";
-import { OwnerTakeover } from "./owner-takeover";
+import { OwnerTakeover, duringOperatorApproval } from "./owner-takeover";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -30,6 +30,29 @@ function fixture(starting?: Promise<"active">) {
   return { takeover, onStop, monitors, send };
 }
 const done = async () => undefined;
+it("excludes only the waiting batch from approval activity", async () => {
+  const f = fixture();
+  await f.takeover.batch("a", async (first) => {
+    await duringOperatorApproval(async () => {
+      await f.takeover.batch("b", async (other) => {
+        f.monitors[0].options.onActivity?.();
+        expect(first.aborted).toBe(false);
+        expect(other.aborted).toBe(true);
+      });
+    });
+    f.monitors[0].options.onActivity?.();
+    expect(first.aborted).toBe(true);
+  });
+});
+it("cancels a whole batch on hardware activity without waiting for double Escape", async () => {
+  const f = fixture();
+  await f.takeover.batch("thread", async (signal) => {
+    f.monitors[0].options.onActivity?.();
+    expect(signal.reason).toBe("owner_takeover");
+    expect(f.onStop).not.toHaveBeenCalled();
+  });
+  await f.takeover.batch("thread", async (signal) => expect(signal.aborted).toBe(false));
+});
 
 it("still hears Esc between two steps and refuses only the next step of that conversation", async () => {
   const f = fixture();

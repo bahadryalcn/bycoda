@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const spawnOverride = vi.hoisted(() => ({ child: undefined as unknown }));
 vi.mock("../execution/spawn-worker", async (importActual) => {
@@ -861,6 +861,86 @@ it("keeps refusing Talk while dictation is transcribing", async () => {
     inspect.mockRestore();
     service.close();
   }
+});
+
+describe("a lease that yields (the phone call's pause check)", () => {
+  const phone = { natural: false };
+  const computer = { natural: false, device: "cpu" };
+  /** A service whose recognizer loads at once, or when `load` is called. */
+  function setup(slow = false) {
+    const service = new LocalVoiceService();
+    vi.spyOn(runtime, "inspectVoiceRuntime").mockResolvedValue({
+      ready: true,
+      missing: [],
+      python: "python",
+    });
+    const internals = service as unknown as {
+      ensureWorker: () => Promise<unknown>;
+      loading?: Promise<unknown>;
+      runtime: runtime.VoiceRuntimeConfig;
+      requests: Map<string, unknown>;
+    };
+    const loads: { load(): void; fail(): void }[] = [];
+    vi.spyOn(internals, "ensureWorker").mockImplementation(() => {
+      internals.loading ??= slow
+        ? new Promise((resolve, reject) =>
+            loads.push({
+              load: () => resolve(workerInfo),
+              fail: () => reject(new Error("Local voice disconnected.")),
+            }),
+          )
+        : Promise.resolve(workerInfo);
+      return internals.loading;
+    });
+    return { service, internals, loads };
+  }
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ["dictation or wake listening", true],
+    ["a voice call", false],
+  ])("gives the recognizer to %s with other settings, also during a check", async (_who, only) => {
+    const { service, internals } = setup();
+    const yields = vi.fn();
+    const lease = await service.start(phone, true, { joinLoaded: true, yields });
+    const reject = vi.fn();
+    internals.requests.set("check", { timer: setTimeout(() => {}, 0), reject });
+    const own = await service.start(computer, only);
+    expect(internals.runtime).toMatchObject({ device: "cpu" });
+    expect(yields).toHaveBeenCalledOnce();
+    expect(reject).toHaveBeenCalledOnce();
+    expect(() => service.keepAlive(lease.lease)).toThrow("Voice connection expired");
+    expect(() => service.keepAlive(own.lease)).not.toThrow();
+    service.close();
+  });
+
+  it("gives it up while it is still loading", async () => {
+    const { service, internals, loads } = setup(true);
+    const waiting = service.start(phone, true, { joinLoaded: true, yields: vi.fn() });
+    const refused = expect(waiting).rejects.toThrow("Local voice disconnected.");
+    await vi.waitFor(() => expect(loads).toHaveLength(1));
+    const own = service.start(computer, true);
+    await vi.waitFor(() => expect(loads).toHaveLength(2));
+    loads[0]!.fail();
+    loads[1]!.load();
+    await refused;
+    expect(service.keepAlive((await own).lease)).toBeDefined();
+    expect(internals.runtime).toMatchObject({ device: "cpu" });
+    service.close();
+  });
+
+  it("shares the recognizer when the settings match, and leaves another client's lease alone", async () => {
+    const { service } = setup();
+    const yields = vi.fn();
+    const lease = await service.start(phone, true, { joinLoaded: true, yields });
+    const dictation = await service.start(phone, true);
+    // The computer's own dictation holds it too, so other settings are refused as before.
+    await expect(service.start(computer, true)).rejects.toThrow("Voice settings changed.");
+    expect(yields).not.toHaveBeenCalled();
+    for (const held of [lease, dictation])
+      expect(() => service.keepAlive(held.lease)).not.toThrow();
+    service.close();
+  });
 });
 
 it("refuses a phone reply voice while a voice conversation without one is running", async () => {

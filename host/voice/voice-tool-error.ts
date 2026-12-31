@@ -1,4 +1,5 @@
 import { failureCode, failures, serviceFailureCode, type FailureCode } from "./diagnosis/failures";
+import type { z } from "zod";
 
 export type VoiceToolErrorCode = FailureCode;
 
@@ -11,6 +12,27 @@ export class VoiceToolError extends Error {
   ) {
     super(message);
     this.name = "VoiceToolError";
+  }
+}
+
+/** Only local validators can supply this hint. Keep input values and dynamic keys out of it. */
+export class VoiceToolInputError extends VoiceToolError {
+  constructor(
+    readonly hint: string,
+    diagnostic = hint,
+  ) {
+    super("VOICE_TOOL_INVALID_PARAMS", diagnostic, true);
+  }
+
+  /** For fixed-shape schemas only. Zod messages and unrecognized keys can contain private data. */
+  static fromIssue(issue: z.core.$ZodIssue, prefix = "") {
+    const field = issue.path.join(".") || "input";
+    let expected = "expected a value matching the tool schema";
+    if (issue.code === "invalid_type") expected = `expected ${issue.expected}`;
+    if (issue.code === "too_small") expected = `minimum ${issue.minimum}`;
+    if (issue.code === "too_big") expected = `maximum ${issue.maximum}`;
+    if (issue.code === "unrecognized_keys") expected = "remove fields outside the schema";
+    return new VoiceToolInputError(`${prefix}${field}: ${expected}.`);
   }
 }
 
@@ -37,6 +59,7 @@ export function voiceToolErrorDetails(error: unknown, readOnly = false, action =
       ? (detail.failure as { code?: unknown }).code
       : undefined;
   const code =
+    (error instanceof VoiceToolInputError ? error.code : undefined) ??
     serviceFailureCode(cause, action) ??
     serviceFailureCode(raw, action) ??
     (detail.name === "ZodError"
@@ -71,7 +94,12 @@ export function voiceToolErrorDetails(error: unknown, readOnly = false, action =
     message === "The reply cannot be read with the current project access.";
   return {
     code,
-    error: recovery ? message : rule.cause,
+    error:
+      error instanceof VoiceToolInputError && effect === "none"
+        ? error.hint
+        : recovery
+          ? message
+          : rule.cause,
     effect,
     next: effect === "none" ? rule.next : "check_status",
     fix: effect === "none" ? rule.fix : "Read the operation status. Do not resend.",

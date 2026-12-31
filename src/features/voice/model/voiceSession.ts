@@ -8,6 +8,10 @@ export function voiceTarget(
   return sessions.find((session) => session.id === (pinnedId ?? activeId));
 }
 
+/** The latest messages a voice context shows; their files can be read by id. */
+export const voiceContextBlocks = (session: Session) =>
+  session.blocks.filter((block) => block.role === "user" || block.role === "assistant").slice(-8);
+
 export function voiceContext(session: Session) {
   const redact = (text: string) =>
     text
@@ -22,10 +26,19 @@ export function voiceContext(session: Session) {
     pendingApprovals: session.blocks.filter(
       (block) => block.role === "approval" && block.approval && !block.approval.decided,
     ).length,
-    messages: session.blocks
-      .filter((block) => block.role === "user" || block.role === "assistant")
-      .slice(-8)
-      .map((block) => ({ role: block.role, text: redact(block.text.slice(-1200)) })),
+    messages: voiceContextBlocks(session).map((block) => ({
+      role: block.role,
+      text: redact(block.text.slice(-1200)),
+      ...(block.attachments?.length
+        ? {
+            attachments: block.attachments.slice(0, 20).map(({ id, name, mimeType }) => ({
+              id,
+              name: name.slice(0, 512),
+              mimeType: mimeType.slice(0, 128),
+            })),
+          }
+        : {}),
+    })),
   };
 }
 

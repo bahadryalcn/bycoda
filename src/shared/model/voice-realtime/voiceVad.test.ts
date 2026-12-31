@@ -115,6 +115,102 @@ it("falls back to the longer silence when no pause is committed", () => {
   expect(end).toHaveBeenCalledOnce();
 });
 
+/** A turn of speech with a pause check; `quiet(n)` pushes 64 ms silent frames and lets it answer. */
+function checkedTurn(
+  answer: () => Promise<boolean | undefined>,
+  options: { endSilence?: number } = { endSilence: 1.3 },
+) {
+  const end = vi.fn(),
+    pause = vi.fn((_audio: Int16Array, _pauseId: number) => answer());
+  const vad = new VoiceVad(16000, vi.fn(), end, undefined, { pause, ...options });
+  const speak = () => {
+    for (let i = 0; i < 5; i++) vad.push(voicedFrame());
+  };
+  const quiet = async (frames: number) => {
+    for (let i = 0; i < frames; i++) {
+      vad.push(new Int16Array(1024));
+      await Promise.resolve();
+    }
+  };
+  speak();
+  return { vad, end, pause, speak, quiet };
+}
+
+it("asks again at later points while the check has no answer, so a late yes ends the turn", async () => {
+  const { vad, end, pause, quiet } = checkedTurn(async () => undefined);
+  await quiet(4); // 0.26 s
+  expect(pause).toHaveBeenCalledTimes(1);
+  await quiet(3); // 0.45 s
+  expect(pause).toHaveBeenCalledTimes(1);
+  pause.mockImplementationOnce(async (_audio, pauseId) => vad.commit(pauseId));
+  await quiet(1); // 0.51 s: the recognizer is free now and says the sentence is finished
+  expect(pause).toHaveBeenCalledTimes(2);
+  await quiet(30);
+  expect(end).not.toHaveBeenCalled(); // committed by the owner of the check
+  expect(pause).toHaveBeenCalledTimes(2);
+});
+
+it("stops asking after the last point and keeps the fixed pause when no check ever answers", async () => {
+  const { end, pause, quiet } = checkedTurn(async () => {
+    throw new Error("detector unavailable");
+  });
+  await quiet(20); // 1.28 s
+  expect(pause).toHaveBeenCalledTimes(3);
+  expect(end).not.toHaveBeenCalled();
+  await quiet(1); // 1.34 s
+  expect(end).toHaveBeenCalledOnce();
+});
+
+it("waits about 1.7 s for a speaker who is mid-thought and does not ask again", async () => {
+  const { end, pause, quiet } = checkedTurn(async () => false);
+  await quiet(26); // 1.66 s: longer than the usual 1.3 s
+  expect(end).not.toHaveBeenCalled();
+  expect(pause).toHaveBeenCalledOnce(); // more silence would only talk the detector into "finished"
+  await quiet(1);
+  expect(end).toHaveBeenCalledOnce();
+});
+
+it("forgets the mid-thought wait once the speaker goes on", async () => {
+  let verdict: boolean | undefined = false;
+  const { end, speak, quiet } = checkedTurn(async () => verdict);
+  await quiet(10);
+  verdict = undefined;
+  speak();
+  await quiet(21); // 1.34 s
+  expect(end).toHaveBeenCalledOnce();
+});
+
+it("keeps one check in flight and ignores the answer for a pause that is over", async () => {
+  let answer!: (verdict: boolean) => void;
+  const { end, pause, speak, quiet } = checkedTurn(
+    () => new Promise<boolean>((resolve) => (answer = resolve)),
+  );
+  await quiet(10);
+  expect(pause).toHaveBeenCalledTimes(1); // 0.5 s passed with the first check still running
+  speak();
+  await quiet(10);
+  expect(pause).toHaveBeenCalledTimes(1);
+  answer(false); // about the first pause
+  await Promise.resolve();
+  await quiet(1);
+  expect(pause).toHaveBeenCalledTimes(2); // the current pause is asked now
+  await quiet(10); // 1.34 s of this pause
+  expect(end).toHaveBeenCalledOnce();
+});
+
+it("never extends an owner's saved pause length or a manual turn with a mid-thought answer", async () => {
+  const { vad, end, quiet } = checkedTurn(async () => false);
+  await quiet(5);
+  vad.setEndSilence(0.6, undefined); // the owner saved a pause length
+  await quiet(5);
+  expect(end).toHaveBeenCalledOnce();
+  const manual = checkedTurn(async () => false);
+  await manual.quiet(5);
+  manual.vad.setManualTurnEnd(true);
+  await manual.quiet(60);
+  expect(manual.end).not.toHaveBeenCalled();
+});
+
 /** Breath-like frame: loud band-limited noise without pitch. */
 function breathFrame(seed: number, level = 6000) {
   let state = seed;

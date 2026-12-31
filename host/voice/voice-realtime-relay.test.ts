@@ -8,6 +8,7 @@ import {
   decodeRelayPcm,
   encodeRelayPcm,
   RELAY_CANCEL_SETTLE_MS,
+  RELAY_CONVERSATION_IDLE_MS,
   RELAY_MAX_QUEUED_CHARS,
   RELAY_PLAYBACK_TAIL_MS,
   RELAY_RECAP_MAX_CHARS,
@@ -130,6 +131,7 @@ async function setup(
     threadBinding: async (id) => (id === "room-1" ? { id, projectId: "project-1" } : null),
     assistantRequest,
     projectDirectory: async () => ({ privacyReady: true, projects: [] }),
+    nothingHidden: async () => false,
     ...overrides,
   };
   const relays = new VoiceRealtimeRelays(dependencies);
@@ -169,6 +171,8 @@ describe("phone realtime voice relay", () => {
     const update = (await provider.waitFor("session.update")).session as Record<string, unknown>;
     expect(update.tools).toEqual([
       expect.objectContaining({ name: "ask_assistant", type: "function" }),
+      expect.objectContaining({ name: "stop_work", type: "function" }),
+      expect.objectContaining({ name: "stay_silent", type: "function" }),
     ]);
     expect(update.instructions).toContain("ask_assistant");
     expect(update.model).toBe("test-model");
@@ -396,18 +400,23 @@ describe("phone realtime voice relay", () => {
       arguments: JSON.stringify({ request: "Send it" }),
     });
     provider.send({ type: "response.done", response: { id: "wait-1" } });
-    const notice = await provider.waitFor("conversation.item.create");
+    const working = await provider.waitFor("conversation.item.create");
+    expect(working.item).toMatchObject({ type: "function_call_output", call_id: "call-wait" });
+    await provider.waitFor("response.create");
+    provider.send({ type: "response.created", response: { id: "wait-2" } });
+    provider.send({ type: "response.done", response: { id: "wait-2" } });
+    const notice = await provider.waitFor("conversation.item.create", 2);
     expect(JSON.stringify(notice.item)).toContain("approval on their computer");
-    expect(await provider.waitFor("response.create")).toMatchObject({
+    expect(await provider.waitFor("response.create", 2)).toMatchObject({
       response: { tool_choice: "none" },
     });
-    provider.send({ type: "response.created", response: { id: "wait-2" } });
+    provider.send({ type: "response.created", response: { id: "wait-3" } });
     answer();
-    const output = await provider.waitFor("conversation.item.create", 2);
-    expect(output.item).toMatchObject({ type: "function_call_output", call_id: "call-wait" });
-    provider.send({ type: "response.done", response: { id: "wait-2" } });
-    await provider.waitFor("response.create", 2);
-    expect(provider.received.filter((e) => e.type === "conversation.item.create")).toHaveLength(2);
+    provider.send({ type: "response.done", response: { id: "wait-3" } });
+    const result = await provider.waitFor("conversation.item.create", 3);
+    expect(JSON.stringify(result.item)).toContain("You declined it.");
+    await provider.waitFor("response.create", 3);
+    expect(provider.received.filter((e) => e.type === "conversation.item.create")).toHaveLength(3);
     relays.close();
   });
 
@@ -474,7 +483,7 @@ describe("phone realtime voice relay", () => {
     });
     const hidden = await provider.waitFor("conversation.item.create", 2);
     expect(String((hidden.item as { output: string }).output)).not.toContain("secret plan");
-    expect(String((hidden.item as { output: string }).output)).toContain("project access");
+    expect(String((hidden.item as { output: string }).output)).toContain("in the conversation");
     relays.close();
   });
 
@@ -847,6 +856,7 @@ describe("phone realtime voice relay", () => {
         threadBinding: async (id) => (id === "room-1" ? { id, projectId: "project-1" } : null),
         assistantRequest: async () => ({ messages: [] }),
         projectDirectory: async () => ({ privacyReady: true, projects: [] }),
+        nothingHidden: async () => false,
         connect: () => {
           queueMicrotask(() => {
             socket.emit("open");
@@ -1018,6 +1028,7 @@ describe("phone realtime voice relay", () => {
           return { message: { id: "m1" } };
         },
         projectDirectory: async () => ({ privacyReady: true, projects: [] }),
+        nothingHidden: async () => false,
         connect: () => {
           queueMicrotask(() => socket.emit("open"));
           return socket;
@@ -1042,7 +1053,7 @@ describe("phone realtime voice relay", () => {
         }
         return relays.activeCount === 0 ? await pollNext(cursor) : undefined;
       };
-      // Long ask_assistant call must NOT be killed by response watchdog while pendingCalls > 0.
+      // Long work must not end the call, neither by the response watchdog nor as an idle call.
       socket.emit(
         "message",
         JSON.stringify({ type: "response.created", response: { id: "resp-1" } }),
@@ -1057,14 +1068,19 @@ describe("phone realtime voice relay", () => {
           arguments: JSON.stringify({ request: "long task" }),
         }),
       );
-      await advanceWithPhone(RELAY_RESPONSE_TIMEOUT_MS + 5_000);
+      socket.emit("message", JSON.stringify({ type: "response.done", response: { id: "resp-1" } }));
+      await vi.advanceTimersByTimeAsync(5_000);
+      socket.emit(
+        "message",
+        JSON.stringify({ type: "response.created", response: { id: "resp-2" } }),
+      );
+      socket.emit("message", JSON.stringify({ type: "response.done", response: { id: "resp-2" } }));
+      await advanceWithPhone(RELAY_CONVERSATION_IDLE_MS + 5_000);
       expect(relays.activeCount).toBe(1);
       resolveAsk({ messages: [{ role: "assistant", text: "Done", projectIds: [] }] });
       await vi.advanceTimersByTimeAsync(0);
-      socket.emit("message", JSON.stringify({ type: "response.done", response: { id: "resp-1" } }));
-      await vi.advanceTimersByTimeAsync(0);
-      // Now continuation response.create is sent; stall it with no provider events at all.
-      expect(socket.sent.some((e) => e.type === "response.create")).toBe(true);
+      // Now the result is being told; stall it with no provider events at all.
+      expect(socket.sent.filter((e) => e.type === "response.create")).toHaveLength(2);
       const ended = await advanceWithPhone(RELAY_RESPONSE_TIMEOUT_MS + 1_000);
       expect(relays.activeCount).toBe(0);
       expect(ended?.events).toContainEqual(
@@ -1110,7 +1126,18 @@ describe("phone realtime voice relay", () => {
     });
     await provider.waitFor("conversation.item.create", 1);
     await provider.waitFor("response.create", 1);
+    provider.send({ type: "response.created", response: { id: "resp-1-told" } });
+    provider.send({
+      type: "response.output_audio.delta",
+      response_id: "resp-1-told",
+      item_id: "item-told",
+      content_index: 0,
+      delta: encodeRelayPcm(new Int16Array(240)),
+    });
+    provider.send({ type: "response.done", response: { id: "resp-1-told" } });
     await new Promise((r) => setTimeout(r, 50));
+    // The phone played it to its end.
+    relays.audio({ lease, seq: 0, audio: speechFrames(0, 100)[0]!, playedMs: 10 }, context());
     expect(
       assistantRequest.mock.calls.filter(([raw]) => (raw as { op: string }).op === "threads.send"),
     ).toHaveLength(1);
@@ -1133,7 +1160,7 @@ describe("phone realtime voice relay", () => {
       assistantRequest.mock.calls.filter(([raw]) => (raw as { op: string }).op === "threads.send"),
     ).toHaveLength(1);
 
-    // 3. Interrupting while ask_assistant is in flight suppresses continuation response.create.
+    // 3. Silencing the reply does not stop the request: its result is still told, once.
     assistantRequest.mockImplementationOnce(async () => ({
       sendIdentity: { instanceId: "host-1" },
     }));
@@ -1164,8 +1191,7 @@ describe("phone realtime voice relay", () => {
     releaseSlow({ messages: [{ role: "assistant", text: "Slow result", projectIds: [] }] });
     await provider.waitFor("conversation.item.create", 2);
     await new Promise((r) => setTimeout(r, 50));
-    // Still only 1 response.create (from call-dup); resp-3's interrupted continuation did not fire.
-    expect(provider.received.filter((e) => e.type === "response.create")).toHaveLength(1);
+    expect(provider.received.filter((e) => e.type === "response.create")).toHaveLength(2);
 
     // 4. Generic error after threads.send dispatch reports "uncertain", never "failed".
     assistantRequest.mockResolvedValueOnce({ sendIdentity: { instanceId: "host-1" } });
@@ -1294,6 +1320,7 @@ describe("phone realtime voice relay", () => {
       threadBinding: async (id) => ({ id, projectId: "project-1" }),
       assistantRequest: async () => ({ messages: [] }),
       projectDirectory: async () => ({ privacyReady: true, projects: [] }),
+      nothingHidden: async () => false,
       connect: () => {
         const fake = new EventEmitter() as EventEmitter & {
           readyState: number;
@@ -1363,8 +1390,8 @@ describe("phone realtime voice relay", () => {
     relays.close();
   });
 
-  it.each(["interrupt", "disconnect"] as const)(
-    "blocks a pending send identity after %s",
+  it.each(["stopped work", "disconnect", "a tap on the voice"] as const)(
+    "blocks a pending send identity after %s, unless only the speech ends",
     async (action) => {
       const { provider, relays, assistantRequest } = await setup();
       let finishIdentity!: (identity: unknown) => void;
@@ -1384,12 +1411,19 @@ describe("phone realtime voice relay", () => {
         arguments: JSON.stringify({ request: "Check status" }),
       });
       await vi.waitFor(() => expect(finishIdentity).toBeTypeOf("function"));
-      if (action === "interrupt") relays.interrupt({ lease, playedMs: 0 }, context());
-      else relays.end({ lease }, context());
+      if (action === "disconnect") relays.end({ lease }, context());
+      else
+        relays.interrupt(
+          { lease, playedMs: 0, ...(action === "stopped work" ? { stopWork: true } : {}) },
+          context(),
+        );
       finishIdentity({ sendIdentity: { instanceId: "host-1" } });
-      if (action === "interrupt") await provider.waitFor("conversation.item.create");
-      else await vi.waitFor(() => expect(provider.closed).toBe(true));
-      expect(assistantRequest).toHaveBeenCalledTimes(1);
+      if (action === "disconnect") await vi.waitFor(() => expect(provider.closed).toBe(true));
+      else await provider.waitFor("conversation.item.create");
+      const sent = assistantRequest.mock.calls.filter(
+        ([request]) => (request as { op: string }).op === "threads.send",
+      );
+      expect(sent).toHaveLength(action === "a tap on the voice" ? 1 : 0);
       relays.close();
     },
   );

@@ -7,6 +7,7 @@ import { pathKey } from "../../../shared/lib/paths";
 import { saveProjectGroups, saveProjectGroupAssignments } from "../../projects/model/projectGroups";
 import {
   getGroupLockView,
+  authorizeHiddenGroups,
   hideGroup,
   isProjectLocked,
   setAutoLockMinutes,
@@ -86,6 +87,48 @@ const button = (label: string) =>
         )
       : item.textContent === label,
   )!;
+
+it("keeps a filter clearable after a restore and forgets it when names are concealed", async () => {
+  const groups = Array.from({ length: 6 }, (_, i) => ({
+    id: `hidden-${i}`,
+    name: `${i < 2 ? "Match" : "Other"} ${i}`,
+    collapsed: false,
+  }));
+  saveProjectGroups(groups);
+  for (const group of groups) await hideGroup(group.id);
+  await setLockPassword("correct-password");
+  await authorizeHiddenGroups("correct-password");
+  await act(async () => root.render(createElement(GroupLockSettings, { controls })));
+  const input = () => container.querySelector<HTMLInputElement>("#hidden-project-groups input");
+  const search = (text: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input(),
+        text,
+      );
+      input()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  search("Match");
+  await act(async () => button("Make visible").click());
+  expect(input()?.value).toBe("Match");
+  expect(container.textContent).toContain("Showing 1 of 5 groups");
+  search("");
+  expect(
+    container.querySelectorAll('#hidden-project-groups [aria-label^="Make visible:"]'),
+  ).toHaveLength(5);
+  await act(async () => {
+    await hideGroup(groups[0].id);
+    await authorizeHiddenGroups("correct-password");
+  });
+  search("Other");
+  act(() => button("Conceal group names").click());
+  expect(input()).toBeNull();
+  expect(container.textContent).not.toContain("Other");
+  await act(async () => {
+    await authorizeHiddenGroups("correct-password");
+  });
+  expect(input()?.value).toBe("");
+});
 
 it("restores temporarily and permanently through Settings without the rail icon", async () => {
   await act(async () => root.render(createElement(GroupLockSettings, { controls })));

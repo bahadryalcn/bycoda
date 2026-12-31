@@ -1,4 +1,5 @@
 import { t } from "../../../shared/i18n/technical";
+import { isPendingDiscovery } from "../../../shared/model/deviceDiscovery";
 import type { IllustrationName } from "../../../shared/ui/StateIllustration";
 import type { DeviceHostStatus } from "../types";
 
@@ -91,17 +92,20 @@ const LISTED_DEVICE_PROBLEM =
 
 /**
  * Separates what the Host says about one listed device from a failed discovery: a phone that waits
- * for approval does not make the rest of the list unknown.
+ * for approval does not make the rest of the list unknown, and a source that is still being read
+ * (`pending`) has not failed.
  */
 export function splitDiscoveryErrors(errors: readonly string[]) {
   const failures: string[] = [];
   const devices: Record<string, string> = {};
+  let pending = false;
   for (const error of errors) {
     const id = LISTED_DEVICE_PROBLEM.exec(error)?.[1];
     if (id) devices[id] = error;
+    else if (isPendingDiscovery(error)) pending = true;
     else failures.push(error);
   }
-  return { failures, devices };
+  return { failures, devices, pending };
 }
 
 /** The Host's own sentences for a missing SDK, in the app's language; other reasons as they are. */

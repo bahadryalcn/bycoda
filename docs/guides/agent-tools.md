@@ -929,7 +929,7 @@ unknown and is never sent again.
 Open the subagent from its conversation card, Background work, or the Session subagents menu to see messages,
 delivery status and replies across rounds. By default subagents open like a file tab beside the
 conversation, with **Add to chat** (both from the header and by selecting text). Change
-**Settings → Files and folders → Files and navigation → Subagent view** to open subagents **Beside chat**, in the **Top bar**, or
+**Settings → Files and navigation → Subagent view** to open subagents **Beside chat**, in the **Top bar**, or
 in the classic slide-over **Sheet** (where **Open as tab** promotes a sheet into a tab). Queued
 messages stay visible while they wait for the active turn. Provider acceptance confirms delivery to
 the provider; the conversation shows any answer the subagent produces.

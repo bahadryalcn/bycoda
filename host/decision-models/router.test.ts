@@ -71,6 +71,25 @@ describe("planRoute", () => {
     expect(plan.every((entry) => entry.threshold === 0.9)).toBe(true);
   });
 
+  it("tries no other connected source after a route loses its last assignment", () => {
+    const config = {
+      ...defaultDecisionConfig(),
+      sources: allSources,
+      routing: { generic: { sourceIds: [], threshold: 0.85 } },
+    };
+    expect(planRoute(config, "generic", false)).toEqual([]);
+    expect(planRoute({ ...config, routing: {} }, "generic", false)).toHaveLength(allSources.length);
+  });
+
+  it.each([0.01, 0.876, 1])("honors the editor's exact threshold %s", (threshold) => {
+    const config = {
+      ...defaultDecisionConfig(),
+      sources: allSources,
+      routing: { generic: { sourceIds: ["api"], threshold } },
+    };
+    expect(planRoute(config, "generic", false)[0].threshold).toBe(threshold);
+  });
+
   it("falls back to the default threshold when the route threshold is out of range", () => {
     const config = {
       ...defaultDecisionConfig(),

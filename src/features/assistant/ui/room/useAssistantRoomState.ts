@@ -83,10 +83,11 @@ export type AssistantRoomLock = {
   roomPrivacy: { pending: boolean; error: string | null };
   useVisibleProjects: <T>(items: readonly T[], pathOf: (item: T) => string) => T[];
   isProjectLocked: (path: string) => boolean;
+  projectsConcealed: boolean;
 };
 
 export function useAssistantRoomState(props: AssistantViewProps, lock: AssistantRoomLock) {
-  const { roomPrivacy, useVisibleProjects, isProjectLocked } = lock;
+  const { roomPrivacy, useVisibleProjects, isProjectLocked, projectsConcealed } = lock;
   const locale = useLocale();
   const {
     snapshot: canonicalSnapshot,
@@ -169,7 +170,12 @@ export function useAssistantRoomState(props: AssistantViewProps, lock: Assistant
       props.projects?.map((project) => project.path) ??
       (props.projectPath ? [props.projectPath] : []),
   );
-  const projectPrivacy = assistantPrivacyScope(boundProjects, projects, canonicalSnapshot);
+  const projectPrivacy = assistantPrivacyScope(
+    boundProjects,
+    projects,
+    canonicalSnapshot,
+    projectsConcealed,
+  );
   const privacy = {
     ...projectPrivacy,
     key: JSON.stringify([environmentId ?? null, props.environmentId ?? null, projectPrivacy.key]),

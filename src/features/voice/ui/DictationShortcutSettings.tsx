@@ -110,14 +110,25 @@ export function DictationShortcutSettings({
             id="dictation-global"
             label={t("Shortcut scope")}
             description={
-              settings.dictationEngine === "local"
-                ? t(
-                    "This device only. Windows listens for your dictation shortcut outside bycoda using speech recognition on this computer.",
-                  )
-                : t(
-                    "This device only. Windows listens for your dictation shortcut outside bycoda and sends audio to {p0}.",
-                    { p0: DICTATION_PROVIDER_NAMES[settings.dictationEngine] },
-                  )
+              !settings.dictationGlobal
+                ? settings.dictationEngine === "local"
+                  ? t(
+                      "This device only. Choose Windows to use the shortcut outside bycoda with speech recognition on this computer.",
+                    )
+                  : t(
+                      "This device only. Choose Windows to use the shortcut outside bycoda and send audio to {p0}.",
+                      {
+                        p0: DICTATION_PROVIDER_NAMES[settings.dictationEngine],
+                      },
+                    )
+                : settings.dictationEngine === "local"
+                  ? t(
+                      "This device only. Windows listens for your dictation shortcut outside bycoda using speech recognition on this computer.",
+                    )
+                  : t(
+                      "This device only. Windows listens for your dictation shortcut outside bycoda and sends audio to {p0}.",
+                      { p0: DICTATION_PROVIDER_NAMES[settings.dictationEngine] },
+                    )
             }
             descriptionVisible
             modified={settings.dictationGlobal !== DEFAULTS.dictationGlobal}

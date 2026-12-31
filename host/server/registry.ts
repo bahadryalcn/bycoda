@@ -10,7 +10,7 @@ import { NATIVE_WORKSPACE_METHODS } from "../../src/shared/model/host-contracts/
 import type { RemoteProvider } from "../../src/features/connections/model/protocol";
 import { desktopHelperDomain } from "../desktop-helper-domain";
 import { desktopControlDomain } from "../desktop/desktop-control-domain";
-import { assistantDomain } from "../domains/assistant/service";
+import { pairedAssistantDomain } from "./paired-assistant";
 import { type HostDomainContext } from "../domains/context";
 import { createHostDispatcher } from "../transport/dispatch";
 import type { ServerBindings } from "./bindings";
@@ -111,7 +111,7 @@ export function createRegistryRuntime(
     projects: dependencies.projectsService,
     operations: {
       ...voiceSocketOperations(dependencies),
-      "assistant.request": assistantDomain(dependencies.assistant, dependencies.engine.store),
+      "assistant.request": pairedAssistantDomain(dependencies),
       "desktop.request": desktopControlDomain(
         dependencies.desktopControl,
         dependencies.engine.store,

@@ -90,7 +90,7 @@ Each service supplies work items or conversations you can reply to:
 | Email (several accounts)                   | Mail tab   | Enter your address, then sign in with Google or Microsoft, or use your provider's password or app password |
 | Slack                                      | Slack tab  | Sign in with Slack in your browser; a bot token is the fallback                                            |
 
-Every messaging service is off until you turn it on in **Settings → Experimentals**.
+Every messaging service is off until you turn it on in **Settings → Experimental features**.
 Each connected service gets its own Inbox tab. Discord connects with a bot token.
 Microsoft Teams connects with a work or school account.
 

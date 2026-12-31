@@ -325,6 +325,7 @@ it("discovers only granted accounts and reads the exact account from a projectle
         accountId: privateAccount.result.id,
         input: { accountId: privateAccount.result.id },
       }),
+      JSON.stringify({ type: "final", outcome: "failed", text: "I cannot read that account." }),
     ];
     const denied = await call("assistant.request", {
       op: "threads.send",
@@ -333,7 +334,11 @@ it("discovers only granted accounts and reads the exact account from a projectle
       text: "Read an ungranted account",
       idempotencyKey: "denied-account-http",
     });
-    expect(denied.error).toContain("not granted");
+    // The refusal goes back to the model as an observation without any account data.
+    expect(denied.error).toBeUndefined();
+    expect(denied.result.messages.at(-1).text).toBe("I cannot read that account.");
+    expect(model.prompts.at(-1)).toContain('"status":"refused"');
+    expect(model.prompts.join("\n")).not.toContain('"name":"Private"');
     const turns = await store.db
       .prepare("SELECT value FROM assistant_runtime WHERE id LIKE 'room-turn:%'")
       .all();

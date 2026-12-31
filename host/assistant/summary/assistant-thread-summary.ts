@@ -41,12 +41,17 @@ type State = {
   sourceRecheckAt?: number;
   retryAfter?: number;
   requests?: string[];
+  /** The operator's fuller summary: it also covers content that cannot name its projects. Clients
+   * never get it, and it is only read while nothing is hidden or locked for the caller. */
+  open?: { artifactId?: string; cursor: number };
 };
 type Artifact = {
   proof: AssistantThreadSummaryProof;
   threadId: string;
   text: string;
   textHash: string;
+  /** Written from content that cannot name its projects: never a proof of the listed ones. */
+  unproven?: true;
   throughSequence: number;
   sourceHashes: string[];
   previousArtifactId?: string;
@@ -74,6 +79,8 @@ export interface AssistantThreadSummaryPorts {
   message(id: string): Promise<AssistantMessage | null>;
   admission(): Promise<Admission | null>;
   visible(projectId: string): Promise<boolean>;
+  /** Whether no project is hidden or locked for background work. Unknown counts as hidden. */
+  nothingHidden?(): Promise<boolean>;
   sourceProofs?(
     messages: AssistantMessage[],
     projectIds: string[],
@@ -137,6 +144,11 @@ const sourceHash = (message: AssistantMessage) =>
     text: message.text,
     projectIds: message.projectIds,
   });
+/** The summary a pass continues from, with its place in the queue. */
+const position = (state: State, open: boolean) =>
+  open && state.open ? state.open : { artifactId: state.artifactId, cursor: state.cursor };
+const unprovenMessage = (message: AssistantMessage) =>
+  !message.projectIds && message.unverifiedToolContext === true;
 const bounded = (text: string, bytes: number) => {
   if (Buffer.byteLength(text, "utf8") <= bytes) return text;
   let result = "",
@@ -303,12 +315,14 @@ export class HostAssistantThreadSummaries {
     thread: AssistantThread,
     previous: Artifact | undefined,
     rows: readonly Record<string, unknown>[],
+    open: boolean,
   ): string {
+    const { artifactId, cursor } = position(state, open);
     return hash({
       epoch: state.epoch,
-      cursor: state.cursor,
+      cursor,
       interval,
-      artifactId: state.artifactId ?? null,
+      artifactId: artifactId ?? null,
       threadProjectId: thread.projectId ?? null,
       threadSummary: hash(thread.summary),
       previous: previous ? hash(previous) : null,
@@ -325,14 +339,18 @@ export class HostAssistantThreadSummaries {
     state: State,
     interval: number,
     rows: readonly Record<string, unknown>[],
+    open: boolean,
   ): Promise<string | undefined> {
     const threadRow = await this.store.db
       .prepare("SELECT value FROM assistant_threads WHERE id=? AND deleted_at IS NULL")
       .get(threadId);
     if (!threadRow) return undefined;
     const thread = JSON.parse(String(threadRow.value)) as AssistantThread;
-    const previous = await this.artifact(state.artifactId);
-    return this.sourceKey(state, interval, thread, previous, rows);
+    const previous = await this.artifact(position(state, open).artifactId);
+    return this.sourceKey(state, interval, thread, previous, rows, open);
+  }
+  private async nothingHidden(): Promise<boolean> {
+    return (await this.ports.nothingHidden?.()) === true;
   }
   private async live(messageId: string) {
     return !!(await this.store.db
@@ -458,6 +476,7 @@ export class HostAssistantThreadSummaries {
   async record(messageId: string): Promise<void> {
     await this.ready;
     let queued = false as boolean; // set inside the transaction callback, which TypeScript cannot see
+    const open = await this.nothingHidden();
     await this.store.transaction(async () => {
       queued = false;
       const row = await this.store.db
@@ -474,10 +493,10 @@ export class HostAssistantThreadSummaries {
       const state = await this.state(message.threadId),
         interval = assistantPolicy(await this.ports.profile()).summaryRefreshMessages;
       if (state.blocked === "unknown") return;
-      const rows = await this.rows(message.threadId, state.cursor, interval);
+      const rows = await this.rows(message.threadId, position(state, open).cursor, interval);
       if (rows.length >= interval) {
         if (state.blocked === "source") {
-          const key = await this.currentSourceKey(message.threadId, state, interval, rows);
+          const key = await this.currentSourceKey(message.threadId, state, interval, rows, open);
           if (state.sourceKey !== undefined && key === state.sourceKey) return;
           const legacyUnkeyed = state.sourceKey === undefined;
           await this.writeState(message.threadId, {
@@ -525,15 +544,16 @@ export class HostAssistantThreadSummaries {
         ).map((row) => String(row.id));
     if (!ids.length) return;
     const interval = assistantPolicy(await this.ports.profile()).summaryRefreshMessages;
+    const open = await this.nothingHidden();
     let woke = false;
     for (const id of ids) {
       const check = await this.store.db.readScope(async () => {
         const state = await this.state(id);
         if (state.blocked !== "source") return undefined;
-        const rows = await this.rows(id, state.cursor, interval);
+        const rows = await this.rows(id, position(state, open).cursor, interval);
         let changed = force || !state.sourceKey;
         if (!changed) {
-          const key = await this.currentSourceKey(id, state, interval, rows);
+          const key = await this.currentSourceKey(id, state, interval, rows, open);
           changed = key !== state.sourceKey;
         }
         return changed ? { state, readyToRetry: rows.length >= interval } : undefined;
@@ -606,6 +626,7 @@ export class HostAssistantThreadSummaries {
         ...state,
         epoch: state.epoch + 1,
         cursor: Number(row?.sequence ?? state.cursor),
+        open: undefined,
         pending: false,
         manual: false,
         blocked: undefined,
@@ -638,6 +659,7 @@ export class HostAssistantThreadSummaries {
   ): AssistantThreadSummaryProof | undefined {
     if (
       !artifact ||
+      artifact.unproven ||
       artifact.threadId !== threadId ||
       artifact.textHash !== hash(artifact.text) ||
       (!explicitId && artifact.textHash !== hash(text))
@@ -685,6 +707,40 @@ export class HostAssistantThreadSummaries {
       const validProjects = await this.resolveValidProjects(artifact.proof.projectIds);
       return this.artifactProof(threadId, text, artifact, Boolean(id), validProjects);
     });
+  }
+  /** The fuller summary, unless the shown one already covers more of the conversation. */
+  async open(
+    threadId: string,
+  ): Promise<{ text: string; unproven?: true; id: string; projectIds: string[] } | undefined> {
+    await this.ready;
+    return this.store.db.readScope(async () => {
+      const state = await this.state(threadId);
+      if (!state.open?.artifactId || state.open.cursor < state.cursor) return;
+      const artifact = await this.artifact(state.open.artifactId);
+      if (!artifact || !(await this.intact(threadId, artifact))) return;
+      return {
+        text: artifact.text,
+        ...(artifact.unproven ? { unproven: true as const } : {}),
+        id: artifact.proof.id,
+        projectIds: [...artifact.proof.projectIds],
+      };
+    });
+  }
+  /** A summary a running request read still stands, also after a newer one replaced it. */
+  async retained(threadId: string, id: string): Promise<boolean> {
+    await this.ready;
+    return this.store.db.readScope(async () => {
+      const artifact = await this.artifact(id);
+      return !!artifact && (await this.intact(threadId, artifact));
+    });
+  }
+  private async intact(threadId: string, artifact: Artifact): Promise<boolean> {
+    const { projectIds } = artifact.proof;
+    return (
+      artifact.threadId === threadId &&
+      artifact.textHash === hash(artifact.text) &&
+      (await this.resolveValidProjects(projectIds)).size === new Set(projectIds).size
+    );
   }
   async sourceProofs(
     threadId: string,
@@ -861,15 +917,20 @@ export class HostAssistantThreadSummaries {
         (state.retryAfter && state.retryAfter > this.now())
       )
         continue;
-      const rows = await this.rows(threadId, state.cursor, interval);
+      const open = await this.nothingHidden(),
+        base = position(state, open),
+        /** Continues the fuller summary, so the shown one stays as it is. */
+        fuller = open && !!state.open;
+      const rows = await this.rows(threadId, base.cursor, interval);
       if (!state.manual && rows.length < interval) continue;
       const threadRow = await this.store.db
         .prepare("SELECT value FROM assistant_threads WHERE id=? AND deleted_at IS NULL")
         .get(threadId);
       if (!threadRow) continue;
       const thread = JSON.parse(threadRow.value) as AssistantThread,
-        previous = await this.artifact(state.artifactId),
-        currentSourceKey = this.sourceKey(state, interval, thread, previous, rows);
+        shown = await this.artifact(state.artifactId),
+        previous = fuller ? await this.artifact(base.artifactId) : shown,
+        currentSourceKey = this.sourceKey(state, interval, thread, previous, rows, open);
       if (
         state.blocked === "source" &&
         !state.manual &&
@@ -914,8 +975,8 @@ export class HostAssistantThreadSummaries {
         projects = new Set(previous?.proof.projectIds ?? []);
       if (thread.projectId) projects.add(thread.projectId);
       if (
-        previous &&
-        (previous.textHash !== hash(previous.text) || previous.textHash !== hash(thread.summary))
+        (previous && previous.textHash !== hash(previous.text)) ||
+        (shown && shown.textHash !== hash(thread.summary))
       ) {
         await this.block(
           threadId,
@@ -927,7 +988,7 @@ export class HostAssistantThreadSummaries {
         if (state.blocked === "source" && !state.manual) continue;
         return true;
       }
-      if (thread.summary && !previous) {
+      if (thread.summary && !shown) {
         await this.block(
           threadId,
           state,
@@ -938,13 +999,16 @@ export class HostAssistantThreadSummaries {
         if (state.blocked === "source" && !state.manual) continue;
         return true;
       }
-      let sourceFailed = false;
+      let sourceFailed = false,
+        unproven = fuller && previous?.unproven === true,
+        leftOut = false;
       for (const row of rows) {
         const message = await this.ports.message(String(row.message_id));
         // A message trashed or purged after the queue read is omitted from the summary; any
         // other unreadable source stays a block so a live source is never summarized blindly.
         if (!message && !(await this.live(String(row.message_id)))) continue;
-        if (!message || message.threadId !== threadId || !message.projectIds) {
+        const placeless = !!message && unprovenMessage(message);
+        if (!message || message.threadId !== threadId || !(message.projectIds || placeless)) {
           await this.block(
             threadId,
             state,
@@ -955,21 +1019,37 @@ export class HostAssistantThreadSummaries {
           sourceFailed = true;
           break;
         }
+        if (placeless && !open) {
+          leftOut = true;
+          continue;
+        }
+        unproven ||= placeless;
         messages.push(message);
-        for (const id of message.projectIds) projects.add(id);
+        for (const id of message.projectIds ?? message.visibilityProjectIds ?? []) projects.add(id);
       }
       if (sourceFailed) {
         if (state.blocked === "source" && !state.manual) continue;
         return true;
       }
+      /** The state after this pass read up to `cursor`. What it had to leave out while a project
+       * was hidden is read later, once nothing is. */
+      const advanced = (current: State, cursor: number, artifactId?: string): State =>
+        fuller || unproven
+          ? { ...current, open: { artifactId: artifactId ?? base.artifactId, cursor } }
+          : {
+              ...current,
+              cursor,
+              ...(artifactId ? { artifactId } : {}),
+              ...(leftOut && !current.open ? { open: { ...base } } : {}),
+            };
       if (rows.length && !messages.length) {
         // Every queued source was omitted: move past them instead of re-reading them each minute.
         await this.store.transaction(async () => {
           const current = await this.state(threadId);
-          if (current.epoch !== state.epoch || current.cursor !== state.cursor) return;
+          if (current.epoch !== state.epoch || position(current, open).cursor !== base.cursor)
+            return;
           await this.writeState(threadId, {
-            ...current,
-            cursor: Number(rows.at(-1)!.sequence),
+            ...advanced(current, Number(rows.at(-1)!.sequence)),
             pending: false,
             manual: false,
             blocked: undefined,
@@ -997,6 +1077,7 @@ export class HostAssistantThreadSummaries {
         return true;
       }
       const allowed = async () => {
+        if (unproven && !(await this.nothingHidden())) return false;
         for (const id of projects) {
           try {
             await this.store.project(id);
@@ -1070,15 +1151,15 @@ export class HostAssistantThreadSummaries {
           day: admission.day,
           tokenCap: admission.tokenCap,
           capacityKey: admission.capacityKey,
-          previousArtifactId: state.artifactId,
+          previousArtifactId: base.artifactId,
           sourceIds: messages.map((message) => message.id),
           sourceHashes: messages.map(sourceHash),
-          throughSequence: Number(rows.at(-1)?.sequence ?? state.cursor),
+          throughSequence: Number(rows.at(-1)?.sequence ?? base.cursor),
           requestKeys: state.requests ?? [],
         };
       await this.store.transaction(async () => {
         const current = await this.state(threadId);
-        if (current.epoch !== state.epoch || current.cursor !== state.cursor)
+        if (current.epoch !== state.epoch || position(current, open).cursor !== base.cursor)
           throw new Error("Summary source changed before admission.");
         await this.ports.reserve(id, admission);
         await this.writeIntent(intent);
@@ -1161,6 +1242,8 @@ export class HostAssistantThreadSummaries {
               current.epoch !== intent.epoch ||
               current.cursor !== state.cursor ||
               current.artifactId !== state.artifactId ||
+              current.open?.cursor !== state.open?.cursor ||
+              current.open?.artifactId !== state.open?.artifactId ||
               !currentThreadRow
             )
               throw new Error("Summary source changed before commit.");
@@ -1185,6 +1268,7 @@ export class HostAssistantThreadSummaries {
                 threadId,
                 text,
                 textHash: hash(text),
+                ...(unproven ? { unproven: true as const } : {}),
                 throughSequence: intent.throughSequence,
                 sourceHashes: messages.map((message) =>
                   hash([hash(message.id), sourceHash(message)]),
@@ -1201,23 +1285,27 @@ export class HostAssistantThreadSummaries {
             await this.store.db
               .prepare("INSERT INTO assistant_summary_artifacts(id,value) VALUES(?,?)")
               .run(id, JSON.stringify(artifact));
-            const updated = { ...currentThread, summary: text, version: currentThread.version + 1 };
-            delete updated.summaryProof;
-            delete updated.summaryState;
-            const saved = await this.store.db
-              .prepare(
-                "UPDATE assistant_threads SET value=?,version=? WHERE id=? AND version=? AND deleted_at IS NULL",
-              )
-              .run(JSON.stringify(updated), updated.version, threadId, currentThreadRow.version);
-            if (Number(saved.changes) !== 1)
-              throw new Error("The conversation changed before summary commit.");
+            if (!fuller && !unproven) {
+              const updated = {
+                ...currentThread,
+                summary: text,
+                version: currentThread.version + 1,
+              };
+              delete updated.summaryProof;
+              delete updated.summaryState;
+              const saved = await this.store.db
+                .prepare(
+                  "UPDATE assistant_threads SET value=?,version=? WHERE id=? AND version=? AND deleted_at IS NULL",
+                )
+                .run(JSON.stringify(updated), updated.version, threadId, currentThreadRow.version);
+              if (Number(saved.changes) !== 1)
+                throw new Error("The conversation changed before summary commit.");
+            }
             const pending =
               current.pending ||
               (await this.rows(threadId, intent.throughSequence, interval)).length >= interval;
             await this.writeState(threadId, {
-              ...current,
-              cursor: intent.throughSequence,
-              artifactId: id,
+              ...advanced(current, intent.throughSequence, id),
               blocked: undefined,
               sourceKey: undefined,
               sourceAttempts: undefined,

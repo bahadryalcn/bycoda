@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { realtimeSession, voiceInstructions } from "./realtimeVoice";
+import { realtimeSession } from "./realtimeVoice";
 import { voiceRelayInstructions } from "../../../shared/model/voice-realtime/voiceRelay";
 import {
   voiceLanguageCode,
@@ -12,7 +12,7 @@ it("normalizes the legacy Turkish language setting for provider transcription", 
 
 it("keeps automatic language flexible and omits the transcription lock", () => {
   expect(voiceLanguageInstructions()).toBe("");
-  expect(voiceInstructions("en")).toContain("in the language the user speaks");
+  expect(voiceRelayInstructions("en")).toContain("in the language the user speaks");
   expect(realtimeSession("openai", "model", "en").audio?.input).toMatchObject({
     transcription: { model: "gpt-4o-mini-transcribe" },
   });
@@ -33,14 +33,14 @@ it.each(["pt_BR", " ko-KR ", "it_IT", "es-MX"])(
     expect(realtimeSession("openai", "m", "tr", undefined, "", locale).audio?.input).toMatchObject({
       transcription: { language: code },
     });
-    for (const instructions of [voiceInstructions, voiceRelayInstructions]) {
-      expect(instructions("tr", "", locale)).not.toContain("in the language the user speaks");
-    }
+    expect(voiceRelayInstructions("tr", "", locale)).not.toContain(
+      "in the language the user speaks",
+    );
   },
 );
 
 it("locks both speech and transcription to the owner's chosen language", () => {
-  expect(voiceInstructions("en", "", "tr-TR")).toContain("Her zaman Türkçe konuş");
+  expect(voiceRelayInstructions("en", "", "tr-TR")).toContain("Her zaman Türkçe konuş");
   expect(
     realtimeSession("openai", "model", "en", undefined, "", "tr-TR").audio?.input,
   ).toMatchObject({ transcription: { language: "tr" } });

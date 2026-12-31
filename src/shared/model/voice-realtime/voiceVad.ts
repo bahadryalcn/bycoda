@@ -34,6 +34,28 @@ export const VAD_TUNING = {
 };
 
 /**
+ * When a pause check (`pause` option) is used. Chosen on FLEURS speech with Smart Turn
+ * v3.2 (temp/local/voice-agent-core/measure_endpoint.py): trailing silence alone turns
+ * "not finished" into "finished" (28% of mid-sentence pauses at 0.2 s, 73% at 0.85 s),
+ * so a later point is asked only while the check has not answered.
+ */
+export const VAD_ENDPOINT = {
+  /** Quiet (seconds) at which the check is asked, until one of them answers. */
+  checks: [0.2, 0.5, 0.85],
+  /** Silence that ends the turn after the check says the speaker is mid-thought. */
+  midThoughtSilence: 1.7,
+};
+
+/** `true`: the sentence sounds finished; `false`: mid-thought; `undefined`: no answer. */
+export type PauseVerdict = boolean | undefined;
+/**
+ * Asked at a pause. To end the turn it calls `commit(pauseId)`. It resolves to its verdict;
+ * `false` must mean a real "not finished", never "busy" or "unavailable". A check that
+ * returns nothing is asked once per pause.
+ */
+export type PauseCheck = (audio: Int16Array, pauseId: number) => void | Promise<PauseVerdict>;
+
+/**
  * Loudness and pitch periodicity of one capture frame. The periodicity is the
  * highest normalized autocorrelation over pitch lags 70–400 Hz, computed on a
  * 2× decimated signal so a 64 ms frame costs well under a millisecond.
@@ -113,6 +135,11 @@ export class VoiceVad {
   /** Changes whenever speech starts or resumes, so a stale pause cannot end the turn. */
   private pauseId = 0;
   private paused = false;
+  /** Check points of the current pause already used, and whether it heard mid-thought. */
+  private asked = 0;
+  private midThought = false;
+  /** A check is running. At most one, even across pauses and turns. */
+  private checking = false;
   private full = false;
   /** A `continued` chunk of this turn was handed over; the turn is still open. */
   private split = false;
@@ -121,10 +148,10 @@ export class VoiceVad {
     private start: () => void,
     private end: (audio: Int16Array, continued?: boolean) => void,
     private discard?: () => void,
-    /** With `pause`, a short silence (0.2 s) asks the owner whether the sentence is
-     * finished (`commit`); `endSilence` is then only the fallback. */
+    /** With `pause`, a short silence asks the owner whether the sentence is finished
+     * (`commit`); `endSilence` is then only the fallback, longer when it is mid-thought. */
     private options: {
-      pause?: (audio: Int16Array, pauseId: number) => void;
+      pause?: PauseCheck;
       endSilence?: number;
       manualTurnEnd?: boolean;
       /** Desktop calls can pause reversibly while recognition checks a short interruption. */
@@ -137,6 +164,10 @@ export class VoiceVad {
       closeSplitTurns?: boolean;
     } = {},
   ) {}
+  /** The latest frame was speech within a turn. */
+  get voicing() {
+    return this.talking && this.quiet === 0;
+  }
   /** Stricter onset while the assistant is speaking (echo residue, breaths). */
   setStrict(strict: boolean) {
     if (strict !== this.strict) this.resetPitch();
@@ -146,15 +177,20 @@ export class VoiceVad {
     this.pitchedSamples = 0;
     this.strongPitch = false;
   }
-  setEndSilence(seconds?: number, pause?: (audio: Int16Array, pauseId: number) => void) {
+  setEndSilence(seconds?: number, pause?: PauseCheck) {
     this.options.endSilence = seconds;
     this.options.pause = pause;
   }
   setManualTurnEnd(manual: boolean) {
     if (this.options.manualTurnEnd !== manual) this.full = false;
     this.options.manualTurnEnd = manual;
-    this.paused = false;
+    this.endPause();
     this.pauseId++;
+  }
+  private endPause() {
+    this.paused = false;
+    this.asked = 0;
+    this.midThought = false;
   }
   private threshold() {
     const base = Math.max(VAD_TUNING.minRms, VAD_TUNING.floorRatio * this.floor);
@@ -229,9 +265,13 @@ export class VoiceVad {
     if (voice) {
       this.voiced += samples.length;
       if (this.paused) this.pauseId++;
-      this.paused = false;
+      this.endPause();
     }
-    const end = this.options.endSilence ?? 0.6;
+    // Without a check (an owner's saved pause length) a verdict changes nothing.
+    const end = Math.max(
+      this.options.endSilence ?? 0.6,
+      this.options.pause && this.midThought ? VAD_ENDPOINT.midThoughtSilence : 0,
+    );
     if (this.options.manualTurnEnd) {
       if (this.count >= this.rate * 120) {
         this.full = true;
@@ -241,10 +281,33 @@ export class VoiceVad {
     }
     if (this.quiet >= this.rate * end) return this.flush();
     if (this.count >= this.rate * (this.options.maxTurnSeconds ?? 20)) return this.splitTurn();
-    if (this.options.pause && !this.paused && this.quiet >= this.rate * 0.2 && this.hasSpeech()) {
-      this.paused = true;
-      this.options.pause(this.audio(), this.pauseId);
+    this.askPause();
+  }
+  private askPause() {
+    const { pause } = this.options;
+    if (!pause || this.checking) return;
+    let due = 0;
+    for (const point of VAD_ENDPOINT.checks) if (this.quiet >= this.rate * point) due++;
+    if (due <= this.asked || !this.hasSpeech()) return;
+    this.asked = due;
+    this.paused = true;
+    const pauseId = this.pauseId;
+    const answer = pause(this.audio(), pauseId);
+    if (!answer) {
+      this.asked = VAD_ENDPOINT.checks.length;
+      return;
     }
+    this.checking = true;
+    void answer.then(
+      (verdict) => this.answered(pauseId, verdict),
+      () => this.answered(pauseId),
+    );
+  }
+  private answered(pauseId: number, verdict?: PauseVerdict) {
+    this.checking = false;
+    if (pauseId !== this.pauseId || verdict === undefined) return;
+    this.asked = VAD_ENDPOINT.checks.length;
+    this.midThought = !verdict;
   }
   private hasSpeech() {
     return this.shortWord || this.voiced >= this.rate * VAD_TUNING.minUtteranceVoiced;
@@ -293,7 +356,7 @@ export class VoiceVad {
     this.chunks = [];
     this.count = 0;
     this.voiced = 0;
-    this.paused = false;
+    this.endPause();
     this.pauseId++;
     if (voiced) {
       this.split = true;
@@ -312,7 +375,7 @@ export class VoiceVad {
     this.quiet = 0;
     this.sinceVoiced = 0;
     this.talking = false;
-    this.paused = false;
+    this.endPause();
     this.full = false;
     this.split = false;
     this.pauseId++;

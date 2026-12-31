@@ -60,7 +60,14 @@ export function truncateAnalysisText(text: string): string {
 
 /** Decode an embedded UTF-8 text file blob; rejects invalid UTF-8 or NUL-bearing binary data. */
 export function decodeTextDocument(bytes: Uint8Array): string | undefined {
-  if (!bytes.length || bytes.byteLength > MAX_TEXT_DOCUMENT_BYTES) return undefined;
+  if (bytes.byteLength > MAX_TEXT_DOCUMENT_BYTES) return undefined;
+  const decoded = decodeWholeText(bytes);
+  return decoded === undefined ? undefined : truncateAnalysisText(decoded);
+}
+
+/** The same without a cut, for a reader that pages through it. */
+export function decodeWholeText(bytes: Uint8Array): string | undefined {
+  if (!bytes.length) return undefined;
   for (const byte of bytes) {
     if (byte === 0) return undefined;
   }
@@ -71,15 +78,19 @@ export function decodeTextDocument(bytes: Uint8Array): string | undefined {
     return undefined;
   }
   if (decoded.startsWith("\uFEFF")) decoded = decoded.slice(1);
-  return truncateAnalysisText(decoded);
+  return decoded.replace(/\r\n/g, "\n").trim();
 }
 
 /** Pure-JS local PDF text extraction (no JS execution, no fonts/network fetches, page/time bounded). */
 export async function extractPdfDocument(
   bytes: Uint8Array,
   timeoutMs: number = DEFAULT_PROCESS_TIMEOUT_MS,
+  /** Reads until this many characters and leaves cutting them to a caller that pages. */
+  pagedChars?: number,
 ): Promise<LocalPdfCliResult> {
   const started = monotonicNow();
+  const joined = (parts: string[]) =>
+    pagedChars === undefined ? truncateAnalysisText(parts.join("\n\n")) : parts.join("\n\n");
   let pdfjs: PdfJsModule;
   try {
     pdfjs = await loadPdfJs();
@@ -132,17 +143,17 @@ export async function extractPdfDocument(
       if (pageText) {
         parts.push(pageText);
         collected += pageText.length;
-        if (collected > MAX_ANALYSIS_TEXT_GRAPHEMES + 512) break;
+        if (collected > (pagedChars ?? MAX_ANALYSIS_TEXT_GRAPHEMES) + 512) break;
       }
     }
     if (timedOut) {
       return {
         pages,
-        ...(parts.length ? { text: truncateAnalysisText(parts.join("\n\n")) } : {}),
+        ...(parts.length ? { text: joined(parts) } : {}),
         analysisError: "PDF text extraction timed out.",
       };
     }
-    return { pages, text: truncateAnalysisText(parts.join("\n\n")) };
+    return { pages, text: joined(parts) };
   } catch (error) {
     if (timedOut) return { analysisError: "PDF text extraction timed out." };
     const message = error instanceof Error ? error.message : String(error);

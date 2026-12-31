@@ -26,6 +26,7 @@ import { ByPilotWindowsWorker } from "./bypilot-windows";
 import { ByPilotMacosWorker } from "./bypilot-macos";
 import { ByPilotLinuxWorker, createByPilotLinux, type LinuxHelper } from "./bypilot-linux";
 import { encodePng } from "../devices/device-frame-fit";
+import { ConversationDesktopControlTools } from "../conversation/conversation-desktop-control-tools";
 
 const cleanups: (() => Promise<void>)[] = [];
 it("uses the pinned CLI namespace without unsupported trace flags or inherited agent routing", async () => {
@@ -2144,6 +2145,119 @@ it("lets the owner stop work with Esc and holds input while the mouse moves", as
     delivery: "not_delivered",
     retry: "unsafe",
   });
+});
+
+it.each(["lwin+l", "l+rwin", "lalt+f4", "f4+option", "cmd+l", "f4+menu"])(
+  "blocks translated shortcuts in any order: %s",
+  (keys) => {
+    expect(isForbiddenDesktopShortcut(keys, "win32")).toBe(true);
+    expect(isForbiddenDesktopShortcut(keys, "linux")).toBe(true);
+    expect(isForbiddenDesktopShortcut("q+lshift+command", "darwin")).toBe(true);
+  },
+);
+
+it("pins operator input after approval and never clicks a changed native frame", async () => {
+  let captures = 0;
+  const bounds = { x: -1000, y: 0, width: 800, height: 600 };
+  const window = {
+    id: "101",
+    title: "Canvas 4111 1111 1111 1111",
+    app: "Studio",
+    pid: 42,
+    minimized: false,
+    maximized: false,
+    foreground: true,
+    bounds,
+  };
+  const pointerAction = vi.fn();
+  const f = await setup({
+    platform: "win32",
+    run: async () => {
+      throw new Error("No accessibility tree");
+    },
+    byPilot: {
+      listWindows: async () => [window],
+      pointerAction,
+      windowAction: vi.fn(),
+      openTarget: vi.fn(),
+      close: vi.fn(),
+      ocrScreen: async () => ({
+        engine: "native",
+        scope: "window",
+        width: 800,
+        height: 600,
+        fullText: "Open",
+        matches: [{ text: "Open", x: 0.25, y: 0.25, width: 0.04, height: 0.04 }],
+      }),
+      captureScreen: async () => ({
+        masked: true,
+        data: ++captures <= 2 ? "frame-one" : "frame-two",
+        width: 800,
+        height: 600,
+        monitor: 0,
+        bounds,
+      }),
+    },
+  });
+  await f.request({
+    op: "configure",
+    expectedVersion: 0,
+    configuration: {
+      enabled: true,
+      binaryPath: f.binary,
+      binarySha256: f.digest,
+      allowedApps: ["Studio"],
+      permissionMode: "full",
+      allowPhysicalInput: true,
+    },
+  });
+  const tools = new ConversationDesktopControlTools({
+    desktop: f.control,
+    store: f.store,
+    environmentId: "host",
+    platform: "win32",
+    presence: async () => ({ supported: true, locked: false, ownerPresent: true }),
+  });
+  const read = await tools.call(
+    "desktop.workflow",
+    { action: "operate", requestId: "prior", steps: [{ kind: "read" }] },
+    { kind: "assistant-thread", threadId: "thread", provider: "assistant", projectId: "project" },
+    undefined,
+    () => true,
+  );
+  const frameId = JSON.parse(read.dataJson!).observation.frameId;
+  const result = await tools.call(
+    "desktop.workflow",
+    {
+      action: "operate",
+      requestId: "frame-check",
+      steps: [{ kind: "click", target: { frameId, x: 0.25, y: 0.25 } }],
+    },
+    { kind: "assistant-thread", threadId: "thread", provider: "assistant", projectId: "project" },
+    undefined,
+    () => true,
+  );
+  expect(pointerAction).not.toHaveBeenCalled();
+  expect(captures).toBeGreaterThanOrEqual(3);
+  expect(result.screenshot?.data).toBe("frame-two");
+  expect(JSON.parse(result.dataJson!)).toMatchObject({
+    verified: false,
+    steps: [{ delivery: "not_delivered" }],
+  });
+  pointerAction.mockResolvedValue({ ok: true, delivery: "delivered_unverified", verified: false });
+  const scroll = await tools.call(
+    "desktop.workflow",
+    { action: "operate", requestId: "scroll", steps: [{ kind: "scroll", direction: "down" }] },
+    { kind: "assistant-thread", threadId: "thread", provider: "assistant", projectId: "project" },
+    undefined,
+    () => true,
+  );
+  expect(pointerAction.mock.calls[0]?.[0]).toMatchObject({
+    action: "scroll",
+    expectedTitle: window.title,
+  });
+  expect(scroll.dataJson).not.toContain("4111");
+  expect(captures).toBe(6);
 });
 
 it("routes ByPilot windows.list (all), screen screenshot, window, pointer and open through Host gates and receipts", async () => {

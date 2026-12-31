@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { voiceToolErrorDetails } from "../voice/voice-tool-error";
 import {
   ConversationDesktopControlTools,
   desktopConversationPrincipal,
@@ -139,7 +140,88 @@ function fixture() {
   };
 }
 
+function invalidInput(action: string, input: unknown) {
+  try {
+    validateConversationTool(action, input);
+  } catch (error) {
+    return voiceToolErrorDetails(error);
+  }
+  throw new Error("Expected tool validation to fail.");
+}
+
 describe("desktop conversation tool authority", () => {
+  it("distinguishes owner refusal and admission failures from lost acknowledgement", async () => {
+    const f = fixture();
+    const press = () =>
+      f
+        .call("desktop.pointer", {
+          target: "screen",
+          action: "press",
+          keys: "enter",
+          requestId: "press",
+        })
+        .catch((error) => voiceToolErrorDetails(error));
+    f.approved.mockResolvedValueOnce({ approved: false });
+    expect(await press()).toMatchObject({ code: "INTENT_REFUSED", effect: "none" });
+    f.approved.mockRejectedValueOnce(new Error("private dialog detail"));
+    expect(await press()).toMatchObject({ code: "APPROVAL_UNAVAILABLE", effect: "none" });
+    f.permission.mockRejectedValueOnce(new Error("private settings detail"));
+    expect(await press()).toMatchObject({ effect: "none" });
+    f.presence.mockRejectedValueOnce(new Error("private presence detail"));
+    expect(await press()).toMatchObject({ code: "PRESENCE_UNKNOWN", effect: "none" });
+    expect(f.request).not.toHaveBeenCalled();
+    f.request.mockRejectedValueOnce(new Error("private delivery detail"));
+    expect(await press()).toMatchObject({ effect: "unknown" });
+  });
+
+  it("gives the operator concrete validation hints without input values or provider text", async () => {
+    const f = fixture();
+    const failure = (input: unknown) =>
+      f.call("desktop.ocr", input).catch((error) => voiceToolErrorDetails(error));
+    expect(await failure({ scope: "window" })).toMatchObject({
+      code: "VOICE_TOOL_INVALID_PARAMS",
+      effect: "none",
+      error: expect.stringContaining("windowId"),
+    });
+    const schema = await failure({ monitor: "private-value" });
+    expect(schema).toMatchObject({
+      code: "VOICE_TOOL_INVALID_PARAMS",
+      effect: "none",
+      error: expect.stringMatching(/monitor.*number/i),
+    });
+    expect(JSON.stringify(schema)).not.toContain("private-value");
+    expect(f.request).not.toHaveBeenCalled();
+    for (const input of [{ monitor: 90 }, { privateField: "private-value" }]) {
+      const result = invalidInput("desktop.ocr", input);
+      expect(result).toMatchObject({
+        code: "VOICE_TOOL_INVALID_PARAMS",
+        effect: "none",
+        error: expect.stringContaining("monitor"),
+      });
+      expect(JSON.stringify(result)).not.toContain("private");
+    }
+    const forged = {
+      code: "VOICE_TOOL_INVALID_PARAMS",
+      preEffect: true,
+      message: "Invalid numeric field private-value.",
+      name: "ZodError",
+      issues: [{ path: ["private-value"] }],
+    };
+    expect(JSON.stringify(voiceToolErrorDetails(forged))).not.toContain("private-value");
+  });
+
+  it("keeps dynamic map keys out of validation hints even when local diagnostics name them", () => {
+    const error = invalidInput("secrets.run", {
+      command: "echo",
+      env: { PRIVATE_FIELD: "private value" },
+    });
+    expect(error).toMatchObject({
+      code: "VOICE_TOOL_INVALID_PARAMS",
+      error: expect.stringContaining("secrets.run.env[entry]"),
+    });
+    expect(JSON.stringify(error)).not.toMatch(/private/i);
+  });
+
   it("retires the acted-on snapshot and trusts the host's fresh one", async () => {
     const f = fixture();
     await f.observe();

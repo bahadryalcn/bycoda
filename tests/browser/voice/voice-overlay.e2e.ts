@@ -723,7 +723,9 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await panel.getByRole("radio", { name: /Clinic/ }).click();
     await panel.getByRole("button", { name: "Send answer", exact: true }).click();
     await expect(lastReply(panel)).toContainText("Your project choice has been recorded.");
-    expect(await page.evaluate(() => (window as any).fixtureVoice.submits)).toBe(0);
+    expect(await page.evaluate(() => (window as any).fixtureVoice.actions)).not.toContain(
+      "workspace.sessions.submit",
+    );
     await page.evaluate(() =>
       (window as any).fixtureVoice.speech(
         "start a job to review recovery and improve the help page",

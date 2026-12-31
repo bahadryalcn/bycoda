@@ -45,6 +45,8 @@
 - `attachments.list` reads accepted transcript metadata from host and desktop
   sessions. Use `attachments.read` only when `readable=true`; local-only desktop
   files may be listed but unavailable in host storage. No arbitrary path reads.
+  Results name the file and its media type. The assistant passes `projectId` and
+  `sessionId`, with no open window needed, and sees a PNG or JPEG as a picture.
 
 ## Terminals
 

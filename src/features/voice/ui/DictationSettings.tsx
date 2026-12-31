@@ -137,15 +137,6 @@ export function DictationSettings() {
                 onStatusChange={setOpenRouterKeySaved}
               />
             ) : null}
-            <DictationModelSettings
-              settings={settings}
-              change={change}
-              openRouterKeySaved={openRouterKeySaved}
-              openRouterKeyRevision={openRouterKeyRevision}
-            />
-            {settings.dictationEngine === "local" || revealed === "dictation-local-models" ? (
-              <LocalDictationModels settings={settings} change={change} />
-            ) : null}
             <Row
               id="dictation-language"
               label={t("Language")}
@@ -170,6 +161,15 @@ export function DictationSettings() {
                 }
               />
             </Row>
+            <DictationModelSettings
+              settings={settings}
+              change={change}
+              openRouterKeySaved={openRouterKeySaved}
+              openRouterKeyRevision={openRouterKeyRevision}
+            />
+            {settings.dictationEngine === "local" || revealed === "dictation-local-models" ? (
+              <LocalDictationModels settings={settings} change={change} />
+            ) : null}
             <Row
               id="dictation-silence-filter"
               label={t("Filter silence and noise")}

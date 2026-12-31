@@ -70,14 +70,16 @@ export async function runTextOperation<T>(
     throw error;
   }
 }
-/** Converts the host render to the same image input used by ordinary turns. */
+/** Converts the host render or screenshot to the same image input used by ordinary turns. */
 export function textPreviewAttachment(data: string | undefined): SendTurnInput["attachments"] {
   if (!data) return undefined;
+  // The base64 of the PNG signature. Providers refuse an image whose type does not match its bytes.
+  const png = data.startsWith("iVBORw0KGgo");
   return [
     {
       id: "preview",
-      name: "appearance-preview.jpg",
-      mimeType: "image/jpeg",
+      name: png ? "preview.png" : "appearance-preview.jpg",
+      mimeType: png ? "image/png" : "image/jpeg",
       kind: "image",
       size: Math.floor(data.length * 0.75),
       data,

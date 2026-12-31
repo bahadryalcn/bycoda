@@ -377,14 +377,9 @@ export function useVoiceAppBridge(deps: Deps) {
     return id;
   };
   /**
-   * Sends the owner's work to a chat, also while its tab sleeps or is closed. Only the same
-   * `requestId` is a retry. Without one, every call is a new request, also with the same text.
+   * Sends work to a chat, also while its tab sleeps or is closed. Only the same requestId is a retry.
    */
-  const submitWork = async (
-    id: string,
-    text: string,
-    requestId: string = crypto.randomUUID(),
-  ): Promise<boolean> => {
+  const submitWork = async (id: string, text: string, requestId: string): Promise<boolean> => {
     const session =
       currentSessions.current.find((entry) => entry.id === id) ?? (await getSession(id));
     const projectPath = session?.cwd;
@@ -556,8 +551,6 @@ export function useVoiceAppBridge(deps: Deps) {
   });
   return {
     workspace,
-    // Voice calls this at most once for each spoken turn.
-    onSubmit: (id: string, text: string) => submitWork(id, text),
     projects,
     projectPath: deps.projectPath,
     sessions: deps.sessions,

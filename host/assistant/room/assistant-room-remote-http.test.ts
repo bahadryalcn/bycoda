@@ -116,7 +116,11 @@ it("routes a projectless Global Room remote operation through the original Nativ
       ).error,
     ).toBeUndefined();
     const result = await turn;
-    expect(String(result.error)).toContain(original);
+    // The model says "Finished"; the Host adds that nobody saw the result.
+    if (!("result" in result)) throw new Error("The turn failed.");
+    expect(result.result.messages.at(-1).text).toContain("I could not verify the result.");
+    expect(fixture.prompts.at(-1)).toContain('"state":"uncertain"');
+    expect(fixture.prompts.at(-1)).toContain(original);
     fixture.replies = [
       JSON.stringify({
         type: "tool",

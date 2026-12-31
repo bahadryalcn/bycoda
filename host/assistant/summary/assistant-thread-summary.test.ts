@@ -8,7 +8,10 @@ import { HostAssistant, type AssistantPorts } from "../service";
 import { HostAssistantThreadSummaries } from "./assistant-thread-summary";
 import { assistantDomain } from "../../domains/assistant/service";
 import { AssistantTextPreflightError } from "../core/assistant-text-budget";
-import { AssistantResponseValidationSchema } from "../../../src/shared/model/host-contracts/assistant";
+import {
+  AssistantResponseValidationSchema,
+  type AssistantMessage,
+} from "../../../src/shared/model/host-contracts/assistant";
 
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -25,6 +28,7 @@ async function fixture(
   options: {
     project?: boolean;
     visible?: () => Promise<boolean>;
+    nothingHidden?: () => Promise<boolean>;
     generate?: NonNullable<AssistantPorts["summarize"]>;
     reply?: AssistantPorts["reply"];
     qualified?: boolean;
@@ -45,6 +49,7 @@ async function fixture(
     listProjects: async () =>
       (await store.projects()).map((p) => ({ id: p.id, path: p.cwd, name: p.name })),
     ...(options.visible ? { manualProjectVisible: async () => options.visible!() } : {}),
+    ...(options.nothingHidden ? { roomNothingHidden: options.nothingHidden } : {}),
     ...(options.qualified
       ? {
           roomProjectProofsValid: async (proofs: { projectId: string; cwd: string }[]) =>
@@ -234,6 +239,76 @@ it("holds the project identity through the physical summary provider and recheck
   await writer;
   await running;
   expect((await f.current()).summary).toBe("");
+});
+
+/** Marks chosen messages the way a request marks an answer that cannot name its projects. */
+function unproven(f: Awaited<ReturnType<typeof fixture>>, texts: Set<string>) {
+  type Scope = { messageProjectScope(message: AssistantMessage): Promise<AssistantMessage> };
+  const service = f.service as unknown as Scope;
+  const original = service.messageProjectScope.bind(service);
+  vi.spyOn(service, "messageProjectScope").mockImplementation(async (message) => {
+    if (!texts.has(message.text)) return original(message);
+    const { projectIds: _projects, ...rest } = await original(message);
+    return { ...rest, visibilityProjectIds: [], unverifiedToolContext: true };
+  });
+}
+it("keeps unproven answers in a fuller summary that only the operator reads", async () => {
+  let open = true;
+  const f = await fixture({ nothingHidden: async () => open });
+  unproven(f, new Set(["Exact accepted message 25"]));
+  await f.fill(20);
+  await f.summary().drain();
+  const shown = await f.current();
+  await f.fill(40);
+  await f.summary().drain();
+  await f.summary().drain();
+  expect(f.calls[1].messages.map((m) => m.text)).toContain("Exact accepted message 25");
+  // The next one continues from it, also when its own messages are all proven.
+  expect(f.calls[2].thread.summary).toBe("Verified summary 2");
+  expect(await f.summary().open(f.thread.id)).toMatchObject({
+    text: "Verified summary 3",
+    unproven: true,
+  });
+  // Clients show it as a proof of its projects, so they keep the last one that is.
+  expect(await f.current()).toMatchObject({
+    summary: "Verified summary 1",
+    summaryProof: shown.summaryProof,
+  });
+  expect(
+    await f.summary().proof(f.thread.id, "", (await f.summary().open(f.thread.id))!.id),
+  ).toBeUndefined();
+
+  open = false;
+  await f.fill(1);
+  await f.summary().drain();
+  const without = f.calls.at(-1)!;
+  expect(without.thread.summary).toBe("Verified summary 1");
+  expect(without.messages.map((m) => m.text)).not.toContain("Exact accepted message 25");
+  expect((await f.current()).summary).toBe("Verified summary 4");
+});
+it("reads a left out answer into the fuller summary once nothing is hidden any more", async () => {
+  let open = false;
+  const f = await fixture({ nothingHidden: async () => open });
+  unproven(f, new Set(["Exact accepted message 5"]));
+  await f.fill(20);
+  await f.summary().drain();
+  expect(f.calls[0].messages).toHaveLength(19);
+  expect(await f.summary().open(f.thread.id)).toBeUndefined();
+  open = true;
+  await f.fill(1);
+  await f.summary().drain();
+  expect(f.calls[1].messages.map((m) => m.text)).toContain("Exact accepted message 5");
+  expect(await f.summary().open(f.thread.id)).toMatchObject({ unproven: true });
+});
+it("does not summarize an unproven answer when a project was hidden after the batch was read", async () => {
+  let reads = 0;
+  const f = await fixture({ nothingHidden: async () => ++reads === 1 });
+  unproven(f, new Set(["Exact accepted message 5"]));
+  await f.fill(20);
+  reads = 0;
+  await f.summary().drain();
+  expect(f.calls).toHaveLength(0);
+  expect((await f.current()).summaryState?.status).toBe("blocked");
 });
 
 it("summarizes oldest complete batches automatically, retains earlier facts and returns canonical proof on reads", async () => {

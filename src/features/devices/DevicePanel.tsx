@@ -204,6 +204,8 @@ function DevicePanelSurface({
   const [deviceProblems, setDeviceProblems] = useState<Record<string, string>>({});
   const [connectionUnavailable, setConnectionUnavailable] = useState(false);
   const [discoveryUnavailable, setDiscoveryUnavailable] = useState(false);
+  /** The Host answered before its slowest device source; the rest of the list follows. */
+  const [discoveryPending, setDiscoveryPending] = useState(false);
   const [listFailure, setListFailure] = useState<{ cause: unknown; disconnected: boolean }>();
   const [listAttempt, setListAttempt] = useState(0);
   const [liveCaptureFailure, setLiveCaptureFailure] = useState<{
@@ -616,8 +618,9 @@ function DevicePanelSurface({
   const requestedDevice = deviceRequest?.deviceId;
   const applyDevices = useCallback(
     (value: Awaited<ReturnType<DevicePanelApi["list"]>>) => {
-      const { failures, devices: problems } = splitDiscoveryErrors(value.errors);
+      const { failures, devices: problems, pending: partial } = splitDiscoveryErrors(value.errors);
       setDeviceProblems(problems);
+      setDiscoveryPending(partial);
       const warning = failures.length ? failures.join("\n") : undefined;
       if (warning)
         recordUiLog("warn", "devices.list", "Device discovery reported platform errors", {
@@ -628,8 +631,8 @@ function DevicePanelSurface({
       if (!warning && !retainedOutcome.current && errorOperationRef.current === "refresh") {
         setError(undefined);
       }
-      // Failed discovery cannot confirm that previously observed devices went away.
-      if (warning && !value.devices.length) return;
+      // Failed or unfinished discovery cannot confirm that previously observed devices went away.
+      if ((warning || partial) && !value.devices.length) return;
       setDevicesLoaded(true);
       setDevices(value.devices);
       // Follow the running device once per request. Never replace an annotation or
@@ -638,7 +641,7 @@ function DevicePanelSurface({
         if (annotating) return;
         const target = findRequestedDevice(value.devices, requestedDevice);
         if (!target) {
-          if (!warning)
+          if (!warning && !partial)
             setListFailure({
               cause: t("The device connection is unavailable. Refresh devices to reconnect."),
               disconnected: false,
@@ -1230,8 +1233,14 @@ function DevicePanelSurface({
       devicesLoaded &&
       !busy &&
       (device ? device.physical && !device.booted : !devices.length),
+    // A failed list has its own retry.
+    visible && !!status?.running && discoveryPending && !listFailure && !loadingDevices && !busy,
     api.list,
     applyDevices,
+    (cause) => {
+      setDiscoveryUnavailable(true);
+      setListFailure({ cause, disconnected: true });
+    },
   );
   const ownershipSupported =
     status?.controlProtocol === 1 && !!api.claimControl && !!api.releaseControl;

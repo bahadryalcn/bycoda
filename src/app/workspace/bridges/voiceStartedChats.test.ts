@@ -101,9 +101,7 @@ it("sends work to a closed worktree chat of the project", async () => {
     // The project is in the list, not the worktree.
     expect(() => message.admit()).not.toThrow();
   }
-  // Voice's own turns use the same lookup.
-  expect(await bridge.onSubmit("named", "Again")).toBe(true);
-  expect(host.send).toHaveBeenCalledTimes(3);
+  expect(host.send).toHaveBeenCalledTimes(2);
   expect(onSubmit).not.toHaveBeenCalled();
 });
 

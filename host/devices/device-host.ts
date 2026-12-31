@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { createServer, type Socket } from "node:net";
 import { randomUUID } from "node:crypto";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
+import { pendingDiscoveryNotice } from "../../src/shared/model/deviceDiscovery";
 import { writeFileAtomic } from "../storage/atomic-write";
 import { deviceBinaryCommand, deviceCommand, stopDeviceChild } from "./device-process";
 import {
@@ -1005,7 +1006,7 @@ export class DeviceHost {
     }
     const pending = (source: string) => ({
       status: "rejected" as const,
-      reason: `${source} device discovery is still running; refresh to include its results.`,
+      reason: pendingDiscoveryNotice(source),
     });
     const hub = discovery.hub ?? discovery.previous?.hub ?? pending("Optional hub");
     const native = discovery.native ?? discovery.previous?.native ?? pending("Native");

@@ -252,7 +252,7 @@ it.each(["partial", "transport"])(
     if (kind === "partial")
       vi.mocked(api.list).mockResolvedValueOnce({
         devices: [first],
-        errors: ["Optional hub device discovery is still running; refresh to include its results."],
+        errors: ["adb: cannot connect to daemon"],
       });
     else
       vi.mocked(api.list).mockRejectedValueOnce(
@@ -266,6 +266,51 @@ it.each(["partial", "transport"])(
     expect(container.querySelector('[role="alert"]')).toBeNull();
   },
 );
+
+it("follows a discovery that is still running without reporting a failure", async () => {
+  vi.useFakeTimers();
+  const api = makeApi();
+  vi.mocked(api.list).mockResolvedValue({
+    devices: [first],
+    errors: [
+      "Optional hub device discovery is still running; refresh to include its results.",
+      "Native device discovery is still running; refresh to include its results.",
+    ],
+  });
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  // Slow sources can stay behind for as long as the hub's own 20 s deadline.
+  await act(async () => vi.advanceTimersByTimeAsync(10_000));
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.textContent).not.toContain("Could not load devices");
+  expect(picker().getAttribute("aria-label")).toContain("First phone");
+  vi.mocked(api.list).mockResolvedValue({ devices: [first, second], errors: [] });
+  // The Host keeps a finished discovery for one second, so the next read must come sooner.
+  await act(async () => vi.advanceTimersByTimeAsync(900));
+  await act(async () => picker().click());
+  expect(document.body.textContent).toContain("Second phone");
+  const reads = vi.mocked(api.list).mock.calls.length;
+  await act(async () => vi.advanceTimersByTimeAsync(10_000));
+  expect(api.list).toHaveBeenCalledTimes(reads);
+});
+
+it("reports a connection that fails while a discovery is still running", async () => {
+  vi.useFakeTimers();
+  const api = makeApi();
+  vi.mocked(api.list)
+    .mockResolvedValueOnce({
+      devices: [first],
+      errors: ["Native device discovery is still running; refresh to include its results."],
+    })
+    .mockRejectedValue(new Error("RPC_HOST_UNAVAILABLE: host connection closed"));
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await act(async () => vi.advanceTimersByTimeAsync(900));
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(3_000));
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "Could not load devices",
+  );
+  expect(picker().getAttribute("aria-label")).toContain("First phone");
+});
 
 it("shows the discovery error after three seconds and clears it after a successful refresh", async () => {
   vi.useFakeTimers();

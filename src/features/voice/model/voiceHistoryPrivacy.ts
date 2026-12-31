@@ -8,6 +8,8 @@ export type VoiceHistoryScope = {
   projectIds: readonly string[];
   complete: boolean;
   liveProjectIds: () => ReadonlySet<string>;
+  /** No project is hidden or locked now. */
+  unrestricted?: () => boolean;
   current: () => boolean;
 };
 type Project = { id: string; path: string };
@@ -16,6 +18,9 @@ export function captureVoiceHistoryScope(
   paths: readonly string[],
   projects: readonly Project[],
   visible: () => readonly string[],
+  /** Whether a project is hidden or locked. Without it, as for another computer, only a list that
+   * shows every project says that none is. */
+  concealed?: () => boolean,
 ): VoiceHistoryScope {
   const capturedPaths = new Set(paths.map(pathKey)),
     directory = projects.map((project) => ({ ...project }));
@@ -34,6 +39,11 @@ export function captureVoiceHistoryScope(
     projectIds,
     complete,
     liveProjectIds,
+    unrestricted: () => {
+      if (concealed) return !concealed();
+      const current = new Set(visible().map(pathKey));
+      return directory.every((project) => current.has(pathKey(project.path)));
+    },
     // Directory coverage gates summaries and saved context, not microphone lifetime.
     // Even an unmatched path must still invalidate capture when it becomes hidden.
     current: () => {
@@ -50,6 +60,23 @@ export function voiceHistoryMessageVisible(
   return (
     Array.isArray(message.projectIds) &&
     message.projectIds.every((id) => scope.projectIds.includes(id) && live.has(id))
+  );
+}
+export type VoiceAnswerSource = Pick<
+  AssistantMessage,
+  "projectIds" | "visibilityProjectIds" | "unverifiedToolContext"
+>;
+/**
+ * The assistant's answer to a request of this call. Like in the Room, an answer that cannot name
+ * all its projects is only told while nothing is hidden or locked.
+ */
+export function voiceAnswerVisible(answer: VoiceAnswerSource, scope: VoiceHistoryScope) {
+  if (Array.isArray(answer.projectIds)) return voiceHistoryMessageVisible(answer, scope);
+  const live = scope.liveProjectIds();
+  return (
+    answer.unverifiedToolContext === true &&
+    scope.unrestricted?.() === true &&
+    (answer.visibilityProjectIds ?? []).every((id) => live.has(id))
   );
 }
 /** Only display/context projection; never rewrite canonical records or infer a

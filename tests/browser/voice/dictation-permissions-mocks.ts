@@ -81,6 +81,14 @@ export const localDictationModels = {
         languages: ["en"],
         recommended: true,
       },
+      ...(state === "full"
+        ? Array.from({ length: 56 }, (_, index) => ({
+            id: `extra-${index}`,
+            label: `Fixture model ${index}`,
+            path: `/fixture/extra-${index}`,
+            installed: false,
+          }))
+        : []),
     ];
   },
   status: async () =>

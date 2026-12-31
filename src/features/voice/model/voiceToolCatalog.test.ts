@@ -44,30 +44,34 @@ describe("voice tool discovery", () => {
     catalog.push(tool("automations.pause"));
     const first = selectVoiceTools(catalog, { query: "notes owner", limit: 40 });
     expect(first.tools).toHaveLength(40);
-    expect(first.total).toBe(55);
+    expect(first.total).toBe(56);
     expect(first.nextOffset).toBe(40);
     expect(first.categories).toContain("conversation:automations");
     const second = selectVoiceTools(catalog, { query: "notes owner", offset: first.nextOffset! });
     expect(second.tools[0].action).toBe("notes.operation40");
     expect(selectVoiceTools(catalog, { query: "missing" })).toMatchObject({
-      tools: [],
-      total: 0,
-      nextOffset: null,
+      total: catalog.length,
+      nextOffset: 12,
     });
   });
 
-  it("drops spoken filler words only when the whole phrase matches nothing", () => {
-    const catalog = [tool("crews.start"), tool("crews.list"), tool("notes.list")];
-    // "yönetimi" (management) appears in no tool metadata; "ekip" is the Crews feature.
-    const relaxed = selectVoiceTools(catalog, { query: "ekip yönetimi" });
-    expect(relaxed.tools.map((entry) => entry.action)).toEqual(["crews.start", "crews.list"]);
-    expect(relaxed.ignoredTerms).toEqual(["yonetimi"]);
-    // A full match keeps the strict result and reports nothing ignored.
-    const strict = selectVoiceTools(catalog, { query: "crews start" });
-    expect(strict.tools.map((entry) => entry.action)).toEqual(["crews.start"]);
-    expect(strict.ignoredTerms).toBeUndefined();
-    // Unrecognized words alone never widen into an unrelated catalog.
-    expect(selectVoiceTools(catalog, { query: "missing words" }).total).toBe(0);
+  it("ranks without hiding unmatched tools even for an ambiguous service query", () => {
+    const catalog = [
+      tool("notes.list"),
+      tool("crews.start"),
+      tool("crews.list"),
+      tool("calendar.events"),
+    ];
+    expect(selectVoiceTools(catalog, { query: "ekip yönetimi" }).tools.slice(0, 2)).toEqual(
+      catalog.slice(1, 3),
+    );
+    expect(selectVoiceTools(catalog, { query: "crews start" }).tools[0]).toBe(catalog[1]);
+    for (const query of ["takvim bileşeni", "missing words", "email"]) {
+      const pages = [0, 2].flatMap(
+        (offset) => selectVoiceTools(catalog, { query, offset, limit: 2 }).tools,
+      );
+      expect(new Set(pages)).toEqual(new Set(catalog));
+    }
   });
 
   it("finds the dev server start tool for spoken run-locally requests", () => {
@@ -94,7 +98,7 @@ describe("voice tool discovery", () => {
     const catalog = readVoiceToolCatalog({ tools: voiceToolCatalog() });
     const result = selectVoiceTools(catalog, { query: "ekip oluştur" });
     expect(result.tools[0]?.action).toBe("crews.save");
-    expect(result.tools.some((entry) => entry.action === "crews.start")).toBe(false);
+    expect(result.total).toBe(catalog.length);
   });
 
   it("maps Turkish cancel, git and desktop speech to their features", () => {
@@ -102,7 +106,7 @@ describe("voice tool discovery", () => {
     const tasks = [tool("tasks.cancel"), tool("tasks.list")];
     expect(
       selectVoiceTools(tasks, { query: "görevi iptal et" }).tools.map((t) => t.action),
-    ).toEqual(["tasks.cancel"]);
+    ).toEqual(["tasks.cancel", "tasks.list"]);
     const catalog = readVoiceToolCatalog({ tools: voiceToolCatalog() });
     expect(
       selectVoiceTools(catalog, { query: "git değişikliklerini" }).tools.map((t) => t.action),
@@ -225,27 +229,25 @@ describe("voice tool discovery", () => {
       "équipe",
       "equipo",
     ]) {
-      expect(selectVoiceTools(catalog, { query }).tools.map((item) => item.action)).toEqual([
-        "crews.list",
-        "crews.create",
-      ]);
+      expect(selectVoiceTools(catalog, { query }).tools.slice(0, 2)).toEqual(catalog.slice(0, 2));
     }
-    expect(
-      selectVoiceTools(catalog, { query: "ekip crew listele" }).tools.map((item) => item.action),
-    ).toEqual(["crews.list"]);
-    for (const query of ["ekipleri listele", "ekipteki listele", "crew'ler listele"]) {
-      expect(selectVoiceTools(catalog, { query }).tools.map((item) => item.action)).toEqual([
-        "crews.list",
-      ]);
-    }
-    expect(
-      selectVoiceTools(catalog, { query: "ekip oluştur" }).tools.map((item) => item.action),
-    ).toEqual(["crews.create"]);
-    expect(selectVoiceTools(catalog, { query: "Kree" }).tools).toEqual([]);
-    expect(selectVoiceTools(catalog, { query: "ekip", family: "social" }).tools).toEqual([]);
+    for (const query of [
+      "ekip crew listele",
+      "ekipleri listele",
+      "ekipteki listele",
+      "crew'ler listele",
+    ])
+      expect(selectVoiceTools(catalog, { query }).tools[0].action).toBe("crews.list");
+    expect(selectVoiceTools(catalog, { query: "ekip oluştur" }).tools[0].action).toBe(
+      "crews.create",
+    );
+    expect(selectVoiceTools(catalog, { query: "Kree" }).tools).toEqual(catalog);
+    expect(selectVoiceTools(catalog, { query: "ekip", family: "social" }).tools).toEqual([
+      catalog[3],
+    ]);
     expect(
       selectVoiceTools(catalog, { query: "ekip", category: "conversation:tasks" }).tools,
-    ).toEqual([]);
+    ).toEqual([catalog[2]]);
   });
 
   it("covers UI feature labels from every supported locale", async () => {
@@ -291,11 +293,11 @@ describe("voice tool discovery", () => {
     } as const;
     for (const locale of locales)
       for (const [label, category] of Object.entries(labels)) {
-        const catalog = [tool(`${category}.list`)];
-        expect(
-          selectVoiceTools(catalog, { query: locale.default[label as keyof typeof labels] }).total,
-          `${label}: ${locale.default[label as keyof typeof labels]}`,
-        ).toBe(1);
+        const catalog = [tool("unrelated.list"), tool(`${category}.list`)];
+        const query = locale.default[label as keyof typeof labels];
+        expect(selectVoiceTools(catalog, { query }).tools[0], `${label}: ${query}`).toBe(
+          catalog[1],
+        );
       }
   });
 
@@ -376,10 +378,7 @@ describe("voice tool descriptions about started work", () => {
   const followed =
     "Started work is followed automatically; you will be told when it finishes, fails or needs the owner. Do not offer time reminders for completion.";
   it("tells the model that work it starts is followed automatically", () => {
-    for (const name of ["give_jobs", "submit_work"])
-      expect(voiceTools.find((entry) => entry.name === name)?.description, name).toContain(
-        followed,
-      );
+    expect(voiceTools.find((entry) => entry.name === "give_jobs")?.description).toContain(followed);
     expect(
       voiceWorkspaceTools.find((entry) => entry.name === "workspace.sessions.create")?.description,
     ).toContain(followed);

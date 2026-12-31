@@ -30,6 +30,9 @@ export interface OwnerInputMonitorOptions {
   platform?: NodeJS.Platform;
   /** Called for `stop`, `takeover`, and `rested` while the monitor is active. */
   onEvent: (event: OwnerInputEvent) => void;
+  /** Hardware activity only. No key, button or pointer coordinates leave the monitor. */
+  onActivity?: () => void;
+  ignoringMovement?: () => boolean;
   /** Optional observer invoked whenever `state` transitions. */
   onStateChange?: (state: OwnerInputMonitorState, reason?: OwnerInputUnavailableReason) => void;
   /** How long to keep the watcher alive after `stop()` before ending it. Default: 15_000 ms. */
@@ -81,6 +84,7 @@ const WatcherReasonSchema = z.enum([
 ]);
 
 const WatcherMessageSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("activity") }),
   z.object({ type: z.literal("ready") }),
   z.object({ type: z.literal("esc"), at: z.number().finite().optional() }),
   z.object({
@@ -195,6 +199,7 @@ export function createOwnerInputMonitor(options: OwnerInputMonitorOptions): Owne
   const scheduleRestCheck = () => {
     clearRestTimer();
     if (!wanted || currentState !== "active") return;
+
     const dueAt = detector.nextRestAt();
     if (dueAt === undefined) return;
     const delayMs = Math.max(1, Math.ceil(dueAt - now()));
@@ -294,6 +299,8 @@ export function createOwnerInputMonitor(options: OwnerInputMonitorOptions): Owne
 
     if (!wanted || currentState !== "active") return;
 
+    if (message.type !== "mouse") options.onActivity?.();
+    else if (options.ignoringMovement?.()) return;
     if (message.type === "esc") {
       // Two presses can arrive in one chunk. Only the watcher knows how far apart they were.
       const event = detector.onEscPress(message.at ?? now());

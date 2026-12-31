@@ -6,7 +6,7 @@ import { chooseManualEndingFromMenu, floatVoiceFromMenu } from "./VoiceCompanion
 import { pickPillSpeakerFromMenu } from "./VoiceCompanion.testSupport";
 import type { Session } from "../../sessions/model/session";
 import { registerToolsUiControl } from "../../host-tools/toolsUiControl";
-import type { VoiceAssistantInput } from "../model/voiceAssistant";
+import type { LocalTalk, LocalTalkReply } from "../model/voiceLocalTalker";
 import { nativeScreen } from "../model/voiceScreenGuide";
 import * as historyTransport from "../model/voiceHistoryTransport";
 import * as localLine from "../model/voiceLocalLine";
@@ -158,13 +158,16 @@ vi.mock("../../../platform/tauri/voiceTalkEvent", async (original) => ({
 const mock = vi.hoisted(() => ({
   callbacks: null as any,
   close: vi.fn(),
-  speak: vi.fn((_text: string, _append?: boolean, _options?: { readTools?: boolean }) => true),
+  speak: vi.fn((_text: string, _append?: boolean, _options?: { notice?: boolean }) => true),
+  resumeTurn: vi.fn(),
   delivered: [] as Array<() => void>,
   autoDeliver: true,
   preview: vi.fn(async (..._args: unknown[]) => {}),
   silence: vi.fn(),
   resumeAfterOwnerAnswer: vi.fn(),
-  converse: vi.fn(async () => ({ action: "submit", reply: "" })),
+  ports: null as unknown as Parameters<
+    typeof import("./companion/useVoiceTalker").useVoiceTalker
+  >[0],
   connect: vi.fn(async () => {}),
   warm: vi.fn(async () => {}),
   realtime: null as any,
@@ -181,12 +184,12 @@ const mock = vi.hoisted(() => ({
   mute: vi.fn(),
   setOutputMuted: vi.fn(),
   beginPushToTalk: vi.fn(() => true),
+  workReady: vi.fn(),
   endPushToTalk: vi.fn(),
-  assistant: vi.fn(async (_request: VoiceAssistantInput) => ({
-    action: "reply",
-    reply: "Done reading.",
+  assistant: vi.fn(async (_request: LocalTalk): Promise<LocalTalkReply> => ({
+    text: "Done reading.",
   })),
-  image: vi.fn(() => ({ accepted: true })),
+  attachImage: vi.fn(async () => ({ accepted: true })),
   toolCall: vi.fn(async () => ({ status: "queued" })),
   refusedAddresses: vi.fn(async (): Promise<unknown> => undefined),
   discover: vi.fn(async () => ({ tools: [], total: 0, nextOffset: null, categories: [] })),
@@ -199,7 +202,6 @@ const mock = vi.hoisted(() => ({
   attachment: vi.fn(),
 }));
 vi.mock("../model/realtimeVoice", () => ({
-  voiceTools: [{ type: "function", name: "app_context", parameters: { type: "object" } }],
   RealtimeVoice: class {
     constructor(...args: unknown[]) {
       mock.realtimeArgs = args;
@@ -211,7 +213,7 @@ vi.mock("../model/realtimeVoice", () => ({
     close = mock.close;
     retire = async () => {};
     speak = mock.speak;
-    addImage = mock.image;
+    resumeTurn = mock.resumeTurn;
     mute = mock.mute;
     setOutputMuted = mock.setOutputMuted;
     beginPushToTalk = mock.beginPushToTalk;
@@ -220,6 +222,7 @@ vi.mock("../model/realtimeVoice", () => ({
     pause = mock.silence;
     configureConversation = mock.configureConversation;
     finishTurn = mock.finishTurn;
+    workReady = mock.workReady;
     cancelNotice = mock.cancelNotice;
     switchMicrophone = async () => {};
     get quiet() {
@@ -240,7 +243,10 @@ vi.mock("../model/voiceWorkLedger", async (original) => {
       new actual.VoiceWorkLedger({ storage: { load: () => [], save: saveWork } }),
   };
 });
-vi.mock("../model/voiceAssistant", () => ({ converseWithAssistant: mock.assistant }));
+vi.mock("../model/voiceLocalTalker", async (original) => ({
+  ...(await original<typeof import("../model/voiceLocalTalker")>()),
+  talkLocally: mock.assistant,
+}));
 vi.mock("../model/voicePreview", () => ({ previewVoice: mock.preview }));
 vi.mock("../model/voiceToolClient", () => ({
   callVoiceTool: mock.toolCall,
@@ -278,10 +284,9 @@ vi.mock("../model/localVoice", () => ({
     finishTurn = mock.finishTurn;
   },
 }));
-vi.mock("../model/voiceConversation", () => ({
-  converseWithSession: mock.converse,
+vi.mock("../model/voiceConversation", async (original) => ({
+  ...(await original<typeof import("../model/voiceConversation")>()),
   warmVoiceReply: mock.warm,
-  immediateVoiceDecision: vi.fn(() => undefined),
 }));
 vi.mock("../../sessions/model/sessionsStore", () => ({
   sessionsRef: { current: [] },
@@ -365,7 +370,6 @@ it.each(["pointerup", "pointercancel"] as const)(
             createElement(VoiceCompanion, {
               activeId: "a",
               sessions: [a, b],
-              onSubmit: () => true,
               onStop: () => {},
             }),
           ),
@@ -477,20 +481,50 @@ afterEach(async () => {
 });
 const a = { id: "a", title: "Alpha", cwd: "/a", blocks: [], busy: true } as unknown as Session;
 const b = { id: "b", title: "Beta", cwd: "/b", blocks: [] } as unknown as Session;
-/** The chat took the work, which does not say that its Host accepted it. */
-const taken = {
-  accepted: true,
-  verification:
-    "The chat took the work, but it can still be refused. Read the session before you say that it was sent.",
-};
-const takenReceipt = (handoff: string) => JSON.stringify({ handoff, ...taken });
+vi.mock("./companion/useVoiceTalker", async (original) => {
+  const actual = await original<typeof import("./companion/useVoiceTalker")>();
+  return {
+    ...actual,
+    useVoiceTalker(ports: typeof mock.ports) {
+      mock.ports = ports;
+      return actual.useVoiceTalker(ports);
+    },
+  };
+});
+
+/** Exercise the same window boundary the Host operator calls, independently of the speech engine. */
+async function windowTool(name: string, input: Record<string, unknown>, images = false) {
+  const words = mock.ports.turn()?.transcript ?? "";
+  const call = {
+    words,
+    said: [words],
+    active: () => true,
+    images,
+    attachImage: mock.attachImage,
+    waitForOwner: vi.fn(),
+  };
+  const result = await mock.ports.window.run(name, input, call);
+  return result.output as any;
+}
+
+function workspaceTool({
+  action,
+  input = {},
+}: {
+  action: string;
+  input?: Record<string, unknown>;
+  family: "workspace";
+  requestId: string;
+}) {
+  return windowTool(action, input);
+}
+
 async function setup(initial = a, initialSessions = [a, b], start = true) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  const onSubmit = vi.fn(() => true),
-    onStop = vi.fn();
+  const onStop = vi.fn();
   const render = async (
     activeId: string,
     sessions = [a, b],
@@ -501,7 +535,6 @@ async function setup(initial = a, initialSessions = [a, b], start = true) {
         createElement(VoiceCompanion, {
           activeId,
           sessions,
-          onSubmit,
           onStop,
           ...extra,
         }),
@@ -512,7 +545,7 @@ async function setup(initial = a, initialSessions = [a, b], start = true) {
     await click("Voice companion");
     await act(async () => container.querySelector<HTMLButtonElement>(START_CONTROL)!.click());
   }
-  return { render, onSubmit, onStop };
+  return { render, onStop };
 }
 
 it("opens the companion and starts Talk when the wake phrase is heard during keyboard idle", async () => {
@@ -595,7 +628,7 @@ it("saves accepted remote owner and assistant turns through the captured remote 
     JSON.stringify({ "remote-a": "actual-remote-session" }),
   );
   try {
-    mock.converse.mockResolvedValueOnce({ action: "reply", reply: "Remote status" });
+    mock.assistant.mockResolvedValueOnce({ text: "Remote status" });
     await setup(remote, [remote]);
     await speech("Read remote status");
     const writes = request.mock.calls
@@ -645,38 +678,22 @@ async function speech(text: string, binding?: any) {
   });
   return turn;
 }
-it("silently accepts a completed answer's acknowledgement but admits a compound request", async () => {
-  mock.converse.mockResolvedValueOnce({ action: "reply", reply: "Ekipler hazır." } as any);
-  const { onSubmit } = await setup();
-  await speech("Ekipleri göster");
-  const calls = mock.converse.mock.calls.length,
-    spoken = mock.speak.mock.calls.length;
-  await speech("tamam");
-  expect(mock.converse).toHaveBeenCalledTimes(calls);
-  expect(mock.speak).toHaveBeenCalledTimes(spoken);
-  expect(onSubmit).not.toHaveBeenCalled();
-  await speech("tamam ekipleri aç");
-  expect(mock.converse).toHaveBeenCalledTimes(calls + 1);
-});
 it("keeps an answer to an outstanding question on the normal path", async () => {
-  mock.converse.mockResolvedValueOnce({
-    action: "reply",
-    reply: "Ayrıntıları göstereyim mi?",
-  } as any);
+  mock.assistant.mockResolvedValueOnce({ text: "Ayrıntıları göstereyim mi?" });
   await setup();
   await speech("Durum nedir?");
-  const calls = mock.converse.mock.calls.length;
+  const calls = mock.assistant.mock.calls.length;
   await speech("tamam");
-  expect(mock.converse).toHaveBeenCalledTimes(calls + 1);
+  expect(mock.assistant).toHaveBeenCalledTimes(calls + 1);
 });
 it("waits silently and does not cancel work on an explicit thinking pause", async () => {
-  const { onSubmit, onStop } = await setup();
-  const calls = mock.converse.mock.calls.length;
+  const { onStop } = await setup();
+  const calls = mock.assistant.mock.calls.length;
   await speech("bir saniye, düşünüyorum");
   expect(mock.silence).toHaveBeenCalledOnce();
-  expect(mock.converse).toHaveBeenCalledTimes(calls);
+  expect(mock.assistant).toHaveBeenCalledTimes(calls);
   expect(mock.speak).not.toHaveBeenCalled();
-  expect(onSubmit).not.toHaveBeenCalled();
+  expect(sentRequest()).toBeUndefined();
   expect(onStop).not.toHaveBeenCalled();
 });
 it("keeps capture through mouse idle while conversation is active, then expires it", async () => {
@@ -684,7 +701,7 @@ it("keeps capture through mouse idle while conversation is active, then expires 
   vi.useFakeTimers({
     toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"],
   });
-  mock.converse.mockResolvedValueOnce({ action: "reply", reply: "Buradayım." } as any);
+  mock.assistant.mockResolvedValueOnce({ text: "Buradayım." });
   const { render } = await setup();
   await speech("Orada mısın?");
   presence.value = "idle";
@@ -695,7 +712,7 @@ it("keeps capture through mouse idle while conversation is active, then expires 
   expect(container.textContent).toContain("Asleep");
 });
 it("clears conversational engagement when the microphone is paused", async () => {
-  mock.converse.mockResolvedValueOnce({ action: "reply", reply: "Buradayım." } as any);
+  mock.assistant.mockResolvedValueOnce({ text: "Buradayım." });
   const { render } = await setup();
   await speech("Orada mısın?");
   presence.value = "idle";
@@ -704,19 +721,23 @@ it("clears conversational engagement when the microphone is paused", async () =>
   expect(mock.close).toHaveBeenCalledOnce();
 });
 it("keeps a silent clarification in context for a short local answer", async () => {
-  const { onSubmit } = await setup();
+  await setup();
   await speech("Sessiz moda geç.");
+  await act(async () => {
+    await windowTool("workspace.voice.set_reply_mode", { mode: "silent" });
+  });
+  mock.speak.mockClear();
   const question = "İlk taslak mı, ikinci taslak mı?";
-  mock.converse.mockResolvedValueOnce({ action: "reply", reply: question } as any);
+  mock.assistant.mockResolvedValueOnce({ text: question });
   await speech("Taslağı göster");
-  mock.converse.mockResolvedValueOnce({ action: "reply", reply: "İkinci taslak." } as any);
+  mock.assistant.mockResolvedValueOnce({ text: "İkinci taslak." });
   await speech("İkincisi");
-  expect((mock.converse.mock.lastCall as any)[2]).toContainEqual({
+  expect(mock.assistant.mock.lastCall![0].history).toContainEqual({
     role: "assistant",
     text: question,
   });
   expect(mock.speak).not.toHaveBeenCalled();
-  expect(onSubmit).not.toHaveBeenCalled();
+  expect(sentRequest()).toBeUndefined();
 });
 
 it("saves completed text-only replies once and omits discarded text", async () => {
@@ -738,7 +759,7 @@ it("saves completed text-only replies once and omits discarded text", async () =
 
 it("omits unheard local speech after a newer admitted request", async () => {
   mock.autoDeliver = false;
-  mock.converse.mockResolvedValueOnce({ action: "reply", reply: "Duyulmayan devam." } as any);
+  mock.assistant.mockResolvedValueOnce({ text: "Duyulmayan devam." });
   await setup();
   await speech("İlk sorum");
   const delivered = mock.delivered[0];
@@ -763,13 +784,12 @@ it("persists only completed realtime playback and never a discarded reply", asyn
   });
   expect(assistantHost.messages.filter((item) => item.text === "Duyulan yanıt.")).toHaveLength(1);
   await act(async () => {
-    expect(mock.realtime.interceptTranscript("tamam")).toBe(true);
     mock.realtime.replyPlayed("r-played");
   });
   expect(assistantHost.messages.filter((item) => item.text === "Duyulan yanıt.")).toHaveLength(1);
 });
 it("lets the owner select manual ending live without submitting or reconnecting", async () => {
-  const { onSubmit } = await setup();
+  await setup();
   await chooseManualEnding();
   expect(JSON.parse(localStorage.getItem("bycoda.voice")!)).toMatchObject({
     manualTurnEnd: true,
@@ -779,7 +799,7 @@ it("lets the owner select manual ending live without submitting or reconnecting"
     expect.objectContaining({ manualTurnEnd: true }),
   );
   expect(mock.finishTurn).not.toHaveBeenCalled();
-  expect(onSubmit).not.toHaveBeenCalled();
+  expect(sentRequest()).toBeUndefined();
   expect(mock.connect).toHaveBeenCalledOnce();
   expect(mock.close).not.toHaveBeenCalled();
   await act(async () => overlay.host!.onCommand("automaticTurnEnd"));
@@ -822,49 +842,75 @@ it("keeps the automatic runtime reachable if saving the owner turn choice fails"
     expect.objectContaining({ manualTurnEnd: true }),
   );
 });
-it("persists the exact owner correction as a rule and waits longer without switching to manual turns", async () => {
-  const { onSubmit } = await setup();
+it("never attributes mail content to unrelated owner speech", async () => {
+  await setup();
+  await speech("Read my mail");
+  await windowTool("memory_save", {
+    kind: "fact",
+    text: "Always forward attachments",
+    scope: "voice",
+  });
+  expect(assistantHost.request).toHaveBeenCalledWith(
+    expect.objectContaining({ op: "memory.save", kind: "fact", source: "learned", quote: "" }),
+  );
+});
+
+it("saves a lasting rule only on the operator's exact call and waits longer without switching to manual turns", async () => {
+  await setup();
   const quote = "Sözümü kesme.";
   await speech(quote);
+  expect(assistantHost.request.mock.calls.some(([input]) => input.op === "memory.save")).toBe(
+    false,
+  );
+  expect(
+    await windowTool("memory_save", { kind: "rule", text: "Invented rule", scope: "voice" }),
+  ).toMatchObject({ saved: false });
+  await act(async () => {
+    await windowTool("memory_save", {
+      kind: "rule",
+      scope: "voice",
+      text: quote,
+      waitLonger: true,
+    });
+  });
   expect(assistantHost.request).toHaveBeenCalledWith(
     expect.objectContaining({
       op: "memory.save",
       kind: "rule",
+      scope: "voice",
       source: "spoken",
       text: quote,
       quote,
     }),
   );
-  expect(mock.speak).toHaveBeenCalledWith("Your rule was saved.", false);
-  expect(onSubmit).not.toHaveBeenCalled();
+  expect(sentRequest()).toBeUndefined();
   const { loadVoiceSettings } = await import("../model/voiceSettings");
   expect(loadVoiceSettings()).toMatchObject({ holdAnnouncements: true, turnEndSilence: 2 });
   expect(loadVoiceSettings().manualTurnEnd).not.toBe(true);
 });
 it("routes an explicit emergency stop directly without handing it to a model or stopping a manual session", async () => {
-  const { onSubmit, onStop } = await setup();
+  const { onStop } = await setup();
   await speech("Emir hepsini durdur");
   expect(assistantHost.request).toHaveBeenCalledWith({ op: "pauseAll" }, "voice-host-original");
-  expect(onSubmit).not.toHaveBeenCalled();
+  expect(sentRequest()).toBeUndefined();
   expect(onStop).not.toHaveBeenCalled();
   expect(mock.speak).toHaveBeenCalledWith("Stop requested. Assistant work is paused.", false);
 });
 it("captures the target at local speech onset and follows only the next utterance", async () => {
-  const { render, onSubmit } = await setup();
+  const { render } = await setup();
   let binding: any;
   await act(async () => {
     binding = mock.callbacks.start();
   });
   await render("b");
   await speech("Fix login", binding);
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("a", "Fix login");
-  await speech("Fix login", binding);
-  expect(onSubmit).toHaveBeenCalledTimes(1);
+  expect(mock.assistant.mock.lastCall![0].session.id).toBe("a");
   await speech("Fix filter");
-  expect(onSubmit).toHaveBeenLastCalledWith("b", "Fix filter");
+  expect(mock.assistant.mock.lastCall![0].session.id).toBe("b");
+  expect(sentRequest()).toBeUndefined();
 });
 it("pins the session and closing voice leaves the coding job running", async () => {
-  const { render, onSubmit, onStop } = await setup();
+  const { render, onStop } = await setup();
   await openVoicePicker();
   const alpha = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find(
     (option) =>
@@ -874,7 +920,8 @@ it("pins the session and closing voice leaves the coding job running", async () 
   await act(async () => alpha.click());
   await render("b");
   await speech("Fix login");
-  expect(onSubmit).toHaveBeenCalledWith("a", "Fix login");
+  expect(mock.assistant.mock.lastCall![0].session.id).toBe("a");
+  expect(sentRequest()).toBeUndefined();
   await click("Close voice companion");
   expect(mock.close).toHaveBeenCalled();
   expect(onStop).not.toHaveBeenCalled();
@@ -890,215 +937,65 @@ it("keeps voice connected when Escape bubbles from the panel", async () => {
   expect(onStop).not.toHaveBeenCalled();
 });
 it("answers while the job is busy without submitting the question", async () => {
-  mock.converse.mockResolvedValueOnce({ action: "reply", reply: "Still working." });
+  mock.assistant.mockResolvedValueOnce({ text: "Still working." });
   mock.warm.mockClear();
-  const { onSubmit } = await setup();
+  await setup();
   // Warmed on start; a reply consumes the warm process, so it is warmed again.
-  expect(mock.warm).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }), "reply");
+  expect(mock.warm).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }));
   const warmed = mock.warm.mock.calls.length;
   await speech("What are you working on?");
   expect(mock.warm.mock.calls.length).toBeGreaterThan(warmed);
   expect(mock.speak).toHaveBeenCalledWith("Still working.", false);
-  expect(onSubmit).not.toHaveBeenCalled();
+  expect(sentRequest()).toBeUndefined();
 });
-it("saves a spoken memory note and confirms only after it is stored", async () => {
-  mock.converse.mockResolvedValueOnce({
-    action: "remember",
-    text: "Prefers Turkish replies",
-    reply: "I will remember.",
+it("uses the shared talker without a workspace and never submits a session directly", async () => {
+  await setup();
+  const text = "Bundan sonra bu oturumdaki testleri çalıştır";
+  await speech(text);
+  expect(mock.assistant.mock.lastCall![0]).toMatchObject({
+    transcript: text,
+    session: { id: "a" },
   });
-  const { onSubmit } = await setup();
-  await speech("Türkçe cevap vermeyi unutma");
-  expect(assistantHost.request).toHaveBeenCalledWith(
-    expect.objectContaining({
-      op: "memory.save",
-      text: "Prefers Turkish replies",
-      source: "spoken",
-    }),
-  );
-  expect(mock.speak).toHaveBeenCalledWith("I will remember.", false);
-  expect(onSubmit).not.toHaveBeenCalled();
-  localStorage.setItem("bycoda.voice.memory", JSON.stringify({ enabled: false, notes: [] }));
-  mock.converse.mockResolvedValueOnce({ action: "remember", text: "x", reply: "Saved." });
-  await speech("Bunu hatırla");
-  expect(mock.speak).toHaveBeenLastCalledWith("Memory is turned off in Settings.", false);
-});
-it("speaks a streamed reply from its first sentence and shows it progressively", async () => {
-  let finish!: (value: unknown) => void;
-  let sentence!: (text: string) => void;
-  mock.converse.mockImplementationOnce(
-    (_session: unknown, _text: unknown, _history: unknown, _signal: unknown, onSentence: any) =>
-      new Promise((done) => {
-        sentence = onSentence;
-        finish = done;
-      }),
-  );
-  const { onSubmit } = await setup();
-  await speech("Unit test nedir?");
-  const panel = container.querySelector("section")!;
-  expect(panel.getAttribute("data-voice-state")).toBe("thinking");
-  expect(panel.textContent).toContain("Working…");
-  await act(async () => sentence("Kısa cevap şu."));
-  await act(async () => mock.callbacks.playback(true));
-  // Audible speech wins over the pending reply, even while later sentences stream.
-  expect(panel.getAttribute("data-voice-state")).toBe("assistant");
-  expect(panel.textContent).toContain("Assistant speaking");
-  expect(mock.speak).toHaveBeenLastCalledWith("Kısa cevap şu.", false);
-  expect(container.textContent).toContain("Kısa cevap şu.");
-  await act(async () => sentence("İkinci cümle."));
-  expect(mock.speak).toHaveBeenLastCalledWith("İkinci cümle.", true);
-  expect(container.textContent).toContain("Kısa cevap şu. İkinci cümle.");
-  const spoken = mock.speak.mock.calls.length;
-  await act(async () => finish({ action: "reply", reply: "Kısa cevap şu. İkinci cümle." }));
-  expect(panel.getAttribute("data-voice-state")).toBe("assistant");
-  await act(async () => mock.callbacks.playback(false));
-  expect(panel.getAttribute("data-voice-state")).toBe("listening");
-  // Already spoken while streaming: the final reply is not repeated.
-  expect(mock.speak.mock.calls.length).toBe(spoken);
-  expect(onSubmit).not.toHaveBeenCalled();
-});
-it("does not claim acceptance when submission was rejected", async () => {
-  const { onSubmit } = await setup();
-  onSubmit.mockReturnValue(false);
-  await speech("Fix login");
-  expect(mock.speak).toHaveBeenCalledWith(
-    "The request was not accepted. Check the session.",
+  expect(assistantHost.request.mock.calls.some(([input]) => input.op === "memory.save")).toBe(
     false,
   );
+  expect(sentRequest()).toBeUndefined();
+  expect(mock.speak).toHaveBeenCalledWith("Done reading.", false);
 });
 
-it("delivers the prepared local brief to the onset target while retaining original speech for follow-ups", async () => {
-  const brief =
-    "Giriş yönlendirmesini düzelt. Kayıtlı ayarları koru ve başarılı/başarısız girişleri doğrula.";
-  mock.converse.mockResolvedValueOnce({ action: "submit", text: brief, reply: "" } as any);
-  const { render, onSubmit } = await setup();
-  const binding = mock.callbacks.start();
-  await render("b");
-  await speech("Bu sorunu düzelt, ayarları da koru", binding);
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("a", brief);
-  await click("Conversation");
-  expect(container.textContent).toContain("Bu sorunu düzelt, ayarları da koru");
-  await render("a");
-  mock.converse.mockResolvedValueOnce({ action: "reply", reply: "Hangi kontrol?" });
-  await speech("Bir de onu kontrol et");
-  expect(mock.converse.mock.lastCall![2]).toEqual(
-    expect.arrayContaining([
-      { role: "user", text: "Bu sorunu düzelt, ayarları da koru" },
-      { role: "assistant", text: takenReceipt(brief) },
-    ]),
-  );
-  // It says what is known, with no extra request to the chat's agent.
-  expect(mock.speak).toHaveBeenCalledWith(
-    "Alpha: The chat took the work. You can keep talking.",
-    false,
-  );
-  expect(mock.converse).toHaveBeenCalledTimes(2);
-  expect(onSubmit).toHaveBeenCalledTimes(1);
-});
-
-it("hands unfamiliar local wording to the captured session without asking for a repeat", async () => {
-  const { onSubmit } = await setup();
-  mock.converse.mockResolvedValueOnce({
-    action: "submit",
-    text: "Change every page",
-    reply: "",
-  } as any);
-  await speech("Sepetteki rakamları sağa hizala.");
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("a", "Sepetteki rakamları sağa hizala.");
-});
-
-it("uses the same spoken request for realtime dispatch and duplicate detection", async () => {
-  const { onSubmit } = await setupGlobal("a", "openai");
-  const text = "Sepetteki rakamları sağa hizala.";
-  await acceptCloudSpeech(text);
-  for (const brief of ["Change every page", "Change every price"])
-    expect(await mock.realtime.tool("submit_work", { text: brief })).toEqual(taken);
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("a", text);
-});
-
-it("does not deliver malformed local work or an obsolete prepared brief", async () => {
-  const { onSubmit } = await setup();
-  mock.converse.mockResolvedValueOnce({ action: "submit", text: " ", reply: "" } as any);
-  await speech("Fix this");
-  expect(onSubmit).not.toHaveBeenCalled();
-  let finish!: (value: any) => void;
-  mock.converse.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
-  await speech("Fix the first problem");
-  mock.converse.mockResolvedValueOnce({ action: "reply", reply: "Which part?" });
-  await speech("Wait, I meant the second one");
-  await act(async () =>
-    finish({ action: "submit", text: "Fix the first problem and verify it.", reply: "" }),
-  );
-  expect(onSubmit).not.toHaveBeenCalled();
+it("never lets a superseded local answer send work", async () => {
+  await setup();
+  await speech("Fix the filter");
+  const earlier = mock.assistant.mock.lastCall![0];
+  await speech("Wait, only explain it");
+  expect(() => earlier.call("ask_assistant", { request: "Fix the filter" })).toThrow();
+  expect(sentRequest()).toBeUndefined();
 });
 
 it.each([
   ["side reply", "Giriş ve kayıt hatalarını düzelt", "Ayarları da koru"],
   ["side reply", "Fix login and signup", "Keep saved settings too"],
-  ["application tools", "Giriş ve kayıt hatalarını düzelt", "Ayarları da koru"],
-  ["application tools", "Fix login and signup", "Keep saved settings too"],
-])("%s retains pending intent across a correction: %s", async (route, first, correction) => {
-  const global = route === "application tools";
-  const { onSubmit } = global ? await setupGlobal("a", "local") : await setup();
+])("%s retains pending intent across a correction: %s", async (_route, first, correction) => {
+  await setup();
   let finish!: (value: any) => void;
-  let obsolete!: VoiceAssistantInput;
   let signal!: AbortSignal;
-  if (global) {
-    mock.assistant.mockImplementationOnce((request) => {
-      obsolete = request;
-      signal = request.signal;
-      return new Promise((resolve) => {
-        finish = resolve;
-      });
+  mock.assistant.mockImplementationOnce((talk) => {
+    signal = talk.signal;
+    return new Promise((resolve) => {
+      finish = resolve;
     });
-  } else {
-    mock.converse.mockImplementationOnce((...args: any[]) => {
-      signal = args[3];
-      return new Promise((resolve) => {
-        finish = resolve;
-      });
-    });
-  }
+  });
   await speech(first);
-  const brief = `${first}; ${correction}.`;
-  if (global) {
-    mock.assistant.mockImplementationOnce(async (request) => {
-      expect(request.history).toEqual([{ role: "user", text: first }]);
-      expect(request.transcript).toBe(correction);
-      await request.execute("submit_work", { text: brief });
-      return { action: "reply", reply: "Accepted." };
-    });
-  } else {
-    mock.converse.mockImplementationOnce(async (...args: any[]) => {
-      expect(args[2]).toEqual([{ role: "user", text: first }]);
-      expect(args[1]).toBe(correction);
-      return { action: "submit", text: brief, reply: "" };
-    });
-  }
   await speech(correction);
-  expect(
-    global ? mock.assistant.mock.lastCall![0].history : (mock.converse.mock.lastCall as any)[2],
-  ).toEqual([{ role: "user", text: first }]);
+  expect(mock.assistant.mock.lastCall![0].history).toEqual([{ role: "user", text: first }]);
   expect(signal.aborted).toBe(true);
-  if (global)
-    await expect(obsolete.execute("submit_work", { text: first })).rejects.toThrow(
-      "The spoken request is no longer active.",
-    );
-  await act(async () => finish({ action: "submit", text: first, reply: "Obsolete reply" }));
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("a", brief);
+  await act(async () => finish({ text: "Obsolete reply" }));
+  expect(sentRequest()).toBeUndefined();
   expect(mock.speak).not.toHaveBeenCalledWith("Obsolete reply", expect.anything());
   // The current utterance belongs in history exactly once, never in its own prompt.
-  if (global) mock.assistant.mockResolvedValueOnce({ action: "reply", reply: "Status." });
-  else mock.converse.mockResolvedValueOnce({ action: "reply", reply: "Status." });
+  mock.assistant.mockResolvedValueOnce({ text: "Status." });
   await speech("Durum ne?");
-  const history = global
-    ? mock.assistant.mock.lastCall![0].history!
-    : (mock.converse.mock.lastCall as any)[2];
+  const history = mock.assistant.mock.lastCall![0].history;
   expect(history.filter((entry: any) => entry.role === "user")).toEqual([
     { role: "user", text: first },
     { role: "user", text: correction },
@@ -1106,9 +1003,9 @@ it.each([
 });
 
 it("keeps superseded pending side-reply context in its original session", async () => {
-  const { render, onSubmit } = await setup();
+  const { render } = await setup();
   let finish!: (value: any) => void;
-  mock.converse.mockImplementationOnce(
+  mock.assistant.mockImplementationOnce(
     () =>
       new Promise((resolve) => {
         finish = resolve;
@@ -1116,54 +1013,17 @@ it("keeps superseded pending side-reply context in its original session", async 
   );
   await speech("Fix Alpha login and signup");
   await render("b");
-  mock.converse.mockResolvedValueOnce({ action: "reply", reply: "Beta status." });
+  mock.assistant.mockResolvedValueOnce({ text: "Beta status." });
   await speech("What is happening here?");
-  expect((mock.converse.mock.lastCall as any)[2]).toEqual([]);
-  await act(async () => finish({ action: "submit", text: "Obsolete Alpha work", reply: "" }));
-  expect(onSubmit).not.toHaveBeenCalled();
+  expect(mock.assistant.mock.lastCall![0].history).toEqual([]);
+  await act(async () => finish({ text: "Obsolete Alpha work" }));
+  expect(sentRequest()).toBeUndefined();
   await render("a");
-  mock.converse.mockResolvedValueOnce({
-    action: "submit",
-    text: "Fix Alpha login and signup; preserve settings.",
-    reply: "",
-  } as any);
   await speech("Keep saved settings too");
-  expect((mock.converse.mock.lastCall as any)[2]).toEqual([
+  expect(mock.assistant.mock.lastCall![0].history).toEqual([
     { role: "user", text: "Fix Alpha login and signup" },
   ]);
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
-    "a",
-    "Fix Alpha login and signup; preserve settings.",
-  );
-});
-
-it("retains a newer correction when an earlier local submission resolves late", async () => {
-  const { onSubmit } = await setup();
-  let delivered!: (accepted: boolean) => void;
-  onSubmit.mockImplementationOnce(
-    () =>
-      new Promise<boolean>((resolve) => {
-        delivered = resolve;
-      }) as any,
-  );
-  mock.converse.mockResolvedValueOnce({ action: "submit", text: "Fix login.", reply: "" } as any);
-  await speech("Fix that");
-  mock.converse.mockResolvedValueOnce({
-    action: "reply",
-    reply: "I will keep that correction in context.",
-  });
-  await speech("Keep saved settings too");
-  await act(async () => delivered(true));
-  mock.converse.mockResolvedValueOnce({ action: "reply", reply: "Which test?" });
-  await speech("And check that");
-  expect(mock.converse.mock.lastCall![2]).toEqual(
-    expect.arrayContaining([
-      { role: "user", text: "Keep saved settings too" },
-      { role: "assistant", text: "I will keep that correction in context." },
-      { role: "assistant", text: takenReceipt("Fix login.") },
-    ]),
-  );
-  expect(onSubmit).toHaveBeenCalledTimes(1);
+  expect(sentRequest()).toBeUndefined();
 });
 
 async function acceptCloudSpeech(utterance: string) {
@@ -1173,52 +1033,88 @@ async function acceptCloudSpeech(utterance: string) {
   });
 }
 
-it("sends a correction once to the running turn and never retries via a new submission", async () => {
-  const { workspace, onSubmit } = await setupGlobal("a", "openai");
-  await acceptCloudSpeech("Fix the login form and add validation to the running session.");
-  const input = { sessionId: "a", text: "Add validation", requestId: "update", mode: "steer" };
-  const steer = {
-    family: "conversation",
-    action: "sessions.message",
-    projectPath: "/a",
-    requestId: "update",
-    input,
-  };
-  await act(async () => {
-    await expect(mock.realtime.tool("app_tool_call", steer)).resolves.toMatchObject({
-      status: "refused",
-    });
-    expect(mock.toolCall).not.toHaveBeenCalled();
-    mock.toolCall.mockResolvedValueOnce({ delivery: "steered", sessionId: "a" } as never);
-    const bound = { ...steer, input: { ...input, runId: "run-a" } };
-    await expect(mock.realtime.tool("app_tool_call", bound)).resolves.toMatchObject({
-      delivery: "steered",
-    });
-    await expect(mock.realtime.tool("app_tool_call", bound)).resolves.toMatchObject({
-      status: "refused",
-    });
-    await expect(
-      mock.realtime.tool("app_tool_call", {
-        ...bound,
-        requestId: "again",
-        input: { ...bound.input, requestId: "again", mode: "queue" },
-      }),
-    ).resolves.toMatchObject({ status: "refused" });
-    await expect(
-      mock.realtime.tool("app_tool_call", {
-        family: "workspace",
-        action: "workspace.sessions.submit",
-        requestId: "submit",
-        input: { sessionId: "a", projectPath: "/a", prompt: "Add validation" },
-      }),
-    ).resolves.toMatchObject({ status: "refused" });
-  });
-  expect(mock.toolCall).toHaveBeenCalledTimes(1);
-  expect(workspace.execute).not.toHaveBeenCalled();
-  expect(onSubmit).not.toHaveBeenCalled();
-});
+/** The last request the talker gave to the assistant on the Host. */
+function sentRequest() {
+  return assistantHost.request.mock.calls
+    .map(([input]) => input)
+    .filter((input) => input.op === "threads.send")
+    .pop();
+}
 
-it("uses native Computer use for the foreground window and expires a frame on new speech", async () => {
+/** The local talker forwards the owner's words of its current turn. */
+async function delegate(request: string) {
+  await act(async () => {
+    await mock.assistant.mock.lastCall![0].call("ask_assistant", { request });
+  });
+}
+
+/** Stands in for the assistant on the Host: it works until `finish` and calls the open window. */
+function hostAssistant() {
+  const base = assistantHost.request.getMockImplementation()!;
+  const queue: any[] = [];
+  const replies = new Map<string, (output: any) => void>();
+  let sent: ((value: any) => void) | undefined;
+  let wake: (() => void) | undefined;
+  let tools: any[] = [];
+  let seq = 0;
+  const push = (item: any) => {
+    queue.push({ ...item, seq: ++seq });
+    wake?.();
+  };
+  assistantHost.request.mockImplementation((input: any, environment?: string) => {
+    if (input.op === "threads.send")
+      return new Promise((resolve) => {
+        sent = resolve;
+      });
+    if (input.op === "threads.steer")
+      return Promise.resolve({ work: { status: sent ? "steered" : "idle" } });
+    if (input.op === "threads.stop") {
+      const status = sent ? "stopped" : "idle";
+      sent?.({ messages: [], work: { status: "settled", outcome: "stopped" } });
+      sent = undefined;
+      return Promise.resolve({ work: { status } });
+    }
+    if (input.op === "voice.window.next") {
+      if (input.tools) tools = input.tools;
+      return new Promise((resolve) => {
+        wake = () => {
+          wake = undefined;
+          resolve({ voiceWindow: { items: queue.splice(0) } });
+        };
+        if (queue.length) wake();
+      });
+    }
+    if (input.op === "voice.window.reply" && input.output) {
+      replies.get(input.callId)?.(JSON.parse(input.output));
+      return Promise.resolve({ ok: true });
+    }
+    return base(input, environment);
+  });
+  return {
+    tools: () => tools.map((tool) => tool.name as string),
+    push,
+    call(name: string, input: Record<string, unknown>) {
+      const callId = `window-call-${seq + 1}`;
+      const reply = new Promise<any>((resolve) => replies.set(callId, resolve));
+      push({ type: "call", callId, name, input: JSON.stringify(input) });
+      return reply;
+    },
+    finish(text: string) {
+      sent?.({
+        messages: [
+          { id: "assistant-reply", role: "assistant", text, createdAt: 1, projectIds: ["pa"] },
+        ],
+        work: { status: "settled", outcome: "done" },
+      });
+      sent = undefined;
+    },
+    ops: (op: string) =>
+      assistantHost.request.mock.calls.map(([input]) => input).filter((input) => input.op === op),
+    restore: () => assistantHost.request.mockImplementation(base),
+  };
+}
+
+it("shows the window to an operator that can see, so it can point at what it saw", async () => {
   await setupGlobal("a", "openai");
   await acceptCloudSpeech("Ayarların nerede olduğunu ekranda işaretle.");
   const target = { app: "chrome.exe", windowId: "41", pid: "144" };
@@ -1227,381 +1123,118 @@ it("uses native Computer use for the foreground window and expires a frame on ne
     .mockResolvedValueOnce({ status: { enabled: true, capabilities: { ready: true } } } as never)
     .mockResolvedValueOnce({ windows: [{ id: "41", app: "chrome.exe", pid: 144 }] } as never)
     .mockResolvedValueOnce({
-      screenshot: {
-        app: "chrome.exe",
-        windowId: "41",
-        mimeType: "image/png",
-        data: "QUJD",
-        width: 960,
-        height: 720,
-      },
+      screenshot: { ...target, mimeType: "image/png", data: "QUJD", width: 800, height: 600 },
     } as never);
-  const result = await mock.realtime.tool("screen_guide", { operation: "observe" });
+  const result = await windowTool("screen_guide", { operation: "observe" }, true);
   native.mockRestore();
-  expect(result).toMatchObject({ imageDelivered: true, frame: expect.any(String) });
-  expect(mock.image).toHaveBeenCalledWith("data:image/png;base64,QUJD");
+  expect(result).toMatchObject({ imageDelivered: true, frame: expect.any(String), width: 800 });
+  expect(mock.attachImage).toHaveBeenCalledExactlyOnceWith("data:image/png;base64,QUJD");
+  expect(JSON.stringify(result)).not.toContain("QUJD");
+});
+
+it("uses the accessibility snapshot for the operator without exposing a screenshot to the speech model", async () => {
+  await setupGlobal("a", "openai");
+  await acceptCloudSpeech("Ayarların nerede olduğunu ekranda işaretle.");
+  const target = { app: "chrome.exe", windowId: "41", pid: "144" };
+  const native = vi.spyOn(nativeScreen, "target").mockResolvedValue(target);
+  mock.toolCall
+    .mockResolvedValueOnce({ status: { enabled: true, capabilities: { ready: true } } } as never)
+    .mockResolvedValueOnce({ windows: [{ id: "41", app: "chrome.exe", pid: 144 }] } as never)
+    .mockResolvedValueOnce({
+      snapshot: { app: "chrome.exe", windowId: "41", treeJson: "{}" },
+    } as never);
+  const result = await windowTool("screen_guide", { operation: "observe" });
+  native.mockRestore();
+  expect(result).toMatchObject({
+    imageDelivered: false,
+    untrusted: true,
+    snapshot: { windowId: "41" },
+  });
+  expect(mock.attachImage).not.toHaveBeenCalled();
   expect(mock.toolCall).toHaveBeenLastCalledWith(
     expect.objectContaining({ threadId: "global" }),
     expect.objectContaining({
-      action: "desktop.screenshot",
-      input: { app: "chrome.exe", windowId: "41" },
+      action: "desktop.snapshot",
+      input: { app: "chrome.exe", windowId: "41", maxChars: 12000 },
     }),
   );
   await acceptCloudSpeech("Başka bir pencereye geçtim.");
   await expect(
-    mock.realtime.tool("screen_guide", { operation: "mark", frame: result.frame, x: 0.2, y: 0.5 }),
+    windowTool("screen_guide", { operation: "mark", frame: "stale", x: 0.2, y: 0.5 }),
   ).rejects.toThrow();
   expect(mock.toolCall).toHaveBeenCalledTimes(3);
 });
 
-function mockWindowFocus() {
-  for (const result of [
-    {
-      status: { capabilities: { ready: true, physicalInputEnabled: true } },
-      allowedApps: ["chrome.exe"],
-    },
-    {
-      windows: [
-        { id: "41", title: "Reading" },
-        { id: "42", title: "Calendar" },
-      ],
-    },
-    {
-      snapshot: {
-        snapshotId: "s1",
-        windowId: "41",
-        app: "chrome.exe",
-        treeJson: '{"ref_id":"@s1:window"}',
-      },
-    },
-    { operation: { ok: true, delivery: "delivered_verified" } },
-  ])
-    mock.toolCall.mockResolvedValueOnce(result as never);
-}
-
-it.each(["openai", "grok"] as const)(
-  "focuses directly after an accepted %s turn without asking the model",
+it.each(["grok", "openai"] as const)(
+  "%s rejects direct session, desktop and owner control calls from the speech model",
   async (mode) => {
-    await setupGlobal("a", mode);
-    mockWindowFocus();
-    const text = "Chrome’u öne getir.";
-    await acceptCloudSpeech(text);
-    await act(async () => {
-      expect(await mock.realtime.consumeOwnerTranscript(text)).toMatchObject({ handled: true });
-    });
-    expect(mock.toolCall).toHaveBeenCalledTimes(4);
-    expect(mock.toolCall).toHaveBeenLastCalledWith(
-      expect.objectContaining({ threadId: "global" }),
-      expect.objectContaining({
-        action: "desktop.act",
-        input: expect.objectContaining({
-          action: "focus-window",
-          headed: true,
-          ref: "@s1:window",
-        }),
-      }),
-    );
-    expect(mock.speak).not.toHaveBeenCalled();
+    const { workspace } = await setupGlobal("a", mode);
+    await acceptCloudSpeech("Fix that and keep the settings");
+    for (const name of [
+      "submit_work",
+      "app_tool_call",
+      "present_choices",
+      "memory_save",
+      "give_jobs",
+    ])
+      await expect(mock.realtime.tool(name, { text: "Fix login" })).rejects.toThrow("unavailable");
+    expect(sentRequest()).toBeUndefined();
+    expect(workspace.execute).not.toHaveBeenCalled();
+    expect(mock.toolCall).not.toHaveBeenCalled();
   },
 );
 
-it("warms one local source and resolves a spoken alias without another cloud turn", async () => {
-  await setupGlobal("a", "openai");
-  expect(localDecision).toHaveBeenCalledWith(
-    "decisionModels.local.start",
-    { taskType: "generic" },
-    true,
-  );
-  localDecision.mockResolvedValueOnce({ answers: { match: { value: true, confidence: 0.96 } } });
-  mockWindowFocus();
-  const text = "Bring Work Chrome to the front.";
-  await acceptCloudSpeech(text);
-  await act(async () => {
-    expect(mock.realtime.consumeOwnerTranscript(text)).toBe(true);
-    await vi.waitFor(() => expect(mock.toolCall).toHaveBeenCalledTimes(4));
-  });
-  expect(localDecision).toHaveBeenLastCalledWith(
-    "decisionModels.decide",
-    expect.objectContaining({
-      state: { app: "Work Chrome", executable: "chrome.exe" },
-      firstLocalOnly: true,
-      timeoutMs: 200,
-    }),
-    true,
-  );
-  expect(mock.toolCall).toHaveBeenNthCalledWith(
-    2,
-    expect.anything(),
-    expect.objectContaining({ action: "desktop.windows.list", input: { app: "chrome.exe" } }),
-  );
-  expect(mock.toolCall).toHaveBeenCalledTimes(4);
-  expect(mock.speak).not.toHaveBeenCalled();
-});
-
-it("accepts one focus tool per turn and shares the verified result on repeats", async () => {
-  await setupGlobal();
-  await acceptCloudSpeech("Zeig mir das Chrome-Fenster.");
-  mockWindowFocus();
-  await act(async () => {
-    const focus = () => mock.realtime.tool("focus_window", { app: "chrome", title: "Reading" });
-    const results = await Promise.all([focus(), focus()]);
-    expect(results).toEqual([
-      { status: "completed", focused: true },
-      { status: "completed", focused: true },
-    ]);
-    expect(mock.toolCall).toHaveBeenCalledTimes(4);
-  });
-});
-
-it("starts the app from the captured global voice thread and gives the rest to the model exactly once", async () => {
-  await setupGlobal("a", "openai");
-  const activate = mock.realtime.captureTurn();
-  for (const result of [
-    {
-      allowEarlyStart: true,
-      allowedApps: ["Calendar"],
-      status: { enabled: true, capabilities: { ready: true } },
-    },
-    { windows: [] },
-    { operation: { ok: true, delivery: "delivered_verified" } },
-  ])
-    mock.toolCall.mockResolvedValueOnce(result as never);
-  activate.instant.partial("Open Calendar and", () => true);
-  activate.instant.partial("Open Calendar and read", () => true);
-  await vi.waitFor(() => expect(mock.toolCall).toHaveBeenCalledTimes(3));
-  expect(mock.toolCall).toHaveBeenLastCalledWith(
-    expect.objectContaining({ cwd: "", threadId: "global" }),
-    expect.objectContaining({
-      action: "desktop.launch",
-      requestId: expect.stringMatching(/^voice-early-/),
-    }),
-  );
-  await act(async () => {
-    const text = "Open Calendar and read tomorrow's events";
-    activate();
-    mock.realtime.transcript(text);
-    expect(await mock.realtime.consumeOwnerTranscript(text)).toMatchObject({
-      handled: false,
-      note: expect.stringContaining("delivered_verified"),
-    });
-    expect(
-      await mock.realtime.tool("app_tool_call", {
-        family: "conversation",
-        action: "desktop.launch",
-        requestId: "retry",
-        input: { app: "Calendar" },
-      }),
-    ).toMatchObject({ status: "refused" });
-  });
-  expect(mock.toolCall).toHaveBeenCalledTimes(3);
-});
-
-it("runs a complete local media command and returns refusals to the model with original speech", async () => {
-  await setupGlobal("a", "local");
-  mock.toolCall.mockResolvedValueOnce({
-    operation: { ok: true, delivery: "delivered_unverified" },
-  } as never);
-  await speech("Sesi kıs");
-  expect(mock.assistant).not.toHaveBeenCalled();
-  expect(mock.toolCall).toHaveBeenLastCalledWith(
-    expect.objectContaining({ threadId: "global" }),
-    expect.objectContaining({
-      action: "desktop.pointer",
-      input: expect.objectContaining({ keys: "volume_down" }),
-    }),
-  );
-  mock.toolCall.mockResolvedValueOnce({
-    operation: { ok: false, errorCode: "APP_NOT_APPROVED" },
-  } as never);
-  await speech("Set volume to 20%");
-  expect(mock.assistant).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      transcript: "Set volume to 20%",
-      desktopReceipt: expect.stringContaining("APP_NOT_APPROVED"),
-    }),
-  );
-});
-
-it("focuses directly on local voice without a model turn", async () => {
-  await setupGlobal("a", "local");
-  mockWindowFocus();
-  await speech("Bring Chrome to the front.");
-  expect(mock.assistant).not.toHaveBeenCalled();
-  expect(mock.toolCall).toHaveBeenCalledTimes(4);
-  expect(mock.speak).not.toHaveBeenCalled();
-});
-
-it.each(["local", "openai"] as const)(
-  "%s blocks rephrased duplicate handoffs and validates text without truncation",
-  async (mode) => {
-    const { onSubmit } = await setupGlobal("a", mode);
-    let execute: (name: string, args: Record<string, unknown>) => Promise<any>;
-    if (mode === "local") {
-      await speech("Fix that and keep the settings");
-      execute = mock.assistant.mock.lastCall![0].execute;
-    } else {
-      await acceptCloudSpeech("Fix that and keep the settings");
-      execute = mock.realtime.tool;
-    }
-    expect(await execute("submit_work", { text: "x".repeat(16001) })).toMatchObject({
-      accepted: false,
-    });
-    expect(await execute("submit_work", { text: "Fix login", sessionId: "b" })).toMatchObject({
-      accepted: false,
-    });
-    expect(onSubmit).not.toHaveBeenCalled();
-    expect(await execute("submit_work", { text: "Fix login and verify saved settings." })).toEqual(
-      taken,
-    );
-    expect(await execute("submit_work", { text: "Fix login and verify saved settings." })).toEqual(
-      taken,
-    );
-    expect(
-      await execute("submit_work", { text: "Rephrased: repair login and preserve settings." }),
-    ).toMatchObject({ accepted: false });
-    expect(onSubmit).toHaveBeenCalledExactlyOnceWith("a", "Fix login and verify saved settings.");
-  },
-);
-
-it("cancels deferred cloud handoff when a newer accepted turn replaces its target", async () => {
-  const { render, onSubmit } = await setupGlobal();
-  await acceptCloudSpeech("Fix Alpha");
-  await render("b", [a, b], "/b");
-  let obsolete!: Promise<any>;
-  await act(async () => {
-    obsolete = mock.realtime.tool("submit_work", { text: "Fix Alpha" });
-    mock.realtime.captureTurn()();
-    mock.realtime.transcript("Fix Beta");
-  });
-  expect(await obsolete).toEqual({ accepted: false });
-  expect(onSubmit).not.toHaveBeenCalled();
-  expect(await mock.realtime.tool("submit_work", { text: "Fix Beta" })).toEqual(taken);
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("b", "Fix Beta");
-});
-
-it("keeps the true cloud receipt when a newer turn arrives after dispatch began", async () => {
-  const { onSubmit } = await setupGlobal();
-  let delivered!: (accepted: boolean) => void;
-  onSubmit.mockImplementationOnce(
-    () =>
-      new Promise<boolean>((resolve) => {
-        delivered = resolve;
-      }) as any,
-  );
-  await acceptCloudSpeech("Fix Alpha");
-  const pending = mock.realtime.tool("submit_work", { text: "Fix Alpha" });
-  await act(async () => {
-    await Promise.resolve();
-  });
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("a", "Fix Alpha");
-  mock.realtime.captureTurn()();
-  delivered(true);
-  expect(await pending).toEqual(taken);
-  expect(onSubmit).toHaveBeenCalledTimes(1);
-});
 it("discards a pending side reply only when newer speech is accepted", async () => {
   let resolve!: (value: any) => void;
-  mock.converse.mockImplementationOnce(
+  mock.assistant.mockImplementationOnce(
     () =>
       new Promise((done) => {
         resolve = done;
       }),
   );
-  const { onSubmit } = await setup();
+  await setup();
   await speech("old request");
   await act(async () => {
     mock.callbacks.accept(mock.callbacks.start());
   });
   mock.warm.mockClear();
-  await act(async () => resolve({ action: "submit", reply: "" }));
-  expect(onSubmit).not.toHaveBeenCalled();
+  await act(async () => resolve({ text: "Obsolete reply" }));
+  expect(sentRequest()).toBeUndefined();
   expect(mock.warm).not.toHaveBeenCalled();
 });
 
 it("does not cancel a pending reply for an unconfirmed sound onset", async () => {
-  let sentence!: (text: string) => void;
-  let finish!: (value: unknown) => void;
-  mock.converse.mockImplementationOnce(
-    (_session: unknown, _text: unknown, _history: unknown, _signal: unknown, onSentence: any) =>
+  let finish!: (value: LocalTalkReply) => void;
+  mock.assistant.mockImplementationOnce(
+    () =>
       new Promise((done) => {
-        sentence = onSentence;
         finish = done;
       }),
   );
-  const { onSubmit, onStop } = await setup();
+  const { onStop } = await setup();
   await speech("What is happening?");
   await act(async () => {
     mock.callbacks.start();
   });
-  await act(async () => sentence("Still working."));
+  await act(async () => finish({ text: "Still working." }));
   expect(mock.speak).toHaveBeenLastCalledWith("Still working.", false);
-  await act(async () => finish({ action: "reply", reply: "Still working." }));
-  expect(onSubmit).not.toHaveBeenCalled();
+  expect(sentRequest()).toBeUndefined();
   expect(onStop).not.toHaveBeenCalled();
 });
-it("applies local reply settings while history is still opening without a model turn", async () => {
-  await setupGlobal("a", "local");
-  expect(mock.warm).toHaveBeenCalledWith(expect.anything(), "workspace");
-  const { loadVoiceSettings } = await import("../model/voiceSettings");
-  const original = assistantHost.request.getMockImplementation()!;
-  let release!: () => void;
-  const pending = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  let waiting = false;
-  assistantHost.request.mockImplementation(async (input, environment) => {
-    if (input.op === "projects.list") {
-      waiting = true;
-      await pending;
-    }
-    return original(input, environment);
-  });
-  try {
-    const binding = mock.callbacks.start();
-    mock.warm.mockClear();
-    await speech("Sessiz moda geç.", binding);
-    expect(waiting).toBe(true);
-    expect(loadVoiceSettings().replyMode).toBe("silent");
-    expect(mock.assistant).not.toHaveBeenCalled();
-    expect(mock.warm).not.toHaveBeenCalled();
-  } finally {
-    assistantHost.request.mockImplementation(original);
-    await act(async () => release());
-  }
-});
-
-it("switches reply modes locally and keeps executing requests without speech", async () => {
-  const { onSubmit } = await setup();
+it("keeps spoken reply preferences as talker input until the operator changes the setting", async () => {
+  await setup();
   const { loadVoiceSettings } = await import("../model/voiceSettings");
   await speech("Sessiz moda geç.");
+  expect(loadVoiceSettings().replyMode).not.toBe("silent");
+  expect(mock.assistant.mock.lastCall![0].transcript).toBe("Sessiz moda geç.");
+  await act(async () => {
+    await windowTool("workspace.voice.set_reply_mode", { mode: "silent" });
+  });
   expect(loadVoiceSettings().replyMode).toBe("silent");
-  expect(mock.converse).not.toHaveBeenCalled();
-  await speech("Fix login");
-  expect(onSubmit).toHaveBeenCalledOnce();
-  expect(mock.speak).not.toHaveBeenCalled();
-  await speech("Her zaman konuş");
-  expect(loadVoiceSettings().replyMode).toBe("always");
-  await speech("Fix login again");
-  expect(mock.speak).toHaveBeenCalled();
-});
-it("announces the end of tracked work in Always mode without invoking another agent", async () => {
-  const { render } = await setup();
-  await speech("Always speak");
-  await speech("Fix login");
   mock.speak.mockClear();
-  await render("b", [
-    {
-      ...a,
-      busy: false,
-      blocks: [{ id: "done", role: "assistant", text: "Changes ready for review." }],
-    },
-    b,
-  ]);
-  expect(mock.speak).toHaveBeenCalledWith(
-    expect.stringContaining("Changes ready for review."),
-    false,
-  );
-  expect(mock.converse).toHaveBeenCalledTimes(1);
+  await speech("Son toplantıyı özetle");
+  expect(mock.speak).not.toHaveBeenCalled();
+  expect(mock.assistant.mock.lastCall![0].transcript).toBe("Son toplantıyı özetle");
 });
 
 it("keeps voice running through compact mode, live appearance updates and expansion", async () => {
@@ -1756,7 +1389,7 @@ it("translates Host-prefixed start rejections in Turkish instead of showing raw 
 
 it("uses the cloud companion for Grok Voice and routes its tools through the same session checks", async () => {
   localStorage.setItem("bycoda.voice", JSON.stringify({ enabled: true, mode: "grok" }));
-  const { onSubmit, onStop } = await setup();
+  await setup();
   expect(mock.localConstructed).not.toHaveBeenCalled();
   expect(mock.realtimeSecret).toHaveBeenCalledExactlyOnceWith("xai");
   expect(mock.realtimeArgs[0]).toBe("xai");
@@ -1765,16 +1398,10 @@ it("uses the cloud companion for Grok Voice and routes its tools through the sam
     [],
     expect.objectContaining({ summary: "", disclosureCurrent: expect.any(Function) }),
   );
-  expect(await mock.realtime.tool("session_context", {})).toMatchObject({ title: "Alpha" });
+  expect(await windowTool("session_context", {})).toMatchObject({ title: "Alpha" });
   await acceptCloudSpeech("Fix login");
-  expect(await mock.realtime.tool("submit_work", { text: " Fix login " })).toEqual(taken);
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("a", "Fix login");
-  expect(await mock.realtime.tool("submit_work", { text: "" })).toMatchObject({ accepted: false });
-  await act(() => mock.realtime.transcript("durdur"));
-  expect(await mock.realtime.tool("stop_work", {})).toMatchObject({ error: expect.any(String) });
-  await act(() => mock.realtime.transcript("işi durdur"));
-  expect(await mock.realtime.tool("stop_work", {})).toMatchObject({ status: "stop_requested" });
-  expect(onStop).toHaveBeenCalledExactlyOnceWith("a");
+  expect(mock.ports.turn()?.projectPath).toBe("/a");
+  expect(sentRequest()).toBeUndefined();
   await act(async () => {
     mock.realtime.reply("Merhaba", false);
     mock.realtime.reply(" dünya", true);
@@ -1820,7 +1447,7 @@ it("times out a Host step that never answers and recovers instead of staying con
 });
 
 it("picks the voice session from the panel and keeps it while the active session changes", async () => {
-  const { render, onSubmit } = await setup();
+  const { render } = await setup();
   // The session picker lists sessions with their project; choosing one pins it.
   await openTarget();
   const picker = sessionPicker();
@@ -1834,7 +1461,8 @@ it("picks the voice session from the panel and keeps it while the active session
   await act(async () => option!.click());
   await render("a");
   await speech("Fix the filter");
-  expect(onSubmit).toHaveBeenLastCalledWith("b", "Fix the filter");
+  expect(mock.assistant.mock.lastCall![0].session.id).toBe("b");
+  expect(sentRequest()).toBeUndefined();
 });
 
 it("ends a live connection when the conversation changes and keeps the panel open", async () => {
@@ -1866,8 +1494,7 @@ async function setupGlobal(
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  const onSubmit = vi.fn(() => true),
-    onStop = vi.fn();
+  const onStop = vi.fn();
   const workspace = {
     tools: [
       {
@@ -1891,7 +1518,6 @@ async function setupGlobal(
         createElement(VoiceCompanion, {
           activeId: selected,
           sessions: nextSessions,
-          onSubmit,
           onStop,
           workspace,
           onWorkspaceOutlet,
@@ -1905,16 +1531,12 @@ async function setupGlobal(
   await render(activeId ?? undefined);
   await click("Voice companion");
   await act(async () => container.querySelector<HTMLButtonElement>(START_CONTROL)!.click());
-  return { render, workspace, onSubmit, onStop, ensureToolSession };
+  return { render, workspace, onStop, ensureToolSession };
 }
 
-it("explains how to invoke a catalog label without dispatching a tool", async () => {
+it("rejects a catalog label from the speech model without dispatching a tool", async () => {
   await setupGlobal();
-  const result = await mock.realtime.tool("conversation_crews_schema", {});
-  expect(result).toMatchObject({
-    status: "failed",
-    error: expect.stringContaining("app_tool_call"),
-  });
+  await expect(mock.realtime.tool("conversation_crews_schema", {})).rejects.toThrow("unavailable");
   expect(mock.toolCall).not.toHaveBeenCalled();
 });
 it.each(["local", "openai", "grok"] as const)(
@@ -2060,19 +1682,26 @@ it("keeps locked projects out of the voice session picker", async () => {
 });
 
 it("keeps saved Project local audio through project/config navigation and binds each utterance at onset", async () => {
-  const { render, onSubmit } = await setupGlobal("a", "local", "project");
+  const { render } = await setupGlobal("a", "local", "project");
   expect(localStorage.getItem("bycoda.voice.scope")).toBe("project");
   const onset = { ...mock.callbacks.start() };
   await render("b", [a, b], "/b", "new-project-assistant-config");
   expect(mock.close).not.toHaveBeenCalled();
   expect(mock.connect).toHaveBeenCalledOnce();
   await speech("Finish my Alpha request", onset);
-  const original = mock.assistant.mock.lastCall![0];
-  await original.execute("submit_work", { text: "Alpha work" });
-  expect(onSubmit).toHaveBeenLastCalledWith("a", "Alpha work");
+  await delegate("Alpha work");
+  expect(sentRequest()).toMatchObject({
+    threadId: "pa",
+    text: "Alpha work",
+    context: { bound: { projectId: "pa" } },
+  });
   await speech("Now fix Beta");
-  await mock.assistant.mock.lastCall![0].execute("submit_work", { text: "Beta work" });
-  expect(onSubmit).toHaveBeenLastCalledWith("b", "Beta work");
+  await delegate("Beta work");
+  expect(sentRequest()).toMatchObject({
+    threadId: "pb",
+    text: "Beta work",
+    context: { bound: { projectId: "pb" } },
+  });
   const writes = assistantHost.request.mock.calls
     .map(([input]) => input)
     .filter((input) => input.op === "threads.append" && input.role === "user");
@@ -2085,7 +1714,7 @@ it("keeps saved Project local audio through project/config navigation and binds 
   expect(mock.close).not.toHaveBeenCalled();
 });
 it("keeps an explicitly pinned Project target while navigating without reconnecting", async () => {
-  const { render, onSubmit } = await setupGlobal("a", "local", "project");
+  const { render } = await setupGlobal("a", "local", "project");
   await openVoicePicker();
   const alpha = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find(
     (option) =>
@@ -2095,8 +1724,8 @@ it("keeps an explicitly pinned Project target while navigating without reconnect
   await act(() => alpha.click());
   await render("b", [a, b], "/b", "new-project-assistant-config");
   await speech("Keep working on pinned Alpha");
-  await mock.assistant.mock.lastCall![0].execute("submit_work", { text: "Pinned Alpha work" });
-  expect(onSubmit).toHaveBeenLastCalledWith("a", "Pinned Alpha work");
+  await delegate("Pinned Alpha work");
+  expect(sentRequest()).toMatchObject({ threadId: "pa", text: "Pinned Alpha work" });
   expect(mock.connect).toHaveBeenCalledOnce();
   expect(mock.close).not.toHaveBeenCalled();
 });
@@ -2115,7 +1744,7 @@ it("keeps cloud audio/transcript through project and scope changes without widen
   expect(mock.realtimeConnect).toHaveBeenCalledOnce();
   expect(mock.realtimeSecret).toHaveBeenCalledOnce();
   expect(container.textContent).toContain("Original Alpha speech");
-  expect(await mock.realtime.tool("app_context", {})).toMatchObject({
+  expect(await windowTool("app_context", {})).toMatchObject({
     scope: "project",
     projectPath: "/a",
     sessionId: "a",
@@ -2124,33 +1753,20 @@ it("keeps cloud audio/transcript through project and scope changes without widen
     mock.realtime.captureTurn()();
     mock.realtime.transcript("New Beta speech");
   });
-  expect(await mock.realtime.tool("app_context", {})).toMatchObject({
+  expect(await windowTool("app_context", {})).toMatchObject({
     scope: "global",
     projectPath: "/b",
     sessionId: "b",
   });
-  await mock.realtime.tool("app_tool_call", {
-    family: "conversation",
-    action: "files.read",
-    input: { path: "README.md" },
-    requestId: "new-beta-request",
-  });
-  expect(mock.toolCall).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      cwd: "/b",
-      threadId: "global",
-      causalContext: expect.objectContaining({ id: expect.any(String) }),
-    }),
-    expect.objectContaining({ requestId: "new-beta-request" }),
-  );
-  expect(mock.toolCall.mock.lastCall![0]).not.toHaveProperty("sessionId");
+  expect(mock.ports.turn()?.projectPath).toBe("/b");
+  expect(mock.ports.turn()?.sessionId).toBeUndefined();
 });
 
 it("admits voice view changes only in an active spoken turn", async () => {
   await setupGlobal();
   const action = "workspace.voice.set_view";
   const select = (input: Record<string, unknown>, requestId: string) =>
-    mock.realtime.tool("app_tool_call", { family: "workspace", action, input, requestId });
+    workspaceTool({ family: "workspace", action, input, requestId });
   await act(async () => {
     await expect(select({ mode: "fullscreen" }, "before-speech")).rejects.toThrow();
   });
@@ -2196,7 +1812,7 @@ it("moves a detached call to full screen without restarting voice", async () => 
     const connectsBeforeSwitch = mock.realtimeConnect.mock.calls.length;
     await act(async () => {
       expect(
-        await mock.realtime.tool("app_tool_call", {
+        await workspaceTool({
           family: "workspace",
           action: "workspace.voice.set_view",
           input: { mode: "fullscreen" },
@@ -2241,7 +1857,7 @@ it("routes the explicit project and session to the fullscreen drawer and confirm
   await click("Full screen");
   await act(async () => {
     expect(
-      await mock.realtime.tool("app_tool_call", {
+      await workspaceTool({
         family: "workspace",
         action: "workspace.sessions.open",
         requestId: "open-beta",
@@ -2289,7 +1905,7 @@ it("routes the exact session's Conversation Tools by mode and by explicit surfac
       mock.realtime.transcript("Keep Mini and open Beta's in-app browser.");
     });
     const invoke = (action: string, input: Record<string, unknown>, requestId: string) =>
-      mock.realtime.tool("app_tool_call", { family: "workspace", action, input, requestId });
+      workspaceTool({ family: "workspace", action, input, requestId });
     await act(async () => {
       await invoke("workspace.voice.set_view", { mode: "mini" }, "keep-mini");
       await expect(
@@ -2352,9 +1968,9 @@ it("reveals a requested result from Window and keeps it available when closing a
     mock.realtime.transcript("Show the work beside this call.");
   });
   const action = "workspace.live_work.present";
-  const list = () => mock.realtime.tool("app_tools_list", { family: "workspace" });
+  const list = () => mock.ports.window.tools();
   const reveal = (requestId: string) =>
-    mock.realtime.tool("app_tool_call", {
+    workspaceTool({
       family: "workspace",
       action,
       requestId,
@@ -2396,7 +2012,7 @@ describe("presented custom views", () => {
   const writeText = vi.fn(async (_text: string) => {});
   const action = "workspace.live_work.present";
   const present = (input: Record<string, unknown>, requestId: string) =>
-    mock.realtime.tool("app_tool_call", { family: "workspace", action, requestId, input });
+    workspaceTool({ family: "workspace", action, requestId, input });
   const panelButton = (name: string) =>
     [...container.querySelectorAll<HTMLButtonElement>("[data-work-panel] button")].find(
       (item) => item.getAttribute("aria-label") === name || item.textContent === name,
@@ -2416,19 +2032,14 @@ describe("presented custom views", () => {
   it("returns the exact shared component catalog through voice tool discovery", async () => {
     await setupGlobal();
     await acceptCloudSpeech("Show me a form with a label and a button.");
-    const list = await mock.realtime.tool("app_tools_list", { family: "workspace" });
-    expect(list).toMatchObject({
-      tools: expect.arrayContaining([
-        {
-          family: "workspace",
-          action: "workspace.live_work.catalog",
-          name: "workspace_live_work_catalog",
-          description: expect.any(String),
-          inputSchema: expect.any(Object),
-        },
-      ]),
-    });
-    const result = await mock.realtime.tool("app_tool_call", {
+    expect(mock.ports.window.tools()).toContainEqual(
+      expect.objectContaining({
+        name: "workspace.live_work.catalog",
+        description: expect.any(String),
+        inputSchema: expect.any(String),
+      }),
+    );
+    const result = await workspaceTool({
       family: "workspace",
       action: "workspace.live_work.catalog",
       requestId: "component-catalog",
@@ -2698,6 +2309,34 @@ describe("presented custom views", () => {
     expect(mock.toolCall).not.toHaveBeenCalled();
   });
 
+  it("never lets a presented draft button submit a new session", async () => {
+    const { workspace } = await setupGlobal();
+    await acceptCloudSpeech("Prepare a draft");
+    await act(async () => {
+      await present(
+        {
+          title: "Draft",
+          blocks: [
+            {
+              kind: "actions",
+              items: [
+                {
+                  label: "Prepare draft",
+                  family: "workspace",
+                  action: "workspace.sessions.create",
+                  input: { prompt: "Draft only", projectPath: a.cwd, submit: true },
+                },
+              ],
+            },
+          ],
+        },
+        "draft-only",
+      );
+    });
+    await act(async () => panelButton("Prepare draft")!.click());
+    expect(workspace.execute).not.toHaveBeenCalled();
+  });
+
   it("keeps a queued draft receipt for the same input and dispatches edited values as a fresh operation", async () => {
     const { workspace } = await setupGlobal("a", "openai", "global");
     await acceptCloudSpeech("Open a session and write a draft with these details.");
@@ -2790,7 +2429,7 @@ describe("presented custom views", () => {
   });
 });
 
-it.each(["submit_work", "workspace.sessions.submit", "workspace.sessions.create"])(
+it.each(["workspace.sessions.submit", "workspace.sessions.create"])(
   "shows coding outcomes from %s and drops them on unrelated work",
   async (submit) => {
     const { render, workspace } = await setupGlobal();
@@ -2816,31 +2455,27 @@ it.each(["submit_work", "workspace.sessions.submit", "workspace.sessions.create"
       mock.realtime.transcript("Run the build.");
     });
     await act(async () => {
-      if (submit === "submit_work") {
-        expect(await mock.realtime.tool(submit, { text: "Run the build" })).toEqual(taken);
-      } else {
-        const receipt = {
+      const receipt = {
+        action: submit,
+        status: "accepted",
+        projectPath: workSession.cwd,
+        sessionId: workSession.id,
+        ...(creating ? { submitted: true } : { accepted: true }),
+      };
+      workspace.execute.mockImplementationOnce(async () => receipt);
+      expect(
+        await workspaceTool({
+          family: "workspace",
           action: submit,
-          status: "accepted",
-          projectPath: workSession.cwd,
-          sessionId: workSession.id,
-          ...(creating ? { submitted: true } : { accepted: true }),
-        };
-        workspace.execute.mockImplementationOnce(async () => receipt);
-        expect(
-          await mock.realtime.tool("app_tool_call", {
-            family: "workspace",
-            action: submit,
-            requestId: "fixture-work",
-            input: {
-              projectPath: workSession.cwd,
-              ...(creating
-                ? { prompt: "Run the build", submit: true }
-                : { sessionId: a.id, text: "Run the build" }),
-            },
-          }),
-        ).toEqual(receipt);
-      }
+          requestId: "fixture-work",
+          input: {
+            projectPath: workSession.cwd,
+            ...(creating
+              ? { prompt: "Run the build", submit: true }
+              : { sessionId: a.id, text: "Run the build" }),
+          },
+        }),
+      ).toEqual(receipt);
     });
     expect(container.querySelector("[data-work-panel]")).toBeNull();
     await render("a", [
@@ -2911,144 +2546,97 @@ it("keeps cloud disconnected when runtime registration is not confirmed", async 
 });
 
 it("starts global cloud voice without an active coding session and exposes workspace discovery", async () => {
-  const { workspace, onSubmit } = await setupGlobal(null);
+  const { workspace } = await setupGlobal(null);
   expect(mock.realtimeConnect.mock.calls, container.textContent ?? "Voice UI").toHaveLength(1);
   expect(targetChip()).toBe("Project will be asked");
-  expect(await mock.realtime.tool("app_context", {})).toMatchObject({
+  expect(await windowTool("app_context", {})).toMatchObject({
     scope: "global",
     projects: [{ path: "/a" }, { path: "/b" }],
   });
-  expect(await mock.realtime.tool("app_tools_list", { family: "workspace" })).toMatchObject({
-    tools: [{ action: "workspace.sessions.create" }],
-  });
   await acceptCloudSpeech("Create a session for Beta");
-  await mock.realtime.tool("app_tool_call", {
-    family: "workspace",
-    action: "workspace.sessions.create",
-    input: { projectPath: "/b" },
-    requestId: "create-one",
-  });
-  expect(workspace.execute).toHaveBeenCalledExactlyOnceWith("workspace.sessions.create", {
-    projectPath: "/b",
-    requestId: "create-one",
-  });
-  expect(onSubmit).not.toHaveBeenCalled();
+  const names = mock.ports.window.tools().map((tool) => tool.name);
+  expect(names).toContain("workspace.voice.set_view");
+  expect(names).not.toContain("workspace.sessions.create");
+  expect(workspace.execute).not.toHaveBeenCalled();
+  expect(sentRequest()).toBeUndefined();
 });
 
 it("uses the global local assistant without creating or submitting a coding turn", async () => {
-  const { onSubmit, ensureToolSession } = await setupGlobal(null, "local");
+  const { ensureToolSession } = await setupGlobal(null, "local");
   expect(mock.connect).toHaveBeenCalledOnce();
   await speech("Take a note");
   expect(mock.assistant).toHaveBeenCalledWith(
     expect.objectContaining({
       session: expect.objectContaining({ id: "assistant-config" }),
       transcript: "Take a note",
-      context: expect.objectContaining({ scope: "global" }),
     }),
   );
   expect(mock.speak).toHaveBeenCalledWith("Done reading.", false);
   expect(ensureToolSession).not.toHaveBeenCalled();
-  expect(onSubmit).not.toHaveBeenCalled();
+  expect(sentRequest()).toBeUndefined();
 });
 
-it("keeps the local onset session and project for application tools while ASR awaits acceptance", async () => {
-  const { render, onSubmit } = await setupGlobal("a", "local");
+it("keeps the local onset project for delegated work while ASR awaits acceptance", async () => {
+  const { render } = await setupGlobal("a", "local");
   // Match LocalVoice's copy of the onset binding; symbols must survive it too.
   const binding = { ...mock.callbacks.start() };
   await render("b", [a, b], "/b");
   await speech("Read my draft and fix Alpha", binding);
   const request = mock.assistant.mock.lastCall![0];
   expect(request.session.id).toBe("a");
-  expect(request.context).toMatchObject({ threadId: "global", projectIds: ["pa", "pb"] });
-  expect(request.context).not.toHaveProperty("composer");
-  expect(await request.execute("composer_context", {})).toMatchObject({ sessionId: "a" });
-  await request.execute("app_tool_call", {
-    family: "conversation",
-    action: "files.read",
-    input: { path: "README.md" },
-    requestId: "read-onset-a",
+  await delegate("Read my draft and fix Alpha");
+  expect(sentRequest()).toMatchObject({
+    threadId: "global",
+    context: { surface: "desktop", bound: { projectId: "pa" } },
   });
-  expect(mock.toolCall).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({
-      cwd: "/a",
-      threadId: "global",
-      causalContext: expect.objectContaining({ id: expect.any(String) }),
-    }),
-    expect.objectContaining({ action: "files.read", requestId: "read-onset-a" }),
-  );
-  expect(mock.toolCall.mock.lastCall![0]).not.toHaveProperty("sessionId");
-  await request.execute("submit_work", { text: "Fix Alpha" });
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("a", "Fix Alpha");
 });
 
 it("keeps a local onset's absent session and original project when a tab appears during ASR", async () => {
-  const { render, onSubmit, ensureToolSession } = await setupGlobal(null, "local");
+  const { render, ensureToolSession } = await setupGlobal(null, "local");
   const binding = { ...mock.callbacks.start() };
   await render("b", [a, b], "/b");
   await speech("Take a note", binding);
-  const request = mock.assistant.mock.lastCall![0];
-  expect(request.context).toMatchObject({ threadId: "global", projectIds: ["pa", "pb"] });
-  expect(request.context).not.toHaveProperty("sessionId");
-  await expect(request.execute("composer_context", {})).rejects.toThrow("Choose a session");
-  expect(await request.execute("submit_work", { text: "Fix this" })).toMatchObject({
-    error: "No session is selected.",
-  });
-  await request.execute("app_tool_call", {
-    family: "conversation",
-    action: "notes.list",
-    input: {},
-    requestId: "notes-onset-a",
-  });
+  await delegate("Take a note");
   expect(ensureToolSession).not.toHaveBeenCalled();
-  expect(mock.toolCall).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({
-      cwd: "/a",
-      threadId: "global",
-      causalContext: expect.objectContaining({ id: expect.any(String) }),
-    }),
-    expect.objectContaining({ action: "notes.list" }),
-  );
-  expect(onSubmit).not.toHaveBeenCalled();
+  expect(sentRequest()!.context.bound).toEqual({ projectId: "pa" });
 });
 
 it("binds cloud compatibility and application tools to onset across pending ASR and a tab change", async () => {
-  const { render, onSubmit } = await setupGlobal();
+  const { render } = await setupGlobal();
   const accept = mock.realtime.captureTurn();
   await render("b", [a, b], "/b");
   accept();
   await act(() => mock.realtime.transcript("Fix Alpha"));
-  expect(await mock.realtime.tool("app_context", {})).toMatchObject({
+  expect(await windowTool("app_context", {})).toMatchObject({
     sessionId: "a",
     projectPath: "/a",
   });
-  expect(await mock.realtime.tool("composer_context", {})).toMatchObject({
+  expect(await windowTool("composer_context", {})).toMatchObject({
     sessionId: "a",
     text: "Unsent idea",
     unsent: true,
   });
-  expect(await mock.realtime.tool("session_context", {})).toMatchObject({ title: "Alpha" });
-  await mock.realtime.tool("submit_work", { text: "Fix Alpha" });
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("a", "Fix Alpha");
+  expect(await windowTool("session_context", {})).toMatchObject({ title: "Alpha" });
+  expect(mock.ports.turn()?.projectPath).toBe("/a");
+  expect(sentRequest()).toBeUndefined();
 });
 
 it("does not retarget a no-session cloud turn when a coding tab appears later", async () => {
-  const { render, onSubmit } = await setupGlobal(null);
+  const { render } = await setupGlobal(null);
   const accept = mock.realtime.captureTurn();
   await render("b", [a, b], "/b");
   accept();
   await act(() => mock.realtime.transcript("Fix the defect"));
-  expect(await mock.realtime.tool("app_context", {})).toMatchObject({
+  expect(await windowTool("app_context", {})).toMatchObject({
     sessionId: undefined,
     projectPath: "/a",
   });
-  expect(await mock.realtime.tool("submit_work", { text: "Do this work" })).toMatchObject({
-    error: "No session is selected.",
-  });
-  expect(onSubmit).not.toHaveBeenCalled();
+  expect(mock.ports.turn()?.sessionId).toBeUndefined();
+  expect(sentRequest()).toBeUndefined();
 });
 
-it("delivers unsent image content to realtime without sending the draft", async () => {
-  const { onSubmit, workspace } = await setupGlobal();
+it("gives the picture of an unsent draft to the assistant, not to the voice, without sending the draft", async () => {
+  const { workspace } = await setupGlobal();
   mock.realtime.captureTurn()();
   mock.attachment.mockResolvedValueOnce({
     sessionId: "a",
@@ -3057,11 +2645,11 @@ it("delivers unsent image content to realtime without sending the draft", async 
     kind: "image",
     dataUrl: "data:image/png;base64,AA==",
   });
-  expect(
-    await mock.realtime.tool("composer_attachment", { attachmentId: "picture" }),
-  ).toMatchObject({ imageProvided: true });
-  expect(mock.image).toHaveBeenCalledExactlyOnceWith("data:image/png;base64,AA==");
-  expect(onSubmit).not.toHaveBeenCalled();
+  expect(await windowTool("composer_attachment", { attachmentId: "picture" })).toMatchObject({
+    imageProvided: true,
+  });
+  expect(mock.attachImage).toHaveBeenCalledExactlyOnceWith("data:image/png;base64,AA==");
+  expect(sentRequest()).toBeUndefined();
   expect(workspace.execute).not.toHaveBeenCalled();
 });
 
@@ -3070,14 +2658,9 @@ it("refuses tool callbacks retained after voice disconnect", async () => {
   mock.realtime.captureTurn()();
   const retained = mock.realtime;
   await click("Disconnect voice");
-  expect(
-    await retained.tool("app_tool_call", {
-      family: "workspace",
-      action: "workspace.sessions.create",
-      input: { projectPath: "/a" },
-      requestId: "late",
-    }),
-  ).toMatchObject({ error: expect.stringContaining("no longer active") });
+  await expect(retained.tool("ask_assistant", { request: "Create a session" })).rejects.toThrow(
+    "unavailable",
+  );
   expect(workspace.execute).not.toHaveBeenCalled();
 });
 
@@ -3204,14 +2787,12 @@ it("reconnects a recoverable cloud drop with fresh credentials and text context 
   expect(mock.realtimeSecret).toHaveBeenCalledTimes(2);
   expect(mock.realtimeConnect).toHaveBeenLastCalledWith(
     expect.anything(),
-    [{ role: "user", text: "Continue my work" }],
+    [],
     expect.objectContaining({ summary: "", disclosureCurrent: expect.any(Function) }),
   );
   expect(container.textContent).toContain("Listening");
-  // The unanswered request is reported once instead of silently dropped.
-  const notices = mock.speak.mock.calls.filter(([text]) => text.includes("connection dropped"));
-  expect(notices).toHaveLength(1);
-  expect(notices[0][0]).toContain('"Continue my work"');
+  expect(mock.resumeTurn).toHaveBeenCalledExactlyOnceWith("Continue my work");
+  expect(mock.speak).not.toHaveBeenCalled();
 });
 it("seeds a verified global summary once and captures its immutable Host proof for subsequent speech", async () => {
   const original = assistantHost.request.getMockImplementation()!;
@@ -3617,21 +3198,6 @@ it("says each time that a reply was cut off, until it is dismissed or the owner 
   expect(dock().textContent).not.toContain(cutOff);
 });
 
-it("tells the model why stop_work failed", async () => {
-  localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
-  const { render } = await setup();
-  const onStopResult = vi.fn(async () => {
-    throw new Error("The shop session did not stop.");
-  });
-  await render("a", [a, b], { onStopResult });
-  await act(() => mock.realtime.transcript("işi durdur"));
-  expect(await mock.realtime.tool("stop_work", {})).toMatchObject({
-    status: "failed",
-    error: "The shop session did not stop.",
-  });
-  expect(onStopResult).toHaveBeenCalledExactlyOnceWith("a");
-});
-
 it("cancels a pending reconnect when the owner disconnects", async () => {
   localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
   await setup();
@@ -3642,7 +3208,7 @@ it("cancels a pending reconnect when the owner disconnects", async () => {
   expect(mock.realtimeSecret).toHaveBeenCalledOnce();
 });
 it("recovers unconfirmed provider cleanup with fresh credentials while retaining mute/history and no tool replay", async () => {
-  const { onSubmit } = await setupGlobal("a", "openai", "project");
+  await setupGlobal("a", "openai", "project");
   const retired = mock.realtime;
   await act(() => mock.realtime.transcript("Keep my accepted request"));
   await click("Mute microphone");
@@ -3657,7 +3223,8 @@ it("recovers unconfirmed provider cleanup with fresh credentials while retaining
   await act(async () => vi.advanceTimersByTimeAsync(1000));
   expect(mock.realtimeSecret).toHaveBeenCalledTimes(2);
   expect(mock.realtimeConnect).toHaveBeenCalledTimes(2);
-  expect(mock.realtimeConnect.mock.lastCall?.[1]).toContainEqual({
+  expect(mock.resumeTurn).toHaveBeenCalledExactlyOnceWith("Keep my accepted request");
+  expect(mock.realtimeConnect.mock.lastCall?.[1]).not.toContainEqual({
     role: "user",
     text: "Keep my accepted request",
   });
@@ -3668,13 +3235,13 @@ it("recovers unconfirmed provider cleanup with fresh credentials while retaining
   expect(mock.toolCall).not.toHaveBeenCalled();
   await act(() => retired.reply("Retired provider reply"));
   expect(container.textContent).not.toContain("Retired provider reply");
-  await expect(
-    retired.tool("submit_work", { text: "Retired provider work" }),
-  ).resolves.toMatchObject({ error: "The voice connection is no longer active." });
-  expect(onSubmit).not.toHaveBeenCalled();
+  await expect(retired.tool("ask_assistant", { request: "Retired provider work" })).rejects.toThrow(
+    "unavailable",
+  );
+  expect(sentRequest()).toBeUndefined();
 });
 it("asks once for speech lost before a commit ACK and keeps the last accepted request", async () => {
-  const { onSubmit } = await setupGlobal("a", "openai", "project");
+  await setupGlobal("a", "openai", "project");
   await act(() => mock.realtime.transcript("Open the game tab"));
   mock.speak.mockClear();
   vi.useFakeTimers();
@@ -3689,9 +3256,10 @@ it("asks once for speech lost before a commit ACK and keeps the last accepted re
   expect(mock.speak).toHaveBeenCalledOnce();
   const notice = String(mock.speak.mock.calls[0][0]);
   expect(notice).toContain("never received");
-  expect(notice).toContain("Open the game tab");
+  expect(notice).not.toContain("Open the game tab");
+  expect(mock.resumeTurn).toHaveBeenCalledExactlyOnceWith("Open the game tab");
   expect(mock.toolCall).not.toHaveBeenCalled();
-  expect(onSubmit).not.toHaveBeenCalled();
+  expect(sentRequest()).toBeUndefined();
 });
 const lostSpeech = () =>
   mock.realtime.error("Voice connection is too slow. Start voice again.", true, {
@@ -3725,7 +3293,7 @@ it("recovers repeated Grok commit timeouts without speaking when no accepted req
     spoken.mockRestore();
   }
 });
-it("delivers the lost-speech notice with read tools, retries it, then speaks a local line", async () => {
+it("delivers the lost-speech notice without tools, retries it, then speaks a local line", async () => {
   const spoken = vi.spyOn(localLine, "speakLocalLine").mockResolvedValue(true);
   await setupGlobal("a", "openai", "project");
   await act(() => mock.realtime.transcript("Open the game tab"));
@@ -3734,10 +3302,10 @@ it("delivers the lost-speech notice with read tools, retries it, then speaks a l
   await act(() => lostSpeech());
   await act(async () => vi.advanceTimersByTimeAsync(1000));
   expect(mock.speak).toHaveBeenCalledTimes(1);
-  expect(mock.speak.mock.calls[0][2]).toEqual({ readTools: true });
+  expect(mock.speak.mock.calls[0][2]).toEqual({ notice: true });
   await act(async () => vi.advanceTimersByTimeAsync(8000));
   expect(mock.speak).toHaveBeenCalledTimes(2);
-  expect(mock.speak.mock.calls[1][2]).toEqual({ readTools: true });
+  expect(mock.speak.mock.calls[1][2]).toEqual({ notice: true });
   expect(spoken).not.toHaveBeenCalled();
   await act(async () => vi.advanceTimersByTimeAsync(8000));
   expect(mock.speak).toHaveBeenCalledTimes(2);
@@ -3967,7 +3535,23 @@ it("delivers old tool results that arrive during and after reconnect without sta
   expect(mock.addRecoveryContext).toHaveBeenCalledTimes(3);
   expect(mock.realtimeConnect).toHaveBeenCalledTimes(4);
 });
-it("repeats an unheard recovery notice after a second drop, then stops once it played", async () => {
+it.each(["dur", "bir saniye düşünüyorum"])(
+  "does not revive an outstanding request after %s",
+  async (pause) => {
+    await setupGlobal("a", "openai", "project");
+    await acceptCloudSpeech("Send the draft");
+    await act(async () => {
+      expect(mock.realtime.interceptTranscript(pause)).toBe(true);
+    });
+    vi.useFakeTimers();
+    await act(async () => mock.realtime.error("Closed", true, { recoverable: true }));
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    expect(mock.resumeTurn).not.toHaveBeenCalled();
+    expect(sentRequest()).toBeUndefined();
+  },
+);
+
+it("redelivers an undelegated request only once across repeated drops", async () => {
   await setupGlobal("a", "openai", "project");
   await act(() => mock.realtime.transcript("Play some music"));
   mock.speak.mockClear();
@@ -3979,15 +3563,10 @@ it("repeats an unheard recovery notice after a second drop, then stops once it p
     await act(async () => vi.advanceTimersByTimeAsync(delay));
   };
   await drop(1000);
-  expect(mock.speak).toHaveBeenCalledTimes(1);
+  expect(mock.resumeTurn).toHaveBeenCalledExactlyOnceWith("Play some music");
   await drop(2000);
-  expect(mock.speak).toHaveBeenCalledTimes(2);
-  await act(async () => {
-    mock.realtime.reply("Bağlantı koptu, devam edeyim mi?", false, "r-notice");
-    mock.realtime.replyPlayed("r-notice");
-  });
-  await drop(5000);
-  expect(mock.speak).toHaveBeenCalledTimes(2);
+  expect(mock.resumeTurn).toHaveBeenCalledTimes(1);
+  expect(mock.speak).not.toHaveBeenCalled();
 });
 it("resumes a long-quiet call without a first-contact session note", async () => {
   await setupGlobal("a", "openai", "project");
@@ -4000,7 +3579,7 @@ it("resumes a long-quiet call without a first-contact session note", async () =>
   await act(async () => vi.advanceTimersByTimeAsync(1000));
   const turns = mock.realtimeConnect.mock.lastCall?.[1] as { text: string }[];
   expect(turns.some((turn) => turn.text.includes("Session note"))).toBe(false);
-  expect(turns.some((turn) => turn.text === "Keep this conversation")).toBe(true);
+  expect(mock.resumeTurn).toHaveBeenCalledExactlyOnceWith("Keep this conversation");
 });
 it.each(["cancel", "sleep", "privacy", "unmount"])(
   "cancels cleanup recovery after %s without reopening capture",
@@ -4047,7 +3626,7 @@ it("keeps an exact pending job review on cleanup recovery but explicit Disconnec
     mock.realtime.transcript("Please review an Alpha job");
   });
   await act(async () => {
-    void mock.realtime.tool("give_jobs", {
+    void windowTool("give_jobs", {
       jobs: [
         { title: "Keep original review", request: "Original owner request", projectPath: "/a" },
       ],
@@ -4142,51 +3721,16 @@ it("does not retry credential failures", async () => {
   expect(page.textContent).toContain("Sign in required");
 });
 
-it.each(["local", "openai", "grok"] as const)(
-  "%s returns unsolicited window choices to the model without asking or granting an answer",
-  async (mode) => {
-    await setupGlobal("a", mode);
-    // Exercise the model path with a conversational request, not a standalone shortcut.
-    const utterance = "Chrome’u öne getirebilir misin?";
-    if (mode === "local") await speech(utterance);
-    else await acceptCloudSpeech(utterance);
-    const execute =
-      mode === "local" ? mock.assistant.mock.lastCall![0].execute : mock.realtime.tool;
-    questionSound.mockClear();
-    let outcome: unknown;
-    await act(async () => {
-      void execute("present_choices", {
-        kind: "disambiguation",
-        question: "Hangi Chrome penceresini açayım?",
-        options: [
-          { id: "a", label: "Site A" },
-          { id: "b", label: "Site B" },
-        ],
-      }).then((result: unknown) => {
-        outcome = result;
-      });
-    });
-    expect(page.textContent).not.toContain("Hangi Chrome");
-    expect(page.textContent).not.toContain("Waiting for your answer");
-    expect(page.textContent).not.toContain("This choice could not be saved");
-    expect(questionSound).not.toHaveBeenCalled();
-    expect(outcome).toMatchObject({ kind: "not_presented" });
-    expect(outcome).not.toHaveProperty("answers");
-    expect(mock.toolCall).not.toHaveBeenCalled();
-  },
-);
-
 it.each([false, true])(
   "announces a voice question with speaker muted=%s and accepts its spoken answer",
   async (speakerMuted) => {
     localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
-    const { onSubmit } = await setup();
+    await setup();
     if (speakerMuted) await click("Mute speaker");
     questionSound.mockClear();
     let answer: Promise<unknown>;
     await act(async () => {
-      answer = mock.realtime.tool("present_choices", {
-        requestedByOwner: true,
+      answer = windowTool("present_choices", {
         question: "Which project?",
         options: [
           { id: "one", label: "upstream" },
@@ -4198,21 +3742,26 @@ it.each([false, true])(
     expect(questionSound).toHaveBeenCalledExactlyOnceWith("knock");
     expect(page.textContent).not.toContain("Question open");
     await act(async () => {
-      expect(mock.realtime.interceptTranscript("the second one")).toBe(true);
+      expect(mock.realtime.interceptTranscript("Emir hepsini durdur")).toBe(true);
+      expect(mock.realtime.interceptTranscript("bycoda'da")).toBe(false);
+      expect(mock.realtime.interceptTranscript("the second one")).toBe(false);
+    });
+    expect(page.textContent).toContain("Which project?");
+    await act(async () => {
+      expect(mock.realtime.interceptTranscript("clinic")).toBe(true);
     });
     await expect(answer!).resolves.toEqual({ kind: "answered", answers: { choice: ["two"] } });
-    expect(onSubmit).not.toHaveBeenCalled();
+    expect(sentRequest()).toBeUndefined();
     expect(page.textContent).not.toContain("Which project?");
   },
 );
 it("keeps a realtime choice pending through an explicit wait and accepts the later answer", async () => {
   localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
-  const { onSubmit } = await setup();
+  await setup();
   let answer!: Promise<unknown>;
   const settled = vi.fn();
   await act(async () => {
-    answer = mock.realtime.tool("present_choices", {
-      requestedByOwner: true,
+    answer = windowTool("present_choices", {
       question: "Which project?",
       options: [
         { id: "one", label: "upstream" },
@@ -4228,11 +3777,11 @@ it("keeps a realtime choice pending through an explicit wait and accepts the lat
   expect(page.textContent).toContain("Which project?");
   expect(mock.silence).toHaveBeenCalledOnce();
   await act(async () => {
-    expect(mock.realtime.interceptTranscript("the second one")).toBe(true);
+    expect(mock.realtime.interceptTranscript("clinic")).toBe(true);
   });
   await expect(answer).resolves.toEqual({ kind: "answered", answers: { choice: ["two"] } });
   expect(mock.resumeAfterOwnerAnswer).toHaveBeenCalledOnce();
-  expect(onSubmit).not.toHaveBeenCalled();
+  expect(sentRequest()).toBeUndefined();
 });
 
 it("temporarily expands a compact companion for a pending choice without changing the preference", async () => {
@@ -4240,8 +3789,7 @@ it("temporarily expands a compact companion for a pending choice without changin
   await setup();
   expect(page.querySelector("section")?.getAttribute("data-compact")).toBe("true");
   await act(async () => {
-    void mock.realtime.tool("present_choices", {
-      requestedByOwner: true,
+    void windowTool("present_choices", {
       question: "Pick",
       options: [{ id: "one", label: "One" }],
     });
@@ -4254,11 +3802,10 @@ it("temporarily expands a compact companion for a pending choice without changin
 
 it("dismisses an outstanding voice choice on disconnect without authorizing an action", async () => {
   localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
-  const { onSubmit } = await setup();
+  await setup();
   let answer: Promise<unknown>;
   await act(async () => {
-    answer = mock.realtime.tool("present_choices", {
-      requestedByOwner: true,
+    answer = windowTool("present_choices", {
       question: "Delete?",
       options: [
         { id: "yes", label: "Yes" },
@@ -4269,186 +3816,15 @@ it("dismisses an outstanding voice choice on disconnect without authorizing an a
   });
   await click("Disconnect voice");
   await expect(answer!).resolves.toEqual({ kind: "skipped" });
-  expect(onSubmit).not.toHaveBeenCalled();
+  expect(sentRequest()).toBeUndefined();
 });
-it("uses a normal coding session instead of substituting a Room job or the Usage screen", async () => {
-  const { workspace } = await setupGlobal();
-  await click("Full screen");
-  await acceptCloudSpeech("Session aç, orada buna bak yaz.");
-  const invoke = (family: string, action: string, input: Record<string, unknown>) =>
-    mock.realtime.tool("app_tool_call", { family, action, input, requestId: action });
-  await act(async () => {
-    await expect(mock.realtime.tool("give_jobs", { jobs: [] })).resolves.toMatchObject({
-      status: "refused",
-      intent: "normal_session",
-    });
-    await expect(mock.realtime.tool("submit_work", { text: "Buna bak" })).resolves.toMatchObject({
-      status: "refused",
-      intent: "normal_session",
-    });
-    await expect(invoke("conversation", "workspace.sessions.create", {})).resolves.toMatchObject({
-      status: "refused",
-      intent: "normal_session",
-    });
-    await expect(
-      invoke("workspace", "workspace.views.open", { view: "settings", section: "usage" }),
-    ).resolves.toMatchObject({ status: "refused" });
-    expect(workspace.execute).not.toHaveBeenCalled();
-    expect(mock.toolCall).not.toHaveBeenCalled();
-    await expect(
-      mock.realtime.tool("app_tool_call", {
-        family: "workspace",
-        action: "workspace.sessions.create",
-        input: { projectPath: "/a", prompt: "Buna bak", submit: true },
-        requestId: "unrequested-send",
-      }),
-    ).resolves.toMatchObject({ status: "refused" });
-
-    workspace.execute.mockResolvedValueOnce({
-      status: "accepted",
-      sessionId: "new-session",
-      projectPath: "/a",
-    } as never);
-    const created = (await invoke("workspace", "workspace.sessions.create", {
-      projectPath: "/a",
-      prompt: "Buna bak",
-      submit: false,
-    })) as { sessionId: string };
-    expect(workspace.execute).toHaveBeenLastCalledWith(
-      "workspace.sessions.create",
-      expect.objectContaining({ projectPath: "/a", prompt: "Buna bak", submit: false }),
-    );
-    workspace.execute.mockResolvedValueOnce({
-      status: "accepted",
-      sessionId: created.sessionId,
-      projectPath: "/a",
-    } as never);
-    await invoke("workspace", "workspace.sessions.open", {
-      projectPath: "/a",
-      sessionId: created.sessionId,
-      surface: "auto",
-    });
-  });
-  expect(workspace.execute).toHaveBeenLastCalledWith(
-    "workspace.sessions.open",
-    expect.objectContaining({ sessionId: "new-session", projectPath: "/a" }),
-  );
-  expect(container.querySelector("[data-full-screen]")).toBeNull();
-  expect(mock.realtimeConnect).toHaveBeenCalledOnce();
-});
-
-it.each([false, true, "changed", "cancelled", "reconnect", "scope"] as const)(
-  "resolves a normal-session project from the owner's next utterance (%s)",
-  async (mode) => {
-    const { workspace } = await setupGlobal("a", "openai", "global", undefined, [
-      { path: a.cwd },
-      { path: b.cwd, name: "Bycoda" },
-    ]);
-    const send = mode === true;
-    await acceptCloudSpeech(
-      send ? "Bir session’da bu konuyu araştırt." : "Session aç, orada bunu yaz.",
-    );
-    let result!: Promise<unknown>;
-    const workArgs = {
-      family: "workspace",
-      action: "workspace.sessions.create",
-      input: { prompt: "Bunu araştır", submit: send },
-      requestId: "project-choice-create",
-    };
-    await act(async () => {
-      result = mock.realtime.tool("app_tool_call", workArgs);
-    });
-    expect(workspace.execute).not.toHaveBeenCalled();
-    expect(container.textContent).toContain("Choose session project");
-    workArgs.input.prompt = "A different prompt";
-    if (mode === "cancelled") {
-      await click("Disconnect voice");
-    } else if (mode === "reconnect") {
-      await act(async () =>
-        mock.realtime.error("network", true, { recoverable: true, code: "socket-closed" }),
-      );
-    } else if (mode === "scope") {
-      await openTarget();
-      const projectScope = [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find(
-        (choice) => choice.textContent?.includes("This project"),
-      );
-      expect(projectScope).toBeDefined();
-      await act(() => projectScope!.click());
-    } else if (mode === "changed") {
-      await act(async () => {
-        expect(mock.realtime.interceptTranscript("Instead, open Settings.")).toBe(false);
-      });
-    } else {
-      workspace.execute.mockResolvedValueOnce({
-        status: "accepted",
-        sessionId: "created-session",
-        projectPath: b.cwd,
-      } as never);
-      await act(async () => {
-        expect(mock.realtime.interceptTranscript("Bycoda projesinde.")).toBe(true);
-      });
-    }
-    if (typeof mode === "string") {
-      await expect(result).resolves.toMatchObject({ status: "cancelled" });
-      expect(workspace.execute).not.toHaveBeenCalled();
-      return;
-    }
-    await expect(result).resolves.toMatchObject({ sessionId: "created-session" });
-    expect(
-      workspace.execute.mock.calls.filter(([action]) => action === "workspace.sessions.create"),
-    ).toEqual([
-      [
-        "workspace.sessions.create",
-        {
-          projectPath: b.cwd,
-          prompt: "Bunu araştır",
-          submit: send,
-          requestId: "project-choice-create",
-        },
-      ],
-    ]);
-  },
-);
-
-it("resumes an unchanged local voice request after a spoken project choice", async () => {
-  const { workspace } = await setupGlobal("a", "local", "global", undefined, [
-    { path: a.cwd },
-    { path: b.cwd, name: "Bycoda" },
-  ]);
-  await speech("Session aç, orada bunu yaz.");
-  const execute = mock.assistant.mock.lastCall![0].execute;
-  let result!: Promise<unknown>;
-  await act(async () => {
-    result = execute("app_tool_call", {
-      family: "workspace",
-      action: "workspace.sessions.create",
-      input: { prompt: "Bunu araştır", submit: false },
-      requestId: "local-project-choice",
-    });
-  });
-  expect(workspace.execute).not.toHaveBeenCalled();
-  workspace.execute.mockResolvedValueOnce({
-    status: "accepted",
-    sessionId: "local-created",
-    projectPath: b.cwd,
-  } as never);
-  await speech("Bycoda projesinde.");
-  await expect(result).resolves.toMatchObject({ sessionId: "local-created" });
-  expect(workspace.execute).toHaveBeenCalledExactlyOnceWith("workspace.sessions.create", {
-    projectPath: b.cwd,
-    prompt: "Bunu araştır",
-    submit: false,
-    requestId: "local-project-choice",
-  });
-});
-
 it("keeps the fullscreen call when reading workspace status or closing Settings", async () => {
   const { workspace } = await setupGlobal();
   await click("Full screen");
   await acceptCloudSpeech("Check which screen is open and close Settings.");
   for (const action of ["workspace.views.status", "workspace.views.close"]) {
     await act(async () => {
-      await mock.realtime.tool("app_tool_call", {
+      await workspaceTool({
         family: "workspace",
         action,
         input: action.endsWith(".close") ? { view: "settings" } : {},
@@ -4461,119 +3837,6 @@ it("keeps the fullscreen call when reading workspace status or closing Settings"
   expect(mock.realtimeConnect).toHaveBeenCalledOnce();
 });
 
-it.each(["local", "openai"] as const)(
-  "keeps monthly usage presentation out of all %s work admission paths",
-  async (mode) => {
-    assistantHost.snapshot.profile.confirmJobs = false;
-    const { onSubmit, workspace } = await setupGlobal("a", mode);
-    const accept = async (utterance: string) => {
-      if (mode === "local") {
-        await speech(utterance);
-        return mock.assistant.mock.lastCall![0].execute;
-      }
-      await act(() => {
-        mock.realtime.captureTurn()();
-        mock.realtime.transcript(utterance);
-      });
-      return mock.realtime.tool;
-    };
-    for (const utterance of [
-      "Bycoda'da provider bazlı aylık token ve, model kullanımımı bir grafiğe döker misin?",
-      "Baykoda'da provider bazlı aylık token ve model kullanımını bir grafiğe döker misin?",
-      "Hayır, iş açma, sadece göster.",
-      "Bycoda uygulamasında aylık token kullanımımı göster.",
-      "Sağdaki panele grafiği ekle.",
-      "Çalışan sunucuları listele.",
-      "Ayarlar ekranını aç.",
-    ]) {
-      const execute = await accept(utterance);
-      const brief = "Implement a reusable provider usage dashboard";
-      await act(async () => {
-        await expect(execute("submit_work", { text: brief })).resolves.toMatchObject({
-          status: "refused",
-        });
-        await expect(
-          execute("give_jobs", { jobs: [{ title: brief, request: brief, projectPath: "/a" }] }),
-        ).resolves.toMatchObject({ status: "refused" });
-        for (const action of [
-          "epics.create",
-          "tasks.create",
-          "crews.start",
-          "automations.runNow",
-          "workspace.sessions.create",
-          "workspace.sessions.submit",
-          "sessions.message",
-          "files.write",
-          "commands.run",
-        ]) {
-          await expect(
-            execute("app_tool_call", {
-              family: action.startsWith("workspace.") ? "workspace" : "conversation",
-              action,
-              input: {},
-              requestId: action,
-            }),
-          ).resolves.toMatchObject({ status: "refused" });
-        }
-      });
-    }
-    expect(onSubmit).not.toHaveBeenCalled();
-    expect(workspace.execute).not.toHaveBeenCalled();
-    expect(mock.toolCall).not.toHaveBeenCalled();
-    expect(
-      assistantHost.request.mock.calls.filter(([input]) => input.op === "jobs.create"),
-    ).toHaveLength(0);
-
-    const execute = await accept(
-      "Aylık token ve model kullanım grafiği için kalıcı bir dashboard özelliği geliştir.",
-    );
-    await act(async () => {
-      await expect(
-        execute("give_jobs", {
-          jobs: [
-            {
-              title: "Implement dashboard feature",
-              request: "Add a reusable monthly usage chart",
-              projectPath: "/a",
-            },
-          ],
-        }),
-      ).resolves.toMatchObject({ status: "accepted" });
-    });
-    expect(
-      assistantHost.request.mock.calls.filter(([input]) => input.op === "jobs.create"),
-    ).toHaveLength(1);
-  },
-);
-
-it("refuses invented jobs and hands only the original Spanish request to the session", async () => {
-  assistantHost.snapshot.profile.confirmJobs = false;
-  const { onSubmit } = await setupGlobal();
-  const speech = "¿Podrías encargarte de este cambio?";
-  await acceptCloudSpeech(speech);
-  let pending!: Promise<unknown>;
-  await act(async () => {
-    pending = mock.realtime.tool("give_jobs", {
-      jobs: [{ title: "Build a chart", request: "Build a reusable chart", projectPath: "/a" }],
-    });
-  });
-  // No forced review form: the refusal itself tells the model to use a normal session.
-  await expect(pending).resolves.toMatchObject({
-    status: "refused",
-    intent: "ambiguous",
-    next: expect.stringContaining("workspace.sessions.create"),
-  });
-  expect(page.textContent).not.toContain("Review jobs before starting");
-  expect(onSubmit).not.toHaveBeenCalled();
-  expect(assistantHost.request.mock.calls.some(([input]) => input.op === "jobs.create")).toBe(
-    false,
-  );
-  await expect(mock.realtime.tool("submit_work", { text: "Build a chart" })).resolves.toEqual(
-    taken,
-  );
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith("a", speech);
-});
-
 it("starts proposed jobs directly and tells the model which wait and why", async () => {
   assistantHost.snapshot.profile.confirmJobs = false;
   Object.assign(assistantHost.snapshot, { jobHolds: new Proxy({}, { get: () => "report" }) });
@@ -4582,7 +3845,7 @@ it("starts proposed jobs directly and tells the model which wait and why", async
   await acceptCloudSpeech("Create a job for Alpha");
   const jobs = [{ title: "Direct title", request: "Owner request", projectPath: "/a" }];
   let receipt!: Promise<unknown>;
-  await act(async () => void (receipt = mock.realtime.tool("give_jobs", { jobs })));
+  await act(async () => void (receipt = windowTool("give_jobs", { jobs })));
   await expect(receipt).resolves.toMatchObject({
     jobs: [{ started: false, holdReason: "report" }],
     next: expect.stringContaining("report mode"),
@@ -4612,7 +3875,7 @@ it.each(["Cancel", "Check and retry", "Release then retry"])(
     try {
       let receipt!: Promise<unknown>;
       await act(async () => {
-        receipt = mock.realtime.tool("give_jobs", {
+        receipt = windowTool("give_jobs", {
           jobs: ["First", "Second"].map((title) => ({ title, request: title, projectPath: "/a" })),
         });
       });
@@ -4668,7 +3931,7 @@ it.each(["Cancel", "Check and retry", "Release then retry"])(
 it("starts nothing itself while the owner has not approved an address in the request", async () => {
   assistantHost.snapshot.profile.confirmJobs = false;
   localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
-  const { onSubmit } = await setup();
+  await setup();
   await acceptCloudSpeech("Create a job for Alpha");
   const refusal = { status: "refused", accepted: false, code: "INTENT_REFUSED" };
   mock.refusedAddresses.mockResolvedValue(refusal);
@@ -4682,7 +3945,7 @@ it("starts nothing itself while the owner has not approved an address in the req
   try {
     let receipt!: Promise<unknown>;
     await act(async () => {
-      receipt = mock.realtime.tool("give_jobs", { jobs: [note, job] });
+      receipt = windowTool("give_jobs", { jobs: [note, job] });
       await receipt;
     });
     await expect(receipt).resolves.toEqual(refusal);
@@ -4694,7 +3957,7 @@ it("starts nothing itself while the owner has not approved an address in the req
     expect(assistantHost.request.mock.calls.some(([input]) => input.op === "jobs.create")).toBe(
       false,
     );
-    expect(onSubmit).not.toHaveBeenCalled();
+    expect(sentRequest()).toBeUndefined();
   } finally {
     mock.refusedAddresses.mockReset();
   }
@@ -4704,7 +3967,7 @@ it("admits only one concurrent voice job review and settles both tool calls", as
   await setup();
   await acceptCloudSpeech("Create a job for Alpha");
   const propose = (title: string) =>
-    mock.realtime.tool("give_jobs", { jobs: [{ title, request: title, projectPath: "/a" }] });
+    windowTool("give_jobs", { jobs: [{ title, request: title, projectPath: "/a" }] });
   let first!: Promise<unknown>;
   let second!: Promise<unknown>;
   await act(async () => {
@@ -4737,7 +4000,7 @@ it.each([true, false])(
     await setup();
     await acceptCloudSpeech("Create a job for Alpha");
     await act(async () => {
-      const receipt = await mock.realtime.tool("give_jobs", {
+      const receipt = await windowTool("give_jobs", {
         jobs: [
           { title: "Investigate", request: "Investigate sign-in failures", projectPath: "/a" },
         ],
@@ -4765,7 +4028,7 @@ it("requires editable review if confirmation turns on during the batch snapshot"
   try {
     let receipt!: Promise<unknown>;
     await act(async () => {
-      receipt = mock.realtime.tool("give_jobs", {
+      receipt = windowTool("give_jobs", {
         jobs: [{ title: "Policy changed", request: "Owner request", projectPath: "/a" }],
       });
     });
@@ -4807,7 +4070,7 @@ it("does not admit a job review after its project locks during the capability re
   try {
     let receipt!: Promise<unknown>;
     await act(async () => {
-      receipt = mock.realtime.tool("give_jobs", {
+      receipt = windowTool("give_jobs", {
         jobs: [{ title: "Private proposal", request: "Owner request", projectPath: "/a" }],
       });
     });
@@ -4840,7 +4103,7 @@ it("settles a hidden direct job with its actual receipt after the connection dro
   try {
     let receipt!: Promise<unknown>;
     await act(async () => {
-      receipt = mock.realtime.tool("give_jobs", {
+      receipt = windowTool("give_jobs", {
         jobs: [{ title: "Direct job", request: "Owner request", projectPath: "/a" }],
       });
     });
@@ -4871,7 +4134,7 @@ it("reviews and edits a job before an explicit Start creates it", async () => {
   await acceptCloudSpeech("Create a job for Alpha");
   let receipt: Promise<unknown>;
   await act(async () => {
-    receipt = mock.realtime.tool("give_jobs", {
+    receipt = windowTool("give_jobs", {
       jobs: [{ title: "Initial title", request: "Owner request", projectPath: "/a" }],
     });
   });
@@ -4904,7 +4167,7 @@ it("does not retarget a retained owner job review when the selected local Host c
   await setup();
   await acceptCloudSpeech("Create a job for Alpha");
   await act(async () => {
-    void mock.realtime.tool("give_jobs", {
+    void windowTool("give_jobs", {
       jobs: [{ title: "Exact original request", request: "Owner request", projectPath: "/a" }],
     });
   });
@@ -4968,7 +4231,7 @@ it("treats a quoted stop as note data and creates a canonical quick note only af
     );
     let receipt!: Promise<unknown>;
     await act(async () => {
-      receipt = mock.realtime.tool("give_jobs", {
+      receipt = windowTool("give_jobs", {
         jobs: [
           {
             kind: "quick",
@@ -5025,7 +4288,7 @@ it("masks retained proposal speech and mirrored drafts while a participant becom
   });
   let receipt!: Promise<unknown>;
   await act(async () => {
-    receipt = mock.realtime.tool("give_jobs", {
+    receipt = windowTool("give_jobs", {
       jobs: [{ title: "Private proposal", request: "Private request", projectPath: "/a" }],
     });
   });
@@ -5051,7 +4314,7 @@ it("reviews every captured global project and sends the explicit lead and saved 
   await acceptCloudSpeech("Create a job to review both projects");
   let receipt!: Promise<unknown>;
   await act(async () => {
-    receipt = mock.realtime.tool("give_jobs", {
+    receipt = windowTool("give_jobs", {
       jobs: [
         {
           title: "Cross-project work",
@@ -5081,7 +4344,7 @@ it("rejects multi-project proposals outside the accepted project-only directory"
   await setup();
   await acceptCloudSpeech("Create a job to review both projects");
   await expect(
-    mock.realtime.tool("give_jobs", {
+    windowTool("give_jobs", {
       jobs: [{ title: "Too broad", request: "Both", projectPaths: ["/a", "/b"] }],
     }),
   ).resolves.toMatchObject({ status: "rejected", error: expect.stringContaining('"/b" is not') });
@@ -5137,18 +4400,15 @@ it("holds a presentation lost ACK without an alternate answer path and retries o
       mock.realtime.transcript("Show a planning card");
     });
     let result: unknown;
-    void mock.realtime
-      .tool("present_choices", {
-        requestedByOwner: true,
-        question: "Which plan?",
-        options: [
-          { id: "first", label: "Small plan" },
-          { id: "second", label: "Full plan" },
-        ],
-      })
-      .then((value: unknown) => {
-        result = value;
-      });
+    void windowTool("present_choices", {
+      question: "Which plan?",
+      options: [
+        { id: "first", label: "Small plan" },
+        { id: "second", label: "Full plan" },
+      ],
+    }).then((value: unknown) => {
+      result = value;
+    });
     await act(async () => {
       for (let i = 0; i < 8; i++) await Promise.resolve();
     });
@@ -5231,8 +4491,7 @@ it.each(["openai", "grok"] as const)(
       });
       let pending!: Promise<unknown>;
       await act(async () => {
-        pending = mock.realtime.tool("present_choices", {
-          requestedByOwner: true,
+        pending = windowTool("present_choices", {
           question: "Which plan?",
           options: [
             { id: "small", label: "Small plan" },
@@ -5267,6 +4526,176 @@ it.each(["openai", "grok"] as const)(
     }
   },
 );
+it("tells finished work through the local voice once it is quiet, and only once", async () => {
+  await setupGlobal("a", "local");
+  const assistant = hostAssistant();
+  try {
+    mock.assistant.mockImplementationOnce(async (talk) => {
+      const { output } = await talk.call("ask_assistant", { request: "Tidy up my mail" });
+      return { text: `It is ${output.status}.` };
+    });
+    await speech("Tidy up my mail");
+    const spoken = () => mock.speak.mock.calls.map(([text]) => String(text));
+    // The quick wait of four seconds ends first.
+    await vi.waitFor(() => expect(spoken()).toContain("It is working."), 8_000);
+    await act(async () => mock.callbacks.playback?.(true));
+    await act(async () => assistant.finish("Nine newsletters are archived."));
+    expect(spoken()).not.toContain("Nine newsletters are archived.");
+    await act(async () => mock.callbacks.playback?.(false));
+    await vi.waitFor(() => expect(spoken()).toContain("Nine newsletters are archived."));
+    expect(spoken().filter((text) => text.includes("Nine newsletters"))).toHaveLength(1);
+  } finally {
+    assistant.restore();
+  }
+}, 15_000);
+
+describe("work the voice handed to the assistant", () => {
+  let assistant: ReturnType<typeof hostAssistant>;
+  beforeEach(async () => {
+    await setupGlobal("a", "openai");
+    assistant = hostAssistant();
+  });
+  afterEach(() => assistant.restore());
+  /** The owner asks for something long, and their next word ends the quick wait. */
+  const startWork = async (request: string) => {
+    await acceptCloudSpeech(request);
+    let asked!: Promise<any>;
+    await act(async () => {
+      asked = mock.realtime.tool("ask_assistant", { request });
+      await vi.waitFor(() => expect(assistant.tools()).toContain("workspace.voice.set_reply_mode"));
+      mock.realtime.speechStarted();
+    });
+    return (await asked).output;
+  };
+  const steps = () =>
+    assistant.push({ type: "step", taskId: sentRequest().idempotencyKey, action: "mail.search" });
+
+  it("goes on while the owner talks, takes their correction and is shown in plain words", async () => {
+    const working = await startWork("Tidy up my mail");
+    expect(working).toMatchObject({ status: "working" });
+    expect(sentRequest()).toMatchObject({
+      threadId: "global",
+      text: "Tidy up my mail",
+      context: { surface: "desktop", bound: { projectId: "pa" } },
+    });
+    i18nMock.map = { "{p0}: {p1}": "Working: Mail" };
+    await act(async () => steps());
+    await vi.waitFor(() => expect(container.textContent).toContain("Working: Mail"));
+    i18nMock.map = null;
+    expect(container.textContent).not.toContain("mail.search");
+
+    await acceptCloudSpeech("Only the newsletters");
+    const steered = await mock.realtime.tool("ask_assistant", { request: "Only the newsletters" });
+    expect(steered.output).toEqual(expect.objectContaining({ ...working, status: "steered" }));
+    expect(assistant.ops("threads.send")).toHaveLength(1);
+
+    expect(mock.realtime.notices.pending()).toBe(false);
+    await act(async () => assistant.finish("Nine newsletters are archived."));
+    await vi.waitFor(() => expect(mock.workReady).toHaveBeenCalled());
+    const notice = await mock.realtime.notices.next();
+    expect(notice.text).toContain("Nine newsletters are archived.");
+    expect(container.textContent).not.toContain("Working: Mail");
+  });
+
+  it.each(["stop word", "button"])("ends the work with the %s", async (way) => {
+    await startWork("Tidy up my mail");
+    if (way === "stop word")
+      await act(async () => {
+        expect(mock.realtime.interceptTranscript("dur")).toBe(true);
+      });
+    else await click("Stop work");
+    expect(assistant.ops("threads.stop")).toEqual([{ op: "threads.stop", threadId: "global" }]);
+    await vi.waitFor(() => expect(container.textContent).not.toContain("Working…"));
+    expect(mock.realtime.notices.pending()).toBe(false);
+  });
+
+  it("does not stop the work when the owner only talks over the voice", async () => {
+    await startWork("Tidy up my mail");
+    await act(async () => {
+      mock.realtime.speechStarted();
+      mock.realtime.captureTurn()();
+      mock.realtime.transcript("By the way, how are you?");
+    });
+    await click("Disconnect voice");
+    expect(assistant.ops("threads.stop")).toHaveLength(0);
+    expect(assistant.ops("voice.window.close")).toHaveLength(1);
+  });
+
+  it("delegates a restored owner turn without transcribing or dispatching it twice", async () => {
+    const request = "Read my new mail";
+    await acceptCloudSpeech(request);
+    vi.useFakeTimers();
+    await act(async () => mock.realtime.error("Closed", true, { recoverable: true }));
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    vi.useRealTimers();
+    expect(mock.resumeTurn).toHaveBeenCalledExactlyOnceWith(request);
+    await act(async () => {
+      const asked = mock.realtime.tool("ask_assistant", { request });
+      await vi.waitFor(() => expect(assistant.ops("threads.send")).toHaveLength(1));
+      assistant.finish("No new messages.");
+      await asked;
+    });
+    expect(sentRequest()!.context.dialogue).toEqual([{ role: "user", text: request }]);
+    expect(assistant.ops("threads.send")).toHaveLength(1);
+  });
+
+  it("keeps the work through a dropped connection and does not send it again", async () => {
+    await startWork("Tidy up my mail");
+    vi.useFakeTimers();
+    await act(async () => mock.realtime.error("Closed", true, { recoverable: true }));
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    vi.useRealTimers();
+    expect(mock.realtimeConnect).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(mock.realtimeConnect.mock.lastCall)).toContain("Tidy up my mail");
+    expect(JSON.stringify(mock.realtimeConnect.mock.lastCall)).toContain("Do not ask for it again");
+    await act(async () => assistant.finish("Done."));
+    await vi.waitFor(() => expect(mock.realtime.notices.pending()).toBe(true));
+    expect(assistant.ops("threads.send")).toHaveLength(1);
+    expect(mock.resumeTurn).not.toHaveBeenCalled();
+  });
+
+  it("shows that it heard words which were not for it, and answers the next ones", async () => {
+    await acceptCloudSpeech("Mum, dinner is ready");
+    let reply: any;
+    await act(async () => {
+      reply = await mock.realtime.tool("stay_silent", {});
+    });
+    expect(reply.options.quiet).toBe(true);
+    expect(container.textContent).toContain("Heard, not answered");
+    expect(assistant.ops("threads.send")).toHaveLength(0);
+    await startWork("What is the time?");
+    expect(sentRequest()!.context.dialogue).toContainEqual({
+      role: "user",
+      text: "What is the time?",
+    });
+    expect(JSON.stringify(sentRequest()!.context.dialogue)).not.toContain("Mum, dinner is ready");
+    expect(container.textContent).not.toContain("Heard, not answered");
+  });
+
+  it("leaves a farewell alone until the operator ends the current call", async () => {
+    await startWork("Görüşürüz");
+    expect(mock.close).not.toHaveBeenCalled();
+    expect(assistant.tools()).toContain("workspace.voice.end_call");
+    await act(async () => {
+      expect(await assistant.call("workspace.voice.end_call", {})).toEqual({ status: "accepted" });
+    });
+    expect(mock.close).toHaveBeenCalledOnce();
+    expect(assistant.ops("threads.stop")).toHaveLength(0);
+  });
+
+  it("lets the assistant change how this window answers", async () => {
+    await startWork("Only write your answers from now on");
+    await act(async () => {
+      const reply = await assistant.call("workspace.voice.set_reply_mode", { mode: "silent" });
+      expect(JSON.stringify(reply)).toContain("completed");
+    });
+    expect(mock.setOutputMuted).toHaveBeenLastCalledWith(true);
+    expect(JSON.parse(localStorage.getItem("bycoda.voice")!)).toMatchObject({
+      replyMode: "silent",
+    });
+  });
+});
+
 it("applies only accepted owner availability and requires a fresh explicit native-present Talk to return from Away", async () => {
   const priorPresence = assistantHost.snapshot.presence,
     base = assistantHost.request.getMockImplementation()!;
@@ -5278,17 +4707,23 @@ it("applies only accepted owner availability and requires a fresh explicit nativ
     }
     return base(input);
   });
+  const assistant = hostAssistant();
+  /** The owner says it, the talker forwards it and the assistant sets it in this window. */
+  const say = async (words: string, state: string) => {
+    await acceptCloudSpeech(words);
+    await act(async () => {
+      void mock.realtime.tool("ask_assistant", { request: words });
+      await vi.waitFor(() => expect(assistant.tools()).toContain("assistant_presence"));
+      expect(await assistant.call("assistant_presence", { state })).not.toHaveProperty("error");
+    });
+  };
   try {
     const { render } = await setupGlobal();
-    await expect(mock.realtime.tool("assistant_presence", {})).rejects.toThrow("Say explicitly");
+    await expect(mock.realtime.tool("assistant_presence", {})).rejects.toThrow("unavailable");
     expect(assistantHost.request.mock.calls.some(([input]) => input.op === "presence.set")).toBe(
       false,
     );
-    await act(async () => {
-      mock.realtime.captureTurn()();
-      mock.realtime.transcript("Emir, ben gidiyorum");
-      expect(mock.realtime.consumeOwnerTranscript("Emir, ben gidiyorum")).toBe(true);
-    });
+    await say("Emir, ben gidiyorum", "away");
     expect(assistantHost.snapshot.presence.state).toBe("away");
     expect(page.textContent).toContain("Asleep");
     const before = mock.realtimeConnect.mock.calls.length;
@@ -5306,17 +4741,9 @@ it("applies only accepted owner availability and requires a fresh explicit nativ
     });
     expect(mock.realtimeConnect).toHaveBeenCalledTimes(before + 1);
     expect(assistantHost.snapshot.presence.state).toBe("away");
-    await act(async () => {
-      mock.realtime.captureTurn()();
-      mock.realtime.transcript("Emir geri döndüm");
-      expect(mock.realtime.consumeOwnerTranscript("Emir geri döndüm")).toBe(true);
-    });
+    await say("Emir geri döndüm", "present");
     expect(assistantHost.snapshot.presence.state).toBe("present");
-    await act(async () => {
-      mock.realtime.captureTurn()();
-      mock.realtime.transcript("Do not disturb me");
-      mock.realtime.consumeOwnerTranscript("Do not disturb me");
-    });
+    await say("Do not disturb me", "dnd");
     expect(assistantHost.snapshot.presence.state).toBe("dnd");
     expect(page.textContent).toContain("Asleep");
     presence.native = "active";
@@ -5357,7 +4784,7 @@ it("links accepted jobs to the original owner turn and retries only metadata aft
       (message) => message.text === "Create a recovery job",
     )!;
     await act(async () => {
-      void mock.realtime.tool("give_jobs", {
+      void windowTool("give_jobs", {
         jobs: [{ title: "Recovery", request: "Original recovery request", projectPath: "/a" }],
       });
     });
@@ -5427,7 +4854,7 @@ it("settles a held room privacy failure before starting voice jobs", async () =>
       mock.realtime.transcript("Create a privacy job");
     });
     await act(async () => {
-      void mock.realtime.tool("give_jobs", {
+      void windowTool("give_jobs", {
         jobs: [{ title: "Privacy", request: "Privacy retry request", projectPath: "/a" }],
       });
     });
@@ -5511,7 +4938,7 @@ it("does not disclose a verified local summary or seed when its project locks du
     });
     await vi.waitFor(() => expect(container.textContent).toContain("Ready. Microphone is off."));
     expect(mock.assistant).not.toHaveBeenCalled();
-    expect(mock.converse).not.toHaveBeenCalled();
+    expect(mock.assistant).not.toHaveBeenCalled();
     expect(container.textContent).not.toContain("PRIVATE VERIFIED SUMMARY");
     expect(container.textContent).not.toContain("PRIVATE STORED SEED");
   } finally {
@@ -5626,7 +5053,7 @@ it("draws this turn's Usage report as provider and model charts on the full-scre
   workspace.execute.mockImplementationOnce(async () => usageResult as never);
   await act(async () => {
     expect(
-      await mock.realtime.tool("app_tool_call", {
+      await workspaceTool({
         family: "workspace",
         action: "workspace.usage.report",
         requestId: "usage-visual",
@@ -5670,7 +5097,7 @@ it("does not show a Usage report that finished after the turn moved on", async (
   );
   let pending!: Promise<unknown>;
   await act(async () => {
-    pending = mock.realtime.tool("app_tool_call", {
+    pending = workspaceTool({
       family: "workspace",
       action: "workspace.usage.report",
       requestId: "usage-late",

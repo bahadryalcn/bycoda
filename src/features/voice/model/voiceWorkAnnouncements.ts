@@ -133,12 +133,6 @@ export function voiceWorkEnded(entry: VoiceWorkEntry): VoiceUpdate {
   };
 }
 
-/**
- * Dedupe keys of the "Agent turn ended" line of a session voice submitted work to: it reports
- * the same finish the Host narrates when that session is also followed.
- */
-export const voiceTurnEndedKeys = (sessionId: string): readonly string[] => [`${sessionId}:done`];
-
 const FOLLOWED_SESSION_EVENT =
   /^notification:tracked:session:(.+?):(done|failed|waiting|stalled)(?::.+)?$/u;
 

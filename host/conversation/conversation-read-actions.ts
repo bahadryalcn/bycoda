@@ -2,6 +2,7 @@ import { personalReadOnlyActions } from "../personal/tools";
 import { SMART_HOME_READ_ACTIONS } from "../smart-home/smart-home-tools";
 import { WEB_RESEARCH_READ_ACTIONS } from "../web-research/web-research-tools";
 import { diagnosisReads } from "../voice/diagnosis/tools";
+import { voiceWindowReads } from "../voice/voice-window-tools";
 import { MANAGEMENT_READS } from "./conversation-management-tools";
 import { CONVERSATION_CREW_READ_TOOLS } from "./conversation-crew-tools";
 import { FILE_CONVERSATION_READS } from "./conversation-file-tools";
@@ -37,6 +38,7 @@ export const CONVERSATION_READ_ACTIONS: ReadonlySet<string> = new Set<string>([
   ...SMART_HOME_READ_ACTIONS,
   ...WEB_RESEARCH_READ_ACTIONS,
   ...diagnosisReads,
+  ...voiceWindowReads,
   ...MANAGEMENT_READS,
   ...DESKTOP_CONTROL_READ_ACTIONS,
   "visuals.preview",

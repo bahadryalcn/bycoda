@@ -204,22 +204,6 @@ it("joins duplicate starts and rejects more than ten jobs or an empty request", 
   ).toThrow();
   expect(() => VoiceJobDraftsSchema.parse([{ title: "x", request: "" }])).toThrow();
 });
-it("reads a spoken approval or cancellation of an open job review", async () => {
-  const { spokenJobReviewDecision } = await import("./voiceJobs");
-  for (const text of [
-    "Başlat.",
-    "evet başlat",
-    "onaylıyorum",
-    "işleri başlat",
-    "Start jobs",
-    "yes, start",
-  ])
-    expect(spokenJobReviewDecision(text), text).toBe("start");
-  for (const text of ["iptal", "Vazgeç.", "cancel review"])
-    expect(spokenJobReviewDecision(text), text).toBe("cancel");
-  for (const text of ["başlatma", "neden başlat dedin", "kaç iş var"])
-    expect(spokenJobReviewDecision(text), text).toBeUndefined();
-});
 it("hands a job to the project the same spoken turn just created and names what failed otherwise", () => {
   const host = [
     { id: "a", path: "/a" },

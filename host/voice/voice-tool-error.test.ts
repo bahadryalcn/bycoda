@@ -92,6 +92,28 @@ it("classifies a desktop stat failure before IPC, does not treat arbitrary file 
   expect(voiceToolErrorDetails(error, true, "files.read").code).toBe("FILE_MISSING");
 });
 
+it.each(["APP_NOT_FOUND", "app_not_found"])("explains an unresolved launch (%s)", (errorCode) => {
+  const operation = {
+    ok: false,
+    errorCode,
+    delivery: "not_delivered",
+    errorMessage: "No installed app is named private.",
+  };
+  const result = voiceToolResult({ operation }, "desktop.launch");
+  expect(result).toMatchObject({
+    failure: {
+      code: "APP_NOT_FOUND",
+      effect: "none",
+      error: expect.stringMatching(/no installed app/i),
+      fix: expect.stringContaining("desktop.apps.list"),
+    },
+  });
+  expect(JSON.stringify(result)).not.toContain("private");
+  expect(
+    voiceToolResult({ operation: { ...operation, delivery: "unknown" } }, "desktop.launch"),
+  ).toMatchObject({ failure: { effect: "unknown", next: "check_status" } });
+});
+
 it("redacts failed desktop receipts and keeps partial delivery uncertain", () => {
   const operation = {
     ok: false,

@@ -15,7 +15,9 @@ const PARTS_NOT_RECEIVED =
 /** Binary that a server put in its text or structured content; ordinary words and IDs are shorter. */
 const LONG_BASE64 = /(?:data:[\w.+/-]+;base64,)?[A-Za-z0-9+/]{1024,}={0,2}/g;
 
-type Port = ((dataUrl: string) => { accepted: boolean; error?: string }) | undefined;
+type Receipt = { accepted: boolean; error?: string };
+export type VoiceImagePort = (dataUrl: string) => Receipt | Promise<Receipt>;
+type Port = VoiceImagePort | undefined;
 type Rec = Record<string, unknown>;
 
 const record = (value: unknown): value is Rec =>
@@ -36,12 +38,12 @@ function isImage(value: unknown): value is Rec & { mimeType: string; data: strin
  * An external MCP result as the Host returns it: `data.media` holds validated parts with their
  * metadata. One image goes to the port; the model reads metadata only, as `data.attachments`.
  */
-function deliverExternalImages(result: Rec, data: Rec, image: Port): Rec {
+async function deliverExternalImages(result: Rec, data: Rec, image: Port): Promise<Rec> {
   const { media, ...rest } = data;
   const items = Array.isArray(media) ? media.filter(record) : [];
   const chosen = items.find((item) => isImage(item.part));
   const part = chosen?.part as { mimeType: string; data: string } | undefined;
-  const sent = part && image?.(`data:${part.mimeType};base64,${part.data}`);
+  const sent = part && (await image?.(`data:${part.mimeType};base64,${part.data}`));
   const delivered = sent?.accepted === true;
   const isImageItem = (item: Rec) =>
     [item.part, item.info].some((v) => record(v) && v.type === "image");
@@ -69,7 +71,7 @@ function deliverExternalImages(result: Rec, data: Rec, image: Port): Rec {
  * Hands the first screenshot or browser frame in a tool result to the image port and
  * removes every raw base64 payload from the result the model reads as text.
  */
-export function deliverToolImages(result: unknown, image: Port): unknown {
+export async function deliverToolImages(result: unknown, image: Port): Promise<unknown> {
   if (!record(result)) return result;
   if (result.untrusted === true && result.source === "mcp-server" && record(result.data))
     return deliverExternalImages(result, result.data, image);
@@ -77,7 +79,7 @@ export function deliverToolImages(result: unknown, image: Port): unknown {
   const nested = isImage(result.screenshot);
   if (!top && !nested) return result;
   const holder = top ? result : (result.screenshot as Rec & { mimeType: string; data: string });
-  const sent = image?.(`data:${holder.mimeType};base64,${holder.data}`);
+  const sent = await image?.(`data:${holder.mimeType};base64,${holder.data}`);
   const delivered = sent?.accepted === true;
   const marker = delivered ? IMAGE_DELIVERED : IMAGE_OMITTED;
   const out: Rec = {

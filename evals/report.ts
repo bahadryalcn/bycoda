@@ -9,7 +9,8 @@ import contextBaseline from "./context-baseline.json";
 import { comparePayloadReports } from "../scripts/checks/context-metrics.mjs";
 
 const sources = [
-  "src/features/voice/model/realtimeVoice.ts",
+  "src/shared/model/voice-realtime/voiceRelay.ts",
+  "src/features/voice/model/voiceToolSchemas.ts",
   "src/features/voice/model/voiceOwner.ts",
   "src/features/voice/model/voiceOwnerRules.ts",
   "evals/assistantRules.ts",

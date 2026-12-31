@@ -3,7 +3,12 @@ import { expect, it } from "vitest";
 import { MACOS_DOCUMENT_WRITE } from "./macos";
 
 function run(scenario: string, writeMode = "insert-at-caret") {
-  const title = scenario === "docs" ? "Example - Google Docs" : "Draft";
+  const title =
+    scenario === "localized"
+      ? "Örnek - Google Dokümanlar"
+      : scenario === "docs"
+        ? "Example - Google Docs"
+        : "Draft";
   const win = { AXTitle: title };
   const parent = {
     AXRole: scenario === "address" ? "AXToolbar" : "AXWebArea",
@@ -12,9 +17,10 @@ function run(scenario: string, writeMode = "insert-at-caret") {
   };
   const field = {
     AXParent: parent,
-    AXRole: "AXTextArea",
+    AXRole: scenario === "localized" ? "AXGroup" : "AXTextArea",
+    AXEditable: scenario === "localized",
     AXValue: "original",
-    AXSelectedText: "",
+    AXSelectedText: scenario === "selected" ? "original" : "",
     AXSubrole: scenario === "password" ? "AXSecureTextField" : "",
   };
   // What follows the caret after Command+Down.
@@ -23,9 +29,10 @@ function run(scenario: string, writeMode = "insert-at-caret") {
       scenario
     ] ?? "";
   field.AXValue += tail;
-  const app = { AXFocusedWindow: win, AXFocusedUIElement: field };
+  const app = scenario === "canvas" ? {} : { AXFocusedWindow: win, AXFocusedUIElement: field };
   // Where the caret is; "unreadable" hides it from accessibility.
   let caret = scenario === "middle" ? 4 : field.AXValue.length - tail.length;
+  if (scenario === "selected") caret = 0;
   if (scenario !== "unreadable" && scenario !== "wrong-place")
     Object.defineProperties(field, {
       AXNumberOfCharacters: { get: () => field.AXValue.length, enumerable: true },
@@ -43,10 +50,13 @@ function run(scenario: string, writeMode = "insert-at-caret") {
     target: "window",
     text: "123456789012345🍀new",
     writeMode,
+    focusedOnly: scenario === "selected",
+    visualBody: scenario === "canvas" ? { x: 0.5, y: 0.6 } : undefined,
   };
   const chunks: string[] = [];
   const $ = Object.assign((key: string) => key, {
     AXUIElementCreateApplication: () => app,
+    IsSecureEventInputEnabled: () => false,
     AXUIElementSetMessagingTimeout() {},
     AXUIElementCopyAttributeValue(node: Record<string, unknown>, key: string, ref: unknown[]) {
       ref[0] = node[key];
@@ -75,6 +85,7 @@ function run(scenario: string, writeMode = "insert-at-caret") {
     CGEventPostToPid(pid: number, event: { down: boolean; text: string }) {
       if (!event.down || pid !== input.pid) return;
       chunks.push(event.text);
+      if (scenario === "edited-title") win.AXTitle = "*" + title;
       if (scenario === "opaque") return;
       if (field.AXSelectedText) {
         field.AXValue = tail;
@@ -102,7 +113,10 @@ function run(scenario: string, writeMode = "insert-at-caret") {
       getFrontmostPid: () => 4,
       delay() {},
       inputStopped: () => scenario === "takeover" && chunks.length > 0,
-      verifyCgWindow: () => ({ ok: true, onscreen: true, title }),
+      verifyCgWindow: () => ({ ok: true, onscreen: true, title: win.AXTitle, bounds: {} }),
+      mapNormalizedPoint: () => ({ x: 100, y: 200 }),
+      hitsWindow: () => true,
+      postMouseEvent: () => {},
       getWindowList: () => [
         {
           kCGWindowNumber: scenario === "other-window" ? 12 : 13,
@@ -125,6 +139,23 @@ const simulate = (scenario: string, writeMode?: string) => {
   const { result, chunks } = run(scenario, writeMode);
   return { delivery: result.delivery, chunks };
 };
+it("recognizes an editable document independent of the localized window title", () => {
+  expect(simulate("localized").delivery).toBe("delivered_verified");
+});
+it("keeps writing to the same focused editor after its document title changes", () => {
+  expect(simulate("edited-title").delivery).toBe("delivered_verified");
+});
+it("verifies replacement of a focused document selection", () => {
+  const { text, result } = run("selected");
+  expect(text).toBe("123456789012345🍀new");
+  expect(result.delivery).toBe("delivered_verified");
+});
+it("sends Unicode to the exact window on an AX-less canvas and waits for visual readback", () => {
+  expect(simulate("canvas")).toEqual({
+    delivery: "delivered_unverified",
+    chunks: ["123456789012345🍀", "new"],
+  });
+});
 
 it.each(["address", "password", "other-window", "partial", "changed"])(
   "refuses unsafe AX replacement (%s)",

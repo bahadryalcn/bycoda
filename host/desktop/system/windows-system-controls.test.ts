@@ -83,13 +83,13 @@ it.runIf(process.platform === "win32")(
     const mark = /private static string ParagraphMark[\s\S]*?\n {2}\}/.exec(WINDOWS_DOCUMENT_WRITE);
     expect(mark).not.toBeNull();
     const marks = [
-      ["WINWORD", "\r", true],
-      ["winword.exe", "\r\n", true],
-      ["WINWORD", "", false],
-      ["WINWORD", "\r\r", false],
-      ["WINWORD", " \r", false],
-      ["WINWORD", "\x07", false],
-      ["notepad", "\r\n", false],
+      [true, "\r", true],
+      [true, "\r\n", true],
+      [true, "", false],
+      [true, "\r\r", false],
+      [true, " \r", false],
+      [true, "\x07", false],
+      [false, "\r\n", false],
     ] as const;
     const encoded = (text: string) =>
       `([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(text).toString("base64")}')))`;
@@ -102,7 +102,7 @@ ${cases
       `[T]::WriteConfirmed(${[mode, before, after, text, end ?? ""].map(encoded).join(",")})`,
   )
   .join("\n")}
-${marks.map(([app, rest]) => `[T]::ParagraphMark(${encoded(app)}, ${encoded(rest)}) -eq "\`n"`).join("\n")}`);
+${marks.map(([document, rest]) => `[T]::ParagraphMark($${document}, ${encoded(rest)}) -eq "\`n"`).join("\n")}`);
     expect(lines).toEqual(
       [...cases.map((each) => each[4]), ...marks.map((each) => each[2])].map((ok) =>
         ok ? "True" : "False",

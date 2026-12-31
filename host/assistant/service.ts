@@ -31,6 +31,14 @@ import {
 } from "./native/assistant-native-library-proof";
 import { AssistantTextPreflightError } from "./core/assistant-text-budget";
 import { ASSISTANT_QUEUE_FREE_READS, AssistantRequestQueue } from "./core/assistant-queue";
+import type { AssistantTextStep } from "./core/assistant-text";
+import {
+  AssistantOperators,
+  hostReply,
+  type AssistantOperator,
+  type HostReply,
+  type VoiceWorkListener,
+} from "./management/assistant-operator";
 import { purgeOrphanedMessageRuntime } from "./core/assistant-runtime-retention";
 import {
   assistantPresenceState,
@@ -131,6 +139,7 @@ import { readAlwaysOn, type PushPhoneReader } from "./core/assistant-always-on";
 import { assistantFoldersOp, getAssistantFolders } from "./folders/assistant-folders";
 import type { HostAssistantJobDeletion } from "./work/assistant-job-deletion";
 import type { HostNotes } from "../notes/host-notes";
+import type { VoiceTurnFacts } from "../voice/voice-turn-facts";
 import {
   assistantQuestionToken,
   type AssistantQuestionAnswer,
@@ -313,6 +322,9 @@ export interface AssistantPorts {
     projectIds: string[],
     admission: RoomManagementAdmission,
   ): Promise<boolean>;
+  /** This Host's own answer whether no project is hidden or locked for this caller. Without a
+   * caller, as in background work, an unlocked group still counts as locked. */
+  roomNothingHidden?(admission?: Pick<RoomManagementAdmission, "deviceHash">): Promise<boolean>;
   observationTasksReady?(): boolean;
   observedTaskDeliveryConfigured?(): boolean;
   pollObservedTasks?(
@@ -326,6 +338,8 @@ export interface AssistantPorts {
   /** Transport supplies a live source permit and holds it through actual disclosure. */
   taskNotificationAllowed?(notification: AssistantNotification): Promise<boolean>;
   listProjects?(): Promise<{ id: string; path: string; name: string }[]>;
+  /** What this Host sees around a spoken request. It never leaves for a speech provider. */
+  voiceTurnFacts?(request: { text: string; projectId?: string }): Promise<VoiceTurnFacts>;
   /** Session summaries of one project list, desktop-live sessions included; read-only. */
   readSessionSummaries?(
     projectId: string,
@@ -415,7 +429,11 @@ export interface AssistantPorts {
     operationId: string;
     signal: AbortSignal;
     managementPrompt?: string;
-  }): Promise<{ text: string; tokens?: number }>;
+    /** One step of a working request, which keeps its provider process until `replyEnded`. */
+    step?: AssistantTextStep;
+  }): Promise<{ text: string; tokens?: number; seesImages?: true; rereads?: true }>;
+  /** Retires what a stepped reply kept warm. */
+  replyEnded?(conversationId: string): Promise<void>;
   summarize?(input: {
     profile: AssistantProfile;
     thread: AssistantThread;
@@ -523,6 +541,7 @@ export class HostAssistant {
   readonly ready: Promise<void>;
   private readonly repository: AssistantRepository;
   private readonly queue = new AssistantRequestQueue();
+  private readonly operators = new AssistantOperators((error) => this.ports.onError?.(error));
   private timer?: ReturnType<typeof setInterval>;
   private closing = false;
   private emergencyStop = false;
@@ -621,6 +640,7 @@ export class HostAssistant {
         return message ? this.messageProjectScope(message) : null;
       },
       visible: async (id) => (await this.ports.manualProjectVisible?.(id)) === true,
+      nothingHidden: () => this.nothingHidden(),
       sourceProofs: async (messages, projectIds, previous) => {
         const projects = new Map<string, string>(),
           accounts = new Map<string, string>();
@@ -1936,6 +1956,45 @@ export class HostAssistant {
       },
     };
   }
+  /** Unknown counts as hidden. */
+  private async nothingHidden(
+    caller?: Pick<RoomManagementAdmission, "deviceHash">,
+  ): Promise<boolean> {
+    try {
+      return (await this.ports.roomNothingHidden?.(caller)) === true;
+    } catch {
+      return false;
+    }
+  }
+  /** The summary a request reads: the fuller one with unproven content if it may, else the shown one. */
+  private async replySummary(thread: AssistantThread, open: boolean) {
+    const usable = async (summary: {
+      text: string;
+      unproven?: true;
+      id: string;
+      projectIds: string[];
+    }) => {
+      const sources = await this.threadSummaries.sourceProofs(thread.id, summary.id);
+      if (
+        !sources ||
+        (sources.projectProofs.length &&
+          !(await this.ports.roomProjectProofsValid?.(sources.projectProofs))) ||
+        (sources.accountProofs.length &&
+          !(await this.ports.roomAccountProofsValid?.(thread.id, sources.accountProofs)))
+      )
+        return undefined;
+      return { ...summary, sources };
+    };
+    const fuller = open ? await this.threadSummaries.open(thread.id) : undefined;
+    const chosen = fuller && (await usable(fuller));
+    if (chosen) return chosen;
+    const proof = thread.summary
+      ? await this.threadSummaries.proof(thread.id, thread.summary)
+      : undefined;
+    return proof
+      ? await usable({ text: thread.summary, id: proof.id, projectIds: proof.projectIds })
+      : undefined;
+  }
   private async messageProjectScope(
     message: AssistantMessage,
     ancestors = new Set<string>(),
@@ -1955,7 +2014,10 @@ export class HostAssistant {
     } = message;
     let value: AssistantMessage = canonicalValue;
     {
-      const source = await this.runtime<{ managementTurnId?: string } | null>(
+      const source = await this.runtime<{
+        managementTurnId?: string;
+        summaryProofId?: string;
+      } | null>(
         message.role === "assistant"
           ? `messageScopeSources:${message.id}`
           : `messageRoomTurn:${message.id}`,
@@ -1967,6 +2029,7 @@ export class HostAssistant {
           null,
         );
         const restrictions = new Set<string>();
+        const unproven = message.role === "assistant" && !turn?.result?.contributorProjectIds;
         if (turn?.threadId === message.threadId) {
           for (const record of turn.calls)
             if (record.call.projectId) restrictions.add(record.call.projectId);
@@ -1974,17 +2037,22 @@ export class HostAssistant {
           try {
             const context = JSON.parse(turn.context) as { messages?: AssistantMessage[] };
             for (const entry of context.messages ?? [])
-              for (const id of entry.projectIds ?? []) restrictions.add(id);
+              for (const id of [...(entry.projectIds ?? []), ...(entry.visibilityProjectIds ?? [])])
+                restrictions.add(id);
           } catch {
             /* Missing context cannot prove global provenance. */
           }
+          // No list of its own restricts this reply, so the summary it was written from does.
+          const summary =
+            unproven && source.summaryProofId
+              ? await this.threadSummaries.sourceProofs(message.threadId, source.summaryProofId)
+              : undefined;
+          for (const { projectId } of summary?.projectProofs ?? []) restrictions.add(projectId);
         }
         value = {
           ...value,
           visibilityProjectIds: [...restrictions].sort(),
-          ...(message.role === "assistant" && !turn?.result?.contributorProjectIds
-            ? { unverifiedToolContext: true as const }
-            : {}),
+          ...(unproven ? { unverifiedToolContext: true as const } : {}),
         };
       }
     }
@@ -2068,12 +2136,13 @@ export class HostAssistant {
           managementTurnId?: string;
         } | null>(`messageScopeSources:${message.id}`, null);
         // Direct voice/assistant appends have broader uncaptured context. An
-        // empty refs array cannot certify their text as global or project-only.
+        // empty refs array cannot certify their text as global or project-only,
+        // unless a recorded turn does: an unattended run reads no conversation.
         if (
           !sources ||
           sources.threadId !== message.threadId ||
           !Array.isArray(sources.messageIds) ||
-          !sources.messageIds.length ||
+          (!sources.messageIds.length && !sources.managementTurnId) ||
           sources.messageIds.length > 6
         )
           return value;
@@ -3085,6 +3154,69 @@ export class HostAssistant {
     });
   }
   private readonly report = (error: unknown) => this.ports.onError?.(error);
+  /** Progress of running requests, for in-process surfaces such as the voice relay. */
+  onVoiceWork(listener: VoiceWorkListener): () => void {
+    return this.operators.subscribe(listener);
+  }
+  /** Runs one request as its conversation's operator and tells the surfaces how it ended. */
+  private operate(
+    input: Extract<AssistantRequest, { op: "threads.send" }>,
+    run: (operator: AssistantOperator) => Promise<AssistantResponse>,
+  ): Promise<AssistantResponse> {
+    const { threadId, idempotencyKey: taskId } = input;
+    return this.operators.run(threadId, taskId, async (operator) => {
+      let response: AssistantResponse;
+      try {
+        response = await run(operator);
+      } catch (error) {
+        const outcome = error instanceof AssistantTextPreflightError ? "failed" : "uncertain";
+        this.operators.emit(threadId, { type: "done", taskId, reply: "", outcome });
+        throw error;
+      }
+      const { work, ...reply } = response;
+      const text = reply.messages?.at(-1)?.text ?? "";
+      const outcome = work?.outcome ?? "answered";
+      if (outcome === "needs_owner")
+        this.operators.emit(threadId, { type: "needs_owner", taskId, text });
+      this.operators.emit(threadId, { type: "done", taskId, reply: text, outcome });
+      // Installed clients reject response fields they do not know, so only a new caller gets this.
+      return input.context ? response : reply;
+    });
+  }
+  private async steer(
+    input: Extract<AssistantRequest, { op: "threads.steer" }>,
+  ): Promise<AssistantResponse> {
+    const key = input.idempotencyKey ?? `steer:${randomUUID()}`;
+    const save = async () =>
+      (
+        await this.dispatch(
+          {
+            op: "threads.append",
+            threadId: input.threadId,
+            role: "user",
+            via: input.via ?? "text",
+            text: input.text,
+            jobIds: [],
+            idempotencyKey: key,
+          },
+          "owner",
+        )
+      ).message;
+    // A repeated request whose answer was lost: its task already has the words, or had them.
+    if (await this.repository.byKey("messages", `${input.threadId}:${key}`))
+      return { message: await save(), work: { status: "steered" } };
+    const steered = await this.operators.steer(input.threadId, input.text, save, key);
+    if (!steered) return { work: { status: "idle" } };
+    return { message: steered.saved, work: { status: "steered", taskId: steered.taskId } };
+  }
+  /** Words the Host says itself, in the owner's language. */
+  private async hostReply(profile: AssistantProfile, kind: HostReply): Promise<string> {
+    const spoken =
+      profile.language === "auto"
+        ? (await this.runtime<{ language: string } | null>("lastSpokenLanguage", null))?.language
+        : profile.language;
+    return hostReply(kind, spoken);
+  }
   /** The observed-task poll in flight; it runs outside the request queue. */
   private observedTaskPoll?: Promise<void>;
   private readonly later = (run: () => Promise<unknown>) =>
@@ -3654,13 +3786,21 @@ export class HostAssistant {
           this.ports.onResume?.();
       }
     };
-    if (ASSISTANT_QUEUE_FREE_READS.has(input.op) && !this.closing) return this.ready.then(work);
+    // Steering and stopping reach the request that is running, so they never wait behind it.
+    if (
+      (ASSISTANT_QUEUE_FREE_READS.has(input.op) ||
+        input.op === "threads.steer" ||
+        input.op === "threads.stop") &&
+      !this.closing
+    )
+      return this.ready.then(work);
     return this.serialize(work);
   }
   private async dispatch(
     input: AssistantRequest,
     principal: AssistantPrincipal,
     admission?: RoomManagementAdmission,
+    operator?: AssistantOperator,
   ): Promise<AssistantResponse> {
     switch (input.op) {
       case "narration.pending":
@@ -4430,8 +4570,25 @@ export class HostAssistant {
         }
         return { sendReceipt: { status: receipt.status === "refused" ? "refused" : "unknown" } };
       }
+      case "threads.steer":
+        this.owner(principal);
+        return this.steer(input);
+      case "threads.stop": {
+        this.owner(principal);
+        const taskId = await this.operators.stop(input.threadId);
+        return { work: taskId ? { status: "stopped", taskId } : { status: "idle" } };
+      }
       case "threads.send": {
         this.owner(principal);
+        if (!operator) {
+          // One request at a time per conversation; other requests go on meanwhile.
+          for (;;) {
+            const running = this.operators.finished(input.threadId);
+            if (!running) break;
+            await this.queue.released(() => running);
+          }
+          return this.operate(input, (own) => this.dispatch(input, principal, admission, own));
+        }
         if (input.expectedHostInstance && input.expectedHostInstance !== this.nativeSendInstance)
           throw new HostDomainRefusalError(
             "CONTEXT_CHANGED",
@@ -4459,19 +4616,14 @@ export class HostAssistant {
           throw new Error("Configure and enable the assistant before starting a conversation.");
         }
         const thread = await this.require<AssistantThread>("threads", input.threadId);
-        const rawSummaryProof = await this.threadSummaries.proof(thread.id, thread.summary);
-        const summarySources = rawSummaryProof
-          ? await this.threadSummaries.sourceProofs(thread.id, rawSummaryProof.id)
-          : undefined;
-        const summaryValid =
-          summarySources &&
-          (!summarySources.projectProofs.length ||
-            (!!this.ports.roomProjectProofsValid &&
-              (await this.ports.roomProjectProofsValid(summarySources.projectProofs)))) &&
-          (!summarySources.accountProofs.length ||
-            (!!this.ports.roomAccountProofsValid &&
-              (await this.ports.roomAccountProofsValid(thread.id, summarySources.accountProofs))));
-        const replySummaryProof = summaryValid ? rawSummaryProof : undefined;
+        // Content that cannot name its projects stays in this request while nothing is hidden or
+        // locked for the caller. The Host decides that, and an unknown answer counts as hidden.
+        const openContext =
+          thread.purpose !== "job-planning" &&
+          !!admission &&
+          !!this.ports.roomManagement &&
+          (await this.nothingHidden(admission));
+        const replySummary = await this.replySummary(thread, openContext);
         const key = `reply:${thread.id}:${input.idempotencyKey}`;
         const stored = await this.runtime<{
           status: string;
@@ -4494,6 +4646,13 @@ export class HostAssistant {
           if (existing.messageId)
             return {
               messages: [await this.require<AssistantMessage>("messages", existing.messageId)],
+              work: {
+                status: "settled",
+                taskId: input.idempotencyKey,
+                outcome:
+                  (await this.runtime<RoomManagementTurnState | null>(`room-turn:${key}`, null))
+                    ?.result?.outcome ?? "answered",
+              },
             };
           const saved =
             thread.purpose !== "job-planning" && admission && this.ports.roomManagement
@@ -4526,11 +4685,14 @@ export class HostAssistant {
                 summary: string;
                 messages: AssistantMessage[];
               };
-              if (
-                !Array.isArray(context.messages) ||
-                context.messages.length > 6 ||
-                (context.summary && context.summary !== thread.summary)
-              )
+              if (!Array.isArray(context.messages) || context.messages.length > 6)
+                throw new Error("The original Room context changed.");
+              // The saved text says which one this request read: the shown summary or a fuller one.
+              const savedSummary =
+                context.summary && context.summary !== replySummary?.text
+                  ? await this.replySummary(thread, false)
+                  : replySummary;
+              if (context.summary && context.summary !== (savedSummary?.text ?? thread.summary))
                 throw new Error("The original Room context changed.");
               const projects = new Set(saved.result!.contributorProjectIds ?? []);
               for (const record of saved.calls) {
@@ -4580,9 +4742,9 @@ export class HostAssistant {
                 for (const id of message.projectIds ?? []) projects.add(id);
               }
               if (context.summary) {
-                if (!replySummaryProof)
+                if (!savedSummary)
                   throw new Error("The original Room summary proof is unavailable.");
-                for (const id of replySummaryProof.projectIds) projects.add(id);
+                for (const id of savedSummary.projectIds) projects.add(id);
               }
               if ([...projects].some((id) => !saved.result!.visibilityProjectIds?.includes(id)))
                 throw new Error("The original Room project disclosure proof is unavailable.");
@@ -4599,7 +4761,7 @@ export class HostAssistant {
                   !(await this.ports.roomManagementVisible(thread.id, [...projects], admission)))
               )
                 throw new Error("The original Room context became private.");
-              return context;
+              return { ...context, summaryProofId: context.summary ? savedSummary?.id : undefined };
             };
             const context = await this.reason(async () => check());
             const output = await this.safeOutput(truncateGraphemes(saved.result.text, 16000));
@@ -4641,7 +4803,7 @@ export class HostAssistant {
                     threadId: thread.id,
                     messageIds: context.messages.map((message) => message.id),
                     summaryUsed: !!context.summary,
-                    ...(replySummaryProof ? { summaryProofId: replySummaryProof.id } : {}),
+                    ...(context.summaryProofId ? { summaryProofId: context.summaryProofId } : {}),
                     managementTurnId: `room-turn:${key}`,
                   });
                   await this.setRuntime(key, {
@@ -4661,6 +4823,11 @@ export class HostAssistant {
                       await this.require<AssistantMessage>("messages", saved.ownerMessageId),
                       reply,
                     ],
+                    work: {
+                      status: "settled",
+                      taskId: input.idempotencyKey,
+                      outcome: saved.result!.outcome ?? "answered",
+                    },
                   };
                 }, "critical"),
               saved.result!.contributorProjects ?? [],
@@ -4713,18 +4880,30 @@ export class HostAssistant {
         const contextAccounts = new Map<string, string>();
         const contextProjects = new Map<string, string>();
         let contextNativeProofs: NativeLibraryProof[] = [];
-        if (replySummaryProof && summarySources) {
+        if (replySummary) {
           contextNativeProofs = mergeNativeLibraryProofs(
             contextNativeProofs,
-            summarySources.nativeProofs ?? [],
+            replySummary.sources.nativeProofs ?? [],
           );
-          for (const proof of summarySources.accountProofs)
+          for (const proof of replySummary.sources.accountProofs)
             contextAccounts.set(proof.accountId, proof.version);
-          for (const proof of summarySources.projectProofs)
+          for (const proof of replySummary.sources.projectProofs)
             contextProjects.set(proof.projectId, proof.cwd);
         }
         const managementMessages: AssistantMessage[] = [];
+        const contextProjectIds = new Set([
+          ...scopedMessages.flatMap((message) => message.projectIds ?? []),
+          ...(replySummary?.projectIds ?? []),
+        ]);
+        let contextUnproven = replySummary?.unproven === true;
         for (const message of scopedMessages) {
+          const unproven = !!management && message.unverifiedToolContext === true;
+          if (
+            unproven &&
+            (!openContext ||
+              message.text === "This message is unavailable because its source access changed.")
+          )
+            continue;
           const native = await this.messageNativeProofs(message);
           if (
             !native ||
@@ -4767,18 +4946,19 @@ export class HostAssistant {
           if (
             !management ||
             message.id === user.id ||
+            unproven ||
             Array.isArray(message.projectIds) ||
             (proofs.length &&
               message.text !== "This message is unavailable because its source access changed.")
-          )
+          ) {
             managementMessages.push(message);
+            if (!unproven) continue;
+            contextUnproven = true;
+            for (const id of message.visibilityProjectIds ?? []) contextProjectIds.add(id);
+          }
         }
-        const contextProjectIds = [
-          ...new Set(scopedMessages.flatMap((message) => message.projectIds ?? [])),
-        ];
-        if (replySummaryProof)
-          for (const id of replySummaryProof.projectIds)
-            if (!contextProjectIds.includes(id)) contextProjectIds.push(id);
+        /** From the first model step on the provider holds the context, so it cannot be left out. */
+        let contextRead = false;
         const attemptFingerprint = createHash("sha256")
           .update(
             JSON.stringify({
@@ -4812,8 +4992,14 @@ export class HostAssistant {
         }, "critical");
         let result: RoomManagementTurnResult;
         try {
-          result = await this.reason(async (signal) => {
-            const reply = (managementPrompt?: string, remaining = tokenCap, replySignal = signal) =>
+          // The queue stays open while the request works: it may take minutes and use the desktop.
+          const work = async (signal: AbortSignal): Promise<RoomManagementTurnResult> => {
+            const reply = (
+              managementPrompt?: string,
+              remaining = tokenCap,
+              replySignal = signal,
+              step?: AssistantTextStep,
+            ) =>
               this.ports.reply!({
                 profile,
                 thread,
@@ -4823,8 +5009,18 @@ export class HostAssistant {
                 operationId: key,
                 signal: replySignal,
                 ...(managementPrompt ? { managementPrompt } : {}),
+                ...(step ? { step } : {}),
               });
-            if (!management) return reply();
+            if (!management) {
+              // A plain reply reads its messages once, so newer words start a request of their own.
+              await operator.settle();
+              try {
+                return await reply(undefined, tokenCap, AbortSignal.any([signal, operator.stop]));
+              } catch (error) {
+                if (!operator.stop.aborted || signal.aborted) throw error;
+                return { text: await this.hostReply(profile, "stopped"), outcome: "stopped" };
+              }
+            }
             const contextFingerprints = new Map(
               managementMessages.map((message) => [
                 message.id,
@@ -4842,13 +5038,28 @@ export class HostAssistant {
                 execution: assistantRoleExecution(profile, "reply"),
                 tokenCap,
                 signal,
+                stop: operator.stop,
+                steering: { take: operator.takeSteering, settle: operator.settle },
+                ...(input.context
+                  ? {
+                      voiceContext: {
+                        ...input.context,
+                        ...(await this.ports
+                          .voiceTurnFacts?.({ text: input.text, projectId: thread.projectId })
+                          .catch(() => ({}))),
+                      },
+                    }
+                  : {}),
+                onStep: operator.step,
+                say: (kind) => this.hostReply(profile, kind),
                 admission,
                 context: JSON.stringify({
                   instructions,
-                  summary: replySummaryProof ? thread.summary : "",
+                  summary: replySummary?.text ?? "",
                   messages: managementMessages,
                 }),
-                contextProjectIds,
+                contextProjectIds: [...contextProjectIds],
+                contextUnproven,
                 contextAccounts: [...contextAccounts].map(([accountId, version]) => ({
                   accountId,
                   version,
@@ -4869,10 +5080,14 @@ export class HostAssistant {
                   (await this.ports.roomAccountProofsValid(thread.id, proofs)),
                 validateContext: async (ids) => {
                   const current = await this.repository.get<AssistantThread>("threads", thread.id);
+                  if (!current || current.projectId !== thread.projectId) return false;
+                  if (contextUnproven && !contextRead && !(await this.nothingHidden(admission)))
+                    return false;
+                  // A newer summary may be written meanwhile. Only the one this request read matters.
                   if (
-                    !current ||
-                    current.summary !== thread.summary ||
-                    current.projectId !== thread.projectId
+                    replySummary &&
+                    current.summary !== thread.summary &&
+                    !(await this.threadSummaries.retained(thread.id, replySummary.id))
                   )
                     return false;
                   for (const [id, fingerprint] of contextFingerprints) {
@@ -4911,6 +5126,7 @@ export class HostAssistant {
                   proofs,
                   projectProofs,
                   nativeProofs,
+                  step,
                 ) =>
                   this.withRoomDisclosure(
                     thread.id,
@@ -4919,7 +5135,11 @@ export class HostAssistant {
                     admission,
                     async (valid) => {
                       if (!valid()) throw new Error("Room source visibility changed.");
-                      return await reply(prompt, remaining, modelSignal);
+                      contextRead = true;
+                      return await reply(prompt, remaining, modelSignal, {
+                        conversationId: key,
+                        ...step,
+                      });
                     },
                     projectProofs,
                     nativeProofs,
@@ -4947,9 +5167,21 @@ export class HostAssistant {
                     ...owner,
                     signal: owner.signal ? AbortSignal.any([signal, owner.signal]) : signal,
                   }),
+                ...(this.ports.listProjects
+                  ? {
+                      projectCwd: async (id: string) =>
+                        (await this.ports.listProjects!()).find((project) => project.id === id)
+                          ?.path,
+                    }
+                  : {}),
               },
             );
-          });
+          };
+          try {
+            result = await this.queue.released(() => this.reason(work));
+          } finally {
+            await this.ports.replyEnded?.(key).catch(this.report);
+          }
         } catch (error) {
           // Only this local preflight type proves no provider request was made.
           // Accepted/uncertain provider failures retain the original reservation.
@@ -5011,10 +5243,8 @@ export class HostAssistant {
                 messageIds: (management ? managementMessages : messages).map(
                   (message) => message.id,
                 ),
-                summaryUsed: management
-                  ? !!replySummaryProof && !!thread.summary
-                  : !!thread.summary,
-                ...(replySummaryProof ? { summaryProofId: replySummaryProof.id } : {}),
+                summaryUsed: management ? !!replySummary : !!thread.summary,
+                ...(replySummary ? { summaryProofId: replySummary.id } : {}),
                 ...(management ? { managementTurnId: `room-turn:${key}` } : {}),
               });
               await this.setRuntime(key, { ...receipt, status: "settled", messageId: reply.id });
@@ -5028,7 +5258,14 @@ export class HostAssistant {
           result.contributorProjects ?? [],
           result.contributorNativeProofs ?? [],
         );
-        return { messages: [user, reply] };
+        return {
+          messages: [user, reply],
+          work: {
+            status: "settled",
+            taskId: input.idempotencyKey,
+            outcome: result.outcome ?? "answered",
+          },
+        };
       }
       case "threads.summary": {
         if (principal === "owner")

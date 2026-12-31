@@ -54,6 +54,7 @@ const TextRunSchema = z.strictObject({
   ephemeral: z.boolean().optional(),
   threadId: z.string().min(1).max(200).optional(),
   intent: z.enum(["default", "plan", "build", "orchestrate"]).optional(),
+  noNativeTools: z.boolean().optional(),
   maxOutputTokens: z.number().int().min(1).max(200_000).optional(),
   maxOutputChars: z.number().int().min(1).max(2_000_000).optional(),
   timeoutMs: z.number().int().min(1_000).max(600_000).optional(),

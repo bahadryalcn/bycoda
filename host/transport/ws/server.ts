@@ -886,6 +886,7 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
                 delete win.minimized;
                 delete win.maximized;
                 delete win.foreground;
+                delete win.transientFor;
                 delete win.bounds;
               }
             }

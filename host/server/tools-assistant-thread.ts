@@ -17,6 +17,7 @@ import {
   isModelPoolConversationTool,
 } from "../conversation/conversation-model-pool-source";
 import { isManagementAction } from "../conversation/conversation-management-tools";
+import { isAttachmentRead } from "../conversation/conversation-runtime-read-tools";
 import { threadCrewAction } from "../conversation/conversation-thread-crew-tools";
 import { THREAD_WORK_ACTIONS } from "../conversation/conversation-thread-work-tools";
 import type { ConversationTool } from "../conversation/conversation-tools";
@@ -54,7 +55,8 @@ export function assistantThreadToolAllowed(action: string) {
     voiceExternalMcpAction(action) ||
     /^(notes|inbox)\./.test(action) ||
     action === "host.limits.status" ||
-    action === "shell.profiles"
+    action === "shell.profiles" ||
+    isAttachmentRead(action)
   );
 }
 export async function handleAssistantThreadTools(
@@ -294,7 +296,11 @@ export async function handleAssistantThreadTools(
             undefined,
             authorized,
           );
-        if (action === "host.limits.status" || action === "shell.profiles")
+        if (
+          action === "host.limits.status" ||
+          action === "shell.profiles" ||
+          isAttachmentRead(action)
+        )
           return dependencies.conversationRuntimeReads.call(
             action,
             args,

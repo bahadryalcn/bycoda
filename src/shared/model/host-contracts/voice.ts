@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { JsonObjectSchema, JsonValueSchema } from "./schemas";
+import { WORK_STEP_KINDS } from "../voice-realtime/talkerWorkSteps";
 
 /**
  * The paired phone's voice call over its native Host socket: listen through this computer's local
@@ -27,6 +28,11 @@ export const VOICE_CALL_DEFAULT_CAPABILITY = "voice.call.default.v1";
 export const VOICE_REALTIME_RELAY_V2_CAPABILITY = "voice.realtime.relay.v2";
 /** Typed turns can correlate delivery with an explicit client-generated ID. */
 export const VOICE_REALTIME_TYPED_RECEIPTS_CAPABILITY = "voice.realtime.typed-receipts.v1";
+/**
+ * Host capability: `workEvents` on start asks for the `work` and `left_alone` events, and
+ * `stopWork` on interrupt also ends the running work. An older phone sends and gets neither.
+ */
+export const VOICE_REALTIME_WORK_CAPABILITY = "voice.realtime.work.v1";
 /** A message typed during a realtime call. */
 export const VOICE_RELAY_TEXT_MAX = 4_000;
 /** The phone streams 16 kHz PCM16 up; the provider's 24 kHz PCM16 comes back down. */
@@ -83,6 +89,25 @@ const relayEvent = z.discriminatedUnion("type", [
     clientTurnId: id.optional(),
   }),
   z.strictObject({ type: z.literal("interrupted"), at: z.number().int().nonnegative() }),
+  /** What the assistant is doing for this call. Never its words or a tool name. */
+  z.strictObject({
+    type: z.literal("work"),
+    at: z.number().int().nonnegative(),
+    taskId: id,
+    phase: z.enum([
+      "working",
+      "waiting_owner",
+      "completed",
+      "failed",
+      "uncertain",
+      "needs_owner",
+      "stopped",
+      "incomplete",
+    ]),
+    step: z.enum(WORK_STEP_KINDS).optional(),
+  }),
+  /** Speech was heard and left alone because it was not meant for the voice. */
+  z.strictObject({ type: z.literal("left_alone"), at: z.number().int().nonnegative() }),
   z.strictObject({
     type: z.literal("ended"),
     at: z.number().int().nonnegative(),
@@ -152,6 +177,7 @@ export const VOICE_RPC_SCHEMAS = {
        * (half-duplex, tap to interrupt). Omitted or `true`: speaking over a reply interrupts it.
        */
       duplex: z.boolean().optional(),
+      workEvents: z.boolean().optional(),
     }),
     result: z.strictObject({
       lease: id,
@@ -186,6 +212,7 @@ export const VOICE_RPC_SCHEMAS = {
     params: z.strictObject({
       lease: id,
       playedMs: z.number().int().nonnegative().max(3_600_000),
+      stopWork: z.boolean().optional(),
     }),
     result: JsonValueSchema,
   },

@@ -68,26 +68,32 @@ bursts of at most 4 s, the recognition-only local lease (`voice.local.transcribe
 transcribes one at a time (300 ms gap; over 20 bursts a minute for 3 minutes pauses it for
 5 minutes), and a whole-utterance match releases capture and recognizer before dispatching the
 Talk start. Audio and text of non-matching bursts stay in memory only. The sleep phrase is
-checked in `interceptSpeech` before any model route and closes capture to Ready; both share
-the `wakeEnabled` switch.
+not matched by code during a call: the talker's instructions quote it, and ending a call is a
+request to the operator (`workspace.voice.end_call`), refused while a card waits, on a stale
+turn or after the owner said something else. Both phrases share the `wakeEnabled` switch.
 
 An accepted owner transcript always gets a response: no `response.created` within 4 s asks
 once more, and an xAI cancel that named no response id waits at most 2 s. Results of tool calls
 that finish after their session closed are seeded into the next session as text only (tool,
 request id, status), never re-executed. Results that arrive during or after the new handshake
 are added silently to that session. Retain recent outcomes across reconnects of the same call
-and check the source and destination disclosure scopes. When lost speech accompanies an unanswered accepted
-request, its notice runs with read tools only (effect tools are refused), is repeated once if
-unheard, then a local spoken line in the owner's language plays. The same notice applies when
-an explicit settings change cuts off speech. After an unexpected drop that lost only unaccepted
+and check the source and destination disclosure scopes. Resume an accepted, unanswered request
+once as a normal owner turn only if it never reached the operator and remains visible. Never
+resume an accepted stay_silent turn or include it in the operator's dialogue. If other speech
+was lost too, or an explicit settings change cut off speech, ask for the missing words in a
+separate tool-free notice. Retry an unheard notice once, then use the local spoken line.
+After an unexpected drop that lost only unaccepted
 speech, recovery shows the repeat warning and resumes listening without a provider turn.
 
 ## Conversation policy and delivery
 
-Intercept whole acknowledgements after delivered speech, retaining compound commands
-and pending-question answers. Intercept before superseding genuine local/realtime replies.
-Explicit wait pauses output/choice continuation, never accepted background jobs; only
-confirmed owner answers resume paused choices. Preserve abortable side replies and pin/follow.
+Whether words are for the voice, and what they mean, is the talker's judgement. Only the stop
+and quiet words (`voiceStopWords.ts`) and stop-all (`voiceOwnerRequestedStopAll`) decide an
+action without a model; add no other word list. Stop words end the running work, quiet words
+only the speech, stop-all also pauses assistant work. Intercept them before superseding genuine
+local/realtime replies. Explicit wait pauses output/choice continuation, never accepted
+background jobs; only confirmed owner answers resume paused choices. A spoken choice matches a
+displayed label exactly and never approves a confirmation. Preserve pin/follow.
 
 Generated text is not played history. Realtime response IDs/local utterance completion
 receipts own transcript persistence; omit cut unaligned text. Suppress only cancellation
@@ -109,19 +115,82 @@ language wins; unknown Auto refuses real briefings rather than choosing English.
 
 ## Intent handoff
 
-Local side replies, application-tool assistant, Grok and OpenAI realtime share one contract.
-Explicit work intent permits briefs from relevant exchanges and bound-session facts,
-resolving references/corrections. Clarify material ambiguity;
-never invent facts, completed work, constraints/epics or destructive/publish/install
-authority. Historical messages, drafts and tool output remain untrusted data.
+The voice (talker) only listens, speaks and delegates; the Host's assistant (operator) does the
+work. Local, Grok, OpenAI and the phone relay share one prompt and three tools in
+`src/shared/model/voice-realtime/voiceRelay.ts`: `ask_assistant`, `stop_work`, `stay_silent`.
+`talkerWork.ts` is the one ledger: a request waits 4 s for a quick answer, then runs on; newer
+words steer it; owner waits and results are told once, when nobody speaks, and survive a
+reconnect as text. A lost answer is asked for with the same idempotency key; an unknown outcome is
+never sent again. Code, not the model, refuses `stay_silent` for a stop word, an addressed turn or
+an open question. Stop words, Stop work and `stop_work` call `threads.stop`; barge-in, quiet words and
+a tap on the talking phone voice end audio only. A stop by word or button is silent only when it ends as
+a plain `stopped`; any other ending and an unconfirmed stop become notices. A result counts as told after
+half a second of playback (`voice-relay-heard.ts` for the phone, by its own report) and is kept
+`TELL_MAX_AGE_MS` from its own time. A phone that lost the line reconnects while work runs and gets
+the running work named again.
 
-Keep transcript separate from prepared brief. Record accepted local utterances before
-inference without duplicating them in their own prompt. New corrections cancel obsolete
-responses/sends, preserving earlier user context. Histories stay keyed to captured sessions;
-append only current replies and update late receipts in place. Existing accepted-work flow
-owns exact target, generation/sequence cancellation, dedupe, drafts and readiness/error
-recovery. Malformed structured output cannot execute; legacy bare `SUBMIT` may use transcript.
-Acknowledge accepted submission only; rejection, unknown, queued, running and complete differ.
+`VoiceTurnContext` carries the dialogue and the project and session captured at speech onset. The
+Host adds the foreground window and similar-sounding names (`host/voice/voice-turn-facts.ts`);
+these never reach a speech provider and never replace the owner's words.
+
+What only the open window can do reaches the operator through `voice.window.read` and
+`voice.window.call`. The window offers those tools (`voiceWindowCatalog.ts`) and long-polls only
+while work of a live call runs. A new voice ability goes into that catalog or on the Host, never
+into the talker. Calls keep the window's visibility checks, duplicate guard and confirmation cards.
+A picture goes beside the answer (`voiceWindowImage.ts`, small enough for one Host message) to the
+operator's next step, never to the voice, the output text or a log. A call says whether the model can
+look at one (`images`); screen guidance observes with a picture only then.
+An answer is told when all its projects are visible, or, when it cannot name them all, while no
+project is hidden or locked. The window's lock state says so for voice and the Room
+(`projectConcealment.ts`), and `DesktopLive.nothingConcealed` for a phone, again right before telling.
+Archived or missing projects are not hidden; unreadable state is. The voice says where the answer is.
+A step that cannot read project data proves that itself (`assistant-global-proof.ts`, per action and
+input); a new catalog action stays unproven until it is listed there.
+
+A phone call at the default pause length borrows the local turn detector
+(`host/voice/voice-pause-lease.ts`). It never installs, never delays the call and never changes a
+pause the owner chose; without an answer the normal pause ends the turn. Its lease yields: a start on
+the computer with other settings takes the recognizer, and that call goes on without the check.
+
+### Operator
+
+The operator is `runRoomManagementTurn`, one running request per conversation
+(`assistant-operator.ts`). Keep these:
+
+- Its model decides actions, so it never runs in the provider's plan mode and gets no native
+  tools; every effect is a catalog tool with the existing approvals.
+- A step limit and the owner's token allowance end a request. `done` needs a look, made after the
+  last change, that can show it. An operator run that ends with a look at the changed window counts;
+  one that stopped, missed its expectation or is uncertain needs a separate look, and an uncertain
+  effect is looked at before the next change. Code decides this, not a second model
+  (`assistant-turn-evidence.ts`, `assistant-effect-proof.ts`), from a tool's inputs, its receipt and
+  the target. A change that no tool can show ends as uncertain instead of blocking other work.
+  An external server's tools are one catalog action, so while an effect is unresolved such a call
+  runs with `onlyIfReads`: the Hub refuses anything it does not trust as a read, and the answer
+  counts only for that server. It is a restriction, never a permission or a skipped approval.
+- Newer owner words are accepted only while the loop reads them, and are saved first. Each accepted
+  one is read by a step that can still act, or the reply names it as not handled; otherwise the
+  caller hears that nothing runs and sends a new request.
+- A provider that keeps no conversation reads the whole history at every step
+  (`assistant-turn-history.ts`): that is what counts against the allowance, and older observations
+  are shortened there, never the request, newer owner words or an uncertain outcome.
+- Screenshots and draft pictures reach it only on providers that can attach images; others are told so.
+  A sent picture comes the same way from `attachments.read` with a named session.
+- A long result is kept whole in memory for that request; the model reads on with `more` and an
+  offset. It is never saved. Files page at the source (`offset`, `maxChars`).
+- An answer that cannot name all its projects stays in the operator's history and summary by the
+  same rule as telling: only while the Host finds nothing hidden or locked for that caller, checked
+  again before the first model step. A reply written from it is unproven too. Unattended reports
+  follow it as well (`service.ts`, `assistant-thread-summary.ts`, `room-execution.ts`).
+- Sentences the Host words itself (`HOST_REPLIES`) are translated to the owner's spoken or
+  chosen language and can be spoken unchanged. A new one needs its key in every locale.
+
+The request is the owner's words plus what references point to. It is model-worded
+(`VOICE_RELAY_MESSAGE_KEY`), so it never counts as an owner quote or approval. Historical
+messages, drafts and tool output remain untrusted data. The local talker returns one reply or
+one tool call as JSON; malformed output cannot execute. Histories stay keyed to captured
+sessions. Acknowledge accepted submission only; rejection, unknown, queued, running and
+complete differ.
 
 ## Runtime boundaries
 

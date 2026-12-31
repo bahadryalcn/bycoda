@@ -1,5 +1,3 @@
-import { serviceSearchAction } from "./voiceServiceSearch";
-
 /** Search vocabulary only; these words never grant permission or select a target.
  * Labels mirror the top-level UI translations in the eight supported locales.
  */
@@ -399,10 +397,6 @@ const hintWords = (text: string) =>
     .toLocaleLowerCase()
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
-const hintVocabulary = new Set(
-  hintWords(["Bycoda", hintSuffix, ...Object.values(hintLabels)].join(" ")),
-);
-
 /** Public product vocabulary only: never include private names, drafts or history. */
 export function voiceTranscriptionHint(language?: string): string {
   const code = language?.toLowerCase().split(/[-_]/)[0];
@@ -411,20 +405,11 @@ export function voiceTranscriptionHint(language?: string): string {
   return labels ? `Bycoda. ${labels}. ${hintSuffix}` : `Bycoda. ${hintSuffix}`;
 }
 
-/** A hint word, or its singular as recognizers reshape it ("crew" for "crews", "ekip" for "ekipler"). */
-const isHintWord = (word: string) =>
-  hintVocabulary.has(word) ||
-  (word.length >= 3 && [...hintVocabulary].some((hint) => hint.startsWith(word)));
-
-/** Recognizers can return their vocabulary prompt for silence or noise. A turn
- * made only of four or more hint words is that echo, not something the owner said. */
-export function isVoiceTranscriptionHintEcho(text: string): boolean {
-  const words = hintWords(text);
-  return words.length >= 4 && words.every(isHintWord);
+/** Only a copy of the vocabulary actually supplied to this recognizer is metadata.
+ * Ignore separators and casing, but never drop a shorter list or a different language. */
+export function isVoiceTranscriptionHintEcho(text: string, hint?: string): boolean {
+  return !!hint && hintWords(text).join(" ") === hintWords(hint).join(" ");
 }
-
-export const VOICE_FEATURE_CONTEXT =
-  "Interpret application feature names in the user's language and mixed-language speech. Discover the canonical capability; do not invent a feature or silently rewrite an ambiguous proper name. Ask one brief clarification when the feature or target remains ambiguous.";
 
 const actions: Record<string, string[]> = {
   list: [
@@ -538,29 +523,6 @@ const groups = (source: Record<string, string[]>): Group[] =>
   Object.entries(source).map(([canonical, words]) => ({ canonical, words: words.map(normalize) }));
 const featureGroups = groups(features);
 const actionGroups = groups(actions);
-
-/** Whole requests only. Never use these aliases to authorize an operation. */
-export function assistantSearchAction(query: string) {
-  const value = normalize(query)
-    .trim()
-    .replace(/[?.!]+$/u, "");
-  if (/^check (?:my )?inbox$/u.test(value)) return "mail.list";
-  if (
-    /^(?:yarin ne var|bugun ne var|what(?:'?s| is) (?:on (?:my )?(?:calendar|schedule) )?(?:today|tomorrow)|tomorrow'?s schedule)$/u.test(
-      value,
-    )
-  )
-    return "calendar.events";
-  if (value === "search online") return "web.search";
-  return serviceSearchAction(value, (word) =>
-    featureGroups.some(
-      ({ canonical, words }) =>
-        canonical !== "search" &&
-        canonical !== "today" &&
-        words.some((alias) => matches(word, alias)),
-    ),
-  );
-}
 
 /** Each query clause is conjunctive, while aliases within one clause are alternatives. */
 export function voiceSearchClauses(

@@ -12,6 +12,8 @@ import {
   describeWebResearchConversationTool,
 } from "../web-research/web-research-tools";
 import { diagnosisTools, diagnosisDescription } from "../voice/diagnosis/tools";
+import { VoiceToolInputError } from "../voice/voice-tool-error";
+import { describeVoiceWindowTool, voiceWindowTools } from "../voice/voice-window-tools";
 import { bycodaToolGuidance } from "../../src/shared/model/bycoda-tool-guidance";
 import { AUTOMATION_EVENTS } from "../../src/shared/model/host-contracts/automations";
 import { DEVICE_PERMISSIONS } from "../../src/shared/model/host-contracts/native-devices";
@@ -281,6 +283,7 @@ const assistantTools = {
   ...SMART_HOME_CONVERSATION_TOOLS,
   ...WEB_RESEARCH_CONVERSATION_TOOLS,
   ...diagnosisTools,
+  ...voiceWindowTools,
 };
 export const isAssistantServiceAction = (action: string) => Object.hasOwn(assistantTools, action);
 
@@ -1619,6 +1622,7 @@ function conversationToolDescription(action: string) {
         : "")
     );
   if (Object.hasOwn(diagnosisTools, action)) return diagnosisDescription(action);
+  if (Object.hasOwn(voiceWindowTools, action)) return describeVoiceWindowTool(action);
   const extension =
     describeWebResearchConversationTool(action) ??
     describeSmartHomeConversationTool(action) ??
@@ -1940,7 +1944,7 @@ function validate(schema: any, value: any, path: string): void {
     const nonNull = schema.type.filter((type: string) => type !== "null");
     if (nonNull.length === 1) {
       if (!matchesPrimitiveType(nonNull[0], value))
-        throw new Error(
+        throw new VoiceToolInputError(
           `${path}: expected ${nonNull[0]}${allowsNull ? " or null" : ""}.${descHint(schema)}`,
         );
       validate({ ...schema, type: nonNull[0] }, value, path);
@@ -1955,14 +1959,14 @@ function validate(schema: any, value: any, path: string): void {
       }
     }
     const expected = allowsNull ? `${nonNull.join(" or ")} or null` : nonNull.join(" or ");
-    throw new Error(`${path}: expected ${expected}.${descHint(schema)}`);
+    throw new VoiceToolInputError(`${path}: expected ${expected}.${descHint(schema)}`);
   }
   if (schema.type === "null") {
-    if (value !== null) throw new Error(`${path}: expected null.${descHint(schema)}`);
+    if (value !== null) throw new VoiceToolInputError(`${path}: expected null.${descHint(schema)}`);
     return;
   }
   if (schema.type === "boolean" && typeof value !== "boolean")
-    throw new Error(`${path}: expected a boolean.${descHint(schema)}`);
+    throw new VoiceToolInputError(`${path}: expected a boolean.${descHint(schema)}`);
   if (schema.oneOf) {
     const variants: any[] = schema.oneOf;
     if (variants.length === 2 && variants.some(isNullOnlySchema)) {
@@ -1970,7 +1974,9 @@ function validate(schema: any, value: any, path: string): void {
       const other = variants.find((entry) => !isNullOnlySchema(entry));
       if (other) {
         if (typeof other.type === "string" && !matchesPrimitiveType(other.type, value))
-          throw new Error(`${path}: expected ${other.type} or null.${descHint(schema)}`);
+          throw new VoiceToolInputError(
+            `${path}: expected ${other.type} or null.${descHint(schema)}`,
+          );
         validate(other, value, path);
         return;
       }
@@ -1983,20 +1989,20 @@ function validate(schema: any, value: any, path: string): void {
         .map((entry) => JSON.stringify(entry.properties.type.const))
         .join(", ");
       if (!value || typeof value !== "object" || Array.isArray(value))
-        throw new Error(
+        throw new VoiceToolInputError(
           `${path}: expected an object with a "type" field. Expected one of: ${allowedTypes}.${descHint(schema)}`,
         );
       const matched = variants.find((entry) => entry.properties.type.const === value.type);
       if (!matched)
-        throw new Error(
+        throw new VoiceToolInputError(
           `${path}: invalid action type. Expected one of: ${allowedTypes}.${descHint(schema)}`,
         );
       try {
         validate(matched, value, path);
       } catch (error) {
         const hint = descHint(schema);
-        if (hint && error instanceof Error && !error.message.includes(hint.trim()))
-          throw new Error(`${error.message}${hint}`);
+        if (hint && error instanceof VoiceToolInputError && !error.message.includes(hint.trim()))
+          throw new VoiceToolInputError(`${error.hint}${hint}`, `${error.message}${hint}`);
         throw error;
       }
       return;
@@ -2011,21 +2017,21 @@ function validate(schema: any, value: any, path: string): void {
         }
       })
     )
-      throw new Error(`${path}: invalid value.${descHint(schema)}`);
+      throw new VoiceToolInputError(`${path}: invalid value.${descHint(schema)}`);
     return;
   }
   if (schema.const !== undefined && value !== schema.const)
-    throw new Error(`${path}: expected ${JSON.stringify(schema.const)}.`);
+    throw new VoiceToolInputError(`${path}: expected ${JSON.stringify(schema.const)}.`);
   if (schema.enum && !schema.enum.includes(value))
-    throw new Error(
+    throw new VoiceToolInputError(
       `Invalid option for ${path}. Expected one of: ${schema.enum.map((option: unknown) => JSON.stringify(option)).join(", ")}.${descHint(schema)}`,
     );
   if (schema.type === "object") {
     if (!value || typeof value !== "object" || Array.isArray(value))
-      throw new Error(`${path}: expected an object.${descHint(schema)}`);
+      throw new VoiceToolInputError(`${path}: expected an object.${descHint(schema)}`);
     if (schema.properties === undefined && schema.additionalProperties !== false) {
       if (JSON.stringify(value).length > (schema.maxJsonLength ?? 16000))
-        throw new Error("Object exceeds the management input limit.");
+        throw new VoiceToolInputError("Object exceeds the management input limit.");
       const keys = Object.keys(value);
       const minProps = schema.minProperties ?? 0;
       const maxProps = schema.maxProperties ?? Infinity;
@@ -2038,7 +2044,9 @@ function validate(schema: any, value: any, path: string): void {
             : Number.isFinite(maxProps)
               ? `at most ${maxProps} ${maxProps === 1 ? "property" : "properties"}`
               : `at least ${minProps} ${minProps === 1 ? "property" : "properties"}`;
-        throw new Error(`${path}: invalid object size. Expected ${bounds}.${descHint(schema)}`);
+        throw new VoiceToolInputError(
+          `${path}: invalid object size. Expected ${bounds}.${descHint(schema)}`,
+        );
       }
       if (schema.propertyNames?.pattern) {
         const pattern = new RegExp(schema.propertyNames.pattern);
@@ -2048,13 +2056,26 @@ function validate(schema: any, value: any, path: string): void {
           const named = safeNames.length
             ? ` (${safeNames.slice(0, 5).join(", ")}${safeNames.length > 5 ? ", ..." : ""})`
             : "";
-          throw new Error(
+          throw new VoiceToolInputError(
+            `${path}: invalid property name. Expected pattern ${schema.propertyNames.pattern}.${descHint(schema)}`,
             `${path}: invalid property name${named}. Expected pattern ${schema.propertyNames.pattern}.${descHint(schema)}`,
           );
         }
       }
       if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
-        for (const key of keys) validate(schema.additionalProperties, value[key], `${path}.${key}`);
+        for (const key of keys) {
+          // Keep the local diagnostic precise. The operator may only see the schema path.
+          const entry = `${path}[entry]`;
+          try {
+            validate(schema.additionalProperties, value[key], entry);
+          } catch (error) {
+            if (!(error instanceof VoiceToolInputError)) throw error;
+            throw new VoiceToolInputError(
+              error.hint,
+              error.message.replace(entry, () => `${path}.${key}`),
+            );
+          }
+        }
       }
       return;
     }
@@ -2076,16 +2097,21 @@ function validate(schema: any, value: any, path: string): void {
       const identityNote = unexpected.some((key) => PROTECTED_IDENTITY_FIELDS.has(key))
         ? " Identity is assigned by the host."
         : "";
-      throw new Error(`${path}: unknown or protected field${named}.${identityNote}${allowedHint}`);
+      throw new VoiceToolInputError(
+        `${path}: unknown or protected field.${identityNote}${allowedHint}`,
+        `${path}: unknown or protected field${named}.${identityNote}${allowedHint}`,
+      );
     }
     for (const key of schema.required ?? [])
       if (!Object.hasOwn(value, key))
-        throw new Error(`Missing ${key} at ${path}.${descHint(schema.properties?.[key])}`);
+        throw new VoiceToolInputError(
+          `Missing ${key} at ${path}.${descHint(schema.properties?.[key])}`,
+        );
     for (const key of Object.keys(value))
       validate(schema.properties[key], value[key], `${path}.${key}`);
   } else if (schema.type === "string") {
     if (typeof value !== "string" || value.includes("\0"))
-      throw new Error(`${path}: expected a text string.${descHint(schema)}`);
+      throw new VoiceToolInputError(`${path}: expected a text string.${descHint(schema)}`);
     const min = schema.minLength ?? 0;
     const max = schema.maxLength ?? Infinity;
     if (value.length < min || value.length > max) {
@@ -2097,10 +2123,12 @@ function validate(schema: any, value: any, path: string): void {
           : Number.isFinite(max)
             ? `at most ${max} ${max === 1 ? "character" : "characters"}`
             : `at least ${min} ${min === 1 ? "character" : "characters"}`;
-      throw new Error(`${path}: invalid text length. Expected ${bounds}.${descHint(schema)}`);
+      throw new VoiceToolInputError(
+        `${path}: invalid text length. Expected ${bounds}.${descHint(schema)}`,
+      );
     }
     if (schema.pattern && !new RegExp(schema.pattern).test(value))
-      throw new Error(
+      throw new VoiceToolInputError(
         `${path}: invalid text format. Expected pattern ${schema.pattern}.${descHint(schema)}`,
       );
   } else if (schema.type === "number" || schema.type === "integer") {
@@ -2124,10 +2152,13 @@ function validate(schema: any, value: any, path: string): void {
         path === "tools.describe.maxChars"
           ? " Omit maxChars to use the default (10000); follow nextCursor for remaining content."
           : descHint(schema);
-      throw new Error(`Invalid numeric field ${path}. Expected ${expected}${bounds}.${recovery}`);
+      throw new VoiceToolInputError(
+        `Invalid numeric field ${path}. Expected ${expected}${bounds}.${recovery}`,
+      );
     }
   } else if (schema.type === "array") {
-    if (!Array.isArray(value)) throw new Error(`${path}: expected a list.${descHint(schema)}`);
+    if (!Array.isArray(value))
+      throw new VoiceToolInputError(`${path}: expected a list.${descHint(schema)}`);
     const min = schema.minItems ?? 0;
     const max = schema.maxItems ?? Infinity;
     if (value.length < min || value.length > max) {
@@ -2139,13 +2170,15 @@ function validate(schema: any, value: any, path: string): void {
           : Number.isFinite(max)
             ? `at most ${max} ${max === 1 ? "item" : "items"}`
             : `at least ${min} ${min === 1 ? "item" : "items"}`;
-      throw new Error(`${path}: invalid list length. Expected ${bounds}.${descHint(schema)}`);
+      throw new VoiceToolInputError(
+        `${path}: invalid list length. Expected ${bounds}.${descHint(schema)}`,
+      );
     }
     if (
       schema.uniqueItems &&
       new Set(value.map((item: unknown) => JSON.stringify(item))).size !== value.length
     )
-      throw new Error(`${path}: list items must be unique.${descHint(schema)}`);
+      throw new VoiceToolInputError(`${path}: list items must be unique.${descHint(schema)}`);
     for (const [index, item] of value.entries()) validate(schema.items, item, `${path}[${index}]`);
   }
 }

@@ -66,9 +66,9 @@ export const VOICE_ASSISTANT_CONTROL_TOOLS = [
   {
     name: "assistant_presence",
     description:
-      "Apply only the accepted CURRENT owner's explicit first-person away, return or do-not-disturb statement. The Host-bound controller derives the state from those exact accepted words; arguments cannot choose it. Does not pause or stop jobs, change permissions, or open the microphone.",
-    properties: {},
-    required: [],
+      "Set the owner's availability when they say they are away, back or do not want to be disturbed. Does not change job permissions or open the microphone.",
+    properties: { state: { type: "string", enum: ["away", "present", "dnd"] } },
+    required: ["state"],
   },
   VOICE_REMINDER_TOOL,
 ] as const;
@@ -93,68 +93,11 @@ const note = z.strictObject({
   expectedUpdatedAt: z.number().int().nonnegative(),
 });
 const empty = z.strictObject({});
-const negative =
-  /(?:do not|don['’]?t|never|sakın|asla).{0,25}(?:stop|pause|resume|delete|durdur|duraklat|sil)|(?:durdurma|duraklatma|silme|devam ettirme)|(?:worker|tool|session|agent).{0,25}(?:said|says|output)|(?:ajan|araç|oturum).{0,25}(?:dedi|yazdı)/iu;
-const verbs = {
-  pause: /\bpause\b|duraklat|askıya al/iu,
-  resume: /\bresume\b|devam et|sürdür/iu,
-  stop: /\bstop\b|durdur/iu,
-  delete: /\bdelete\b|\bremove\b|\bsil\b|kaldır/iu,
-  keep: /\bkeep\b|\bretain\b|sakla|koru/iu,
-  priority: /\bpriorit(?:y|ies|ize|ise)\b|öncelik/iu,
-  replan: /\bre-?plan\b|yeniden\s+planla/iu,
-};
-export function voiceOwnerRequestedTaskDeletion(text: string) {
-  if (
-    !voiceOwnerRequestedControl(text, "delete") ||
-    /\b(?:if|when|suppose|imagine|said|saying|note|notes|write|save)\b|(?:diye|dedi|dersem|diyelim|eğer|olursa|not\s+(?:yaz|kaydet))/iu.test(
-      text,
-    )
-  )
-    return false;
-  return (
-    /^(?:(?:please|can you|could you|would you)\s+)*(?:[\p{L}\d_-]+[,：:]\s*)?(?:delete|remove)\s+.+\s+(?:and|with|including)\s+(?:all\s+)?(?:its|the|their)?\s*tasks\b[.!?]*$/iu.test(
-      text.trim(),
-    ) ||
-    /^(?:lütfen\s+)?.+\s+(?:ve|ile)\s+(?:tüm\s+)?görevlerini\s+(?:birlikte\s+)?sil(?:\s+lütfen)?[.!?]*$/iu.test(
-      text.trim(),
-    )
-  );
-}
-export function voiceOwnerRequestedControl(text: string, action: keyof typeof verbs) {
-  return (
-    !negative.test(text) &&
-    verbs[action].test(text) &&
-    !/(?:how (?:do|can)|how to|nasıl).*(?:stop|pause|delete|durdur|sil)/iu.test(text)
-  );
-}
-/** A bare "stop"/"durdur" only silences speech; stopping a session's work must name the work or point at it ("bunu durdur", "stop it"). */
-export function voiceOwnerRequestedSessionStop(text: string) {
-  return (
-    voiceOwnerRequestedControl(text, "stop") &&
-    /\b(?:work|task|job|session|agent|run)\b|\bstop\s+(?:it|that|this)\b|(?:^|\s)(?:işi?|görevi?|çalışmayı|oturumu?|ajanı?|agent|bunu|onu|şunu)(?=\s|$)/iu.test(
-      text,
-    )
-  );
-}
-/** The realtime stop_work tool: stops the bound session only for an explicit spoken request. */
-export async function voiceSessionStopTool(text: string, stop: () => void | Promise<void>) {
-  if (!voiceOwnerRequestedSessionStop(text))
-    return { error: "Say which work to stop; a bare stop only silences speech." };
-  try {
-    await stop();
-    return { accepted: true, status: "stop_requested" };
-  } catch (cause) {
-    return {
-      status: "failed",
-      error: errorText(cause),
-      next: "Tell the owner that the work may still be running and why. Do not try again unless they ask.",
-    };
-  }
-}
+/** The operator read the owner's words, so it names the state itself. */
+const presence = z.strictObject({ state: z.enum(["away", "present", "dnd"]) });
 export function voiceOwnerRequestedStopAll(text: string) {
   if (
-    !voiceOwnerRequestedControl(text, "stop") ||
+    /(?:do not|don['’]?t|never|sakın|asla).{0,25}(?:stop|durdur)|durdurma/iu.test(text) ||
     /["“”«»`]|\b(?:if|suppose|imagine|hypothetical|say|saying|said|means|note|notes|write|save|when|will|should)\b|\bwould\b(?!\s+you\s+stop)|^(?:i|we|they|he|she|you)\s+|(?:diye|dedi|dersem|diyelim|not\s+(?:yaz|kaydet)|notuna|eğer|olursa)/iu.test(
       text,
     )
@@ -173,43 +116,12 @@ export function voiceOwnerRequestedStopAll(text: string) {
     )
   );
 }
-export function voiceOwnerPresenceIntent(
-  text: string,
-  assistantName = "",
-): "away" | "present" | "dnd" | undefined {
-  if (!text || text.length > 300 || /["“”«»`\n\r]/u.test(text)) return;
-  let clean = text
-    .normalize("NFC")
-    .trim()
-    .replace(/[.!?。！？]+$/u, "")
-    .trim();
-  clean = clean.replace(/^(?:hey|hi|merhaba|selam)[,:：]?\s+/iu, "");
-  const name = assistantName.trim();
-  if (name && clean.toLocaleLowerCase().startsWith(name.toLocaleLowerCase())) {
-    const rest = clean.slice(name.length);
-    if (/^[\s,:：]/u.test(rest)) clean = rest.replace(/^[\s,:：]+/u, "");
-  }
-  clean = clean.replace(/^(?:please|lütfen)\s+/iu, "").replace(/\s+(?:please|lütfen)$/iu, "");
-  if (
-    /^(?:i(?:['’]m| am) (?:away|leaving|heading out)|mark me (?:as )?away|set my status to away|(?:ben )?(?:gidiyorum|uzaktayım|ayrılıyorum)|je (?:pars|suis absent)|ich (?:gehe weg|bin weg)|me voy|estoy ausente|vou sair|estou ausente|我(?:要离开|离开了)|離席します)$/iu.test(
-      clean,
-    )
-  )
-    return "away";
-  if (
-    /^(?:i(?:['’]m| am) back|i(?:['’]ve| have) returned|mark me (?:as )?present|set my status to present|(?:ben )?(?:geri döndüm|döndüm|geldim|buradayım)|je suis (?:de retour|revenu)|ich bin (?:zurück|wieder da)|ya volví|he vuelto|voltei|estou de volta|我回来了|戻りました)$/iu.test(
-      clean,
-    )
-  )
-    return "present";
-  if (
-    /^(?:do not disturb(?: me)?|turn on do not disturb|set my status to do not disturb|(?:beni )?rahatsız etme(?:yin)?|rahatsız etmeyin modunu aç|ne me dérangez pas|bitte nicht stören|no molestar|não incomodar|请勿打扰|おやすみモードにして)$/iu.test(
-      clean,
-    )
-  )
-    return "dnd";
-}
-type Source = { key: string; utterance: string; assistantName?: string };
+type Source = {
+  key: string;
+  utterance: string;
+  /** A card is on the screen now. */
+  waitForOwner?: () => void;
+};
 type Request = (input: AssistantRequest) => Promise<AssistantResponse>;
 export interface VoiceAssistantControlPorts {
   request(input: AssistantRequest): Promise<AssistantResponse>;
@@ -226,6 +138,7 @@ export interface VoiceAssistantControlPorts {
     projectId?: string;
     projectIds?: string[];
     deleteReview?: AssistantJobDeleteReview;
+    waitForOwner?: () => void;
   }): Promise<boolean>;
 }
 /** A narrow owner-intent broker, never an arbitrary assistant owner-RPC proxy. */
@@ -281,7 +194,9 @@ export class VoiceAssistantControls {
           ? note.parse(args)
           : name === "assistant_activity"
             ? activity.parse(args)
-            : empty.parse(args);
+            : name === "assistant_presence"
+              ? presence.parse(args)
+              : empty.parse(args);
     if (name === "assistant_status")
       return this.requestFor(source.key, active)
         .then((request) => this.snapshot(active, undefined, request))
@@ -387,16 +302,13 @@ export class VoiceAssistantControls {
       const request = await this.requestFor(captured.key, active);
       if (!active()) throw new Error("The spoken request is no longer active.");
       if (name === "assistant_stop_all") {
-        if (!voiceOwnerRequestedStopAll(captured.utterance))
-          throw new Error("Say explicitly to stop all assistant work.");
         attempted = true;
         await request({ op: "pauseAll" });
         return { status: "stop_requested", paused: true };
       }
       if (name === "assistant_presence") {
-        const state = voiceOwnerPresenceIntent(captured.utterance, captured.assistantName);
-        if (!state)
-          throw new Error("Say explicitly that you are away, back or do not want to be disturbed.");
+        if (!("state" in input)) throw new Error("A presence state is required.");
+        const state = input.state;
         if (!active()) throw new Error("The spoken request is no longer active.");
         attempted = true;
         const result = await request({ op: "presence.set", state });
@@ -405,8 +317,6 @@ export class VoiceAssistantControls {
         return { status: "presence_updated", state };
       }
       const action = "action" in input ? input.action : "delete";
-      if (!voiceOwnerRequestedControl(captured.utterance, action))
-        throw new Error("Ask explicitly to change an assistant job or note.");
       const before = await this.snapshot(active, undefined, request);
       if (name === "assistant_job_control" && "expectedVersion" in input) {
         const found = before.snapshot.jobs.find(
@@ -420,8 +330,6 @@ export class VoiceAssistantControls {
           throw new Error("The job changed or is outside visible project scope.");
         let deleteReview: AssistantJobDeleteReview | undefined;
         if (input.deleteTasks) {
-          if (!voiceOwnerRequestedTaskDeletion(captured.utterance))
-            throw new Error("Ask explicitly to delete the job and its tasks together.");
           const response = await request({
             op: "jobs.deleteReview",
             id: target.id,
@@ -443,18 +351,16 @@ export class VoiceAssistantControls {
             !["done", "failed", "cancelled"].includes(item.status),
         );
         const exact =
-          normalized(captured.utterance).includes(normalized(target.title)) ||
+          (!!target.title.trim() &&
+            normalized(captured.utterance).includes(normalized(target.title))) ||
           captured.utterance.includes(target.id) ||
           (eligible.length === 1 && eligible[0].id === target.id);
-        if ((action === "priority" || action === "replan") && !exact)
-          throw new Error("Name the job when changing its priority or replanning it.");
-        // Deleting needs the job named (exact) AND Full access to skip the card; others only need exact.
-        const skipDeleteCard = action === "delete" && exact && (await this.fullAccess(active));
+        // A verified identifier can waive a card only under Full access. Task deletion always asks.
+        const skipDeleteCard =
+          action === "delete" && exact && !input.deleteTasks && (await this.fullAccess(active));
         if (
-          action !== "priority" &&
-          action !== "replan" &&
+          action === "delete" &&
           !skipDeleteCard &&
-          (action === "delete" || !exact) &&
           !(await this.ports.confirm({
             kind: "job",
             action,
@@ -464,6 +370,7 @@ export class VoiceAssistantControls {
             projectId: target.projectId ?? undefined,
             projectIds: [...target.projectIds],
             ...(deleteReview ? { deleteReview } : {}),
+            ...(captured.waitForOwner ? { waitForOwner: captured.waitForOwner } : {}),
           }))
         )
           return { status: "cancelled" };
@@ -568,6 +475,7 @@ export class VoiceAssistantControls {
             id: target.id,
             title: target.title,
             version: target.updatedAt,
+            ...(captured.waitForOwner ? { waitForOwner: captured.waitForOwner } : {}),
           }))
         )
           return { status: "cancelled" };

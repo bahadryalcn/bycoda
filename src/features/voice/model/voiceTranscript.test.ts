@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { removeSpeechFillers, speechTranscript } from "./voiceTranscript";
+import { voiceTranscriptionHint } from "../../../shared/model/voice-realtime/voiceFeatureLexicon";
 
 it.each([
   "",
@@ -33,20 +34,17 @@ it("keeps spoken words alongside non-speech annotations", () => {
   expect(speechTranscript("Set [name] to <value>.")).toBe("Set [name] to <value>.");
 });
 
-it("drops the recognizer's echoed vocabulary hint but keeps commands using those words", () => {
-  expect(
-    speechTranscript(
-      "Ekipler, takımlar, görevler, projeler, oturumlar, otomasyonlar, notlar, gelen kutusu, yetenekler, cihazlar, tarayıcı.",
-    ),
-  ).toBe("");
-  expect(speechTranscript("Bycoda. Crews, Tasks, Projects, Sessions, MCP.")).toBe("");
-  // Recognizers reshape the echo: a colon, singular forms, different casing.
-  expect(
-    speechTranscript(
-      "Bycoda: Ekipler, Takımlar, Görevler, Projeler, Oturumlar, Otomasyonlar, Notlar, Gelen Kutusu, Yetenekler, Cihazlar, Tarayıcı. Crew, Tasks, Projects, Sessions, MCP.",
-    ),
-  ).toBe("");
-  expect(speechTranscript("Crew, task, project, session.")).toBe("");
+it("drops only the hint supplied to this recognizer, ignoring case and punctuation", () => {
+  const hint = voiceTranscriptionHint("tr");
+  expect(speechTranscript(hint.toLowerCase().replaceAll(",", ":"), hint)).toBe("");
+  expect(speechTranscript(hint)).toBe(hint);
+  expect(speechTranscript(hint, voiceTranscriptionHint("en"))).toBe(hint);
+  for (const words of [
+    "Crew, task, project, session.",
+    "Bycoda. Crews, Tasks, Projects, Sessions, MCP.",
+    hint + " aç",
+  ])
+    expect(speechTranscript(words, hint)).toBe(words);
   expect(speechTranscript("Projeler")).toBe("Projeler");
   expect(speechTranscript("Proje görev not ekle.")).toBe("Proje görev not ekle.");
   expect(speechTranscript("Ekipleri ve görevleri listele.")).toBe("Ekipleri ve görevleri listele.");

@@ -29,6 +29,7 @@ Model order, pools, role bindings and delegation defaults belong to [model routi
 - Availability is never unknown: an unreadable computer is away, an unreachable Host is offline, and a failed read keeps the last confirmed state.
 - Room threads are project-independent. Effects retain original Host, registered thread, live window issuer and exact target across waits; labels/aliases never replace identity.
 - Profiles, names, rules, quoted preferences and sockets grant no approval authority. Report, jobs, Chief, manual sessions and reviewers retain separate write owners.
+- The management turn (`host/assistant/management/assistant-management-turn.ts`) is also the voice operator: one running request per conversation that newer words steer and Stop ends. Follow [its contract](../feature-voice/references/runtime.md#operator).
 - Persist intent before dispatch; retain drafts, in-flight operations and unknown delivery across reconnect/restart. Never replay uncertain effects under a fresh ID.
 - Chief admission requires saved Chief mode. Jobs own only exact job epics and durable session links; original provider, cwd, run and authority generation survive awaits.
 - Withdrawal fences supervision across restart without stopping canonical workers or erasing authorship. Deletion and restoration retain exact task/run review boundaries.

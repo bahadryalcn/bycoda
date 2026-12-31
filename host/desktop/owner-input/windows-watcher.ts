@@ -26,8 +26,8 @@ export type OwnerInputWatcherSpawn = (
 
 // Static C# low-level keyboard and mouse hooks compiled once on startup via Add-Type.
 // Never interpolated with runtime values. Never swallows, delays, or logs keys:
-// only VK_ESCAPE press timing (ignoring injected input and key repeat) and non-injected
-// pointer deltas leave the hook thread via a coalesced writer thread.
+// only VK_ESCAPE timing, physical pointer deltas and an anonymous activity bit
+// leave the hook thread via a coalesced writer thread.
 export const WINDOWS_OWNER_INPUT_CSHARP = String.raw`
 using System;
 using System.Collections.Generic;
@@ -160,7 +160,14 @@ public static class BycodaOwnerInput {
 
   // Hook-thread-only state (never touched by other threads).
   private static bool _escDown;
+  private static bool _activity;
+  private static void Activity() {
+    lock (_sync) { _activity = true; }
+    _wakeWriter.Set();
+  }
   private static bool _hasLastMouse;
+  [DllImport("user32.dll")]
+  private static extern bool GetCursorPos(out POINT point);
   private static int _lastMouseX;
   private static int _lastMouseY;
 
@@ -199,7 +206,10 @@ public static class BycodaOwnerInput {
   private static IntPtr KeyboardProc(int nCode, IntPtr wParam, IntPtr lParam) {
     if (nCode == HC_ACTION && !_stopping) {
       KBDLLHOOKSTRUCT info = (KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(KBDLLHOOKSTRUCT));
-      if ((info.flags & KBD_INJECTED_MASK) == 0 && info.vkCode == VK_ESCAPE) {
+      if ((info.flags & KBD_INJECTED_MASK) == 0 && info.vkCode != VK_ESCAPE) {
+        int msg = unchecked((int)wParam.ToInt64());
+        if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) Activity();
+      } else if ((info.flags & KBD_INJECTED_MASK) == 0 && info.vkCode == VK_ESCAPE) {
         int msg = unchecked((int)wParam.ToInt64());
         if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
           if (!_escDown) {
@@ -248,6 +258,9 @@ public static class BycodaOwnerInput {
             _wakeWriter.Set();
           }
         }
+      } else {
+        // Button or wheel. Do not transmit which one.
+        Activity();
       }
     }
     return CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
@@ -260,6 +273,7 @@ public static class BycodaOwnerInput {
       while (!_stopping) {
         long escAt = -1;
         bool hasEsc = false;
+        bool activity = false;
         int dx = 0;
         int dy = 0;
         long mouseAt = 0;
@@ -267,7 +281,10 @@ public static class BycodaOwnerInput {
         int waitMs = 0;
 
         lock (_sync) {
-          if (_pendingEsc.Count > 0) {
+          if (_activity) {
+            activity = true;
+            _activity = false;
+          } else if (_pendingEsc.Count > 0) {
             escAt = _pendingEsc.Dequeue();
             hasEsc = true;
           } else if (_hasPendingMouse) {
@@ -286,6 +303,10 @@ public static class BycodaOwnerInput {
           }
         }
 
+        if (activity) {
+          WriteLine("{\"type\":\"activity\"}");
+          continue;
+        }
         if (hasEsc) {
           WriteLine(string.Format(CultureInfo.InvariantCulture, "{{\"type\":\"esc\",\"at\":{0}}}", escAt));
           continue;
@@ -337,7 +358,10 @@ public static class BycodaOwnerInput {
     InitDpi();
     _stopping = false;
     _escDown = false;
-    _hasLastMouse = false;
+    POINT initial;
+    _hasLastMouse = GetCursorPos(out initial);
+    _lastMouseX = initial.x;
+    _lastMouseY = initial.y;
     _hookThreadId = GetCurrentThreadId();
 
     // Ensure the Win32 message queue exists before background threads can post WM_QUIT.

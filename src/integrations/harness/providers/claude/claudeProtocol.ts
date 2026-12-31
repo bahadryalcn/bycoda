@@ -323,7 +323,18 @@ export function buildClaudeSpawnArgs(input: ClaudeSpawnInput): string[] {
   const disallowed = claudeDisallowedTools({ ...input, disabledSkills: hiddenSkills });
   if (disallowed.length) args.push("--disallowedTools", ...disallowed);
   if (input.allowedTools?.length) args.push("--allowedTools", ...input.allowedTools);
-  if (input.isolated && input.nativeReadOnly) args.push("--tools", CLAUDE_READ_TOOLS);
+  const answersOnly = !!input.isolated && !!input.noNativeTools;
+  // One argument, because a Windows command shim drops an empty one. `--tools` leaves the browser.
+  // The owner's settings may default to plan mode, and their skills and notes are for coding.
+  if (answersOnly)
+    args.push(
+      "--tools=",
+      "--no-chrome",
+      "--permission-mode",
+      "default",
+      "--disable-slash-commands",
+    );
+  else if (input.isolated && input.nativeReadOnly) args.push("--tools", CLAUDE_READ_TOOLS);
   if (!input.isolated) {
     args.push("--permission-prompt-tool", "stdio");
   }
@@ -341,7 +352,7 @@ export function buildClaudeSpawnArgs(input: ClaudeSpawnInput): string[] {
     env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE = input.subagentPolicy === "force" ? "1" : "0";
   }
   if (input.advisor === "off") env.CLAUDE_CODE_DISABLE_ADVISOR_TOOL = "1";
-  if (input.leanContext) env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1";
+  if (input.leanContext || answersOnly) env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1";
   const memory = input.isolated || input.leanContext ? undefined : input.memory;
   if (memory) env.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD = "1";
   const bykitHook: [string | undefined, string[]] = [
@@ -375,6 +386,7 @@ export function buildClaudeSpawnArgs(input: ClaudeSpawnInput): string[] {
     ...(memory?.excludes.length
       ? { claudeMdExcludes: [...(input.settings?.claudeMdExcludes ?? []), ...memory.excludes] }
       : {}),
+    ...(answersOnly ? { claudeMdExcludes: ["**/CLAUDE.md", "**/CLAUDE.local.md"] } : {}),
     ...(input.isolated ? { disableAllHooks: true } : {}),
   };
   if (input.privateDelegateHistory || (input.isolated && !input.persistSession))

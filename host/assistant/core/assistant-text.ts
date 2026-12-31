@@ -2,7 +2,12 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { budgetWeightedTokens } from "../../../src/features/usage/model/usageBudgets";
 import { registerBuiltinHarnesses } from "../../../src/integrations/harness/core/register";
-import { runHarnessTextPrompt } from "../../../src/integrations/harness/core/registry";
+import {
+  canAttachTextPromptImage,
+  canKeepTextConversation,
+  runHarnessTextPrompt,
+  stopHarnessTextConversation,
+} from "../../../src/integrations/harness/core/registry";
 import { nativeModelId } from "../../../src/features/sessions/model/models";
 import {
   AssistantRequestSchema,
@@ -21,6 +26,10 @@ export type AssistantTextResult = {
   text: string;
   tokens?: number;
   contextWindow?: number;
+  /** The model of this stepped conversation can look at the image of a step. */
+  seesImages?: true;
+  /** The provider keeps no stepped conversation: every step reads the whole prompt again. */
+  rereads?: true;
 };
 export type AssistantTextContext = {
   threadId?: string;
@@ -28,6 +37,16 @@ export type AssistantTextContext = {
   compactBefore?: boolean;
   onCompacted?: (receipt: { threadId: string }) => Promise<void>;
 };
+/** One step of a multi-step conversation that keeps its own provider process until it is ended. */
+export type AssistantTextStep = {
+  conversationId: string;
+  /** Only what is new since the last step. A process that must start again gets the whole prompt. */
+  continuation?: string;
+  /** Screenshot of the last tool result, as PNG or JPEG base64. Never part of the prompt text. */
+  image?: string;
+};
+const NO_IMAGE =
+  "\nThe image of the last result could not be shown: this model receives text only. Read the screen with accessibility text or OCR instead.";
 export type AssistantTextRunner = (
   profile: AssistantProfile,
   prompt: string,
@@ -35,6 +54,7 @@ export type AssistantTextRunner = (
   context?: AssistantTextContext,
   limits?: AssistantTextLimits,
   invocation?: { operationId: string; role: string },
+  step?: AssistantTextStep,
 ) => Promise<AssistantTextResult>;
 
 /** Isolated text-only reasoning. No session, desktop or publication grant.
@@ -45,24 +65,43 @@ export function assistantText(
   role?: "reply" | "chief" | "planning",
   models?: AssistantModelSelector,
   store?: HostStore,
-): AssistantTextRunner {
-  return async (
+): AssistantTextRunner & { endConversation(id: string): Promise<void> } {
+  type Chosen = Awaited<ReturnType<typeof chooseAssistantExecution>>;
+  // Every step of one conversation runs on the model its first step chose.
+  const conversations = new Map<
+    string,
+    { chosen: Chosen; harness: NonNullable<AssistantProfile["execution"]>["harness"] }
+  >();
+  const runner: AssistantTextRunner = async (
     profile: AssistantProfile,
     prompt: string,
     signal?: AbortSignal,
     context?: AssistantTextContext,
     limits?: AssistantTextLimits,
     invocation?: { operationId: string; role: string },
+    step?: AssistantTextStep,
   ) => {
-    const chosen = role
-      ? await chooseAssistantExecution(models, role, profile, context?.threadId)
-      : null;
+    const kept = step && conversations.get(step.conversationId);
+    const chosen = kept
+      ? kept.chosen
+      : role
+        ? await chooseAssistantExecution(models, role, profile, context?.threadId)
+        : null;
     const execution = chosen?.execution ?? profile.execution;
     if (!execution) throw new Error("Choose an execution provider and model first.");
     if (context?.compactBefore && (!context.threadId || !context.onCompacted))
       throw new Error("Chief compaction needs its original thread and durable receipt.");
     if (store && !invocation)
       throw new Error("Assistant helper requires its original operation identity.");
+    if (step && context) throw new Error("A stepped conversation cannot use a stored thread.");
+    if (step && !kept) {
+      // An ended conversation must not come back while its model was still being chosen.
+      signal?.throwIfAborted();
+      conversations.set(step.conversationId, { chosen, harness: execution.harness });
+    }
+    const sees = !!step && canAttachTextPromptImage(execution.harness);
+    const seen = !!step?.image && sees;
+    const note = step?.image && !seen ? NO_IMAGE : "";
     const run = async (
       helperSignal = signal,
       retirement?: import("../../../src/integrations/harness/core/providerRetirement").ProviderRetirementObserver,
@@ -83,9 +122,17 @@ export function assistantText(
         model: nativeModelId(execution.model),
         modelSettings: execution.modelSettings,
         cwd,
-        prompt,
+        prompt: prompt + note,
+        ...(step
+          ? {
+              conversationId: step.conversationId,
+              ...(step.continuation ? { continuation: step.continuation + note } : {}),
+              ...(seen ? { previewImage: step.image } : {}),
+            }
+          : {}),
         ...limits,
-        intent: "plan",
+        // Plan mode would make the model refuse the very changes it is asked to decide on.
+        noNativeTools: true,
         ephemeral: !context,
         ...(context
           ? {
@@ -155,7 +202,7 @@ export function assistantText(
         ...(contextWindow ? { contextWindow } : {}),
       };
     };
-    return store && invocation
+    const result = await (store && invocation
       ? runAssistantHelper(
           store,
           {
@@ -179,8 +226,20 @@ export function assistantText(
           },
           run,
         )
-      : run();
+      : run());
+    return {
+      ...result,
+      ...(sees ? { seesImages: true as const } : {}),
+      ...(step && !canKeepTextConversation(execution.harness) ? { rereads: true as const } : {}),
+    };
   };
+  return Object.assign(runner, {
+    endConversation: async (id: string) => {
+      const kept = conversations.get(id);
+      conversations.delete(id);
+      if (kept) await stopHarnessTextConversation(kept.harness, id);
+    },
+  });
 }
 
 export function chiefActions(raw: string) {

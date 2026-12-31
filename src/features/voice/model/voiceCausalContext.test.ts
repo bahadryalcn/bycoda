@@ -6,10 +6,8 @@ import {
   type AssistantVoiceContext,
 } from "../../../shared/model/assistantVoiceContext";
 import type { VoiceHistoryBinding } from "./voiceHistory";
-import type {
-  AssistantMessage,
-  AssistantRequest,
-} from "../../../shared/model/host-contracts/assistant";
+import type { VoiceHistoryRequest } from "./voiceHistoryTransport";
+import type { AssistantMessage } from "../../../shared/model/host-contracts/assistant";
 it("registers the exact seed before connecting and rejects revoked pending registration", async () => {
   let current = true;
   const ack = Promise.withResolvers<{ ok: boolean }>();
@@ -54,7 +52,7 @@ function fixture() {
     active = true,
     visible = true,
     next = 0;
-  const request = vi.fn(async (raw: AssistantRequest) => {
+  const request = vi.fn(async (raw: Parameters<VoiceHistoryRequest>[0]) => {
     const opened = AssistantVoiceContextOpenSchema.safeParse(raw);
     if (opened.success) {
       const input = opened.data;

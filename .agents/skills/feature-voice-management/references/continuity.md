@@ -11,3 +11,12 @@ Use this reference for project navigation, workspace discovery and tool-result v
 - Unknown effect completion is not success. Preserve original request/operation identity and inspect its receipt instead of automatically repeating an input, launch, send or deletion.
 
 Validate navigation during pending speech, no active coding session, current projects missing from recents, case/diacritic aliases, ambiguous candidates, stored/archived pagination, lock changes after asynchronous reads, and mismatched/out-of-order tool receipts. Report actual installed/provider/native acceptance separately from source and isolated protocol/browser evidence.
+
+## Computer work
+
+The operator works through `host/desktop/`. `desktop.workflow` `operate`
+(`bypilot-operator.ts`) runs an ordered batch, rechecks the target before each step, stops at
+the first step it cannot verify and returns a fresh observation. Delivered but unverified is
+its own state. A picture read from the open window goes to the talker's OpenAI session, not to
+the operator, and window screen guidance runs without vision; never claim the operator saw
+either.

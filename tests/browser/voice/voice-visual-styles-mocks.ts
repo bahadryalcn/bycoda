@@ -1,4 +1,8 @@
 // Synthetic transport for the voice fixture. No device, Host, provider or audio access.
+import { useVoiceTalker as useRealVoiceTalker } from "../../../src/features/voice/ui/companion/useVoiceTalker.ts";
+import type { LocalTalk } from "../../../src/features/voice/model/voiceLocalTalker.ts";
+export * from "../../../src/features/voice/model/voiceLocalTalker.ts";
+export * from "../../../src/features/voice/model/voiceConversation.ts";
 import {
   AssistantOwnerQuestionAnswerSchema,
   AssistantOwnerQuestionPresentSchema,
@@ -19,7 +23,6 @@ export const fixtureVoice = {
   pushToTalkStarts: 0,
   pushToTalkEnds: 0,
   closes: 0,
-  submits: 0,
   stops: 0,
   actions: [] as string[],
   observations: [] as unknown[],
@@ -35,7 +38,6 @@ export const fixtureVoice = {
   turnPolicies: [] as unknown[],
   ruleAckLost: new URLSearchParams(location.search).has("rule-ack-lost"),
   memories: [] as any[],
-  projectLists: 0,
   speech(text: string) {
     const onset = this.callbacks.start();
     if (this.callbacks.interceptTranscript?.({ text }, onset)) return;
@@ -103,12 +105,7 @@ export const subscribeSessionCommits = () => () => {};
 export const useSession = () => undefined;
 export * from "../../../src/features/sessions/model/sessionsStore.ts";
 export * from "../../../src/features/assistant/model/assistantClient.ts";
-export const converseWithSession = () =>
-  new URLSearchParams(location.search).has("remote")
-    ? Promise.resolve({ action: "reply", reply: "Here is the remote status." })
-    : new Promise(() => {});
 export const warmVoiceReply = async () => {};
-export const immediateVoiceDecision = () => undefined;
 export function captureVoiceHistorySession(session: any, path: string, global = false) {
   return session && path.startsWith("remote://") && !global ? "remote-fixture-session" : undefined;
 }
@@ -170,20 +167,44 @@ function fixtureTranscriptReceipt(input: {
   };
 }
 
-/** Only the focused global-voice fixture aliases this assistant transport. */
-export async function converseWithAssistant(input: {
-  transcript: string;
-  execute: (name: string, args: Record<string, unknown>) => Promise<any>;
-}) {
+let windowPorts: Parameters<typeof useRealVoiceTalker>[0]["window"];
+export function useVoiceTalker(ports: Parameters<typeof useRealVoiceTalker>[0]) {
+  windowPorts = ports.window;
+  return useRealVoiceTalker(ports);
+}
+
+/** Scripted operator replies for the fixture. Exercise the real window dispatcher. */
+export async function talkLocally(input: LocalTalk) {
+  if (new URLSearchParams(location.search).has("remote"))
+    return { text: "Here is the remote status." };
+  // Never answered, so the owner's own words stay the latest line.
+  if (input.transcript === "Testler geçti mi, hangi dosyalar değişti?")
+    return new Promise<never>(() => {});
+  const execute = async (name: string, args: Record<string, unknown>) => {
+    const { output } = await windowPorts.run(name, args, {
+      words: input.transcript,
+      said: [input.transcript],
+      active: () => !input.signal.aborted,
+      waitForOwner: () => {},
+    });
+    return output as any;
+  };
+  if (new URLSearchParams(location.search).has("rule-ack-lost")) {
+    const receipt = await execute("memory_save", {
+      kind: "rule",
+      scope: "voice",
+      text: input.transcript,
+      waitLonger: true,
+    }).catch(() => undefined);
+    return receipt?.saved ? { text: "Your rule was saved." } : { quiet: true as const };
+  }
   if (input.transcript === "Summarize this morning.") {
     return {
-      action: "reply",
-      reply:
-        "This morning you finished two sessions. The first took four minutes and the second took nineteen.",
+      text: "This morning you finished two sessions. The first took four minutes and the second took nineteen.",
     };
   }
   if (input.transcript === "start a job to review recovery and improve the help page") {
-    const result = await input.execute("give_jobs", {
+    const result = await execute("give_jobs", {
       jobs: [
         {
           title: "Review recovery",
@@ -198,342 +219,303 @@ export async function converseWithAssistant(input: {
       ],
     });
     fixtureVoice.observations.push(result);
-    return { action: "reply", reply: "The reviewed jobs were accepted." };
+    return { text: "The reviewed jobs were accepted." };
   }
   if (input.transcript === "delete recovery job") {
-    const result = await input.execute("assistant_job_control", {
+    const result = await execute("assistant_job_control", {
       id: "control-job",
       expectedVersion: 1,
       action: "delete",
     });
     fixtureVoice.observations.push(result);
-    return { action: "reply", reply: "The selected assistant job was deleted." };
+    return { text: "The selected assistant job was deleted." };
   }
   if (
     input.transcript === "Show this month's usage." ||
     input.transcript === "Show the last 30 days of usage."
   ) {
-    const result = await input.execute("app_tool_call", {
-      family: "workspace",
-      action: "workspace.usage.report",
-      input: {
-        period: input.transcript.startsWith("Show this") ? "month-to-date" : "last-30-days",
-        metric: "cost",
-      },
-      requestId: input.transcript.startsWith("Show this")
-        ? "fixture-usage-month"
-        : "fixture-usage-empty",
+    const result = await execute("workspace.usage.report", {
+      period: input.transcript.startsWith("Show this") ? "month-to-date" : "last-30-days",
+      metric: "cost",
     });
     fixtureVoice.observations.push(result);
-    return { action: "reply", reply: "The usage report is ready." };
+    return { text: "The usage report is ready." };
   }
   if (
     input.transcript === "Open the second project's session beside Emir." ||
     input.transcript === "Open the second project's session in the project workspace."
   ) {
     const surface = input.transcript.endsWith("beside Emir.") ? "voice" : "project";
-    const result = await input.execute("app_tool_call", {
-      family: "workspace",
-      action: "workspace.sessions.open",
-      input: { projectPath: "/fixture-next", sessionId: "fixture-next", surface },
-      requestId: `fixture-explicit-project-session-${surface}`,
+    const result = await execute("workspace.sessions.open", {
+      projectPath: "/fixture-next",
+      sessionId: "fixture-next",
+      surface,
     });
     fixtureVoice.observations.push(result);
-    return { action: "reply", reply: "The second project's session is open." };
+    return { text: "The second project's session is open." };
   }
   const presentInFullScreen = input.transcript === "show live results full screen";
   const view = presentInFullScreen
     ? "fullscreen"
     : /^switch voice view to (fullscreen|window|mini)$/.exec(input.transcript)?.[1];
   if (view) {
-    const result = await input.execute("app_tool_call", {
-      family: "workspace",
-      action: "workspace.voice.set_view",
-      input: { mode: view },
-      requestId: `fixture-view-${view}`,
-    });
+    const result = await execute("workspace.voice.set_view", { mode: view });
     fixtureVoice.observations.push(result);
-    if (!presentInFullScreen) return { action: "reply", reply: "The view has changed." };
+    if (!presentInFullScreen) return { text: "The view has changed." };
   }
   if (presentInFullScreen || input.transcript === "show live results") {
-    const result = await input.execute("app_tool_call", {
-      family: "workspace",
-      action: "workspace.live_work.present",
-      input: {
-        title: "Test results",
-        summary: "Two packages finished.",
-        content: {
-          kind: "chart",
-          items: [
-            { label: "Web", value: 5 },
-            { label: "Host", value: 3 },
-          ],
-        },
+    const result = await execute("workspace.live_work.present", {
+      title: "Test results",
+      summary: "Two packages finished.",
+      content: {
+        kind: "chart",
+        items: [
+          { label: "Web", value: 5 },
+          { label: "Host", value: 3 },
+        ],
       },
-      requestId: "fixture-live-results",
     });
     fixtureVoice.observations.push(result);
-    return { action: "reply", reply: "Two packages finished." };
+    return { text: "Two packages finished." };
   }
   if (input.transcript === "show usage form") {
     // Composed from shared controls; the button reads the owner's choices through `$bind`.
-    const result = await input.execute("app_tool_call", {
-      family: "workspace",
-      action: "workspace.live_work.present",
-      input: {
-        title: "Usage report",
-        summary: "Pick what to read, then press the button.",
-        blocks: [
-          {
-            type: "Card",
-            title: "Report",
-            children: [
-              {
-                type: "Stack",
-                direction: "row",
-                children: [
-                  {
-                    type: "Select",
-                    id: "period",
-                    label: "Period",
-                    options: [
-                      { value: "month-to-date", label: "This month" },
-                      { value: "last-30-days", label: "Last 30 days" },
-                    ],
-                  },
-                  {
-                    type: "SegmentedControl",
-                    id: "metric",
-                    label: "Metric",
-                    options: [
-                      { value: "cost", label: "Cost" },
-                      { value: "tokens", label: "Tokens" },
-                    ],
-                  },
-                ],
-              },
-              { type: "TextField", id: "note", label: "Note", placeholder: "Optional" },
-              {
-                type: "Button",
-                label: "Read usage",
-                variant: "primary",
-                requires: ["period"],
-                action: {
-                  action: "workspace.usage.report",
-                  input: { period: { $bind: "period" }, metric: { $bind: "metric" } },
+    const result = await execute("workspace.live_work.present", {
+      title: "Usage report",
+      summary: "Pick what to read, then press the button.",
+      blocks: [
+        {
+          type: "Card",
+          title: "Report",
+          children: [
+            {
+              type: "Stack",
+              direction: "row",
+              children: [
+                {
+                  type: "Select",
+                  id: "period",
+                  label: "Period",
+                  options: [
+                    { value: "month-to-date", label: "This month" },
+                    { value: "last-30-days", label: "Last 30 days" },
+                  ],
                 },
-              },
-            ],
-          },
-          { type: "DescriptionList", items: [{ label: "Source", value: "Usage dashboard" }] },
-        ],
-      },
-      requestId: "fixture-usage-form",
-    });
-    fixtureVoice.observations.push(result);
-    return { action: "reply", reply: "The form is on screen." };
-  }
-  if (input.transcript === "prepare project session") {
-    await input.execute("app_tool_call", {
-      family: "workspace",
-      action: "workspace.live_work.present",
-      requestId: "fixture-session-form",
-      input: {
-        title: "Session draft",
-        summary: "Choose project and draft.",
-        blocks: [
-          {
-            type: "Select",
-            id: "project",
-            label: "Destination",
-            options: [
-              { label: "Current", value: "/fixture" },
-              { label: "Bycoda", value: "/fixture-next" },
-            ],
-          },
-          { type: "TextareaField", id: "draft", label: "Draft text" },
-          {
-            type: "Button",
-            label: "Create session",
-            requires: ["project", "draft"],
-            action: {
-              action: "workspace.sessions.create",
-              input: {
-                projectPath: { $bind: "project" },
-                prompt: { $bind: "draft" },
-                submit: false,
-                harness: "codex",
+                {
+                  type: "SegmentedControl",
+                  id: "metric",
+                  label: "Metric",
+                  options: [
+                    { value: "cost", label: "Cost" },
+                    { value: "tokens", label: "Tokens" },
+                  ],
+                },
+              ],
+            },
+            { type: "TextField", id: "note", label: "Note", placeholder: "Optional" },
+            {
+              type: "Button",
+              label: "Read usage",
+              variant: "primary",
+              requires: ["period"],
+              action: {
+                action: "workspace.usage.report",
+                input: { period: { $bind: "period" }, metric: { $bind: "metric" } },
               },
             },
-          },
-        ],
-      },
-    });
-    return { action: "reply", reply: "Choose the destination." };
-  }
-  if (input.transcript === "show composed report") {
-    const result = await input.execute("app_tool_call", {
-      family: "workspace",
-      action: "workspace.live_work.present",
-      input: {
-        title: "Release report",
-        summary: "Everything composed from the shared catalog.",
-        blocks: [
-          { type: "Alert", tone: "warning", title: "One check failed", text: "Lint needs a look." },
-          {
-            type: "Grid",
-            columns: 2,
-            children: [
-              {
-                type: "Card",
-                title: "Totals",
-                children: [
-                  {
-                    type: "StatRow",
-                    label: "Tests",
-                    items: [
-                      { label: "Passed", value: "41" },
-                      { label: "Failed", value: "1" },
-                    ],
-                  },
-                  { type: "Progress", value: 41, max: 42, label: "Passing" },
-                  { type: "StatusText", tone: "failed", text: "Lint failed" },
-                ],
-              },
-              {
-                type: "Card",
-                title: "Share",
-                children: [
-                  {
-                    type: "DonutChart",
-                    label: "Tests by package",
-                    items: [
-                      { label: "Web", value: 30 },
-                      { label: "Host", value: 12 },
-                    ],
-                  },
-                ],
-              },
-            ],
-          },
-          {
-            type: "Tabs",
-            children: [
-              {
-                type: "Tab",
-                label: "Trend",
-                children: [
-                  {
-                    type: "LineChart",
-                    label: "Failures",
-                    series: [{ key: "failed", label: "Failed" }],
-                    points: [
-                      { label: "Mon", values: { failed: 3 } },
-                      { label: "Tue", values: { failed: 1 } },
-                      { label: "Wed", values: { failed: 2 } },
-                    ],
-                  },
-                ],
-              },
-              {
-                type: "Tab",
-                label: "Packages",
-                children: [
-                  {
-                    type: "Table",
-                    caption: "Packages",
-                    columns: ["Name", "Status"],
-                    rows: [
-                      ["web", "passed"],
-                      ["host", "failed"],
-                    ],
-                  },
-                ],
-              },
-              {
-                type: "Tab",
-                label: "Options",
-                children: [
-                  { type: "Switch", id: "notify", label: "Notify me", value: true },
-                  { type: "Checkbox", id: "draft", label: "Create draft" },
-                  {
-                    type: "Slider",
-                    id: "retries",
-                    label: "Retries",
-                    min: 0,
-                    max: 5,
-                    step: 1,
-                    value: 2,
-                  },
-                  { type: "TagInput", id: "labels", label: "Labels", value: ["release"] },
-                  {
-                    type: "RadioGroup",
-                    id: "channel",
-                    label: "Channel",
-                    options: [
-                      { value: "stable", label: "Stable", description: "Everyone" },
-                      { value: "beta", label: "Beta" },
-                    ],
-                  },
-                  { type: "DatePicker", id: "day", label: "Ship on", value: "2026-11-30" },
-                ],
-              },
-            ],
-          },
-          { type: "TestResult" },
-          {
-            type: "Disclosure",
-            summary: "Details",
-            children: [{ type: "Code", text: "pnpm check:web", block: true }],
-          },
-        ],
-      },
-      requestId: "fixture-composed-report",
+          ],
+        },
+        { type: "DescriptionList", items: [{ label: "Source", value: "Usage dashboard" }] },
+      ],
     });
     fixtureVoice.observations.push(result);
-    return { action: "reply", reply: "The report is on screen." };
+    return { text: "The form is on screen." };
+  }
+  if (input.transcript === "prepare project session") {
+    await execute("workspace.live_work.present", {
+      title: "Session draft",
+      summary: "Choose project and draft.",
+      blocks: [
+        {
+          type: "Select",
+          id: "project",
+          label: "Destination",
+          options: [
+            { label: "Current", value: "/fixture" },
+            { label: "Bycoda", value: "/fixture-next" },
+          ],
+        },
+        { type: "TextareaField", id: "draft", label: "Draft text" },
+        {
+          type: "Button",
+          label: "Create session",
+          requires: ["project", "draft"],
+          action: {
+            action: "workspace.sessions.create",
+            input: {
+              projectPath: { $bind: "project" },
+              prompt: { $bind: "draft" },
+              submit: false,
+              harness: "codex",
+            },
+          },
+        },
+      ],
+    });
+    return { text: "Choose the destination." };
+  }
+  if (input.transcript === "show composed report") {
+    const result = await execute("workspace.live_work.present", {
+      title: "Release report",
+      summary: "Everything composed from the shared catalog.",
+      blocks: [
+        { type: "Alert", tone: "warning", title: "One check failed", text: "Lint needs a look." },
+        {
+          type: "Grid",
+          columns: 2,
+          children: [
+            {
+              type: "Card",
+              title: "Totals",
+              children: [
+                {
+                  type: "StatRow",
+                  label: "Tests",
+                  items: [
+                    { label: "Passed", value: "41" },
+                    { label: "Failed", value: "1" },
+                  ],
+                },
+                { type: "Progress", value: 41, max: 42, label: "Passing" },
+                { type: "StatusText", tone: "failed", text: "Lint failed" },
+              ],
+            },
+            {
+              type: "Card",
+              title: "Share",
+              children: [
+                {
+                  type: "DonutChart",
+                  label: "Tests by package",
+                  items: [
+                    { label: "Web", value: 30 },
+                    { label: "Host", value: 12 },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          type: "Tabs",
+          children: [
+            {
+              type: "Tab",
+              label: "Trend",
+              children: [
+                {
+                  type: "LineChart",
+                  label: "Failures",
+                  series: [{ key: "failed", label: "Failed" }],
+                  points: [
+                    { label: "Mon", values: { failed: 3 } },
+                    { label: "Tue", values: { failed: 1 } },
+                    { label: "Wed", values: { failed: 2 } },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "Tab",
+              label: "Packages",
+              children: [
+                {
+                  type: "Table",
+                  caption: "Packages",
+                  columns: ["Name", "Status"],
+                  rows: [
+                    ["web", "passed"],
+                    ["host", "failed"],
+                  ],
+                },
+              ],
+            },
+            {
+              type: "Tab",
+              label: "Options",
+              children: [
+                { type: "Switch", id: "notify", label: "Notify me", value: true },
+                { type: "Checkbox", id: "draft", label: "Create draft" },
+                {
+                  type: "Slider",
+                  id: "retries",
+                  label: "Retries",
+                  min: 0,
+                  max: 5,
+                  step: 1,
+                  value: 2,
+                },
+                { type: "TagInput", id: "labels", label: "Labels", value: ["release"] },
+                {
+                  type: "RadioGroup",
+                  id: "channel",
+                  label: "Channel",
+                  options: [
+                    { value: "stable", label: "Stable", description: "Everyone" },
+                    { value: "beta", label: "Beta" },
+                  ],
+                },
+                { type: "DatePicker", id: "day", label: "Ship on", value: "2026-11-30" },
+              ],
+            },
+          ],
+        },
+        { type: "TestResult" },
+        {
+          type: "Disclosure",
+          summary: "Details",
+          children: [{ type: "Code", text: "pnpm check:web", block: true }],
+        },
+      ],
+    });
+    fixtureVoice.observations.push(result);
+    return { text: "The report is on screen." };
   }
   const copyDraft = /^(show|shorten) copyable draft$/.exec(input.transcript)?.[1];
   if (copyDraft) {
-    const result = await input.execute("app_tool_call", {
-      family: "workspace",
-      action: "workspace.live_work.present",
-      input: {
-        title: "Release note",
-        blocks: [
-          { kind: "text", text: "Here is the draft you asked for." },
-          {
-            kind: "copy",
-            label: "Draft",
-            text:
-              copyDraft === "show"
-                ? "Voice results can now show text you copy.\n  Press Copy to take it with you."
-                : "Voice results now show copyable text.",
-          },
-          {
-            kind: "actions",
-            items: [
-              {
-                label: "Open next session",
-                action: "workspace.sessions.open",
-                input: {
-                  projectPath: "/fixture-next",
-                  sessionId: "fixture-next",
-                  surface: "project",
-                },
+    const result = await execute("workspace.live_work.present", {
+      title: "Release note",
+      blocks: [
+        { kind: "text", text: "Here is the draft you asked for." },
+        {
+          kind: "copy",
+          label: "Draft",
+          text:
+            copyDraft === "show"
+              ? "Voice results can now show text you copy.\n  Press Copy to take it with you."
+              : "Voice results now show copyable text.",
+        },
+        {
+          kind: "actions",
+          items: [
+            {
+              label: "Open next session",
+              action: "workspace.sessions.open",
+              input: {
+                projectPath: "/fixture-next",
+                sessionId: "fixture-next",
+                surface: "project",
               },
-            ],
-          },
-        ],
-      },
-      requestId: `fixture-${copyDraft}-copyable-draft`,
+            },
+          ],
+        },
+      ],
     });
     fixtureVoice.observations.push(result);
-    return { action: "reply", reply: "The draft is on screen." };
+    return { text: "The draft is on screen." };
   }
   if (input.transcript === "show choices") {
-    const selected = await input.execute("present_choices", {
-      requestedByOwner: true,
+    const selected = await execute("present_choices", {
       question: "Which project should I follow?",
       options: [
         { id: "upstream", label: "upstream", description: "Desktop and Host work" },
@@ -542,33 +524,25 @@ export async function converseWithAssistant(input: {
       kind: "disambiguation",
     });
     fixtureVoice.observations.push(selected);
-    return { action: "reply", reply: "Your project choice has been recorded." };
+    return { text: "Your project choice has been recorded." };
   }
   if (input.transcript === "read draft") {
-    const draft = await input.execute("composer_context", { sessionId: "fixture" });
+    const draft = await execute("composer_context", { sessionId: "fixture" });
     fixtureVoice.observations.push(draft);
-    return { action: "reply", reply: `Unsent draft: ${draft.text}` };
+    return { text: `Unsent draft: ${draft.text}` };
   }
   if (input.transcript === "read file") {
-    const file = await input.execute("composer_attachment", {
+    const file = await execute("composer_attachment", {
       sessionId: "fixture",
       attachmentId: "fixture-text",
     });
     fixtureVoice.observations.push(file);
-    return { action: "reply", reply: `Attached text: ${file.text}` };
+    return { text: `Attached text: ${file.text}` };
   }
-  const result = await input.execute("app_tool_call", {
-    family: "workspace",
-    action: "workspace.projects.list",
-    input: {},
-    requestId: new URLSearchParams(location.search).has("navigation")
-      ? `fixture-project-list-${fixtureVoice.projectLists++}`
-      : "fixture-project-list",
-  });
+  const result = await execute("workspace.projects.list", {});
   fixtureVoice.observations.push(result);
-  return { action: "reply", reply: "The fixture project is available." };
+  return { text: "The fixture project is available." };
 }
-export const voiceModelSettings = () => ({});
 export async function discoverVoiceTools() {
   throw new Error("This fixture does not connect to a Host.");
 }

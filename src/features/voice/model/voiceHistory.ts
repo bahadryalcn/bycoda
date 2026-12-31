@@ -26,6 +26,8 @@ export type VoiceHistoryBinding = {
   scope?: () => Promise<VoiceHistoryScope>;
   current?: () => boolean;
   global?: boolean;
+  /** Whether an answer was left out of this response because it may not be shown now. */
+  withheld?: (response: AssistantResponse) => boolean;
 };
 /** Capture the authoritative environment before asynchronous lookup or later selection. */
 export class VoiceHistoryBindings {
@@ -49,7 +51,10 @@ export class VoiceHistoryBindings {
         !global && projectPath.startsWith("remote://")
           ? this.remote(projectPath)
           : {
-              ...(this.local?.() ?? { remote: false, request: this.request }),
+              ...(this.local?.() ?? {
+                remote: false,
+                request: this.request as VoiceHistoryRequest,
+              }),
               key: global ? "global" : normalize(projectPath),
             };
     } catch (error) {

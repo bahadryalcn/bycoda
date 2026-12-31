@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { VoiceHistoryBindings } from "./voiceHistory";
+import type { VoiceHistoryRequest } from "./voiceHistoryTransport";
 import type {
   AssistantRequest,
   AssistantResponse,
@@ -34,7 +35,7 @@ it("opens each canonical local project once without substituting a path for proj
 });
 it("uses a captured remote transport without local RPCs or guessed IDs", async () => {
   const f = fixture();
-  const remote = vi.fn(async (input: AssistantRequest): Promise<AssistantResponse> =>
+  const remote = vi.fn<VoiceHistoryRequest>(async (input) =>
     input.op === "projects.list"
       ? { projects: [{ id: "actual-remote", path: "remote://paired/repo", name: "repo" }] }
       : input.op === "threads.open"

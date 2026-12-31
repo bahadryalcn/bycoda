@@ -204,6 +204,28 @@ function jxa(options: { frontPid?: number; windows?: unknown[] } = {}) {
 const clickInput = { target: "window", windowId: "5", app: "Notes", x: 0.5, y: 0.5 };
 
 describe("macOS JXA delivery", () => {
+  it("releases a dragged button even if the cursor query fails", () => {
+    const { context, events } = jxa();
+    context.currentCursorLocation = () => {
+      throw new Error("cursor unavailable");
+    };
+    expect(() =>
+      context.handlePointerAction({
+        input: { ...clickInput, action: "drag", toX: 0.6, toY: 0.6 },
+      }),
+    ).toThrow("cursor unavailable");
+    expect(events.map(([type]) => type)).toEqual([5, 1, 2]);
+  });
+  it("refuses keys for a background document of the foreground process", () => {
+    const { context, events } = jxa();
+    const [active] = context.getWindowList();
+    context.getWindowList = () => [{ ...active, kCGWindowNumber: 6 }, active];
+    const result = context.handlePointerAction({
+      input: { ...clickInput, action: "press", pressSpec: { keyCode: 36 } },
+    });
+    expect(result).toMatchObject({ delivery: "not_delivered", code: "target_changed" });
+    expect(events).toEqual([]);
+  });
   it.each(["click", "double-click", "drag", "type", "press", "paste"])(
     "posts nothing for a %s when the target never comes to the front",
     (action) => {
@@ -218,7 +240,7 @@ describe("macOS JXA delivery", () => {
 
   it("posts nothing when another app covers the point, ignoring system layers", () => {
     const window = (pid: number, layer: number) => ({
-      kCGWindowNumber: pid,
+      kCGWindowNumber: pid === 100 ? 5 : pid,
       kCGWindowOwnerPID: pid,
       kCGWindowLayer: layer,
       kCGWindowBounds: { X: 0, Y: 0, Width: 801, Height: 601 },
@@ -644,6 +666,13 @@ describe("ByPilotMacosWorker", () => {
       pressSpec: { kind: string; mediaKeyType: number };
     };
     expect(mediaInput.pressSpec).toEqual({ kind: "media", mediaKeyType: 0 });
+    await pilot.pointerAction({ target: "screen", action: "press", keys: "plus" });
+    expect(payloads[6].input).toMatchObject({ action: "type", text: "+" });
+    await pilot.pointerAction({ target: "screen", action: "press", keys: "Cmd++" });
+    expect(payloads[7].input).toMatchObject({
+      action: "press",
+      pressSpec: { keyCode: 69, modifiers: ["win"] },
+    });
   });
 
   it("opens validated URLs and documents via /usr/bin/open -- and handles failures", async () => {

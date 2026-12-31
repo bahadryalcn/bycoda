@@ -1598,9 +1598,10 @@ describe("job attention", () => {
     const repo = new AssistantRepository(f.store);
     const saved = () => repo.get("runtime", voiceRouteKey(job.id));
     expect(await saved()).toMatchObject({ value: "pending" });
-    expect(await voiceJobRoute(repo, job, {} as never)).toBe("fast");
+    // Without a decision model nothing is guessed from the words of the request.
+    expect(await voiceJobRoute(repo, job, {} as never)).toBe("normal");
     expect((await f.request(input)).job?.id).toBe(job.id);
-    expect(await saved()).toMatchObject({ value: "fast" });
+    expect(await saved()).toMatchObject({ value: "normal" });
     expect((await f.request({ op: "snapshot" })).snapshot?.jobs).toHaveLength(1);
   });
   it("reports why a queued job is not starting", async () => {

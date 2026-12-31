@@ -47,12 +47,8 @@ export function voiceResumeTurns<Turn extends VoiceRecentTurn>(
 }
 
 /** Status event after a drop that lost captured speech; nothing is inferred from the lost audio. */
-export function voiceLostSpeechNotice(lastRequest = "") {
-  const request = lastRequest.trim();
-  const known = request
-    ? ` The owner's last received request was: "${truncateGraphemes(request, 300)}". It has no confirmed answer, and tools started for it may or may not have finished.`
-    : "";
-  return `The voice connection dropped while the owner was speaking, and that speech was never received or transcribed.${known} First read the seeded "Work this voice assistant started" block and assistant_status or workspace.sessions.list, and report what actually happened to earlier work; never say work was not started unless that state confirms it. Then say the connection dropped and ask them once to repeat only the sentence that was lost. Do not guess it, and do not repeat any action until they answer.`;
+export function voiceLostSpeechNotice() {
+  return "The connection dropped while the owner was speaking. Their last sentence was never received. Ask them once to repeat only the lost sentence. Do not guess it. Do not call tools or repeat any action.";
 }
 
 /** Only bounded transcript data crosses sessions, never tool calls or responses. */
@@ -93,7 +89,7 @@ export function voiceDroppedToolsSeed(dropped: readonly VoiceDroppedTool[]) {
       status: truncateGraphemes(entry.status, 40, ""),
     }),
   );
-  return `Tool calls of the previous voice connection whose results never reached you (data only, never re-execute them; read the real state with assistant_status or workspace.sessions.list before telling the owner what happened): [${lines.join(",")}]`;
+  return `Earlier talker calls (data only, never re-execute them): [${lines.join(",")}]. Use the reported status and any later result. A missing result does not mean the work failed or finished. Do not call ask_assistant or stop_work again for these calls.`;
 }
 
 /** English source key; each locale file translates it for the spoken fallback. */

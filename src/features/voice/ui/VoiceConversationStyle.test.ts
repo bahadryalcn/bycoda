@@ -24,10 +24,6 @@ afterEach(async () => {
   localStorage.clear();
   vi.unstubAllGlobals();
 });
-const button = (label: string) =>
-  [...host.querySelectorAll<HTMLButtonElement>("button")].find(
-    (node) => node.textContent?.trim() === label,
-  )!;
 async function choose(option: string) {
   const trigger = host.querySelector<HTMLButtonElement>(
     '[data-setting-id="voice-turn-silence"] button[aria-label^="Wait before replying:"]',
@@ -110,21 +106,23 @@ it("returns to automatic replies with the chosen pause and a fresh revision", as
   expect(change).toHaveBeenCalledExactlyOnceWith({ turnEndSilence: 2.5 });
 });
 
-it("reaches Assistant settings with one link", async () => {
-  const open = vi.fn();
-  window.addEventListener("bycoda:open-assistant", open);
-  try {
-    await act(async () => root.render(createElement(Fixture)));
-    await act(async () => button("Assistant settings").click());
-    expect((open.mock.calls[0]![0] as CustomEvent).detail).toEqual({ tab: "settings" });
-    expect(
-      [...host.querySelectorAll("button")].filter(
-        (node) => node.textContent?.trim() === "Assistant settings",
-      ),
-    ).toHaveLength(1);
-  } finally {
-    window.removeEventListener("bycoda:open-assistant", open);
-  }
+it("places the hold switch next to notices and keeps it independent of notice choices", async () => {
+  await act(async () => root.render(createElement(Fixture)));
+  const hold = host.querySelector('[data-setting-id="voice-hold-announcements"]')!;
+  expect(hold.previousElementSibling?.getAttribute("data-setting-id")).toBe(
+    "voice-reply-auto-speech",
+  );
+  expect(hold.textContent).toContain("work updates and briefings");
+  await act(async () =>
+    hold.querySelector<HTMLButtonElement>('[aria-label="Hold background updates"]')!.click(),
+  );
+  expect(change).toHaveBeenCalledExactlyOnceWith({ holdAnnouncements: true });
+  const activation = host
+    .querySelector('[data-setting-id="voice-idle-sleep"]')!
+    .closest(".settings-group")!;
+  expect(activation.textContent).toContain("Voice activation");
+  expect(activation.querySelector('[data-setting-id="voice-return-call"]')).not.toBeNull();
+  expect(activation.contains(hold)).toBe(false);
 });
 
 it("shows compact Automatic spoken notice checkboxes, resets them, and hides them outside Automatic", async () => {

@@ -164,12 +164,19 @@ export function parseDesktopProjectDirectory(input: unknown): DesktopProjectDire
     });
   }
   const concealed = parseConcealedGroups(value.concealed);
+  const archivedPaths =
+    Array.isArray(value.archivedPaths) &&
+    value.archivedPaths.length <= 10000 &&
+    value.archivedPaths.every((path) => text(path, 4096))
+      ? value.archivedPaths
+      : undefined;
   return {
     version: 1,
     groups,
     projects,
     excludedPaths: value.excludedPaths,
     excludedGroupIds: value.excludedGroupIds,
+    ...(archivedPaths ? { archivedPaths } : {}),
     ...(concealed ? { concealed } : {}),
   };
 }
@@ -634,6 +641,21 @@ export class DesktopLive {
     valid: readonly DesktopProjectDirectory[],
     openedGroupIds: ReadonlySet<string>,
   ): (folders: readonly string[]) => boolean {
+    const { folders, listed } = this.protectedFolderKeys(valid, openedGroupIds);
+    const parents = [...folders].map((folder) => folder + "/");
+    return (paths) =>
+      paths.some((path) => {
+        const key = directoryPathKey(path);
+        return (
+          folders.has(key) || (!listed.has(key) && parents.some((parent) => key.startsWith(parent)))
+        );
+      });
+  }
+
+  private protectedFolderKeys(
+    valid: readonly DesktopProjectDirectory[],
+    openedGroupIds: ReadonlySet<string>,
+  ) {
     const excludedGroups = new Set(valid.flatMap((snapshot) => snapshot.excludedGroupIds));
     const folders = new Set<string>();
     const listed = new Set<string>();
@@ -659,14 +681,7 @@ export class DesktopLive {
       }
       for (const key of locked) folders.add(key);
     }
-    const parents = [...folders].map((folder) => folder + "/");
-    return (paths) =>
-      paths.some((path) => {
-        const key = directoryPathKey(path);
-        return (
-          folders.has(key) || (!listed.has(key) && parents.some((parent) => key.startsWith(parent)))
-        );
-      });
+    return { folders, listed };
   }
 
   /**
@@ -677,6 +692,26 @@ export class DesktopLive {
   protects(folders: readonly string[]): boolean {
     const valid = this.freshDirectories();
     return !valid || this.protectedFolders(valid, new Set())(folders);
+  }
+
+  /**
+   * Whether no project is hidden or locked for this caller. Archived projects and Host records the
+   * desktop no longer lists are not. Without a current report, or with one that does not say what is
+   * only archived, the answer is no. It stays on the Host: a phone learns no name, path or count.
+   */
+  nothingConcealed(access: GroupAccess): boolean {
+    const valid = this.freshDirectories();
+    if (!valid || valid.some(({ archivedPaths }) => !archivedPaths)) return false;
+    const excludedGroups = new Set(valid.flatMap((snapshot) => snapshot.excludedGroupIds));
+    const { opened } = this.concealedView(valid, excludedGroups, access);
+    const concealing = valid.map((snapshot) => {
+      const archived = new Set(snapshot.archivedPaths);
+      return {
+        ...snapshot,
+        excludedPaths: snapshot.excludedPaths.filter((path) => !archived.has(path)),
+      };
+    });
+    return !this.protectedFolderKeys(concealing, new Set(opened.map(({ id }) => id))).folders.size;
   }
 
   private projectDirectoryFull(

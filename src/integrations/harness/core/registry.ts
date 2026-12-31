@@ -111,8 +111,16 @@ export type TextPromptInput = import("./providerRetirement").ProviderRetirementO
   onCompacted?: (receipt: { threadId: string }) => Promise<void>;
   intent?: TurnIntent;
   prompt: string;
-  /** Host-only visual evidence for an isolated utility prompt, as JPEG base64. */
+  /** Host-only visual evidence for an isolated utility prompt, as JPEG or PNG base64. */
   previewImage?: string;
+  /**
+   * Host-only: one process of its own stays warm for every step of this conversation, beside the
+   * shared helper queue. A live process receives `continuation`; a new or lost one receives the
+   * whole `prompt`. Nothing is saved, and `stopHarnessTextConversation` ends it. Only harnesses
+   * that `canKeepTextConversation` honor it; the others answer every step from `prompt`.
+   */
+  conversationId?: string;
+  continuation?: string;
   /** Internal isolated utility allowance; adapters must not invent unsupported provider fields. */
   maxOutputTokens?: number;
   /** Local bound on received assistant/reasoning text, not provider tokens or charges. */
@@ -127,6 +135,12 @@ export type TextPromptInput = import("./providerRetirement").ProviderRetirementO
    * Claude and Codex honor it; it needs a new ephemeral thread.
    */
   untrustedCwd?: boolean;
+  /**
+   * The answer is a decision that the caller carries out, so the provider gets no tools of its own.
+   * Use it instead of `intent: "plan"`, which tells the model to refuse every change. Only Claude
+   * needs the switch: Codex and OpenCode text runs never have usable tools.
+   */
+  noNativeTools?: boolean;
   signal?: AbortSignal;
   onEvent?: (event: HarnessEvent) => void;
 };
@@ -221,8 +235,8 @@ export type HarnessAdapter = {
   warmupText?(cwd: string, options?: TextWarmupOptions): Promise<void>;
   /** Run an isolated, read-only prompt without mutating the main session. */
   runTextPrompt?(input: TextPromptInput): Promise<string>;
-  /** Stop an isolated text-generation backend. */
-  stopTextPrompt?(): Promise<void>;
+  /** Stop an isolated text-generation backend, or only the named warm conversation. */
+  stopTextPrompt?(conversationId?: string): Promise<void>;
 };
 
 /** Capabilities come from the registered adapter, not a second hardcoded matrix.
@@ -1578,9 +1592,22 @@ export function canRunHarnessTextPrompt(harness: HarnessId): boolean {
   return adapter?.live === true && adapter.runTextPrompt != null;
 }
 
-/** Providers whose `runTextPrompt` forwards an attached JPEG preview image. */
+/** Providers whose `runTextPrompt` forwards an attached preview image. */
 export function canAttachTextPromptImage(harness: HarnessId): boolean {
   return harness === "codex" || harness === "claude";
+}
+
+/** Providers whose `runTextPrompt` keeps one process for the steps of a `conversationId`. */
+export function canKeepTextConversation(harness: HarnessId): boolean {
+  return harness === "codex" || harness === "claude";
+}
+
+/** Ends one warm conversation. The shared helper process and other conversations stay alive. */
+export async function stopHarnessTextConversation(
+  harness: HarnessId,
+  conversationId: string,
+): Promise<void> {
+  if (canKeepTextConversation(harness)) await getHarness(harness)?.stopTextPrompt?.(conversationId);
 }
 
 function stopTextPrompt(adapter: HarnessAdapter): Promise<void> {
@@ -1623,6 +1650,7 @@ async function runTextPromptOnHost(
   const { signal, onEvent, onThreadId } = request;
   if (
     request.previewImage ||
+    request.conversationId ||
     request.operationContext ||
     request.retirementIdentity ||
     request.onRetired ||
@@ -1662,6 +1690,7 @@ function sendTextPromptToHost(
       ...(request.ephemeral !== undefined ? { ephemeral: request.ephemeral } : {}),
       ...(request.threadId ? { threadId: request.threadId } : {}),
       ...(request.intent ? { intent: request.intent } : {}),
+      ...(request.noNativeTools ? { noNativeTools: true } : {}),
       ...(request.maxOutputTokens ? { maxOutputTokens: request.maxOutputTokens } : {}),
       ...(request.maxOutputChars ? { maxOutputChars: request.maxOutputChars } : {}),
       ...(request.timeoutMs ? { timeoutMs: request.timeoutMs } : {}),

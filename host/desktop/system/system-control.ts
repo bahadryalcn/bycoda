@@ -3,6 +3,7 @@ import {
   type DesktopSystemAction,
 } from "../../../src/shared/model/host-contracts/desktop-control";
 import type { ByPilotActionResult } from "../bypilot-windows";
+import { VoiceToolInputError } from "../../voice/voice-tool-error";
 
 export type ByPilotSystemInput = {
   action: DesktopSystemAction;
@@ -44,19 +45,22 @@ const VALUES = ["level", "muted", "enabled"] as const;
 export function validateSystemInput(input: ByPilotSystemInput): ByPilotSystemInput {
   const { action } = input;
   if (!(DESKTOP_SYSTEM_ACTIONS as readonly string[]).includes(action))
-    throw new Error(`Unsupported system action: ${String(action)}`);
+    throw new VoiceToolInputError("Unsupported system action. Choose a listed action.");
   const value = ACTION_VALUE[action];
   const extra = VALUES.filter((name) => name !== value && input[name] !== undefined);
-  if (extra.length) throw new Error(`System ${action} does not accept ${extra.join(" or ")}.`);
+  if (extra.length)
+    throw new VoiceToolInputError(`System ${action} does not accept ${extra.join(" or ")}.`);
   if (value === "level") {
     const { level } = input;
     if (typeof level !== "number" || !Number.isInteger(level) || level < 0 || level > 100)
-      throw new Error(`System ${action} requires level, a whole number from 0 to 100.`);
+      throw new VoiceToolInputError(
+        `System ${action} requires level, a whole number from 0 to 100.`,
+      );
     return { action, level };
   }
   if (value) {
     if (typeof input[value] !== "boolean")
-      throw new Error(`System ${action} requires a boolean ${value} value.`);
+      throw new VoiceToolInputError(`System ${action} requires a boolean ${value} value.`);
     return { action, [value]: input[value] };
   }
   return { action };

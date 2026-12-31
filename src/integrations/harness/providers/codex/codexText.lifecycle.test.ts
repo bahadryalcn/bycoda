@@ -904,3 +904,28 @@ it("keeps a failed generation and its retry unsaved", async () => {
   expect(threadStarts()).toHaveLength(2);
   expect(threadStarts().every((request) => request.params?.ephemeral === true)).toBe(true);
 });
+
+it("keeps one thread for the steps of a conversation and retires it when it is ended", async () => {
+  const step = (prompt: string, continuation?: string) =>
+    runCodexTextPrompt({
+      cwd: "/repo",
+      prompt,
+      ephemeral: true,
+      conversationId: "operator",
+      ...(continuation ? { continuation } : {}),
+    });
+  const starts = () => sent.filter((request) => request.method === "turn/start");
+  await step("whole history");
+  await step("whole history and more", "only what is new");
+  expect(threadStarts()).toHaveLength(1);
+  expect(starts()[1].params!.threadId).toBe(starts()[0].params!.threadId);
+  expect(JSON.stringify(starts()[1].params)).toContain("only what is new");
+  expect(JSON.stringify(starts()[1].params)).not.toContain("whole history");
+  expect(killChild).not.toHaveBeenCalled();
+  await runCodexTextPrompt({ cwd: "/repo", prompt: "Write a title" });
+  expect(killChild).toHaveBeenCalledTimes(1);
+  await stopCodexTextPrompt("operator");
+  expect(killChild).toHaveBeenCalledTimes(2);
+  await step("whole history again", "only what is new");
+  expect(JSON.stringify(starts().at(-1)!.params)).toContain("whole history again");
+});

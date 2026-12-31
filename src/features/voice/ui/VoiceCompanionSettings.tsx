@@ -56,13 +56,15 @@ export function VoiceCallVisualRow({
   return (
     <Row
       id="voice-call-visual"
-      label={t("Call appearance")}
+      label={t("Call screen")}
+      description={t("Shown when you expand the call.")}
+      descriptionVisible
       modified={settings.callVisual !== undefined && settings.callVisual !== "wave"}
       onReset={() => change({ callVisual: "wave" })}
     >
       <Select
         hideLabel
-        label={t("Call appearance")}
+        label={t("Call screen")}
         value={settings.callVisual ?? "wave"}
         id="voice-call-visual-choice"
         options={[
@@ -89,13 +91,15 @@ export function VoiceVisualStyleRow({
     // A deliberate full-width chooser: four previews need more room than the control column.
     <Row
       id="voice-visual-style"
-      label={t("Visual style")}
+      label={t("Compact indicator")}
+      description={t("Shown in the voice pill while listening and speaking.")}
+      descriptionVisible
       stacked
       modified={settings.visual !== VOICE_SETTINGS_DEFAULTS.visual}
       onReset={() => change({ visual: VOICE_SETTINGS_DEFAULTS.visual })}
     >
       <SegmentedControl
-        label={t("Visual style")}
+        label={t("Compact indicator")}
         value={settings.visual}
         optionIdPrefix="voice-visual"
         options={[

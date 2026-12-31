@@ -69,12 +69,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     expect(await page.evaluate(() => (window as any).fixtureVoice.actions)).toEqual([
       "workspace.projects.list",
     ]);
-    expect(
-      await page.evaluate(() => [
-        (window as any).fixtureVoice.submits,
-        (window as any).fixtureVoice.stops,
-      ]),
-    ).toEqual([0, 0]);
+    expect(await page.evaluate(() => (window as any).fixtureVoice.stops)).toBe(0);
     expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await panel.getByRole("button", { name: "Compact voice companion", exact: true }).click();
     await expect(panel).toHaveAttribute("data-compact", "true");

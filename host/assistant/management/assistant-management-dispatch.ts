@@ -2,13 +2,14 @@ import {
   isAssistantObservationAction,
   validateAssistantObservationInput,
 } from "../observations/assistant-observation-tools";
-import { assistantSearchAction } from "../../../src/shared/model/voice-realtime/voiceFeatureLexicon";
-import { serviceSearchOrder } from "../../../src/shared/model/voice-realtime/voiceServiceSearch";
 import {
   isAssistantServiceAction,
   validateConversationTool,
 } from "../../conversation/conversation-tools";
-import { isHostWideRuntimeRead } from "../../conversation/conversation-runtime-read-tools";
+import {
+  isAttachmentRead,
+  isHostWideRuntimeRead,
+} from "../../conversation/conversation-runtime-read-tools";
 import {
   projectVoiceDeviceAction,
   voiceExternalMcpAction,
@@ -17,6 +18,8 @@ import {
   voiceThreadToolAllowed,
 } from "../../../src/shared/model/voiceToolScope";
 import { parseVoiceToolCall, voiceToolCatalog } from "../../voice/voice-tools";
+import { VoiceToolInputError } from "../../voice/voice-tool-error";
+import { isVoiceWindowAction } from "../../voice/voice-window-tools";
 import type {
   RoomManagementAdmission,
   RoomManagementCall,
@@ -28,12 +31,8 @@ import { threadCrewAction } from "../../conversation/conversation-thread-crew-to
 import { isRoomNotebookAction } from "../room/assistant-room-notebook";
 import { isRoomWorkspaceAction } from "../room/assistant-room-workspace";
 import { isRoomSessionAction } from "../room/assistant-room-session";
-import {
-  isGlobalRuntimeRead,
-  isRuntimeManagementAction,
-} from "../../conversation/conversation-management-runtime";
+import { isRuntimeManagementAction } from "../../conversation/conversation-management-runtime";
 import { isRoomFileAction } from "../room/assistant-room-files";
-import { isDesktopControlConversationTool } from "../../conversation/conversation-desktop-control-tools";
 import { isRoomAppRead } from "../room/assistant-room-app-reads";
 import { isRoomPrWatchAction } from "../room/assistant-room-pr-watch";
 import { isRoomSessionFollowAction } from "../room/assistant-room-follow";
@@ -45,6 +44,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { isLiveStreamConversationTool, isSocialLiveStreamTool } from "../../live-stream/tools";
 import { unwrapRoomNativeResult } from "../native/assistant-native-library-proof";
 import { markPreEffect } from "./assistant-permissions";
+import { provesNoProject } from "./assistant-global-proof";
 
 const projectCaptures = new AsyncLocalStorage<{ open: boolean; projects: Map<string, string> }>();
 /** Called only by the trusted native-scope owner while its physical effect lease is held. */
@@ -81,6 +81,12 @@ const crewWrites = new Set([
   "crews.accept",
   "crews.finish",
 ]);
+/**
+ * Work one project owns: a call for it can tell about that project and no other. Tools that also
+ * read beyond the named project (notebook, inbox, MCP, models, browsing folders) are not listed.
+ */
+const PROJECT_WORK =
+  /^(?:(?:workspaces?|sessions|attachments|tasks|epics|sprints|automations|git|crews|stewards|commands|ownerQuestions)\.|(?:work\.compose|projects\.get|projects\.workspacePolicy\.get|usage\.sessions\.read)$)/;
 const targetActions = new Set([
   "tools.list",
   "tools.search",
@@ -120,6 +126,7 @@ export function roomManagementToolAllowed(family: string, action: string, projec
   if (family === "conversation" && voiceExternalMcpAction(action)) return true;
   if (family === "conversation" && isRoomWorkspaceAction(action)) return !!projectId;
   if (family === "conversation" && isHostWideRuntimeRead(action)) return true;
+  if (family === "conversation" && isAttachmentRead(action)) return !!projectId;
   if (family === "conversation" && projectVoiceDeviceAction(action)) return !!projectId;
   // Host-wide device list is the one application read that also works without a project.
   if (family === "conversation" && action === "devices.list")
@@ -169,7 +176,11 @@ export function roomManagementDiscovery(
     });
     const match =
       input.cursor === undefined ? ["", "0", "0"] : /^(\d+):(\d+)$/.exec(String(input.cursor));
-    if (!match) throw new Error("Invalid Room description cursor.");
+    const invalidCursor = () =>
+      new VoiceToolInputError(
+        "Invalid Room description cursor. Use nextCursor from tools.describe.",
+      );
+    if (!match) throw invalidCursor();
     const index = Number(match[1]),
       offset = Number(match[2]);
     if (
@@ -180,7 +191,7 @@ export function roomManagementDiscovery(
       index > selected.length ||
       (index === selected.length && offset !== 0)
     )
-      throw new Error("Invalid Room description cursor.");
+      throw invalidCursor();
     if (index === selected.length)
       return {
         tools: [],
@@ -188,7 +199,7 @@ export function roomManagementDiscovery(
         missing: wanted.filter((name) => !catalog.some((tool) => id(tool) === name)),
       };
     const serialized = JSON.stringify(selected[index]);
-    if (offset >= serialized.length) throw new Error("Invalid Room description cursor.");
+    if (offset >= serialized.length) throw invalidCursor();
     const end = Math.min(serialized.length, offset + maxChars);
     const nextCursor =
       end < serialized.length
@@ -213,24 +224,36 @@ export function roomManagementDiscovery(
   }
   const query = String(input.query ?? "")
     .trim()
-    .toLocaleLowerCase();
+    .toLowerCase();
+  const words = [...new Set(query.split(/[\s,]+/u).filter(Boolean))];
   const inScope = catalog.filter(
     (tool) =>
       (!Array.isArray(input.ids) || input.ids.includes(id(tool))) &&
       (!input.group || tool.family === input.group) &&
       (!input.family || tool.action.startsWith(`${input.family}.`)),
   );
-  const suggested = assistantSearchAction(String(input.query ?? ""));
-  const service = suggested ? serviceSearchOrder(inScope, suggested) : [];
-  const filtered = service.length
-    ? service
-    : inScope.filter(
-        (tool) =>
-          !query || `${tool.action} ${tool.description}`.toLocaleLowerCase().includes(query),
-      );
+  let filtered = inScope;
+  if (words.length) {
+    filtered = inScope
+      .map((tool) => {
+        const name = tool.action.toLowerCase();
+        const description = tool.description.toLowerCase();
+        let score = 0;
+        for (const word of words) {
+          if (name.includes(word)) score += 3;
+          else if (description.includes(word)) score++;
+        }
+        return { tool, score, exact: name === query };
+      })
+      .filter((hit) => hit.score > 0)
+      .sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score)
+      .map(({ tool }) => tool);
+  }
   const offset = input.cursor === undefined ? 0 : Number(input.cursor);
   if (!Number.isSafeInteger(offset) || offset < 0)
-    throw new Error("Invalid Room discovery cursor.");
+    throw new VoiceToolInputError(
+      "Invalid Room discovery cursor. Use nextCursor from the last page.",
+    );
   const limit = Math.min(Number(input.limit ?? 10), 20);
   return {
     tools: filtered.slice(offset, offset + limit).map((tool) => ({
@@ -404,27 +427,16 @@ export function createRoomManagementDispatcher(ports: {
         isRoomBrowserAction(call.action))
         ? { contributorProjectIds: [call.projectId] }
         : {}),
-      ...(!call.projectId &&
-      call.family === "conversation" &&
-      (isGlobalRuntimeRead(call.action) || isHostWideRuntimeRead(call.action))
-        ? { contributorProjectIds: [] }
-        : {}),
-      ...(!call.projectId &&
-      call.family === "conversation" &&
-      (isRoomFileAction(call.action) ||
-        isRoomFolderAction(call.action) ||
-        isDesktopControlConversationTool(call.action))
-        ? { contributorProjectIds: [] }
-        : {}),
-      ...(!call.projectId &&
-      call.family === "conversation" &&
-      ["remote.grants.list", "remote.result"].includes(call.action)
-        ? { contributorProjectIds: [] }
-        : {}),
       ...(call.projectId && call.family === "conversation" && isRuntimeManagementAction(call.action)
         ? { contributorProjectIds: [call.projectId] }
         : {}),
       ...(accountResult ? { contributorAccounts: accountResult.accounts } : {}),
+      ...(call.projectId &&
+      call.family === "conversation" &&
+      captured.projects.size === 1 &&
+      PROJECT_WORK.test(call.action)
+        ? { contributorProjectIds: [call.projectId] }
+        : {}),
       ...(accountResult && !call.projectId ? { contributorProjectIds: [] } : {}),
       source: {
         environmentId: ports.environmentId,
@@ -437,15 +449,9 @@ export function createRoomManagementDispatcher(ports: {
       },
       ...((call.family === "runtime-logs" && !!call.projectId) ||
       (call.family === "conversation" &&
-        (isAssistantServiceAction(call.action) ||
-          [
-            "tools.list",
-            "tools.search",
-            "tools.describe",
-            "tools.status",
-            "tools.selfCheck",
-          ].includes(call.action) ||
-          (!call.projectId && ["servers.list", "servers.get"].includes(call.action)) ||
+        (provesNoProject(call.action, call.input) ||
+          // What the window shows can come from any project it named.
+          (isVoiceWindowAction(call.action) && captured.projects.size > 0) ||
           (!!call.projectId &&
             [
               "sessions.list",
@@ -468,7 +474,13 @@ export function createRoomManagementDispatcher(ports: {
               "crews.list",
               "crews.schema",
             ].includes(call.action))))
-        ? { contributorProjectIds: call.projectId ? [call.projectId] : [] }
+        ? {
+            contributorProjectIds: isVoiceWindowAction(call.action)
+              ? [...captured.projects.keys()]
+              : call.projectId
+                ? [call.projectId]
+                : [],
+          }
         : {}),
     };
   };

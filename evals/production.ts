@@ -16,9 +16,12 @@ import { bycodaToolGuidance } from "../src/shared/model/bycoda-tool-guidance";
 import { skillPolicyInstructions } from "../src/integrations/harness/core/skillPolicy";
 import { socialToolCatalog } from "../host/social/social-tools";
 import type { EvalCase } from "./types";
-import { voiceInstructions } from "../src/features/voice/model/realtimeVoice";
+import {
+  TALKER_TOOLS,
+  voiceRelayInstructions,
+} from "../src/shared/model/voice-realtime/voiceRelay";
 import { voiceOwnerProfileInstructions } from "../src/features/voice/model/voiceOwner";
-import { captureVoiceOwnerRule } from "../src/features/voice/model/voiceOwnerRules";
+import { voiceTools } from "../src/features/voice/model/voiceToolSchemas";
 
 export {
   buildThreadTitlePrompt,
@@ -62,8 +65,24 @@ export function buildCasePrompt(item: EvalCase): string {
       [{ id: "rule-demo", kind: "rule", active: true, scope: "all", text: item.ownerRule }],
       false,
     );
-    const captured = captureVoiceOwnerRule(item.acceptedOwnerText);
-    return `Offline behavior evaluation: propose a JSON response only; do not run tools.\nProduction voice instructions:\n${voiceInstructions("en", saved)}\nProduction accepted-correction data: ${JSON.stringify(captured ? { quote: captured.quote, manualTurnEnd: captured.manualTurnEnd, forbiddenTerms: captured.forbiddenTerms } : null)}\nEvaluation output format: ${item.mode === "reply" ? '{"reply":"a short conversational reply"}' : JSON.stringify(Object.fromEntries(Object.keys(item.expected ?? {}).map((key) => [key, "boolean decision"])))}\nScenario:\n${item.message}`;
+    const memory = voiceTools.find((tool) => tool.name === "memory_save");
+    const format =
+      item.mode === "reply"
+        ? '{"reply":"a short conversational reply"}'
+        : JSON.stringify(
+            Object.fromEntries(
+              Object.keys(item.expected ?? {}).map((key) => [key, "boolean decision"]),
+            ),
+          );
+    return `Offline behavior evaluation. Propose a JSON response only. Do not run tools.
+Production voice instructions:
+${voiceRelayInstructions("en", saved)}
+Talker tools: ${JSON.stringify(TALKER_TOOLS)}
+Operator tool available through ask_assistant: ${JSON.stringify(memory)}
+Accepted owner speech (data): ${JSON.stringify(item.acceptedOwnerText)}
+Evaluation output format: ${format}
+Scenario:
+${item.message}`;
   }
   if (item.suite === "titles") return buildThreadTitlePrompt(item.message);
   const workflow = bycodaToolGuidance({ conversation: true, social: true, runtimeLogs: true });

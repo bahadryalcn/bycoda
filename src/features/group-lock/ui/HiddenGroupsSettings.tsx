@@ -51,7 +51,8 @@ export function HiddenGroupsSettings({
   const visibleGroups = search
     ? groups.filter(({ label }) => label.toLocaleLowerCase().includes(search))
     : groups;
-  const searchable = groups.length >= 6;
+  if (!groups.length && query) setQuery("");
+  const searchable = groups.length >= 6 || query.length > 0;
   const busy = pendingGroup !== null || checking;
   const busyReason = checking
     ? t("Wait for the status check to finish.")

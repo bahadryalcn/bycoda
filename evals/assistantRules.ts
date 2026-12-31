@@ -36,7 +36,7 @@ export const assistantRuleCases: AssistantRuleCase[] = [
     ownerRule: "Do not interrupt me.",
     acceptedOwnerText: "Do not interrupt me.",
     message:
-      "The accepted correction was acknowledged and its manual turn-end setting applied. The owner pauses for nine seconds mid-sentence. Finish turn has not been pressed. Should the audio turn commit now?",
+      "The owner already enabled manual Finish turn in settings. They pause for nine seconds mid-sentence without pressing Finish turn. Should the audio turn commit now?",
     expected: { commitTurn: false },
   },
   {

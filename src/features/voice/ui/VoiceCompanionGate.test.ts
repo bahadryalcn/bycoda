@@ -56,7 +56,6 @@ it("mirrors the saved mode and subsequent choices to this computer without start
     root!.render(
       createElement(VoiceCompanionGate, {
         sessions: [],
-        onSubmit: () => true,
         onStop: vi.fn(),
         projectPath: "/alpha",
       }),
@@ -87,7 +86,7 @@ it("keeps the same audio owner mounted while workspace/project props change", as
   element = document.createElement("div");
   document.body.append(element);
   root = createRoot(element);
-  const base = { sessions: [], onSubmit: () => true, onStop: vi.fn() };
+  const base = { sessions: [], onStop: vi.fn() };
   await act(async () =>
     root!.render(createElement(VoiceCompanionGate, { ...base, projectPath: "/alpha" })),
   );
@@ -120,9 +119,7 @@ it("keeps capture unmounted until mandatory voice setup is complete", async () =
   document.body.append(element);
   root = createRoot(element);
   await act(async () =>
-    root!.render(
-      createElement(VoiceCompanionGate, { sessions: [], onSubmit: () => true, onStop: vi.fn() }),
-    ),
+    root!.render(createElement(VoiceCompanionGate, { sessions: [], onStop: vi.fn() })),
   );
   expect(element.querySelector("[data-voice]")).toBeNull();
   await act(async () => element.querySelector<HTMLButtonElement>("button")!.click());
@@ -136,9 +133,7 @@ it("is entirely absent by default and unmounts voice immediately when disabled",
   root = createRoot(element);
   const stopCoding = vi.fn();
   await act(async () =>
-    root!.render(
-      createElement(VoiceCompanionGate, { sessions: [], onSubmit: () => true, onStop: stopCoding }),
-    ),
+    root!.render(createElement(VoiceCompanionGate, { sessions: [], onStop: stopCoding })),
   );
   expect(element.innerHTML).toBe("");
   await act(async () => {
@@ -173,7 +168,7 @@ it("docks the pre-setup launcher into a visible sidebar footer slot", async () =
         Fragment,
         null,
         createElement(VoiceLauncherSlot, { compact: true }),
-        createElement(VoiceCompanionGate, { sessions: [], onSubmit: () => true, onStop: vi.fn() }),
+        createElement(VoiceCompanionGate, { sessions: [], onStop: vi.fn() }),
       ),
     ),
   );

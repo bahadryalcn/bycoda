@@ -790,6 +790,29 @@ it.each([
   expect(client.calls.some((call) => ["move_cursor", "drag"].includes(call.name))).toBe(false);
 });
 
+it("hovers at the physical centre on a secondary 150% display", async () => {
+  const bounds = { x: -1200, y: 60, width: 900, height: 600 };
+  const client = fakeClient({
+    list_windows: () => ({ structuredContent: { windows: [{ ...notepad, bounds }] } }),
+    get_screen_size: () => ({
+      structuredContent: { width: 1920, height: 1080, scale_factor: 1.5 },
+    }),
+    get_window_state: () => ({
+      structuredContent: {
+        snapshot_id: "s0000000a",
+        window_bounds: bounds,
+        elements: [{ ...elements[0], frame: { x: -900, y: 120, width: 60, height: 30 } }],
+      },
+    }),
+  });
+  await run(client, ["snapshot", "--app", "notepad"]);
+  await run(client, ["--headed", "hover", "--", "@c1-s0000000a:0"]);
+  expect(client.calls.at(-1)).toEqual({
+    name: "move_cursor",
+    args: { scope: "desktop", x: -870, y: 135 },
+  });
+});
+
 it("waits through verify_state and drags or hovers at element centres", async () => {
   const client = toggleClient({ value: false });
   await run(client, ["snapshot", "--app", "notepad"]);

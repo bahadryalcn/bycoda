@@ -1,5 +1,6 @@
 import type { WorkflowCall, WorkflowStep } from "../bypilot-workflow";
 import { z } from "zod";
+import { VoiceToolInputError } from "../../voice/voice-tool-error";
 
 export const writeModes = ["insert-at-caret", "append", "replace-all"] as const;
 export const documentText = z
@@ -22,8 +23,12 @@ const writeInput = z.object({
 });
 
 export function assertWriteInput(input: unknown) {
-  if (!writeInput.safeParse(input).success)
-    throw new Error("Invalid document write target or text.");
+  const parsed = writeInput.safeParse(input);
+  if (!parsed.success)
+    throw VoiceToolInputError.fromIssue(
+      parsed.error.issues[0],
+      "Invalid document write target or text. ",
+    );
 }
 type Step = Extract<WorkflowStep, { kind: "write" }>;
 type Window = { id: string; pid: number; app: string; title: string; foreground?: boolean };

@@ -1,4 +1,5 @@
 import type { HostStore } from "../store";
+import { VOICE_RELAY_MESSAGE_KEY } from "../../src/shared/model/voice-realtime/voiceRelay";
 import type {
   AssistantJob,
   AssistantJobStatus,
@@ -13,8 +14,7 @@ const PROJECT_JOB = "json_extract(value,'$.kind') IS NOT 'quick'";
 const EPIC_ID = "json_extract(value,'$.goalId')";
 const SCHEDULED_JOB = `(${ACTIVE_JOB} OR (${PROJECT_JOB} AND json_type(value,'$.tokensComplete')='false'))`;
 
-/** Starts the idempotency key of a message the phone voice relay sent for the owner. */
-export const VOICE_RELAY_MESSAGE_KEY = "voice-relay:";
+export { VOICE_RELAY_MESSAGE_KEY };
 
 export const assistantTables = [
   "profile",

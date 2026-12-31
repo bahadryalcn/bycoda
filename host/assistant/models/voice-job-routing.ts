@@ -1,6 +1,6 @@
 import { withTimeout } from "../../../src/shared/lib/withTimeout";
 import { truncateGraphemes } from "../../../src/shared/lib/text/truncate";
-import { voicePriority, type VoicePriority } from "../../../src/shared/model/voiceRouting";
+import type { VoicePriority } from "../../../src/shared/model/voiceRouting";
 import { voicePriorityCanChangeOrder } from "../../model-routing/selector";
 import type { ModelRoutingState } from "../../../src/shared/model/host-contracts/model-routing";
 import type { DecisionService } from "../../decision-models/decision-types";
@@ -13,8 +13,7 @@ export async function classifyVoiceJob(
   request: string,
   decisions?: DecisionService,
 ): Promise<VoicePriority | undefined> {
-  const explicit = voicePriority(request);
-  if (explicit || !decisions) return explicit;
+  if (!decisions) return undefined;
   try {
     const result = await withTimeout(
       decisions.decide({
@@ -67,10 +66,10 @@ export async function voiceJobRoute(
   );
   if (!row) return undefined;
   if (row.value !== "pending") return row.value;
-  let priority = voicePriority(job.request);
-  if (!priority && decisions && voicePriorityCanChangeOrder(state))
-    priority = await classifyVoiceJob(job.request, decisions());
-  const value = priority ?? "normal";
+  const value =
+    decisions && voicePriorityCanChangeOrder(state)
+      ? ((await classifyVoiceJob(job.request, decisions())) ?? "normal")
+      : "normal";
   await repository.put("runtime", { ...row, value, updatedAt: Date.now() }, row.version);
   return value;
 }

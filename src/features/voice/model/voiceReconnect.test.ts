@@ -41,24 +41,21 @@ describe("voice conversation resume", () => {
 
   it("asks once for only the lost speech and never replays an action", () => {
     const alone = voiceLostSpeechNotice();
-    expect(alone).toContain("ask them once to repeat only");
-    expect(alone).toContain("do not repeat any action");
-    const withRequest = voiceLostSpeechNotice(`  ${"x".repeat(400)}  `);
-    expect(withRequest).toContain("last received request");
-    expect(withRequest).not.toContain("x".repeat(301));
-    expect(alone).toContain("Work this voice assistant started");
-    expect(alone).toContain("never say work was not started unless that state confirms it");
+    expect(alone).toMatch(/ask them once to repeat only/i);
+    expect(alone).toContain("Do not call tools or repeat any action");
+    expect(alone).not.toMatch(/assistant_status|workspace\.sessions|ask_assistant/);
   });
 });
 
 describe("dropped tool outcomes and the local fallback line", () => {
   it("seeds only tool, request id and status as data that is never re-executed", () => {
     const seed = voiceDroppedToolsSeed([
-      { tool: "app_tool_call", requestId: "req-1", status: "accepted" },
-      { tool: "submit_work", status: "failed" },
+      { tool: "ask_assistant", requestId: "req-1", status: "accepted" },
+      { tool: "stop_work", status: "failed" },
     ]);
-    expect(seed).toContain('{"tool":"app_tool_call","requestId":"req-1","status":"accepted"}');
-    expect(seed).toContain('{"tool":"submit_work","status":"failed"}');
+    expect(seed).toContain('{"tool":"ask_assistant","requestId":"req-1","status":"accepted"}');
+    expect(seed).toContain('{"tool":"stop_work","status":"failed"}');
+    expect(seed).not.toMatch(/assistant_status|workspace\.sessions/);
     expect(seed).toMatch(/never (?:re-?)?execute/i);
     expect(voiceDroppedToolsSeed([])).toBe("");
     const bounded = voiceDroppedToolsSeed(

@@ -3,7 +3,7 @@
 Social Media plans and publishes posts, answers comments and messages, and keeps track of
 people across your accounts. You can do everything on its screens or ask AI for it.
 
-It is an experiment and off by default. Turn it on in **Settings > Experimentals > Messages**,
+It is an experiment and off by default. Turn it on in **Settings > Experimental features > Messages**,
 then open **Social Media** in the sidebar.
 
 Accounts live on one computer. That computer sends the posts, so it must be on when they are

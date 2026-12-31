@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { VoiceToolError } from "../../voice/voice-tool-error";
 import { DesktopNotDelivered } from "../desktop-not-delivered";
 import { elapsedSince, monotonicNow } from "../../../src/shared/lib/time/timestamps";
@@ -15,6 +16,21 @@ const RETRY_MS = 60_000;
 const MAX_HOLD_MS = 15_000;
 /** A cold watcher needs about a second. Input before that would miss Esc and the mouse. */
 const MAX_START_MS = 1_500;
+
+type Batch = { controller: AbortController; approvals: number };
+const activeBatch = new AsyncLocalStorage<Batch>();
+
+/** Only the batch that requested the dialog can treat its answer as consent input. */
+export async function duringOperatorApproval<T>(ask: () => Promise<T>) {
+  const batch = activeBatch.getStore();
+  if (!batch) return ask();
+  batch.approvals++;
+  try {
+    return await ask();
+  } finally {
+    batch.approvals--;
+  }
+}
 
 export type OwnerTakeoverOptions = {
   platform: NodeJS.Platform;
@@ -36,8 +52,30 @@ export class OwnerTakeover {
   /** Calls in progress per conversation, and when its last one ended. */
   private readonly callers = new Map<string, { running: number; endedAt: number }>();
   private readonly refused = new Map<string, number>();
+  private readonly batches = new Set<Batch>();
 
   constructor(private readonly options: OwnerTakeoverOptions) {}
+
+  async batch<T>(caller: string, run: (signal: AbortSignal) => Promise<T>) {
+    return this.watch(caller, async () => {
+      const controller = new AbortController();
+      const batch = { controller, approvals: 0 };
+      this.batches.add(batch);
+      try {
+        if (this.moving) controller.abort("owner_takeover");
+        if (this.options.platform !== "linux" && (await this.monitor?.whenSettled()) !== "active")
+          controller.abort("owner_monitor_unavailable");
+        return await activeBatch.run(batch, () => run(controller.signal));
+      } finally {
+        this.batches.delete(batch);
+      }
+    });
+  }
+
+  private interrupt(reason: string) {
+    for (const batch of this.batches)
+      if (!batch.approvals || reason !== "owner_takeover") batch.controller.abort(reason);
+  }
 
   /** Runs one desktop call of a conversation with the owner's keys and mouse watched. */
   async watch<T>(caller: string, run: () => Promise<T>): Promise<T> {
@@ -91,6 +129,7 @@ export class OwnerTakeover {
   }
 
   close() {
+    this.interrupt("cancelled");
     this.closed = true;
     clearTimeout(this.quiet);
     this.monitor?.close();
@@ -127,8 +166,12 @@ export class OwnerTakeover {
     this.monitor ??= (this.options.createMonitor ?? createOwnerInputMonitor)({
       platform: this.options.platform,
       onEvent: (event) => this.handle(event),
+      onActivity: () => this.interrupt("owner_takeover"),
+      ignoringMovement: () =>
+        this.batches.size > 0 && [...this.batches].every((batch) => batch.approvals > 0),
       onStateChange: (state) => {
         if (state !== "unavailable") return;
+        if (this.options.platform !== "linux") this.interrupt("owner_monitor_unavailable");
         this.failedAt = monotonicNow();
         // Without a watcher nothing would ever report that the mouse rests.
         this.release();
@@ -154,6 +197,8 @@ export class OwnerTakeover {
   }
 
   private handle(event: OwnerInputEvent) {
+    if (event.type === "stop") this.interrupt("owner_cancelled");
+    if (event.type === "takeover") this.interrupt("owner_takeover");
     if (event.type === "takeover") this.moving = true;
     else if (event.type === "rested") this.release();
     else {

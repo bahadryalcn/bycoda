@@ -1,9 +1,7 @@
 import {
-  assistantSearchAction,
   normalizeVoiceSearch,
   voiceSearchClauses,
 } from "../../../shared/model/voice-realtime/voiceFeatureLexicon";
-import { serviceSearchOrder } from "../../../shared/model/voice-realtime/voiceServiceSearch";
 
 /** Metadata only. The owning Host remains responsible for validation and authorization. */
 export type VoiceToolFamily = "conversation" | "social" | "runtime-logs";
@@ -37,8 +35,6 @@ export type VoiceToolPage = {
   nextOffset: number | null;
   /** Full catalog category names; an empty search must not hide other available domains. */
   categories: string[];
-  /** Unrecognized query words dropped after the full query matched nothing. */
-  ignoredTerms?: string[];
 };
 
 /** Host action ids: dot or underscore separated words; words may contain hyphens
@@ -105,10 +101,6 @@ function matchesActionSynonym(parts: string[], action: string) {
   return ACTION_SYNONYMS[action]?.some((synonym) => parts.includes(synonym)) === true;
 }
 
-function matchesToolAction(parts: string[], action: string) {
-  return parts.includes(action) || matchesActionSynonym(parts, action);
-}
-
 function matchesFeatureCategory(tool: VoiceToolDescriptor, parts: string[], feature: string) {
   return (
     parts[0] === feature ||
@@ -123,6 +115,9 @@ function rankVoiceTool(tool: VoiceToolDescriptor, clauses: ReturnType<typeof voi
   const action = tool.action.toLowerCase();
   const parts = action.split(/[._-]/);
   if (clauses.length && clauses.map((term) => term.text).join(" ") === parts.join(" ")) return -1;
+  const searchable = normalizeVoiceSearch(
+    `${tool.family} ${tool.action} ${tool.name} ${tool.description}`,
+  );
   let score = 0;
   for (const term of clauses) {
     const feature = term.feature?.toLowerCase();
@@ -140,7 +135,9 @@ function rankVoiceTool(tool: VoiceToolDescriptor, clauses: ReturnType<typeof voi
     )
       score += 1.5;
     else if (tool.family === term.text || parts[0] === term.text) score += 2;
-    else score += 3;
+    else if (searchable.includes(term.text) || (feature && searchable.includes(feature)))
+      score += 3;
+    else score += 5;
   }
   return score;
 }
@@ -160,60 +157,17 @@ export function selectVoiceTools(
   const inScope = (tool: VoiceToolDescriptor) =>
     (!selection.family || selection.family === tool.family) &&
     (!selection.category || selection.category === voiceToolCategory(tool));
-  const matches = (tool: VoiceToolDescriptor, clauses: typeof terms) => {
-    if (!inScope(tool)) return false;
-    const searchable = normalizeVoiceSearch(
-      `${tool.family} ${tool.action} ${tool.name} ${tool.description}`,
-    );
-    const parts = tool.action.toLowerCase().split(/[._-]/);
-    return clauses.every((term) => {
-      const feature = term.feature?.toLowerCase();
-      return (
-        (feature !== undefined &&
-          (parts.includes(feature) ||
-            matchesFeatureCategory(tool, parts, feature) ||
-            searchable.includes(feature))) ||
-        (term.action !== undefined && matchesToolAction(parts, term.action)) ||
-        searchable.includes(term.text)
-      );
-    });
-  };
-  // A coding session has no mail, calendar, home or web tools; its own tools answer there.
-  const suggested = assistantSearchAction(selection.query ?? "");
-  const service = suggested ? serviceSearchOrder(catalog.filter(inScope), suggested) : [];
-  if (service.length) {
-    const end = offset + limit;
-    return {
-      tools: service.slice(offset, end),
-      total: service.length,
-      nextOffset: end < service.length ? end : null,
-      categories: [...new Set(catalog.map(voiceToolCategory))].sort(),
-    };
+  const filtered = catalog.filter(inScope);
+  if (terms.length) {
+    const scores = new Map(filtered.map((tool) => [tool, rankVoiceTool(tool, terms)]));
+    filtered.sort((a, b) => scores.get(a)! - scores.get(b)!);
   }
-  let filtered = catalog.filter((tool) => matches(tool, terms));
-  // Spoken queries carry filler words ("ekip yönetimi", "manage my crew"). When the full
-  // phrase matches nothing, keep only the recognized feature/action words and say so.
-  const recognized = terms.filter(
-    (term) => term.feature !== undefined || term.action !== undefined,
-  );
-  const ignoredTerms =
-    !filtered.length && recognized.length && recognized.length < terms.length
-      ? terms.filter((term) => !recognized.includes(term)).map((term) => term.text)
-      : undefined;
-  if (ignoredTerms) filtered = catalog.filter((tool) => matches(tool, recognized));
-  const rankClauses = ignoredTerms ? recognized : terms;
-  if (rankClauses.length)
-    filtered = filtered
-      .map((tool, index) => ({ tool, index, score: rankVoiceTool(tool, rankClauses) }))
-      .sort((a, b) => a.score - b.score || a.index - b.index)
-      .map((entry) => entry.tool);
   const end = offset + limit;
   return {
     tools: filtered.slice(offset, end),
     total: filtered.length,
     nextOffset: end < filtered.length ? end : null,
     categories: [...new Set(catalog.map(voiceToolCategory))].sort(),
-    ...(ignoredTerms && filtered.length ? { ignoredTerms } : {}),
   };
 }
 

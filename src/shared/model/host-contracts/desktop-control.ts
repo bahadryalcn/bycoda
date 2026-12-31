@@ -88,25 +88,53 @@ export const DESKTOP_SYSTEM_ACTIONS = [
   "shut-down",
 ] as const;
 export type DesktopSystemAction = (typeof DESKTOP_SYSTEM_ACTIONS)[number];
+export const DESKTOP_MODIFIER_ALIASES: Readonly<Record<string, string>> = {
+  ctrl: "ctrl",
+  control: "ctrl",
+  lctrl: "ctrl",
+  rctrl: "ctrl",
+  shift: "shift",
+  lshift: "shift",
+  rshift: "shift",
+  alt: "alt",
+  option: "alt",
+  menu: "alt",
+  lalt: "alt",
+  ralt: "alt",
+  win: "win",
+  windows: "win",
+  meta: "win",
+  super: "win",
+  cmd: "win",
+  command: "win",
+  lwin: "win",
+  rwin: "win",
+};
 /** These system shortcuts are unavailable even with a physical-input grant. `platform` is the
  * computer that receives the keys. */
 export function isForbiddenDesktopShortcut(value: string, platform: string): boolean {
   const normalized = value.normalize("NFKC").toLowerCase();
-  const keys = normalized.split(/[\s+-]+/).filter(Boolean);
+  const keys = normalized
+    .split(/[\s+-]+/)
+    .filter(Boolean)
+    .map((key) =>
+      Object.prototype.hasOwnProperty.call(DESKTOP_MODIFIER_ALIASES, key)
+        ? DESKTOP_MODIFIER_ALIASES[key]
+        : key,
+    );
   const compact = normalized.replace(/[^a-z0-9]/g, "");
-  const winKey = (key: string) => ["win", "windows", "meta", "super"].includes(key);
   // macOS: Command+Control+Q locks the screen, Command+Shift+Q logs out (with or without
   // Option). Command+L and Option+F4 are ordinary app shortcuts there.
   if (platform === "darwin")
     return (
       keys.includes("q") &&
-      keys.some((key) => winKey(key) || key === "cmd" || key === "command") &&
-      keys.some((key) => ["ctrl", "control", "shift"].includes(key))
+      keys.includes("win") &&
+      (keys.includes("ctrl") || keys.includes("shift"))
     );
   // Only the exact chords: Alt+F4 and Win+L (any order); Ctrl+Win+Left etc. stay allowed.
   return (
     (keys.includes("alt") && keys.includes("f4")) ||
-    (keys.some(winKey) && keys.includes("l")) ||
+    (keys.includes("win") && keys.includes("l")) ||
     /^(?:altf4|f4alt|(?:win(?:dows)?|meta|super)l|l(?:win(?:dows)?|meta|super))$/.test(compact)
   );
 }
@@ -203,6 +231,8 @@ function requestSchema(bounded: boolean) {
         .max(1000)
         .optional(),
       sumColumn: z.number().int().min(1).max(50).optional(),
+      offset: z.number().int().min(0).optional(),
+      maxChars: z.number().int().min(200).max(100000).optional(),
     }),
     z.strictObject({
       op: z.literal("ocr"),
@@ -446,6 +476,7 @@ export const DesktopControlResponseSchema = z.strictObject({
         minimized: z.boolean().optional(),
         maximized: z.boolean().optional(),
         foreground: z.boolean().optional(),
+        transientFor: z.string().optional(),
         bounds: z
           .strictObject({
             x: z.number().int(),

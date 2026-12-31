@@ -510,6 +510,24 @@ it("gives a read-only run only the reading tools, in its own process", async () 
   expect(readOnly).not.toContain("--allowedTools");
 });
 
+it("starts a run that only decides without any tool or plan mode, in its own process", async () => {
+  const input = { cwd: "/repo", prompt: "Next step?", model: "sonnet" };
+  await runClaudeTextPrompt(input);
+  await runClaudeTextPrompt({ ...input, noNativeTools: true });
+
+  // The first process still has tools, so it must not be reused.
+  expect(mocks.spawn).toHaveBeenCalledTimes(2);
+  const args = mocks.spawn.mock.calls[1][2] as string[];
+  expect(args).toEqual(expect.arrayContaining(["--tools=", "--no-chrome", "--strict-mcp-config"]));
+  // Said outright, because the owner's own Claude settings can make plan mode the default.
+  expect(args[args.indexOf("--permission-mode") + 1]).toBe("default");
+  // Coding notes and skills would compete with the caller's contract.
+  expect(args).toContain("--disable-slash-commands");
+  const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
+  expect(settings.claudeMdExcludes).toContain("**/CLAUDE.md");
+  expect(settings.env).toMatchObject({ CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" });
+});
+
 it("writes no prompt when it is stopped while Claude starts", async () => {
   const controller = new AbortController();
   mocks.resolve.mockImplementation(async () => {
@@ -594,4 +612,59 @@ it("refuses an untrusted-checkout prompt on a saved thread", async () => {
     }),
   ).rejects.toThrow("new ephemeral thread");
   expect(mocks.spawn).not.toHaveBeenCalled();
+});
+
+const step = (prompt: string, more: Record<string, unknown> = {}) =>
+  runClaudeTextPrompt({
+    cwd: "/repo",
+    prompt,
+    intent: "plan",
+    ephemeral: true,
+    conversationId: "operator",
+    ...more,
+  });
+const written = () =>
+  mocks.write.mock.calls.map(([child, line]) => ({ child, line: String(line) }));
+
+it("keeps one process for the steps of a conversation while helper prompts come and go", async () => {
+  await step("whole history", { maxOutputTokens: 9000 });
+  await runClaudeTextPrompt({ cwd: "/repo", prompt: "Write a title", ephemeral: true });
+  await step("whole history and more", {
+    continuation: "only what is new",
+    maxOutputTokens: 4000,
+    previewImage: "iVBORw0KGgoAAAA",
+  });
+  expect(mocks.spawn).toHaveBeenCalledTimes(2);
+  const [first, title, second] = written();
+  expect(second.child).toBe(first.child);
+  expect(title.child).not.toBe(first.child);
+  expect(second.line).toContain("only what is new");
+  expect(second.line).not.toContain("whole history");
+  // A screenshot is a PNG; the provider refuses one that is labelled as a JPEG.
+  expect(second.line).toContain('"media_type":"image/png"');
+  expect(mocks.kill).toHaveBeenCalledTimes(1);
+  await stopClaudeTextPrompt("operator");
+  expect(mocks.kill).toHaveBeenLastCalledWith(first.child);
+  expect(mocks.kill).toHaveBeenCalledTimes(2);
+});
+
+it("gives a conversation that lost its process the whole prompt again", async () => {
+  await step("whole history");
+  const [first] = written();
+  mocks.exits.get(first.child as string)?.(1);
+  await step("whole history and more", { continuation: "only what is new" });
+  expect(mocks.spawn).toHaveBeenCalledTimes(2);
+  expect(written()[1].line).toContain("whole history and more");
+});
+
+it("retires a conversation whose step was aborted", async () => {
+  await step("whole history");
+  mocks.hold = true;
+  const controller = new AbortController();
+  const pending = step("next", { continuation: "next", signal: controller.signal });
+  const rejected = expect(pending).rejects.toThrow();
+  await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(2));
+  controller.abort();
+  await rejected;
+  expect(mocks.kill).toHaveBeenCalledWith(written()[0].child);
 });

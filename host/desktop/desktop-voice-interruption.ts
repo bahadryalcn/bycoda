@@ -97,6 +97,12 @@ export function voiceDesktopSignal() {
   return current.getStore();
 }
 
+/** A batch deadline or physical takeover must also retire native input permits. */
+export function withDesktopSignal<T>(signal: AbortSignal, run: () => Promise<T>) {
+  const outer = current.getStore();
+  return current.run(outer ? AbortSignal.any([outer, signal]) : signal, run);
+}
+
 /** Manual Stop cancels the active helper. A spoken correction only cancels its own call. */
 export function desktopCommandController(): AbortController {
   const manual = new AbortController();

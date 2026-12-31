@@ -11,6 +11,8 @@ export function voiceStatusText(state: {
   realtime: boolean;
   /** The app is waiting for the owner, not preparing a reply. */
   waitingOwner?: "question" | "review";
+  /** The last words were heard, but they were not for the voice. */
+  leftAlone?: boolean;
 }) {
   const { status, muted, playback, phase, hearingInput, realtime, waitingOwner } = state;
   if (status === "live") {
@@ -22,6 +24,7 @@ export function voiceStatusText(state: {
     if (playback) return t("Assistant speaking");
     if (muted) return t("Connected with microphone off");
     if (phase === "speaking") return t("Receiving speech…");
+    if (state.leftAlone) return t("Heard, not answered");
     return hearingInput ? t("Microphone is receiving sound") : t("Listening");
   }
   if (status === "reconnecting") return t("Reconnecting…");

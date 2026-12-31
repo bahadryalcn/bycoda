@@ -31,6 +31,7 @@ import {
   readOwnerAvailability,
 } from "../desktop/desktop-voice-activity";
 import { projectDisplayNames } from "../projects/project-display-names";
+import { voiceTurnFacts } from "../voice/voice-turn-facts";
 import type { ServerBindings } from "./bindings";
 export async function createAssistantRuntime(
   dependencies: Pick<
@@ -331,6 +332,26 @@ export async function createAssistantRuntime(
     physicalGrant: async (principal) => principal.kind === "owner",
   });
   await desktopControl.ready;
+  assistantPorts.voiceTurnFacts = ({ text, projectId }) =>
+    voiceTurnFacts(text, {
+      // A project's own conversation never hears the names of the others.
+      projects: async () => {
+        if (projectId) return [];
+        const directory = dependencies.desktop.live.projectDirectory(
+          await dependencies.engine.store.directoryProjects(),
+          dependencies.engine.store.environmentId,
+        );
+        if (!directory.privacyReady) return [];
+        return directory.projects.filter(({ registered }) => registered);
+      },
+      windows: async () =>
+        (
+          await desktopControl.request(
+            { op: "windows.list" },
+            { kind: "assistant", id: "voice-turn-facts" },
+          )
+        ).windows ?? [],
+    });
   const desktopHelper = new HostDesktopHelper({
     outsideScope: (work) => dependencies.engine.store.db.outsideScope(work),
   });

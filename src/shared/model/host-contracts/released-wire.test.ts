@@ -34,6 +34,21 @@ const approved: { method: string; reason: string }[] = [
     reason:
       "Adds optional leaseTtlMs. Installed phones only view devices and never call this method; installed desktops receive it through native remote_request without a strict result parse.",
   })),
+  {
+    method: "desktop.request",
+    reason:
+      "Adds optional windows[].transientFor. The WebSocket transport removes it for mobile clients with the other window fields (host/transport/ws/server.test.ts).",
+  },
+  {
+    method: "assistant.request",
+    reason:
+      "Adds optional work, sent only for the new ops threads.steer and threads.stop and for a threads.send that carries the new context. Installed clients send neither and receive the frozen shape (host/assistant/management/assistant-management-turn-service.test.ts).",
+  },
+  {
+    method: "voice.realtime.next",
+    reason:
+      "Adds the work and left_alone events, sent only to a phone that starts the call with workEvents. Installed phones never send it and receive the frozen events (host/voice/voice-relay-work.test.ts).",
+  },
 ];
 
 type Manifest = {

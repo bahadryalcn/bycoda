@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import {
   captureVoiceHistoryScope,
   projectVoiceHistory,
+  voiceAnswerVisible,
   voiceHistoryMessageVisible,
 } from "./voiceHistoryPrivacy";
 import type {
@@ -151,4 +152,47 @@ it("keeps an incomplete directory current only while all captured paths remain v
   });
   visible = ["/a"];
   expect(scope.current()).toBe(false);
+});
+it("tells an answer that cannot name all its projects only while nothing is hidden", () => {
+  let visible = ["/a", "/b"];
+  const scope = captureVoiceHistoryScope(
+    visible,
+    [
+      { id: "a", path: "/a" },
+      { id: "b", path: "/b" },
+    ],
+    () => visible,
+  );
+  const unproven = {
+    ...message("answer"),
+    unverifiedToolContext: true as const,
+    visibilityProjectIds: ["a"],
+  };
+  expect(voiceAnswerVisible(message("answer", ["a"]), scope)).toBe(true);
+  expect(voiceAnswerVisible(unproven, scope)).toBe(true);
+  // Stored history stays stricter, and an answer without any statement is never told.
+  expect(voiceHistoryMessageVisible(unproven, scope)).toBe(false);
+  expect(voiceAnswerVisible(message("answer"), scope)).toBe(false);
+  visible = ["/a"];
+  expect(voiceAnswerVisible(unproven, scope)).toBe(false);
+  expect(voiceAnswerVisible(message("answer", ["a"]), scope)).toBe(true);
+});
+it("tells it beside a project that is only gone or archived, but not beside a concealed one", () => {
+  let concealed = false;
+  const scope = captureVoiceHistoryScope(
+    ["/a"],
+    [
+      { id: "a", path: "/a" },
+      { id: "gone", path: "/gone" },
+    ],
+    () => ["/a"],
+    () => concealed,
+  );
+  const unproven = { ...message("answer"), unverifiedToolContext: true as const };
+  expect(voiceAnswerVisible({ ...unproven, visibilityProjectIds: ["a"] }, scope)).toBe(true);
+  // An answer that names the absent project stays withheld, proven or not.
+  expect(voiceAnswerVisible({ ...unproven, visibilityProjectIds: ["gone"] }, scope)).toBe(false);
+  expect(voiceAnswerVisible(message("answer", ["gone"]), scope)).toBe(false);
+  concealed = true;
+  expect(voiceAnswerVisible(unproven, scope)).toBe(false);
 });

@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import type { Stats } from "node:fs";
 import { chmod, link, lstat, mkdir, open, realpath, unlink, utimes } from "node:fs/promises";
 import { DesktopNotDelivered } from "./desktop-not-delivered";
+import { VoiceToolInputError } from "../voice/voice-tool-error";
 import { basename, dirname, extname, isAbsolute, join, normalize, parse } from "node:path";
 import { zipSync, type Zippable } from "fflate";
 import type { DesktopControlRequest } from "../../src/shared/model/host-contracts/desktop-control";
-import { decodeTextDocument, extractPdfDocument } from "../mcp/hub/tool-analysis";
+import { decodeWholeText, extractPdfDocument, MAX_PDF_PAGES } from "../mcp/hub/tool-analysis";
+import { pageText } from "../../src/shared/lib/text/page";
 import type { ByPilotActionResult } from "./bypilot-windows";
 
 type Command = Extract<DesktopControlRequest, { op: "files.manage" }>;
@@ -37,6 +39,7 @@ const documentFormats = new Set([
   ".flac",
 ]);
 const maxBytes = 32 * 1024 * 1024;
+const defaultPageChars = 12_000;
 const extension = (path: string) => extname(path).toLowerCase();
 
 function normalizeParentForCompare(path: string): string {
@@ -69,7 +72,7 @@ function checkPath(raw: string) {
           /^(?:startup|launchagents|launchdaemons)$/i.test(part),
       )
   ) {
-    throw new Error(
+    throw new VoiceToolInputError(
       "Use an absolute local document path without hidden, reserved or startup components.",
     );
   }
@@ -77,20 +80,23 @@ function checkPath(raw: string) {
 
 /** The same shape is validated before presenting an approval and before dispatch. */
 export function fileDetails(input: Command) {
-  const { action, path, destination, paths, text, rows, sumColumn } = input;
+  const { action, path, destination, paths, text, rows, sumColumn, offset, maxChars } = input;
   const transfer = ["copy", "move", "rename"].includes(action);
   if (
     transfer !== (destination !== undefined) ||
     (action === "archive") !== !!paths ||
     (action === "spreadsheet") !== !!rows ||
     (action === "create") !== (text !== undefined) ||
-    (sumColumn !== undefined && !rows)
+    (sumColumn !== undefined && !rows) ||
+    (action !== "read" && (offset !== undefined || maxChars !== undefined))
   )
-    throw new Error("File arguments do not match this action.");
+    throw new VoiceToolInputError(
+      "File arguments do not match this action. Use destination for transfers, paths for archive, rows for spreadsheet, text for create and offset or maxChars for read.",
+    );
   for (const name of [path, ...(paths ?? []), ...(destination ? [destination] : [])])
     checkPath(name);
   if (action !== "mkdir" && !documentFormats.has(extension(path)))
-    throw new Error("Unsupported document type.");
+    throw new VoiceToolInputError("Unsupported document type.");
   if (
     destination &&
     (destination === path ||
@@ -99,19 +105,29 @@ export function fileDetails(input: Command) {
         normalizeParentForCompare(dirname(destination)) !==
           normalizeParentForCompare(dirname(path))))
   )
-    throw new Error(
+    throw new VoiceToolInputError(
       "Use a different destination with the same extension. Rename stays in one folder.",
     );
   if (action === "create" && (!textFormats.has(extension(path)) || text?.includes("\0")))
-    throw new Error("Create requires a plain text document.");
+    throw new VoiceToolInputError("Create requires a plain text document.");
   if (
     paths &&
     (extension(path) !== ".zip" || paths.some((name) => !documentFormats.has(extension(name))))
   )
-    throw new Error("Archive requires local documents and a .zip output.");
-  if (rows && extension(path) !== ".xlsx") throw new Error("Spreadsheet requires a .xlsx output.");
-  const details = JSON.stringify({ path, destination, paths, text, rows, sumColumn });
-  if (details.length > 110000) throw new Error("File command is too large.");
+    throw new VoiceToolInputError("Archive requires local documents and a .zip output.");
+  if (rows && extension(path) !== ".xlsx")
+    throw new VoiceToolInputError("Spreadsheet requires a .xlsx output.");
+  const details = JSON.stringify({
+    path,
+    destination,
+    paths,
+    text,
+    rows,
+    sumColumn,
+    offset,
+    maxChars,
+  });
+  if (details.length > 110000) throw new VoiceToolInputError("File command is too large.");
   return details;
 }
 
@@ -333,18 +349,29 @@ async function runFileCommand(
   }
   if (action === "read") {
     const { bytes } = await document(path);
-    const text =
+    const { offset = 0, maxChars = defaultPageChars } = input;
+    const pdf =
       extension(path) === ".pdf"
-        ? (await extractPdfDocument(bytes)).text
-        : textFormats.has(extension(path))
-          ? decodeTextDocument(bytes)
-          : undefined;
+        ? await extractPdfDocument(bytes, undefined, offset + maxChars)
+        : undefined;
+    const text =
+      pdf?.text ?? (textFormats.has(extension(path)) ? decodeWholeText(bytes) : undefined);
     if (!text)
       throw new Error(
         "No readable PDF or text content. For scanned pages, open the document and use desktop.ocr.",
       );
     await check();
-    return done({ untrusted: true, text, preview: true });
+    const page = pageText(text, offset, maxChars);
+    return done({
+      untrusted: true,
+      ...page,
+      preview: page.offset > 0 || page.nextOffset !== null,
+      // A long PDF is only read as far as this page needs, so its length is not known yet.
+      ...(pdf ? { totalChars: undefined, pages: pdf.pages } : {}),
+      ...(pdf?.analysisError || (pdf?.pages ?? 0) > MAX_PDF_PAGES
+        ? { incomplete: pdf?.analysisError ?? `Only the first ${MAX_PDF_PAGES} pages are read.` }
+        : {}),
+    });
   }
   if (destination) {
     if (action !== "copy")

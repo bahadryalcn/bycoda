@@ -26,6 +26,12 @@ export type PerformanceStage =
   | "remote-history"
   | "remote-decode"
   | "remote-apply"
+  | "voice-ask"
+  | "voice-first-step"
+  | "voice-step"
+  | "voice-work"
+  | "voice-tell"
+  | "voice-first-audio"
   | "long-task"
   | "long-animation-frame";
 export type PerformanceMetrics = Partial<
@@ -104,6 +110,12 @@ const stages = new Set<string>([
   "remote-history",
   "remote-decode",
   "remote-apply",
+  "voice-ask",
+  "voice-first-step",
+  "voice-step",
+  "voice-work",
+  "voice-tell",
+  "voice-first-audio",
   "long-task",
   "long-animation-frame",
 ]);

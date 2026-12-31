@@ -37,6 +37,7 @@ import {
 } from "./system/system-control";
 import {
   ByPilotAppCache,
+  byPilotPunctuation,
   computeSnapBounds,
   filterAppsList,
   filterOcrMatches,
@@ -165,6 +166,9 @@ const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 /** macOS Carbon/HIToolbox virtual keycodes (`Events.h`). */
 const MAC_VIRTUAL_KEYCODES: Record<string, number> = {
+  multiply: 67,
+  plus: 69,
+  divide: 75,
   a: 0,
   s: 1,
   d: 2,
@@ -559,6 +563,8 @@ function validatePointerInput(
         throw new Error("press action requires a key combination.");
       }
       const parsedKeys = parseByPilotKeys(input.keys, "darwin");
+      const text = parsedKeys.length === 1 && byPilotPunctuation(parsedKeys[0]);
+      if (text) return { ...input, action: "type", text };
       const pressSpec = resolveMacPressSpec(parsedKeys);
       return { ...input, parsedKeys, pressSpec };
     }
@@ -774,15 +780,25 @@ function activatePid(pid) {
 
 // The frontmost normal or floating window under a point decides who receives input. Dock,
 // menu bar and overlay layers (20 and up) keep transparent full-screen windows, so skip them.
-function hitsWindow(pid, point) {
+function exactFront(pid, id) {
+  if (getFrontmostPid() !== pid) return false;
+  var list = getWindowList(true);
+  for (var i = 0; i < list.length; i++) {
+    var w = list[i];
+    if (Number(w.kCGWindowOwnerPID) === pid && [0,101].indexOf(Number(w.kCGWindowLayer))>=0)
+      return String(w.kCGWindowNumber) === id;
+  }
+  return false;
+}
+function hitsWindow(pid, point, id) {
   var list = getWindowList(true);
   for (var i = 0; i < list.length; i++) {
     var layer = Number(list[i].kCGWindowLayer);
     var bounds = parseCgBounds(list[i].kCGWindowBounds);
-    if (layer < 0 || layer >= 20 || !bounds || list[i].kCGWindowAlpha === 0) continue;
+    if (layer < 0 || (layer >= 20 && layer!==101) || !bounds || list[i].kCGWindowAlpha === 0) continue;
     if (point.x >= bounds.x && point.x < bounds.x + bounds.width &&
         point.y >= bounds.y && point.y < bounds.y + bounds.height) {
-      return Number(list[i].kCGWindowOwnerPID) === pid;
+      return Number(list[i].kCGWindowOwnerPID) === pid && String(list[i].kCGWindowNumber) === id;
     }
   }
   return false;
@@ -849,7 +865,8 @@ function handleListWindows(payload) {
   var frontMarked = false;
   for (var i = 0; i < list.length && rows.length < 200; i++) {
     var entry = list[i];
-    if (Number(entry.kCGWindowLayer) !== 0) continue;
+    var menu=Number(entry.kCGWindowLayer)===101;
+    if (!menu && Number(entry.kCGWindowLayer) !== 0) continue;
     var winId = Number(entry.kCGWindowNumber);
     var pid = Number(entry.kCGWindowOwnerPID);
     var owner = String(entry.kCGWindowOwnerName || "").trim();
@@ -858,9 +875,27 @@ function handleListWindows(payload) {
     if (!matchesApp(owner, appFilter, pid)) continue;
     var rawTitle = typeof entry.kCGWindowName === "string" ? entry.kCGWindowName.trim() : "";
     var title = rawTitle || (appFilter ? owner : "");
-    if (!title) continue;
+    if (!title && !menu) continue;
     var isFront = !frontMarked && pid === frontPid;
     if (isFront) frontMarked = true;
+    var transientFor;
+    transientFor=undefined;
+    if(isFront){
+      var dialog=false;
+      if(!menu)try {
+        ObjC.import("ApplicationServices");
+        var focused=Ref(),subrole=Ref();
+        if($.AXUIElementCopyAttributeValue($.AXUIElementCreateApplication(pid),$("AXFocusedWindow"),focused)===0 &&
+           $.AXUIElementCopyAttributeValue(focused[0],$("AXSubrole"),subrole)===0)
+          dialog=["AXDialog","AXSystemDialog","AXSheet"].indexOf(ObjC.unwrap(subrole[0]))>=0;
+      }catch(_e){}
+      if(menu||dialog)for(var j=i+1;j<list.length;j++){
+        if(Number(list[j].kCGWindowOwnerPID)===pid&&Number(list[j].kCGWindowLayer)===0){
+          transientFor=String(list[j].kCGWindowNumber);
+          break;
+        }
+      }
+    }
     var scrIdx = findScreenIndexForBounds(screens, bounds);
     var maximized = screens.length > 0 && rectsApproxEqual(bounds, screens[scrIdx].visibleFrame, 6);
     rows.push({
@@ -871,6 +906,7 @@ function handleListWindows(payload) {
       minimized: false,
       maximized: maximized,
       foreground: isFront,
+      transientFor:transientFor,
       bounds: bounds,
     });
   }
@@ -901,7 +937,7 @@ function handleWindowAction(payload) {
     }
     var focused = false;
     for (var i = 0; i < 8; i++) {
-      if (getFrontmostPid() === check.pid) { focused = true; break; }
+      if (exactFront(check.pid, input.windowId)) { focused = true; break; }
       delay(0.02);
     }
     return {
@@ -1237,16 +1273,19 @@ function postKeyCode(keyCode, flags) {
     $.CGEventSetFlags(down, flags);
     $.CGEventSetFlags(up, flags);
   }
-  $.CGEventPost(0, down);
-  delay(0.01);
-  $.CGEventPost(0, up);
+  try {
+    $.CGEventPost(0, down);
+    delay(0.01);
+  } finally {
+    $.CGEventPost(0, up);
+  }
   return true;
 }
 
-function postUnicodeText(text, pid) {
+function postUnicodeText(text, pid, id) {
   var i = 0;
   while (i < text.length) {
-    if (inputStopped() || (pid && getFrontmostPid() !== pid)) return "owner_takeover";
+    if (inputStopped() || (pid && !exactFront(pid,id))) return "owner_takeover";
     var ch = text.charAt(i);
     if (ch === "\r") {
       if (i + 1 < text.length && text.charAt(i + 1) === "\n") i++;
@@ -1284,8 +1323,11 @@ function postUnicodeText(text, pid) {
     if (!down || !up) return "keyboard_event_failed";
     $.CGEventKeyboardSetUnicodeString(down, ns.length, data.bytes);
     $.CGEventKeyboardSetUnicodeString(up, ns.length, data.bytes);
-    $.CGEventPost(0, down);
-    $.CGEventPost(0, up);
+    try {
+      $.CGEventPost(0, down);
+    } finally {
+      $.CGEventPost(0, up);
+    }
     delay(0.005);
     i = end;
   }
@@ -1356,6 +1398,8 @@ function handlePointerAction(payload) {
       return { ok: false, verified: false, delivery: "not_delivered", code: "empty_bounds", message: "Window has empty bounds." };
     }
     targetPid = check.pid;
+    if (input.expectedTitle !== undefined && (check.title !== input.expectedTitle || !exactFront(targetPid,input.windowId)))
+      return {ok:false,verified:false,delivery:"not_delivered",code:"target_changed"};
     if (needsFocus && getFrontmostPid() !== targetPid) {
       activatePid(targetPid);
       for (var f = 0; f < 8 && getFrontmostPid() !== targetPid; f++) delay(0.02);
@@ -1380,11 +1424,13 @@ function handlePointerAction(payload) {
 
   if (inputStopped()) return interruptedInput(false);
   var action = input.action;
-  if (targetPid && action !== "move") {
+  if (targetPid && (action !== "move" || input.expectedTitle !== undefined)) {
     var pointed = clicks || action === "drag" ||
       (typeof input.x === "number" && (action === "paste" || action === "scroll"));
-    if ((action !== "scroll" && getFrontmostPid() !== targetPid) ||
-        (pointed && !hitsWindow(targetPid, mapNormalizedPoint(rect, input.x, input.y)))) {
+    if ((action !== "scroll" && !exactFront(targetPid,input.windowId)) ||
+        (action==="move" && !hitsWindow(targetPid,mapNormalizedPoint(rect,input.x,input.y),input.windowId)) ||
+        (action==="drag" && !hitsWindow(targetPid,mapNormalizedPoint(rect,input.toX,input.toY),input.windowId)) ||
+        (pointed && !hitsWindow(targetPid, mapNormalizedPoint(rect, input.x, input.y),input.windowId))) {
       return { ok: false, verified: false, delivery: "not_delivered", code: "target_changed", message: "The window lost focus, changed or is covered. Refresh the target." };
     }
   }
@@ -1436,28 +1482,28 @@ function handlePointerAction(payload) {
     var endPt = mapNormalizedPoint(rect, input.toX, input.toY);
     postMouseEvent(5, startPt, 0, 0);
     delay(0.015);
-    postMouseEvent(1, startPt, 0, 1);
-    delay(0.02);
-    var expectedX = startPt.x;
-    var expectedY = startPt.y;
-    var steps = 12;
-    for (var s = 1; s <= steps; s++) {
-      var cur = currentCursorLocation();
-      var dx = cur.x - expectedX;
-      var dy = cur.y - expectedY;
-      if (inputStopped() || Math.sqrt(dx * dx + dy * dy) > 16) {
-        postMouseEvent(2, cur, 0, 1);
-        return interruptedInput(true);
+    var release = startPt;
+    try {
+      postMouseEvent(1, startPt, 0, 1);
+      delay(0.02);
+      var steps = 12;
+      for (var s = 1; s <= steps; s++) {
+        var cur = currentCursorLocation();
+        var dx = cur.x - release.x;
+        var dy = cur.y - release.y;
+        if (inputStopped() || Math.sqrt(dx * dx + dy * dy) > 16) {
+          release = cur;
+          return interruptedInput(true);
+        }
+        var nx = startPt.x + ((endPt.x - startPt.x) * s) / steps;
+        var ny = startPt.y + ((endPt.y - startPt.y) * s) / steps;
+        release = $.CGPointMake(Math.round(nx), Math.round(ny));
+        postMouseEvent(6, release, 0, 1);
+        delay(0.015);
       }
-      var nx = startPt.x + ((endPt.x - startPt.x) * s) / steps;
-      var ny = startPt.y + ((endPt.y - startPt.y) * s) / steps;
-      var stepPt = $.CGPointMake(Math.round(nx), Math.round(ny));
-      expectedX = stepPt.x;
-      expectedY = stepPt.y;
-      postMouseEvent(6, stepPt, 0, 1);
-      delay(0.015);
+    } finally {
+      postMouseEvent(2, release, 0, 1);
     }
-    postMouseEvent(2, endPt, 0, 1);
     return sentUnverified();
   }
   if (action === "scroll") {
@@ -1481,7 +1527,9 @@ function handlePointerAction(payload) {
     return sentUnverified();
   }
   if (action === "type") {
-    var typed = postUnicodeText(String(input.text), targetPid);
+    if (input.focusedOnly && protectedFocus(targetPid))
+      return { ok: false, verified: false, delivery: "not_delivered", code: "protected_field", message: "Protected input." };
+    var typed = postUnicodeText(String(input.text), targetPid,input.windowId);
     if (typed === "owner_takeover") return interruptedInput(true);
     if (typed !== "ok") {
       return { ok: false, verified: false, delivery: "not_delivered", code: typed, message: "Could not send keyboard input." };
@@ -1504,7 +1552,7 @@ function handlePointerAction(payload) {
         postMouseEvent(2, pastePt, 0, 1);
         delay(0.025);
       }
-      if (inputStopped() || (targetPid && getFrontmostPid() !== targetPid)) return interruptedInput(typeof input.x === "number");
+      if (inputStopped() || (targetPid && !exactFront(targetPid,input.windowId))) return interruptedInput(typeof input.x === "number");
       pb.clearContents();
       pasteChanged = true;
       pb.setStringForType(String(input.text), pbType);
@@ -1691,6 +1739,7 @@ const BoundsSchema = z.object({
 });
 
 const WindowSchema = z.object({
+  transientFor: z.string().optional(),
   id: z.string().min(1),
   title: z.string(),
   app: z.string().min(1),
@@ -1913,6 +1962,7 @@ export class ByPilotMacosWorker {
     authority?: ByPilotAuthority,
   ): Promise<ByPilotActionResult> {
     const validated = await beforeDispatch(() => validateWindowActionInput(input));
+    await confirmAuthority(authority);
     const raw = await withInputPermit(
       (inputPermit) =>
         this.runJxa({
@@ -1991,6 +2041,7 @@ export class ByPilotMacosWorker {
     authority?: ByPilotAuthority,
   ): Promise<ByPilotActionResult> {
     const validated = await beforeDispatch(() => validatePointerInput(input));
+    await confirmAuthority(authority);
     const raw = await withInputPermit(
       (inputPermit) =>
         this.runJxa({

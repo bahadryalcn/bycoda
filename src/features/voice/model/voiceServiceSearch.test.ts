@@ -1,57 +1,52 @@
 import { describe, expect, it } from "vitest";
-import { roomManagementDiscovery } from "../../../../host/assistant/management/assistant-management-dispatch";
 import { voiceToolsForScope } from "../../../../host/voice/voice-tool-scope";
 import { sessionConversationToolCatalog } from "../../../../host/conversation/conversation-tools";
-import { assistantSearchAction } from "../../../shared/model/voice-realtime/voiceFeatureLexicon";
 import { readVoiceToolCatalog, selectVoiceTools } from "./voiceToolCatalog";
 
 const room = readVoiceToolCatalog({ tools: voiceToolsForScope({ threadId: "room" }) });
-const voice = (query: string) => selectVoiceTools(room, { query }).tools.map((t) => t.action);
-const text = (query: string) =>
-  roomManagementDiscovery("tools.search", { query, limit: 3 }).tools.map((t) => t.action);
 
-describe("everyday words on the voice and text paths", () => {
+describe("service discovery", () => {
   it.each([
-    ["email", "mail.list"],
-    ["e-posta", "mail.list"],
-    ["check my email", "mail.list"],
-    ["yeni mail var mı", "mail.list"],
-    ["yeni mail var mı?", "mail.list"],
-    ["maillerimi oku", "mail.list"],
-    ["send an email", "mail.send"],
-    ["e-posta gönder", "mail.send"],
-    ["mail gönder", "mail.send"],
-    ["Ali'den gelen maili bul", "mail.search"],
-    ["maili yanıtla", "mail.reply"],
-    ["takvim", "calendar.events"],
-    ["bugün takvimimde ne var", "calendar.events"],
-    ["takvimime ekle", "calendar.create"],
-    ["toplantı ekle", "calendar.create"],
-    ["add a meeting", "calendar.create"],
-    ["toplantıyı iptal et", "calendar.delete"],
-    ["ışığı kapat", "home.control"],
-    ["Işığı aç", "home.control"],
-    ["salon ışığını kapat", "home.control"],
-    ["turn off the living room lights", "home.control"],
-    ["kapıyı kilitle", "home.control"],
-    ["termostat", "home.devices"],
-    ["smart home", "home.devices"],
-    ["akıllı ev", "home.devices"],
-    ["akıllı ev cihazları", "home.devices"],
-    ["internet", "web.search"],
-    ["hava durumu", "web.search"],
-    ["web araması", "web.search"],
-    ["search the web for flights", "web.search"],
-    ["google it", "web.search"],
-    ["google'da ara", "web.search"],
-    ["neden çalışmıyor", "tools.diagnose"],
-    ["sorun ne", "tools.diagnose"],
-    ["what's wrong", "tools.diagnose"],
-    ["why isn't it working", "tools.diagnose"],
-    ["tamir et", "tools.repair"],
-  ])("%s finds %s first", (query, action) => {
-    expect(voice(query)[0]).toBe(action);
-    expect(text(query)[0]).toBe(action);
+    "email",
+    "e-posta",
+    "check my email",
+    "yeni mail var mı",
+    "yeni mail var mı?",
+    "maillerimi oku",
+    "send an email",
+    "e-posta gönder",
+    "mail gönder",
+    "Ali'den gelen maili bul",
+    "maili yanıtla",
+    "takvim",
+    "bugün takvimimde ne var",
+    "takvimime ekle",
+    "toplantı ekle",
+    "add a meeting",
+    "toplantıyı iptal et",
+    "ışığı kapat",
+    "Işığı aç",
+    "salon ışığını kapat",
+    "turn off the living room lights",
+    "kapıyı kilitle",
+    "termostat",
+    "smart home",
+    "akıllı ev",
+    "akıllı ev cihazları",
+    "internet",
+    "hava durumu",
+    "web araması",
+    "search the web for flights",
+    "google it",
+    "google'da ara",
+    "neden çalışmıyor",
+    "sorun ne",
+    "what's wrong",
+    "why isn't it working",
+    "tamir et",
+  ])("%s keeps the whole voice catalog available", (query) => {
+    const page = selectVoiceTools(room, { query });
+    expect(page.total).toBe(room.length);
   });
 
   it.each([
@@ -64,25 +59,13 @@ describe("everyday words on the voice and text paths", () => {
     expect(selectVoiceTools(catalog, { query }).tools.map((t) => t.action)).toContain(action);
   });
 
-  it.each([
-    "gelen kutusu",
-    "mail otomasyonu",
-    "light theme",
-    "light mode",
-    "toplantı notu",
-    "Chrome'u aç",
-    "Google Chrome",
-    "web sunucusunu durdur",
-    "web page",
-    "evet",
-    "görevi iptal et",
-    "sessions.message",
-  ])("%s is not taken for mail, calendar, home or web", (query) => {
-    expect(assistantSearchAction(query)).toBeUndefined();
-  });
-
-  it("lists the rest of the family after the best match", () => {
-    expect(voice("email")).toEqual(expect.arrayContaining(["mail.send", "mail.read"]));
+  it("keeps all service families accessible in voice search", () => {
+    const query = "email";
+    const pages = Array.from(
+      { length: Math.ceil(room.length / 12) },
+      (_, index) => selectVoiceTools(room, { query, offset: index * 12 }).tools,
+    );
+    expect(new Set(pages.flat())).toEqual(new Set(room));
   });
 
   it("keeps a coding session's own search where these tools do not exist", () => {

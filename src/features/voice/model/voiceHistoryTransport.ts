@@ -19,9 +19,13 @@ import {
   type AssistantResponse,
 } from "../../../shared/model/host-contracts/assistant";
 import type { RemoteMachine } from "../../connections/model/protocol";
+import type { VoiceWindowRequest } from "../../../shared/model/host-contracts/voice-window";
 import { captureAssistantHostRead } from "../../assistant/model/assistantHostRead";
 
-export type VoiceHistoryRequest = (request: AssistantRequest) => Promise<AssistantResponse>;
+/** Also carries what this window does for the assistant during a call of the same conversation. */
+export type VoiceHistoryRequest = (
+  request: AssistantRequest | VoiceWindowRequest,
+) => Promise<AssistantResponse>;
 export type VoiceHistoryTransport = {
   key: string;
   remote: boolean;
@@ -55,6 +59,20 @@ export function captureLocalVoiceHistory(): VoiceHistoryTransport {
     },
   };
 }
+/** History, and the requests of a voice call to the assistant in that same conversation. */
+const REMOTE_VOICE_OPS: ReadonlySet<string> = new Set([
+  "projects.list",
+  "threads.open",
+  "threads.messages",
+  "threads.append",
+  "threads.sendIdentity",
+  "threads.send",
+  "threads.steer",
+  "threads.stop",
+  "voice.window.next",
+  "voice.window.reply",
+  "voice.window.close",
+]);
 type Ports = {
   known: typeof knownRemoteMachine;
   machine: typeof remoteMachineFor;
@@ -66,7 +84,7 @@ type Ports = {
   request: (
     machineId: string,
     environmentId: string,
-    input: AssistantRequest,
+    input: AssistantRequest | VoiceWindowRequest,
   ) => Promise<AssistantResponse>;
 };
 const defaults: Ports = {
@@ -157,11 +175,11 @@ export function captureRemoteVoiceHistory(
     remote: true,
     environmentId: async () => environmentId,
     request: async (input) => {
-      if (
-        !["projects.list", "threads.open", "threads.messages", "threads.append"].includes(input.op)
-      )
-        throw new Error("This remote voice route only stores its captured conversation history.");
+      if (!REMOTE_VOICE_OPS.has(input.op))
+        throw new Error("This remote voice route only serves its captured conversation.");
       const { machineId, project } = await verify();
+      if (input.op === "threads.sendIdentity")
+        return ports.request(machineId, environmentId, input);
       if (input.op === "projects.list")
         return { projects: [{ ...project, path: remotePath(environmentId, project.path) }] };
       if (input.op === "threads.open") {

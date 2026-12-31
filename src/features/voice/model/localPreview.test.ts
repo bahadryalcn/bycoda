@@ -42,30 +42,59 @@ it("detects the end locally using only eight seconds and ignores an obsolete res
   backend.detectTurn.mockReturnValueOnce(pending.promise);
   const audio = new Int16Array(RATE * 10);
   const first = preview.detect(RATE, audio);
-  expect(await preview.detect(RATE, audio)).toBe(false);
+  expect(await preview.detect(RATE, audio)).toBeUndefined();
   expect(backend.detectTurn).toHaveBeenCalledOnce();
   expect(atob(backend.detectTurn.mock.calls[0][1])).toHaveLength(RATE * 8 * 2);
   preview.next();
   pending.resolve({ complete: true });
-  expect(await first).toBe(false);
+  expect(await first).toBeUndefined();
   backend.detectTurn.mockResolvedValue({ complete: true });
   expect(await preview.detect(RATE, audio)).toBe(true);
+  backend.detectTurn.mockResolvedValue({ complete: false });
+  expect(await preview.detect(RATE, audio)).toBe(false);
+  // A Host that answers without a verdict has no detector.
+  backend.detectTurn.mockResolvedValue({ text: "", language: "tr" });
+  expect(await preview.detect(RATE, audio)).toBeUndefined();
   expect(backend.transcribe).not.toHaveBeenCalled();
+  preview.close();
+});
+
+it("sends a pause check behind a running caption and starts no caption until it answers", async () => {
+  backend.start.mockResolvedValue({ lease: "preview", detectOnly: true });
+  const preview = new LocalPreview({}, "en");
+  await settle();
+  const caption = Promise.withResolvers<{ text: string }>();
+  const check = Promise.withResolvers<{ complete: boolean }>();
+  backend.transcribe.mockReturnValueOnce(caption.promise);
+  backend.detectTurn.mockReturnValueOnce(check.promise);
+  preview.update(RATE, speech(1), vi.fn());
+  const verdict = preview.detect(RATE, new Int16Array(RATE));
+  expect(backend.detectTurn).toHaveBeenCalledOnce();
+  caption.resolve({ text: "open" });
+  await settle();
+  preview.update(RATE, speech(3), vi.fn());
+  expect(backend.transcribe).toHaveBeenCalledOnce();
+  check.resolve({ complete: false });
+  expect(await verdict).toBe(false);
+  preview.update(RATE, speech(3), vi.fn());
+  expect(backend.transcribe).toHaveBeenCalledTimes(2);
   preview.close();
 });
 
 it("does not probe an older host or let a detector error interrupt speech", async () => {
   const older = new LocalPreview({}, "en");
   await settle();
-  expect(await older.detect(RATE, new Int16Array(RATE))).toBe(false);
+  expect(await older.detect(RATE, new Int16Array(RATE))).toBeUndefined();
   expect(backend.detectTurn).not.toHaveBeenCalled();
   older.close();
   backend.start.mockResolvedValue({ lease: "new", detectOnly: true });
   backend.detectTurn.mockRejectedValue(new Error("busy"));
   const preview = new LocalPreview({}, "en");
   await settle();
-  expect(await preview.detect(RATE, new Int16Array(RATE))).toBe(false);
-  expect(preview.running).toBeUndefined();
+  expect(await preview.detect(RATE, new Int16Array(RATE))).toBeUndefined();
+  // The failed check does not hold back later captions.
+  preview.update(RATE, speech(1), vi.fn());
+  expect(backend.transcribe).toHaveBeenCalledOnce();
   preview.close();
 });
 

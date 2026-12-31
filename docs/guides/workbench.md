@@ -177,7 +177,7 @@ runtime; background reads return the authored source and runtime for revisions.
 The title-bar application menu keeps session creation, search, Inbox and Notes
 in the main list. Tab closing, view and zoom controls, and terminal actions have
 their own submenus. Use Settings > General for updates, Settings > Help and About for the guide and tour,
-or Settings > Files and folders > Editor for Autosave. Inbox opens with Ctrl+Shift+I (⌘⇧I on
+or Settings > Files and navigation > Editor for Autosave. Inbox opens with Ctrl+Shift+I (⌘⇧I on
 Mac) and Notes with Ctrl+Shift+L (⌘⇧L on Mac). The menu shows the active
 shortcuts from Settings > Shortcuts.
 
@@ -853,7 +853,7 @@ conversation is deleted. Choose **No project** in the rail to browse these
 conversations or start another one. Drag **No project** to move it independently,
 or use **Alt+Up** and **Alt+Down**. Switching projects keeps your collapsed rail
 sections and groups closed. Older projectless conversations keep the folder
-configured under **Settings → Files and folders → Folders → Folder for sessions without a project**. Choosing a project from the rail returns
+configured under **Settings → Files and navigation → Folders → Folder for sessions without a project**. Choosing a project from the rail returns
 to its own conversation list. The
 combined list does not make unrelated repositories share Git operations. The time
 filter can narrow the list to Today, Last 7 days, or Last 30 days; Clear restores All time. The list uses

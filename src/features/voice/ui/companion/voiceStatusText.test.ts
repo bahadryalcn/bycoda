@@ -22,6 +22,9 @@ it("uses one status while recognition and reply processing are pending; audible 
 });
 
 it("shows owner waits immediately during processing and playback", () => {
+  expect(voiceStatusText({ ...base, waitingOwner: "question", leftAlone: true })).toBe(
+    "Waiting for your answer",
+  );
   expect(voiceStatusText({ ...base, waitingOwner: "question", playback: true })).toBe(
     "Waiting for your answer",
   );
@@ -31,6 +34,10 @@ it("shows owner waits immediately during processing and playback", () => {
 });
 
 it("reports sound only while listening and keeps connection transitions immediate", () => {
+  // Speech that was not for the voice was heard, and the microphone is still open.
+  const left = { ...base, phase: "listening", leftAlone: true } as const;
+  expect(voiceStatusText(left)).toBe("Heard, not answered");
+  expect(voiceStatusText({ ...left, muted: true })).not.toBe("Heard, not answered");
   expect(voiceStatusText({ ...base, phase: "listening", hearingInput: true })).toBe(
     "Microphone is receiving sound",
   );

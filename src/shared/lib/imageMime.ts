@@ -1,3 +1,6 @@
+/** The largest picture, in base64 characters, one assistant step may carry. */
+export const MAX_STEP_IMAGE_CHARS = 6 * 1024 * 1024;
+
 /** Identify supported image bytes by their signature rather than the file name. */
 export function sniffImageMime(bytes: Uint8Array): string | null {
   if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {

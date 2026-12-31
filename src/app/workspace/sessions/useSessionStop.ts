@@ -272,6 +272,8 @@ export function useSessionStop(deps: SessionStopDeps) {
 
   useEffect(() => {
     const onEscape = (event: KeyboardEvent) => {
+      // Every typed character reaches this listener; only Escape needs the tabs and sessions.
+      if (event.key !== "Escape") return;
       const target = event.target instanceof Element ? event.target : null;
       const inTerminal = Boolean(target?.closest(".bycoda-terminal"));
       const activeTabId = activeTabIdRef.current;

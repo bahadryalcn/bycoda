@@ -11,6 +11,11 @@ Repository-relative owners; follow entry points and adjacent tests, not a file i
   scoped clients: `src/features/voice/model/`, through voiceSession, localVoice,
   realtimeVoice, dictation and voiceController. Composer insertion belongs to
   `src/features/sessions/`; shared scope types to `src/shared/model/`.
+- Talker and operator: prompt and tools in `src/shared/model/voice-realtime/voiceRelay.ts`,
+  the work ledger in `talkerWork.ts`, desktop wiring in `voice/model/desktopTalkerWork.ts`
+  and `voiceLocalTalker.ts`, the phone in `host/voice/voice-realtime-relay.ts`, the open
+  window in `host/voice/voice-window.ts`, the operator in `host/assistant/management/`.
+  The evaluation set is in `evals/voice-agent/`.
 - Runtime detection/setup, leases, recognizer/speech workers, GPU selection and speech
   providers: `host/voice/`, through voice-runtime, voice-setup, voice-local and voice-tools.
   Assistant narration/generation admission belongs to `host/assistant/voice/`.

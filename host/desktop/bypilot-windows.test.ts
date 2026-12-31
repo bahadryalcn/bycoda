@@ -1,5 +1,6 @@
 import { encodePng } from "../devices/device-frame-fit";
 import { EventEmitter } from "node:events";
+import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DesktopControlResponseSchema } from "../../src/shared/model/host-contracts/desktop-control";
 import {
   ByPilotWindowsWorker,
+  WINDOWS_BYPILOT_CSHARP,
   computeSnapBounds,
   createByPilotWindows,
   filterOcrMatches,
@@ -62,6 +64,17 @@ function fakeWorkerSpawner(reply: (req: ByPilotWorkerRequest, count: number) => 
 }
 
 describe("parseByPilotKeys", () => {
+  it("distinguishes plus from equal and accepts punctuation inside shortcuts", () => {
+    for (const name of ["plus", "add", "+"]) {
+      expect(parseByPilotKeys(name)).toEqual(["plus"]);
+      expect(parseByPilotKeys("ctrl+" + name)).toEqual(["ctrl", "plus"]);
+    }
+    expect(parseByPilotKeys("=")).toEqual(["equal"]);
+    expect(parseByPilotKeys("*")).toEqual(parseByPilotKeys("multiply"));
+    expect(parseByPilotKeys("divide")).toEqual(parseByPilotKeys("/"));
+    expect(parseByPilotKeys("?")).toEqual(["question"]);
+  });
+
   it("normalizes modifiers, navigation, function, letter, and media/volume keys", () => {
     expect(parseByPilotKeys("Ctrl+Shift+S")).toEqual(["ctrl", "shift", "s"]);
     expect(parseByPilotKeys("Control + Option + Return")).toEqual(["ctrl", "alt", "enter"]);
@@ -546,6 +559,15 @@ describe("ByPilotWindowsWorker RPC and validation", () => {
         r.op === "pointerAction" && r.input.action === "press",
     );
     expect(pressReq?.input.parsedKeys).toEqual(["ctrl", "shift", "s"]);
+    for (const [keys, character] of [
+      ["plus", "+"],
+      ["equal", "="],
+      ["?", "?"],
+      ["quote", "'"],
+    ]) {
+      await pilot.pointerAction({ target: "screen", action: "press", keys });
+      expect(seen.at(-1)).toMatchObject({ input: { parsedKeys: [character] } });
+    }
 
     const typed = await pilot.pointerAction({
       target: "window",
@@ -926,6 +948,75 @@ it("shares concurrent inventory scans across queries and never caches failed or 
   expect(await pilot.listApps()).toEqual([{ name: "Notepad" }, { name: "Terminal" }]);
   expect(executor).toHaveBeenCalledTimes(3);
 });
+
+it.runIf(process.platform === "win32")(
+  "uses the target layout and releases only held keys after a partial Windows shortcut",
+  async () => {
+    // Replace both native calls before compiling. No real keyboard or window access.
+    const source = WINDOWS_BYPILOT_CSHARP.replace(
+      /^ +\[DllImport[^\n]*extern uint SendInput\([^;]+;/m,
+      `
+        static int accepted;
+        static List<string> events = new List<string>();
+        static uint SendInput(uint count, INPUT[] inputs, int size) {
+          int sent = Math.Min(accepted, (int)count);
+          accepted = int.MaxValue;
+          for (int i = 0; i < sent; i++) {
+            var k = inputs[i].u.ki;
+            events.Add(((k.dwFlags & 2) == 0 ? "+" : "-") +
+              (k.wVk != 0 ? k.wVk.ToString() : "U" + k.wScan));
+          }
+          return (uint)sent;
+        }
+        public static string Simulate(string chord, int limit) {
+          accepted = limit;
+          events.Clear();
+          var inputs = BuildChord(chord.Split(' '), new IntPtr(42));
+          if (inputs == null) return "invalid";
+          SendChord(inputs);
+          return String.Join(" ", events);
+        }`,
+    ).replace(
+      /^ +\[DllImport[^\n]*extern short VkKeyScanExW\([^;]+;/m,
+      `
+        static short VkKeyScanExW(char ch, IntPtr layout) {
+          if (layout.ToInt32() != 42) throw new Exception("Wrong window layout");
+          if (ch == '=') return 0x130;
+          if (ch == '@') return 0x651;
+          return -1;
+        }`,
+    );
+    expect(source).not.toMatch(/extern (uint SendInput|short VkKeyScanExW)/);
+    const script = `$ErrorActionPreference='Stop'
+      Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine())))
+      [BycodaByPilot]::Simulate('+', 10)
+      [BycodaByPilot]::Simulate('=', 10)
+      [BycodaByPilot]::Simulate('ctrl @', 3)
+      [BycodaByPilot]::Simulate('ctrl @', 4)
+      [BycodaByPilot]::Simulate('shift =', 1)
+      [BycodaByPilot]::Simulate('?', 10)
+      [BycodaByPilot]::Simulate('ctrl ?', 10)`;
+    const output = await new Promise<string>((resolve, reject) => {
+      const child = execFile(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-Command", script],
+        { windowsHide: true, timeout: 25000 },
+        (error, stdout) => (error ? reject(error) : resolve(stdout)),
+      );
+      child.stdin?.end(Buffer.from(source).toString("base64") + "\n");
+    });
+    expect(output.trim().split(/\r?\n/)).toEqual([
+      "+107 -107",
+      "+16 +48 -48 -16",
+      "+17 +18 +81 -81 -18 -17",
+      "+17 +18 +81 -81 -18 -17",
+      "+16 -16",
+      "+U63 -U63",
+      "invalid",
+    ]);
+  },
+  30000,
+);
 
 it.runIf(process.platform === "win32")(
   "lists live top-level windows on Windows and shuts down the persistent worker cleanly",
