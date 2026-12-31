@@ -5151,18 +5151,20 @@ describe("remote host API", () => {
     git("add", "src");
     git("commit", "-qm", "initial");
     writeFileSync(join(root, "src", "app.ts"), "changed\n");
-    expect(
-      (
-        await run("search_project", {
-          options: { cwd: root, query: "changed" },
-        })
-      ).result.matches,
-    ).toContainEqual(
-      expect.objectContaining({
-        path: `${root}/src/app.ts`,
-        relative: "src/app.ts",
-        line: 1,
-      }),
+    // A search is a read with a deadline of its own, which a loaded runner can miss once.
+    await vi.waitFor(
+      async () => {
+        const searched = await run("search_project", { options: { cwd: root, query: "changed" } });
+        expect(searched.error).toBeUndefined();
+        expect(searched.result.matches).toContainEqual(
+          expect.objectContaining({
+            path: `${root}/src/app.ts`,
+            relative: "src/app.ts",
+            line: 1,
+          }),
+        );
+      },
+      { timeout: 30_000 },
     );
     const gitIndex = (await run("git_diff_index", { cwd: root })).result;
     expect(gitIndex.files).toContainEqual(

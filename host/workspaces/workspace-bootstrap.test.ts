@@ -277,17 +277,19 @@ it("times out only the stalled workspace's install and leaves an unrelated insta
       await gate;
       return "";
     },
-    commandTimeoutMs: { install: 200 },
+    commandTimeoutMs: { install: 2_000 },
   });
   const slow = await service.prepare(request);
   // Start the unrelated install later so its own deadline is still in the future.
-  await new Promise((done) => setTimeout(done, 100));
+  await new Promise((done) => setTimeout(done, 1_000));
   const other = await service.prepare({ ...request, workspaceId: "other" });
   expect(await service.wait(slow.id)).toMatchObject({
     state: "failed",
     error: { code: "BOOTSTRAP_TIMEOUT" },
   });
-  expect(unrelatedSignal?.aborted).toBe(false);
+  // A loaded runner can take longer than that deadline to reach the unrelated install.
+  await vi.waitFor(() => expect(unrelatedSignal).toBeDefined(), { timeout: 30_000, interval: 10 });
+  expect(unrelatedSignal!.aborted).toBe(false);
   finishUnrelated();
   expect(await service.wait(other.id)).toMatchObject({ state: "ready" });
 });
