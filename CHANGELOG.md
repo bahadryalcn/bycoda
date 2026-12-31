@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.112]
+
+### Added
+
+- The voice assistant does what you ask in your own words, also in several steps and across apps. The voice talks with you while the assistant on your computer does the work with the model you chose, and checks the result before it says that the work is done.
+- You can keep talking while the assistant works, correct it, or stop it by saying "stop". A result that you missed because the call ended is told in a new call within ten minutes.
+- **Heard, not answered** shows when the voice heard speech that was not meant for it.
+- **Settings > Skills** has one list with groups and computers on its left side. **Choose skills** fills a group from a checklist, and **Group with AI** suggests groups that you can change before you save them.
+- **Remove this computer** in the account settings removes the computer from your account and signs it out.
+- Paired phones can receive separate notifications for questions, finished work and the assistant, and can hide project and session text in them.
+
+### Changed
+
+- Settings are simpler: file and navigation settings share one page, optional features are together under **Experimental features**, and each notification event has one row with all its channels.
+- Voice settings are grouped into Conversation, Voice activation, Appearance and Speech recognition.
+- Usage limits have one account filter and one window selector.
+
+### Fixed
+
+- A voice request that was heard just before the connection dropped is taken up again once after the reconnect, and work already handed over is not sent twice.
+- File paths are checked by the rules of the computer that holds the files, so a Windows path works from a Host on another system.
+
 ## [0.7.111]
 
 ### Changed
