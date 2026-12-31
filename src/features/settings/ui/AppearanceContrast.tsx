@@ -17,7 +17,7 @@ export function AppearanceContrast({ appearance: a }: { appearance: AppearanceSe
     <Row
       id="interface-contrast"
       label={t("Contrast")}
-      description={t("Make structural borders and secondary text softer or stronger.")}
+      info={t("Make structural borders and secondary text softer or stronger.")}
       modified={p.contrast !== APPEARANCE_DEFAULTS.contrast}
       onReset={() => {
         if (contrastInteraction.current) contrastInteraction.current.cancelled = true;

@@ -10,6 +10,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -70,7 +71,13 @@ const ActiveToolSettingsTab = createContext<ToolSettingsTab | null>(null);
 const ToolSettingsResetVersion = createContext(0);
 
 /** One navigation destination; only the active topic owns the page reset action. */
-export function ToolSettingsPage({ revealRequest = 0 }: { revealRequest?: number }) {
+export function ToolSettingsPage({
+  revealRequest = 0,
+  onResetMessage,
+}: {
+  revealRequest?: number;
+  onResetMessage?: (message: string) => void;
+}) {
   useLocale();
   const revealed = useContext(RevealedSetting);
   const [tab, setTab] = useState<ToolSettingsTab>(() => {
@@ -92,6 +99,16 @@ export function ToolSettingsPage({ revealRequest = 0 }: { revealRequest?: number
     setTab(next);
     setVisited((current) => (current.includes(next) ? current : [...current, next]));
   };
+  const resetMessage =
+    tab === "devices"
+      ? t("Restore device preferences and show hidden device sources?")
+      : tab === "logs"
+        ? t("Restore defaults for logs and development servers?")
+        : t("Restore browser defaults?");
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep the shell confirmation in step with the active topic's reset handler before paint.
+  useLayoutEffect(() => {
+    onResetMessage?.(resetMessage);
+  }, [onResetMessage, resetMessage]);
   return (
     <ActiveToolSettingsTab.Provider value={tab}>
       <Tabs value={tab} onValueChange={selectTab} size="md">
@@ -388,10 +405,19 @@ export function BrowserSettingsPage() {
     toolPreferences.browserViewport.load,
     toolPreferences.browserViewport.subscribe,
   );
-  const [searchEngine] = useStoredPreferenceState(
-    toolPreferences.browserSearchEngine.load,
-    toolPreferences.browserSearchEngine.subscribe,
-  );
+  const {
+    value: searchEngine,
+    save: saveEngine,
+    feedback: engineFeedback,
+  } = useToolPreference(toolPreferences.browserSearchEngine);
+  const engines = [
+    { value: "duckduckgo", label: "DuckDuckGo" },
+    { value: "google", label: "Google" },
+    { value: "bing", label: "Bing" },
+    { value: "custom", label: t("Custom") },
+  ] as const;
+  const [lastEngine, setLastEngine] = useState<(typeof engines)[number]["value"]>("duckduckgo");
+  if (searchEngine !== "disabled" && lastEngine !== searchEngine) setLastEngine(searchEngine);
   const revealed = useContext(RevealedSetting);
   const showDimensions =
     viewport === "custom" ||
@@ -468,19 +494,31 @@ export function BrowserSettingsPage() {
         valid={validBrowserHome}
         invalidMessage={t("Enter an HTTP or HTTPS address without credentials.")}
       />
-      <ChoicePreference
+      <Row
         id="browser-search-engine"
         label={t("Search engine")}
         description={t("Search terms use this engine when you open them from the address bar.")}
-        preference={toolPreferences.browserSearchEngine}
-        options={[
-          { value: "disabled", label: t("Disabled") },
-          { value: "duckduckgo", label: "DuckDuckGo" },
-          { value: "google", label: "Google" },
-          { value: "bing", label: "Bing" },
-          { value: "custom", label: t("Custom") },
-        ]}
-      />
+        modified={searchEngine !== toolPreferences.browserSearchEngine.defaultValue}
+        onReset={() => saveEngine(toolPreferences.browserSearchEngine.defaultValue)}
+        feedback={engineFeedback}
+      >
+        <Select
+          hideLabel
+          label={t("Search engine")}
+          value={lastEngine}
+          options={[...engines]}
+          disabled={searchEngine === "disabled"}
+          onChange={(next) => {
+            const engine = engines.find(({ value }) => value === next);
+            if (engine) saveEngine(engine.value);
+          }}
+        />
+        <Toggle
+          label={t("Search engine")}
+          on={searchEngine !== "disabled"}
+          onChange={(enabled) => saveEngine(enabled ? lastEngine : "disabled")}
+        />
+      </Row>
       {showSearchTemplate ? (
         <DraftPreference
           id="browser-search-template"

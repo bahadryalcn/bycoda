@@ -62,3 +62,12 @@ it("renders every experimental feature off by default and persists toggles indep
   expect(gitlabSwitch.getAttribute("aria-checked")).toBe("true");
   expect(slackSwitch.getAttribute("aria-checked")).toBe("true");
 });
+
+it("explains where to connect enabled services visibly at the top instead of behind Messages", async () => {
+  await act(async () => root.render(createElement(ExperimentalPage)));
+
+  expect(container.textContent).toContain(
+    "Turn a feature on to show it in bycoda, then connect Inbox and messaging accounts under Services. Turning one off keeps saved accounts and data.",
+  );
+  expect(container.querySelector('[aria-label="About experimental features"]')).toBeNull();
+});

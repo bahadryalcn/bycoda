@@ -28,7 +28,9 @@ it("opens a color stop and changes only the colors field", async () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
       await new Promise((resolve) => requestAnimationFrame(resolve));
     });
+    // The default layer is off, so the first edit also turns it on.
     expect(change).toHaveBeenCalledWith({
+      enabled: true,
       colors: ["#123456", ...WORKSPACE_BACKGROUND_DEFAULT.colors.slice(1)],
     });
   } finally {

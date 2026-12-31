@@ -28,9 +28,9 @@ The language selector applies immediately. Reopen the flow from Settings → Hel
   The step explains what statistics contain and how diagnostic logs help improve the app.
   Installations that skip the statistics choice get one small notice asking whether to share them.
 - Workspace selects Workflows, Inbox and Notes. Social Media appears when enabled
-  in Settings → Experimentals → Messages.
+  in Settings → Experimental features → Messages.
   Coding, files, terminal and Git remain available. Choices save immediately and
-  can be changed in Settings → Files and folders → Workspace tools. Hiding navigation does not stop running
+  can be changed in Settings → Files and navigation → Workspace tools. Hiding navigation does not stop running
   work or change account permissions. Active Tasks, Automations, Inbox and Social
   Media shortcuts stay reachable until the user leaves the tool. Notes retains
   its existing enabled/disabled behavior.

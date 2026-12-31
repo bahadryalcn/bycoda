@@ -1,4 +1,6 @@
-import { createElement } from "react";
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 
@@ -9,6 +11,9 @@ const read = vi.hoisted(() => ({
   sessions: 0,
   activityFallback: false,
   activityStale: false,
+  signedIn: false,
+  reloadUsage: vi.fn(),
+  reloadActivity: vi.fn(() => Promise.resolve()),
 }));
 vi.mock("../hooks/useTodayData", () => ({
   useTodayData: () => ({
@@ -25,7 +30,7 @@ vi.mock("../hooks/useTodayData", () => ({
     refreshing: read.refreshing,
     failed: read.failed,
     updatedAt: 1,
-    reload: () => {},
+    reload: read.reloadUsage,
   }),
 }));
 vi.mock("../../activity", async (importOriginal) => ({
@@ -34,7 +39,7 @@ vi.mock("../../activity", async (importOriginal) => ({
     source: "machines",
     scope: "machines",
     setScope: () => {},
-    canChooseScope: false,
+    canChooseScope: read.signedIn,
     summary: {
       today: 42,
       week: 90,
@@ -47,6 +52,7 @@ vi.mock("../../activity", async (importOriginal) => ({
     stale: read.activityStale,
     machines: [],
     devices: [],
+    reload: read.reloadActivity,
   }),
 }));
 import { TodayView } from "./TodayView";
@@ -108,6 +114,29 @@ it("keeps the previous period's figures mounted during a period refresh", () => 
     read.refreshing = false;
     read.sessions = 0;
   }
+});
+
+it("keeps the active-time source selector on a day without agent runs, only when signed in", () => {
+  expect(renderToStaticMarkup(createElement(TodayView))).not.toContain("Active time source");
+  read.signedIn = true;
+  try {
+    expect(renderToStaticMarkup(createElement(TodayView))).toContain("Active time source");
+  } finally {
+    read.signedIn = false;
+  }
+});
+
+it("reads usage and active time again on Refresh", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(createElement(TodayView)));
+  await act(async () => container.querySelector<HTMLElement>('[aria-label="Refresh"]')!.click());
+  expect(read.reloadUsage).toHaveBeenCalledTimes(1);
+  expect(read.reloadActivity).toHaveBeenCalledTimes(1);
+  await act(async () => root.unmount());
+  container.remove();
 });
 
 it("shows quiet active-time fallback and stale status notes in TodayView", () => {

@@ -1,11 +1,5 @@
 @reference "tailwindcss";
 
-.importBar {
-  @apply flex inline-full min-inline-0 flex-wrap items-end gap-(--space-2);
-}
-.importField {
-  @apply min-inline-0 flex-[1_1_14rem];
-}
 .headerActions,
 .filterGroup {
   @apply flex flex-wrap items-center gap-(--space-2);

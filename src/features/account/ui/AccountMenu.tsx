@@ -76,7 +76,7 @@ export function AccountMenu({
       node: (
         <div className="flex min-w-0 flex-col px-2 py-1.5" data-account-identity>
           <Text size="body" tone="primary" weight="medium" truncate>
-            {user ? user.displayName || user.email : t("Guest")}
+            {user ? user.displayName || t("Account") : t("Guest")}
           </Text>
           {user?.displayName && user.email !== user.displayName ? (
             <Text size="caption" tone="muted" truncate>
@@ -131,7 +131,8 @@ export function AccountMenu({
           },
     );
   }
-  const name = user ? user.displayName || user.email || t("Account") : t("Guest");
+  const name = user ? user.displayName : t("Guest");
+  const triggerName = name ? `${t("Account")}: ${name}` : t("Account");
   return (
     <>
       <Button
@@ -140,11 +141,7 @@ export function AccountMenu({
         iconOnly
         variant="ghost"
         motion="none"
-        label={
-          presence?.summary
-            ? `${t("Account")}: ${name}. ${presence.summary}`
-            : `${t("Account")}: ${name}`
-        }
+        label={presence?.summary ? `${triggerName}. ${presence.summary}` : triggerName}
         aria-haspopup="menu"
         aria-expanded={open}
         data-account-menu-trigger

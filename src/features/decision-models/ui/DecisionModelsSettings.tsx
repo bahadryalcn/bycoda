@@ -353,7 +353,9 @@ export function DecisionModelsSettings({
                   <Skeleton inline width="var(--ui-control-height-compact)" />
                 )}
               </Row>
-              {model.routingLoaded && sources?.length ? (
+              {model.routingLoaded &&
+              sources &&
+              (sources.length || Object.values(model.routing).some(Boolean)) ? (
                 <RoutingTable
                   hostId={hostId}
                   routing={model.routing}

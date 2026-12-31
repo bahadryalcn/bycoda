@@ -92,6 +92,15 @@ for (const { theme, width } of [
     await expect(row.getByRole("button", { name: "Revoke", exact: true })).toBeVisible();
     await expect(root.getByRole("switch", { name: "Allow my phones to connect" })).toBeChecked();
     await expect(root.getByRole("switch", { name: "Allow my computers to connect" })).toBeChecked();
+    const accessHeadings = await root
+      .locator(".settings-section-title")
+      .evaluateAll((nodes) => nodes.map((node) => node.textContent?.trim()));
+    expect(accessHeadings.slice(0, 4)).toEqual([
+      "Private to your devices",
+      "Public internet",
+      "Devices with access",
+      "Devices with access to Studio Mac",
+    ]);
     await page.screenshot({ path: `${evidence}/${theme}-${width}-access.png` });
     expect(await root.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   });

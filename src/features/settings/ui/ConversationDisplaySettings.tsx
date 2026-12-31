@@ -70,14 +70,14 @@ export function ConversationDisplaySettings({ appearance: a }: { appearance: App
         label={t("Transcript layout")}
         modified={transcriptLayout !== TRANSCRIPT_LAYOUT_DEFAULT && !pending("transcript-layout")}
         onReset={() => saveLayout(TRANSCRIPT_LAYOUT_DEFAULT)}
-        description={t("Choose a wider transcript or compact chat bubbles.")}
+        info={t("Choose a wider transcript or compact chat bubbles.")}
       >
         <Segmented
           label={t("Transcript layout")}
           value={transcriptLayout}
           disabled={pending("transcript-layout")}
           options={[
-            { value: "full", label: t("Full width") },
+            { value: "full", label: t("Transcript") },
             { value: "chat", label: t("Chat") },
           ]}
           onChange={saveLayout}

@@ -1,5 +1,6 @@
 import { subagentStepStrip, type SubagentStepStrip } from "./subagentStepStrip";
-import { formatNumber, t } from "../../../shared/i18n/core";
+import { formatNumber, localeRevision, t } from "../../../shared/i18n/core";
+import { getModelSnapshot } from "./models";
 import { formatBytes, formatDuration } from "../../../shared/i18n/format";
 import type { CrewMemberChild } from "../../../shared/model/host-contracts/delegation";
 import {
@@ -353,33 +354,42 @@ function mcpExecuteDockDetail(call: McpExecuteCall): string {
   return items.map((item) => (item.value ? `${item.label}: ${item.value}` : item.label)).join(", ");
 }
 
+const nativeRows = new WeakMap<Block, { locale: number; catalog: number; row: DockAgent }>();
+
 /** The dock row of one transcript block (native subagent or background command), if it has one. */
 export function dockAgent(block: Block, busy: boolean): DockAgent[] {
-  if (isAdvisorBlock(block)) {
-    const phase = advisorPhase(block, busy);
+  const advisor = isAdvisorBlock(block);
+  const agent = !advisor && isSubagentBlock(block);
+  if (!advisor && !agent && !(isToolBlock(block) && block.tool?.background)) return [];
+  if (!advisor && isHiddenTool(block)) return [];
+  // Busy affects pending calls, but the dock and history can share a finished row.
+  const status = advisor ? advisorPhase(block, busy) : blockLifecycle(block, busy);
+  const cached = nativeRows.get(block);
+  const locale = localeRevision();
+  const catalog = getModelSnapshot();
+  if (
+    cached &&
+    cached.row.status === status &&
+    cached.locale === locale &&
+    cached.catalog === catalog
+  )
+    return [cached.row];
+  let row: DockAgent;
+  if (advisor) {
     // No callId: the advisor runs inside the main agent's API call and cannot be stopped alone.
-    return [
-      {
-        blockId: block.id,
-        name: t("Advisor"),
-        kind: "advisor",
-        // The built-in advisor is Claude Code's, whatever provider the dock falls back to.
-        harness: "claude",
-        status: phase,
-        advice: !!block.tool?.detail?.trim(),
-        detail: phase === "interrupted" ? t("Interrupted") : "",
-      },
-    ];
-  }
-  const agent = isSubagentBlock(block);
-  if (!agent && !(isToolBlock(block) && block.tool?.background)) return [];
-  if (isHiddenTool(block)) return [];
-  // A call still marked in flight once the session is idle is a leftover of an
-  // interrupted turn: not running, and not known to have finished either.
-  const status = blockLifecycle(block, busy);
-  const mcpExecute = agent ? undefined : mcpExecuteCall(block);
-  return [
-    {
+    row = {
+      blockId: block.id,
+      name: t("Advisor"),
+      kind: "advisor",
+      // The built-in advisor is Claude Code's, whatever provider the dock falls back to.
+      harness: "claude",
+      status,
+      advice: !!block.tool?.detail?.trim(),
+      detail: status === "interrupted" ? t("Interrupted") : "",
+    };
+  } else {
+    const mcpExecute = agent ? undefined : mcpExecuteCall(block);
+    row = {
       blockId: block.id,
       ...(agent && block.tool?.agentContext ? { contextUsed: block.tool.agentContext.used } : {}),
       ...(block.agentRun?.workflow ? { workflow: block.agentRun.workflow } : {}),
@@ -414,8 +424,10 @@ export function dockAgent(block: Block, busy: boolean): DockAgent[] {
       ...(agent && block.agentRun?.endedAt !== undefined
         ? { endedAt: block.agentRun.endedAt }
         : {}),
-    },
-  ];
+    };
+  }
+  nativeRows.set(block, { locale, catalog, row });
+  return [row];
 }
 
 export function groupDockAgents(agents: readonly DockAgent[]) {

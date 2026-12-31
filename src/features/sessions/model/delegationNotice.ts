@@ -93,18 +93,24 @@ export function delegationNoticeSections(
   });
 }
 
-/** Whether the parent already received a notice for this child run, by its latest completion. */
+const completions = new WeakMap<readonly Block[], Map<string, DelegationNoticeSection>>();
+
+/** The latest completion of each run, shared by all cards in the same transcript. */
 export function delegationResultFor(
   blocks: readonly Block[],
   runId: string,
 ): DelegationNoticeSection | undefined {
+  const cached = completions.get(blocks);
+  if (cached) return cached.get(runId);
+  const results = new Map<string, DelegationNoticeSection>();
   for (let i = blocks.length - 1; i >= 0; i--) {
     const block = blocks[i];
     if (block.role !== "user" || block.author?.kind !== "delegation") continue;
-    const found = delegationNoticeSections(block.text, block.author).find(
-      (section) => section.runId === runId && section.reason === "completion",
-    );
-    if (found) return found;
+    for (const section of delegationNoticeSections(block.text, block.author)) {
+      if (section.reason === "completion" && !results.has(section.runId))
+        results.set(section.runId, section);
+    }
   }
-  return undefined;
+  completions.set(blocks, results);
+  return results.get(runId);
 }

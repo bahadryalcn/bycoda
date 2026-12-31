@@ -46,9 +46,15 @@ export function SessionSubagentsMenu({
     running > 0
       ? t("Session subagents: {p0} running of {p1}", { p0: running, p1: agents.length })
       : t("Session subagents: {p0}", { p0: agents.length });
-  const { standalone, phases } = groupDockAgents(
-    [...agents].sort((a, b) => Number(b.status === "running") - Number(a.status === "running")),
-  );
+  // The list exists only while open and unpaired; the trigger above it needs no ordering.
+  const groups =
+    !sessionId && open
+      ? groupDockAgents(
+          [...agents].sort(
+            (a, b) => Number(b.status === "running") - Number(a.status === "running"),
+          ),
+        )
+      : undefined;
   const renderRow = (agent: DockAgent) => {
     const provider = agent.harness ?? harness;
     const statusWord = lifecycleLabel(agent.status, t);
@@ -117,7 +123,7 @@ export function SessionSubagentsMenu({
           </Text>
         ) : null}
       </Button>
-      {!sessionId && open ? (
+      {groups ? (
         <Text
           as="section"
           tone="inherit"
@@ -130,8 +136,8 @@ export function SessionSubagentsMenu({
         >
           <Divider inset="md" decorative />
           <div className="activity-dock-list flex max-h-[min(26rem,45vh)] flex-col gap-0.5 overflow-x-hidden overflow-y-auto overscroll-none px-1 py-1">
-            {standalone.map(renderRow)}
-            {phases.map(({ id, phase, agents: phaseAgents }) => (
+            {groups.standalone.map(renderRow)}
+            {groups.phases.map(({ id, phase, agents: phaseAgents }) => (
               <div key={id}>
                 <Text size="caption" tone="muted" className="px-2 py-1">
                   {phase ? `${t("Workflow")} · ${phase}` : t("Workflow")}

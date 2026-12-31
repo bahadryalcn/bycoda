@@ -118,6 +118,37 @@ afterEach(async () => {
 });
 
 describe("Providers page while CLI checks are slow, failing or offline", () => {
+  it("keeps the verified picker state and retries the failed provider in place", async () => {
+    current = await load();
+    const { container, mount, advance, act } = current;
+    await mount();
+    await advance(50);
+    const original = Storage.prototype.setItem;
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key,
+      value,
+    ) {
+      if (key === "bycoda.hiddenPickerProviders") throw new Error("Storage full");
+      original.call(this, key, value);
+    });
+    const list = container.querySelector<HTMLElement>(".provider-cli-selector")!;
+    const toggle = rowFor(container, "Claude Code")!.querySelector<HTMLButtonElement>(
+      '[role="switch"]',
+    )!;
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(list.textContent).toContain("Could not save this change. It was not applied.");
+    await act(async () => tabNamed(container, "Defaults")!.click());
+    expect(list.closest("[hidden]")).not.toBeNull();
+    await act(async () => tabNamed(container, "Providers")!.click());
+    write.mockRestore();
+    await act(async () => buttonNamed(list, "Retry")!.click());
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(localStorage.getItem("bycoda.hiddenPickerProviders")).toContain("claude");
+    expect(buttonNamed(list, "Retry")).toBeUndefined();
+  });
+
   it("shows the page at once and names a stalled provider without duplicating Check all", async () => {
     resolve.mockImplementation((id) => {
       if (id === "claude") return Promise.resolve({ path: id });

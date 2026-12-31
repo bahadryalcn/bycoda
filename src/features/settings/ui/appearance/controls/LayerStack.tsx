@@ -19,6 +19,8 @@ export type BackgroundLayer = {
   dimmed?: boolean;
   /** Without a handler the switch shows the state and is disabled. */
   onToggle?: () => void;
+  /** A layer with nothing to switch keeps the column but shows no control. */
+  noSwitch?: boolean;
   toggleLabel?: string;
   thumbnail?: ReactNode;
   strength?: ReactNode;
@@ -142,12 +144,14 @@ function LayerRow({
           </span>
         </Button>
         <span className={styles.toggle}>
-          <Toggle
-            label={layer.toggleLabel ?? layer.name}
-            on={layer.enabled}
-            disabled={!layer.onToggle}
-            onChange={() => layer.onToggle?.()}
-          />
+          {layer.noSwitch ? null : (
+            <Toggle
+              label={layer.toggleLabel ?? layer.name}
+              on={layer.enabled}
+              disabled={!layer.onToggle}
+              onChange={() => layer.onToggle?.()}
+            />
+          )}
         </span>
       </div>
       <div

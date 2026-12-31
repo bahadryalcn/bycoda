@@ -20,9 +20,11 @@ import {
   nestedDelegatedChildren,
   nestedDelegationOwner,
 } from "./delegatedAgents";
-import { deriveActivityDock } from "./activityDock";
+import { deriveActivityDock, dockAgent } from "./activityDock";
 import type { Block, Session } from "./session";
 import { newSession } from "./session";
+import { getLanguagePreference, setLanguagePreference } from "../../../shared/i18n/core";
+import { resetHarnessModelOverlays, setHarnessModels } from "./models";
 
 it("shows the assignment before the Host instructions and leaves custom prompts intact", () => {
   const task = "Ask a second agent for a random number.\nReturn only the number.";
@@ -69,6 +71,124 @@ function child(id: string, patch: Partial<Session> = {}, link: Partial<Delegatio
 }
 
 const brief: Block = { id: "b-user", role: "user", text: "Fix the parser.", startedAt: 2_100 };
+
+it("looks up the children of every sibling without rechecking unrelated sessions", () => {
+  let reads = 0;
+  const siblings = Array.from({ length: 50 }, (_, i) => ({
+    ...child(String(i)),
+    get cwd() {
+      reads++;
+      return "/repo";
+    },
+  }));
+  expect(nestedDelegatedChildren(siblings, siblings)).toEqual([]);
+  expect(reads).toBeLessThanOrEqual(siblings.length * 3);
+});
+
+it("matches a full scan in source order for tied starts, aliases, missing parents and changed bindings", () => {
+  const local = { ...newSession("codex", "/repo"), id: PARENT };
+  const cwd = "remote://environment/repo";
+  const remote = { ...local, id: "mapped", cwd };
+  const binding = {
+    kind: "local-host" as const,
+    machineId: "m",
+    environmentId: "e",
+    projectId: "project",
+    sessionId: "canonical",
+    authorityGeneration: null,
+    created: true,
+  };
+  const bound = { ...local, id: "bound", hostBinding: binding };
+  const remoteChild = child("remote-run", { cwd }, { parentSessionId: "canonical" });
+  const rows = [
+    local,
+    remote,
+    bound,
+    child("z"),
+    child("a", { hostBinding: binding }),
+    child("early", {}, { startedAt: 100 }),
+    child("wrong", { cwd: "/other" }),
+    remoteChild,
+    child("alias", { cwd }, { parentSessionId: remote.id }),
+    child(
+      "host-run",
+      { hostBinding: { ...binding, sessionId: "run" } },
+      { parentSessionId: "canonical" },
+    ),
+    child("advisor", {}, { kind: "advisor" }),
+    child("invalid", {}, { parentSessionId: "advisor" }),
+  ];
+  const check = () => {
+    for (const id of [...rows.map((row) => row.id), "canonical"]) {
+      const parent = rows.find((row) => row.id === id);
+      const expected = rows
+        .filter((row) =>
+          parent
+            ? isDelegatedChildOf(row, parent)
+            : !row.hostBinding && delegationParentOf(row)?.parentSessionId === id,
+        )
+        .sort((a, b) => delegationParentOf(a)!.startedAt - delegationParentOf(b)!.startedAt);
+      expect(delegatedChildren(rows, id)).toEqual(expected);
+    }
+  };
+  try {
+    check();
+    rememberRemoteSession(remote.id, "canonical");
+    rememberRemoteSession(remoteChild.id, "remote-run-id");
+    check();
+    rememberRemoteSession(remote.id, "changed");
+    check();
+  } finally {
+    rememberRemoteSession(remote.id);
+    rememberRemoteSession(remoteChild.id);
+  }
+});
+
+it("keeps unchanged delegated rows and summaries while another child streams", () => {
+  const done = child("done", { blocks: [brief] });
+  const live = child("live", { busy: true });
+  const rows = delegatedDockAgents([done, live], undefined);
+  const updated = delegatedDockAgents([done, { ...live, busy: false }], undefined);
+  expect(updated[0]).toBe(rows[0]);
+  expect(updated[1].status).toBe("done");
+  expect(rows[1].status).toBe("running");
+  const inline = () => delegatedDockAgents([done], undefined, undefined, new Set([done.id]))[0];
+  expect(inline().inline).toBe(true);
+  expect(inline()).toBe(inline());
+  expect(delegatedDockAgents([done], undefined)[0].inline).toBeUndefined();
+  expect(delegatedAgentBlock(done)).toBe(delegatedAgentBlock(done));
+  expect(delegatedAgentBlock(done, { history: true })).not.toBe(delegatedAgentBlock(done));
+});
+
+it("refreshes native and delegated labels when language or model names change", async () => {
+  const preference = getLanguagePreference();
+  const run = child("labels", {
+    blocks: [
+      brief,
+      {
+        id: "step",
+        role: "tool",
+        text: "Read",
+        tool: { kind: "read", status: "completed" },
+      },
+    ],
+  });
+  const block = delegatedAgentBlock(run);
+  const rows = () => [dockAgent(block, false)[0], delegatedDockAgents([run], undefined)[0]];
+  try {
+    await setLanguagePreference("en");
+    const before = rows();
+    expect(before[0].detail).toBe("1 step");
+    await setLanguagePreference("tr");
+    const translated = rows();
+    for (const row of translated) expect(row.detail).not.toBe(before[0].detail);
+    setHarnessModels("codex", [{ id: run.model, name: "Test Model", harness: "codex" }], false);
+    for (const row of rows()) expect(row.model).toBe("Test Model");
+  } finally {
+    resetHarnessModelOverlays();
+    await setLanguagePreference(preference);
+  }
+});
 
 it("keeps native calls without run metadata inspectable and skips internal calls", () => {
   const native: Block = {

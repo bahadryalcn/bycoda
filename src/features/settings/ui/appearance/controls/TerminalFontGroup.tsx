@@ -99,7 +99,7 @@ export function TerminalFontGroup({ appearance: a }: { appearance: AppearanceSet
       </Row>
       <Row
         id="terminal-font-weight"
-        label={t("Terminal font weight")}
+        label={t("Weight")}
         modified={p.terminalWeight !== d.terminalWeight}
         onReset={() => a.onPreferences({ ...p, terminalWeight: d.terminalWeight })}
       >
@@ -116,7 +116,7 @@ export function TerminalFontGroup({ appearance: a }: { appearance: AppearanceSet
       </Row>
       <Row
         id="terminal-line-height"
-        label={t("Terminal line spacing")}
+        label={t("Line spacing")}
         modified={p.terminalLineHeight !== d.terminalLineHeight}
         onReset={() => a.onPreferences({ ...p, terminalLineHeight: d.terminalLineHeight })}
       >

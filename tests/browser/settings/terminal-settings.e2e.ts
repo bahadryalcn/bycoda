@@ -16,7 +16,7 @@ for (const width of [390, 1440]) {
         exact: true,
       }),
     ).toBeVisible();
-    // The host row also carries refresh and inventory buttons; the select is the dialog trigger.
+    // The host row also carries a refresh button; the select is the dialog trigger.
     const shellSelect = terminal.locator(
       '#setting-terminal-default-profile button[aria-haspopup="dialog"]',
     );
@@ -61,7 +61,7 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
     const collectionFrame = terminal.locator(".settings-group-content > .settings-collection");
     await expect(collectionFrame).toHaveCSS("border-top-width", "0px");
     await expect(collectionFrame).toHaveCSS("border-top-left-radius", "11px");
-    const local = terminal.getByRole("button", { name: /^Default terminal profile:/ });
+    const local = terminal.getByRole("button", { name: /^Default shell:/ });
     // TS-12: the local-sync machine shares this computer's one shell preference, so only
     // "This computer" and genuinely remote servers get an editable default.
     const sync = terminal.getByRole("button", { name: /\(local sync\)/ });
@@ -84,37 +84,35 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
     await remote.click();
     await page.getByRole("option", { name: /Automatic/ }).click();
     await expect(remote).toContainText("Automatic");
-    // The shell inventory is a per-machine disclosure on the host row.
-    const inventory = terminal.getByRole("button", {
-      name: "Available shells on This computer",
-      exact: true,
-    });
-    await inventory.click();
-    await expect(inventory).toHaveAttribute("aria-expanded", "true");
-    const installed = terminal.getByRole("list", {
-      name: "Available shells on This computer",
-      exact: true,
-    });
-    const bash = installed.locator(".terminal-shell-item").filter({ hasText: "Git Bash" });
-    // The effective shell carries a visible "Default" status, and only the host select changes it.
-    await expect(bash.locator('[data-status="done"]')).toHaveText("Default");
-    await expect(bash.locator('[data-status="done"]')).toBeVisible();
-    await expect(installed.getByRole("button", { name: "Set as default" })).toHaveCount(0);
-    await expect(installed.locator('[data-status="done"]')).toHaveCount(1);
+    // Shells and their paths live inside the select; no duplicate expandable inventory exists.
+    await expect(
+      terminal.getByRole("button", {
+        name: "Available shells on This computer",
+        exact: true,
+      }),
+    ).toHaveCount(0);
+    await expect(terminal.locator(".terminal-shell-item")).toHaveCount(0);
     await local.click();
+    await expect(page.getByRole("option", { name: /Git Bash/ })).toContainText("Default");
     await page.getByRole("option", { name: /Command Prompt/ }).click();
     await expect(local).toContainText("Command Prompt");
-    await expect(
-      installed
-        .locator(".terminal-shell-item")
-        .filter({ hasText: "Command Prompt" })
-        .locator('[data-status="done"]'),
-    ).toHaveText("Default");
+    await local.click();
+    await expect(page.getByRole("option", { name: /Command Prompt/ })).toContainText("Default");
+    await page.keyboard.press("Escape");
     await terminal.getByRole("button", { name: "Look again", exact: true }).click();
     await expect(local).toBeEnabled();
     expect(await page.evaluate(() => Number(sessionStorage.getItem("fixture-shell-scans")))).toBe(
       3,
     );
+    // The refresh button stays directly beside its select with no detached gap when wrapped.
+    const controlGaps = await terminal.locator(".terminal-host-controls").evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const select = node.querySelector(".terminal-host-select")!.getBoundingClientRect();
+        const refresh = node.querySelector("button:last-of-type")!.getBoundingClientRect();
+        return Math.round(refresh.left - select.right);
+      }),
+    );
+    for (const gap of controlGaps) expect(gap).toBeLessThanOrEqual(16);
     expect(
       await terminal.evaluate((root) =>
         [
@@ -149,10 +147,16 @@ test("terminal shell discovery recovery and empty or missing profiles", async ({
   await page.goto(
     "/tests/browser/settings/settings.html?section=terminal&terminal=missing&lang=en",
   );
+  const missingLocal = terminal.getByRole("button", { name: /^Default shell:/ });
+  await expect(missingLocal).toContainText("Unavailable");
+  await expect(missingLocal).not.toContainText("Automatic");
   await expect(
     terminal.getByText(
       "The shell you picked is no longer installed, so the system default is used.",
     ),
+  ).toBeVisible();
+  await expect(
+    terminal.getByRole("button", { name: "Restore default", exact: true }),
   ).toBeVisible();
   await page.goto("/tests/browser/settings/settings.html?section=terminal&terminal=empty&lang=en");
   await expect(terminal.getByText("No shells found", { exact: true })).toBeVisible();

@@ -287,6 +287,10 @@ for (const [theme, width] of [
       true,
     );
     expect(errors).toEqual([]);
+    // Only the limit history follows the date range here, so no toolbar control precedes the panels.
+    await expect(
+      page.locator(".usage-analytics-actions").getByRole("button", { name: /^Date range:/ }),
+    ).toHaveCount(0);
   });
 }
 for (const { theme, width } of [

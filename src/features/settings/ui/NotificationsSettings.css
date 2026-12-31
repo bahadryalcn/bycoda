@@ -1,15 +1,9 @@
-/* General channels, events and the daily summary read as one ordered column. */
+/* Device controls precede the event and schedule groups. */
 .notification-alert-settings {
   display: flex;
   flex-direction: column;
   gap: var(--settings-group-gap, 28px);
   min-inline-size: 0;
-}
-.notification-permission-message {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
 }
 
 /* Bounded list: long project sets scroll inside the card instead of stretching the page. */

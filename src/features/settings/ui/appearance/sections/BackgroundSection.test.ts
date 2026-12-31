@@ -167,6 +167,10 @@ it("uses the layer switches for on/off without repeating Off, None or On beside 
   } as unknown as AppearanceSettings;
   await act(async () => root.render(createElement(BackgroundSection, { appearance })));
   const rows = [...host.querySelectorAll("ul > li")];
+  // The chat background has nothing to switch; the other three layers do.
+  expect(
+    rows.map((row) => row.querySelectorAll(':scope > div > span [role="switch"]').length),
+  ).toEqual([1, 0, 1, 1]);
   const rowButtons = rows.map((row) => row.querySelector("button")?.textContent ?? "");
   for (const text of rowButtons) {
     expect(text).not.toMatch(/\b(Off|None|On)\b/);

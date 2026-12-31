@@ -195,8 +195,6 @@ export function DiagnosticsGroup() {
       <Row
         id="performance-trace-data"
         label={t("Trace data")}
-        dependsOn={enabled}
-        disabledReason={t("Performance trace")}
         feedback={
           result === "cleared" ? (
             <SettingsFeedback state="success">{t("Cleared")}</SettingsFeedback>

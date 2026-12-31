@@ -36,11 +36,13 @@ export type ActivityOverview = {
 };
 
 type Loader<T> = { key: string; load: () => Promise<T> };
+const idle = () => Promise.resolve();
 
 /**
  * Loads now and every minute while `loader` is set; `loader.key` identifies what it loads.
  * At most one load is in flight, ticks are skipped while the document is hidden, and it reloads
- * once when the window becomes visible again. `onError` fires on the first failure after a success.
+ * once when the window becomes visible again. `reload` reads at once, or joins the read already in
+ * flight. `onError` fires on the first failure after a success.
  */
 function usePolled<T>(loader: Loader<T> | null, onError?: (error: unknown) => void) {
   const [state, setState] = useState<{ key: string | null; value: T | null; failed: boolean }>({
@@ -50,6 +52,7 @@ function usePolled<T>(loader: Loader<T> | null, onError?: (error: unknown) => vo
   });
   const key = loader?.key ?? null;
   const load = loader?.load;
+  const read = useRef<() => Promise<void>>(idle);
   useEffect(() => {
     if (key === null || !load) {
       setState({ key: null, value: null, failed: false });
@@ -61,11 +64,9 @@ function usePolled<T>(loader: Loader<T> | null, onError?: (error: unknown) => vo
         : { key, value: current.key === key ? current.value : null, failed: false },
     );
     let cancelled = false;
-    let inFlight = false;
+    let pending: Promise<void> | null = null;
     let failing = false;
-    const run = async () => {
-      if (inFlight || document.hidden) return;
-      inFlight = true;
+    const attempt = async () => {
       try {
         const value = await load();
         failing = false;
@@ -81,10 +82,17 @@ function usePolled<T>(loader: Loader<T> | null, onError?: (error: unknown) => vo
           failing = true;
           onError?.(error);
         }
-      } finally {
-        inFlight = false;
       }
     };
+    const run = () => {
+      if (pending) return pending;
+      if (document.hidden) return idle();
+      pending = attempt().finally(() => {
+        pending = null;
+      });
+      return pending;
+    };
+    read.current = run;
     run().catch(() => undefined);
     const timer = setInterval(() => run().catch(() => undefined), REFRESH_MS);
     // Reload once on return to the foreground; the in-flight guard keeps this from overlapping a tick.
@@ -94,15 +102,17 @@ function usePolled<T>(loader: Loader<T> | null, onError?: (error: unknown) => vo
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
+      read.current = idle;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
     // `key` stands for the loader; `load` is a new closure on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
   }, [key]);
+  const reload = () => read.current();
   return state.key === key
-    ? { value: state.value, failed: state.failed }
-    : { value: null, failed: false };
+    ? { value: state.value, failed: state.failed, reload }
+    : { value: null, failed: false, reload };
 }
 
 const zone = () => dateTimeFormat().resolvedOptions().timeZone;
@@ -113,7 +123,10 @@ const zone = () => dateTimeFormat().resolvedOptions().timeZone;
  * the account's devices, with the machine view selectable; if the cloud cannot answer, the
  * machine view is shown instead.
  */
-export function useActivityOverview(): ActivityOverview {
+export function useActivityOverview(): ActivityOverview & {
+  /** Reads the active source now; resolves once every read has settled. */
+  reload: () => Promise<void>;
+} {
   const account = useAccountState();
   const signedIn = account.phase === "signed-in";
   const [choice, setScope] = useState<ActivityScope>("all");
@@ -194,5 +207,6 @@ export function useActivityOverview(): ActivityOverview {
     stale,
     machines: local.value?.machines ?? [],
     devices,
+    reload: () => Promise.all([local.reload(), cloud.reload()]).then(() => undefined),
   };
 }

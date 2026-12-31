@@ -53,11 +53,11 @@ export function connectedCandidate(
     );
   return undefined;
 }
-/** Count semantic route changes; key ordering and empty automatic routes are irrelevant. */
+/** An explicit empty route tries no sources, unlike a missing route. */
 export function routingChangedTasks(draft: DecisionRouting, saved: DecisionRouting) {
   return DECISION_TASK_TYPES.filter((task) => {
-    const a = draft[task]?.sourceIds.length ? draft[task] : undefined;
-    const b = saved[task]?.sourceIds.length ? saved[task] : undefined;
+    const a = draft[task];
+    const b = saved[task];
     return (
       a?.threshold !== b?.threshold || JSON.stringify(a?.sourceIds) !== JSON.stringify(b?.sourceIds)
     );

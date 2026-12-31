@@ -58,17 +58,21 @@ export function AccountDevices({
   const [error, setError] = useState("");
   const [revokingId, setRevokingId] = useState<string | null>(null);
 
+  const isThisDevice = (device: Device) => device.id === currentDeviceId || device.current === true;
+
   const signOutRemotely = async (device: Device) => {
-    const isThis = device.id === currentDeviceId;
+    const isThis = isThisDevice(device);
     const ok = await confirm({
-      title: isThis ? t("Sign out this computer?") : t("Sign out {p0}?", { p0: device.name }),
+      title: isThis ? t("Remove this computer?") : t("Sign out {p0}?", { p0: device.name }),
       message: isThis
-        ? t("This computer will be signed out of your bycoda account. Your local data stays.")
+        ? t(
+            "This computer will be removed from your bycoda account and signed out. Your local data stays.",
+          )
         : t("{p0} will be signed out of your bycoda account the next time it connects.", {
             p0: device.name,
           }),
-      confirmLabel: t("Sign out"),
-      pendingLabel: t("Signing out…"),
+      confirmLabel: isThis ? t("Remove this computer") : t("Sign out"),
+      pendingLabel: isThis ? t("Removing…") : t("Signing out…"),
     });
     if (!ok) return;
     setError("");
@@ -103,8 +107,7 @@ export function AccountDevices({
 
   const devices = (query.data?.filter((device) => !device.revokedAt) ?? []).sort(
     (a, b) =>
-      Number(b.id === currentDeviceId || b.current === true) -
-        Number(a.id === currentDeviceId || a.current === true) ||
+      Number(isThisDevice(b)) - Number(isThisDevice(a)) ||
       Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt),
   );
   const desktops = devices.filter((device) => device.kind === "desktop");
@@ -112,7 +115,7 @@ export function AccountDevices({
 
   const rows = (list: Device[]) =>
     list.map((device) => {
-      const isThis = device.id === currentDeviceId || device.current === true;
+      const isThis = isThisDevice(device);
       const Icon = device.kind === "mobile" ? Smartphone : Laptop;
       return (
         <Row
@@ -140,7 +143,7 @@ export function AccountDevices({
             disabled={revoke.isPending || revokeOthers.isPending}
             onClick={() => signOutRemotely(device).catch(() => undefined)}
           >
-            {t("Sign out")}
+            {isThis ? t("Remove this computer") : t("Sign out")}
           </Button>
         </Row>
       );

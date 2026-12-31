@@ -7,6 +7,8 @@ import { ActionHost, InlineMoreAction } from "../../../shared/ui/ActionHost";
 import { OverflowTooltip, Tooltip } from "../../../shared/ui/Tooltip";
 import { Check, CloudUpload, EyeOff, Pencil, TriangleAlert } from "../../../shared/ui/icons";
 import type { SkillEntry, SkillMachine, SkillPresence } from "../model/skillLibrary";
+import { SkillSourceMark } from "./SkillSourceMark";
+import { skillSourceLabel } from "./skillSourceLabel";
 import styles from "./SkillsPage.module.css";
 
 /** One column per machine: this computer first, then each connected machine. */
@@ -27,7 +29,7 @@ export function SkillMachineColumns({ names }: { names: string[] }): ReactNode {
       tone="secondary"
       leading="inherit"
       {...surfaceAttributes(
-        { variant: "workspace-panel", frame: "pane", edge: "block-end" },
+        { variant: "canvas", frame: "pane", edge: "block-end" },
         styles.columns,
       )}
       aria-hidden="true"
@@ -46,7 +48,7 @@ export function SkillMachineColumns({ names }: { names: string[] }): ReactNode {
   );
 }
 
-/** One library row: name, draft mark, group picker, a cell per machine, the on/off switch and the actions menu. */
+/** One library row: name over its description, draft mark, group picker, a cell per machine, the on/off switch and the actions menu. */
 export function SkillRow({
   entry,
   selected,
@@ -121,15 +123,12 @@ export function SkillRow({
       data-off={off || undefined}
       aria-busy={busy}
     >
-      <Tooltip
-        label={skill.description || entry.name}
-        when={skill.description && skill.description !== entry.name ? "always" : "overflow"}
-        side="right"
-        asChild
-      >
+      <Tooltip label={skill.description || entry.name} when="overflow" asChild>
         <Button
           data-action-primary=""
           variant="item"
+          controlHeight="auto"
+          padding={{ block: "sm" }}
           selected={selected}
           className={styles.name}
           aria-label={accessibleName}
@@ -147,15 +146,29 @@ export function SkillRow({
           }}
           onClick={onOpen}
         >
-          <Text
-            as="span"
-            size="inherit"
-            tone={off ? "secondary" : "inherit"}
-            truncate
-            className={styles.skillName}
-          >
-            {entry.name}
-          </Text>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <Text
+                as="span"
+                size="secondary"
+                weight="medium"
+                tone={off ? "secondary" : "primary"}
+                truncate
+                data-skill-name=""
+              >
+                {entry.name}
+              </Text>
+              {/* The shared folder is the ordinary source; only a provider's own skill is marked. */}
+              {skill.source === "agents" ? null : (
+                <SkillSourceMark source={skill.source} label={skillSourceLabel(skill.source)} />
+              )}
+            </span>
+            {skill.description ? (
+              <Text as="span" size="caption" tone="secondary" truncate>
+                {skill.description}
+              </Text>
+            ) : null}
+          </span>
         </Button>
       </Tooltip>
       {/* Marks are icons with a reason, not text tags; the name button's label announces both. */}

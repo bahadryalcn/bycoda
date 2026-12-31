@@ -161,6 +161,20 @@ describe("decisionAssistTypes", () => {
     expect(detectRepeatedAgentActions(threeUntargetedOk).hasLoop).toBe(true);
   });
 
+  it("reads only the tail of a long transcript for repeated actions", () => {
+    let reads = 0;
+    const blocks = Array.from({ length: 2000 }, (_, index) => ({
+      get role() {
+        reads++;
+        return index % 2 ? "assistant" : "tool";
+      },
+      text: "Run",
+      tool: { title: "bash", status: "ok", preview: { path: String(index) } },
+    }));
+    expect(detectRepeatedAgentActions(blocks).recentTools).toHaveLength(8);
+    expect(reads).toBeLessThanOrEqual(40);
+  });
+
   it("bounds state to 16 KiB UTF-8 bytes without breaking multi-byte characters", () => {
     const long = "ğüşöçı👩🏽‍💻 ".repeat(4000);
     const prepared = prepareDecisionAssistState(long);

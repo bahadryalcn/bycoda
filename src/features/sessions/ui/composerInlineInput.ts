@@ -147,6 +147,7 @@ export function attachComposerInlineInput(
   const moveBlur = field.blur.bind(field);
   const selectAll = field.select.bind(field);
   const settings = new Compartment();
+  let applied = initial;
   let disposed = false;
   let pendingInput: string | null = null;
   const config = {
@@ -323,6 +324,16 @@ export function attachComposerInlineInput(
     view,
     sync,
     configure(next: FieldSettings) {
+      // The composer calls this on every text change; a reconfigure rebuilds the field's facets.
+      if (
+        applied.label === next.label &&
+        applied.placeholder === next.placeholder &&
+        applied.readOnly === next.readOnly &&
+        applied.disabled === next.disabled &&
+        applied.spellCheck === next.spellCheck
+      )
+        return;
+      applied = next;
       view.dispatch({ effects: settings.reconfigure(fieldExtensions(next)) });
     },
     destroy() {

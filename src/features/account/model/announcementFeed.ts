@@ -6,6 +6,8 @@ const SEVERITY_RANK = { critical: 0, warning: 1, info: 2 } as const;
 
 export type AnnouncementSnapshot = {
   items: readonly Announcement[];
+  /** "loading" until the first read settles; only "ready" shows what the server holds. */
+  status: "loading" | "ready" | "unavailable";
   /** Ids the user dismissed on this computer. */
   dismissed: readonly string[];
 };
@@ -50,7 +52,11 @@ export function unseenAnnouncements(snapshot: AnnouncementSnapshot): Announcemen
  * shortcut: a dismissal in a second window shows here after the next restart, not live.
  */
 export function createAnnouncementFeed(storage: FeedStorage | null = defaultStorage()) {
-  let snapshot: AnnouncementSnapshot = { items: [], dismissed: readDismissed(storage) };
+  let snapshot: AnnouncementSnapshot = {
+    items: [],
+    status: "loading",
+    dismissed: readDismissed(storage),
+  };
   const listeners = new Set<() => void>();
   const update = (next: AnnouncementSnapshot) => {
     snapshot = next;
@@ -65,10 +71,14 @@ export function createAnnouncementFeed(storage: FeedStorage | null = defaultStor
       };
     },
     setItems(items: readonly Announcement[]) {
-      update({ ...snapshot, items });
+      update({ ...snapshot, items, status: "ready" });
+    },
+    /** A read did not happen or failed; an earlier successful list stays. */
+    setUnavailable() {
+      if (snapshot.status === "loading") update({ ...snapshot, status: "unavailable" });
     },
     clear() {
-      if (snapshot.items.length > 0) update({ ...snapshot, items: [] });
+      if (snapshot.status !== "loading") update({ ...snapshot, items: [], status: "loading" });
     },
     dismiss(id: string) {
       if (snapshot.dismissed.includes(id)) return;
@@ -88,7 +98,7 @@ export const announcementFeed = createAnnouncementFeed();
 export const ANNOUNCEMENT_POLL_MS = 3 * 60 * 60_000;
 
 export type AnnouncementPollDeps = {
-  feed: Pick<AnnouncementFeed, "setItems">;
+  feed: Pick<AnnouncementFeed, "setItems" | "setUnavailable">;
   fetchItems: () => Promise<readonly Announcement[]>;
   intervalMs?: number;
   isOnline?: () => boolean;
@@ -96,8 +106,8 @@ export type AnnouncementPollDeps = {
 
 /**
  * Fetches at start, when the connection returns and every few hours. Nothing runs while
- * offline or while a fetch is in flight; failures keep what was last shown. Callers start it
- * only for a signed-in account.
+ * offline or while a fetch is in flight; failures keep what was last shown, and before the first
+ * success they mark the feed unavailable. Callers start it only for a signed-in account.
  */
 export function startAnnouncementPolling(deps: AnnouncementPollDeps): () => void {
   const online =
@@ -105,14 +115,18 @@ export function startAnnouncementPolling(deps: AnnouncementPollDeps): () => void
   let running = false;
   let stopped = false;
   const poll = () => {
-    if (running || stopped || !online()) return;
+    if (running || stopped) return;
+    if (!online()) return deps.feed.setUnavailable();
     running = true;
     deps
       .fetchItems()
       .then((items) => {
         if (!stopped) deps.feed.setItems(items);
       })
-      .catch(() => undefined) // -- background and cheap; the next tick tries again.
+      .catch(() => {
+        // Background and cheap; the next tick tries again.
+        if (!stopped) deps.feed.setUnavailable();
+      })
       .finally(() => {
         running = false;
       });

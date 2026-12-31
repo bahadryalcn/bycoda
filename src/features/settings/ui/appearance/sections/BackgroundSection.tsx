@@ -115,11 +115,13 @@ export function BackgroundSection({ appearance }: { appearance: AppearanceSettin
               IS_LINUX || light
                 ? undefined
                 : () => appearance.onWindowGlass(!appearance.windowGlass),
-            strength: covered
-              ? t("Hidden (Live on)")
-              : glassOn
-                ? `${Math.round(appearance.opacity * 100)}%`
-                : undefined,
+            strength: light
+              ? undefined
+              : covered
+                ? t("Hidden (Live on)")
+                : glassOn
+                  ? `${Math.round(appearance.opacity * 100)}%`
+                  : undefined,
             thumbnail: (
               <span
                 className={layerStyles.glassSwatch}
@@ -179,6 +181,7 @@ export function BackgroundSection({ appearance }: { appearance: AppearanceSettin
             id: "image",
             name: t("Chat background"),
             enabled: Boolean(appearance.chatBackgroundPath),
+            noSwitch: true,
             strength: appearance.chatBackgroundPath
               ? `${appearance.chatBackgroundBlur}px`
               : undefined,
@@ -202,7 +205,7 @@ export function BackgroundSection({ appearance }: { appearance: AppearanceSettin
             content: (
               <Group
                 id="live-background"
-                title={t("Live background")}
+                title={null}
                 action={<DesignStudioButton kind="scene" label={t("Create scene")} />}
                 modified={
                   effect !== LIVE_BACKGROUND_DEFAULT ||
@@ -316,11 +319,12 @@ export function ChatBackgroundCard({ appearance }: { appearance: AppearanceSetti
   return (
     <Group
       id="chat-background"
-      title={t("Chat background")}
+      title={null}
       action={<DesignStudioButton kind="image" label={t("Create background")} />}
       description={t(
         "Images, videos and HTML scenes stay on this device. Ask in chat to create or revise a scene, then apply it.",
       )}
+      descriptionVisible
       modified={modified}
       resetLabel={t("Reset background settings")}
       onReset={() => {

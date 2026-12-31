@@ -369,6 +369,7 @@ const noBlocks: Block[] = [];
 /** Cross-provider children of one session, as dock rows for its current turn. */
 export function useDelegatedDockAgents(parentId: string, blocks: Block[]): DockAgent[] {
   const catalog = useModelCatalogRevision();
+  const locale = useLocale();
   const families = useDelegationStructure(parentId, dockFamilies, noFamilies, sameFamilies);
   const members = useMemo(() => families.flat(), [families]);
   const live = useLiveFamily(members);
@@ -387,12 +388,9 @@ export function useDelegatedDockAgents(parentId: string, blocks: Block[]): DockA
         );
       }
     }
-    const carded = cardedChildren(blocks, children);
-    return delegatedDockAgents(children, turnStartedAt, nested).map((agent) =>
-      agent.sessionId && carded.has(agent.sessionId) ? { ...agent, inline: true } : agent,
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- dock rows resolve labels from the subscribed model catalog
-  }, [blocks, families, live, turnStartedAt, catalog]);
+    return delegatedDockAgents(children, turnStartedAt, nested, cardedChildren(blocks, children));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- dock rows resolve translated labels and model names
+  }, [blocks, families, live, turnStartedAt, catalog, locale]);
 }
 
 /** The subagent that started a delegated child, when that one is itself a subagent. */

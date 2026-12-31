@@ -6,6 +6,7 @@ import { AccountDevices } from "./AccountDevices";
 
 const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
+  revoke: vi.fn(),
   revokeOthers: vi.fn(),
   devices: [] as object[],
   isPending: false,
@@ -23,7 +24,7 @@ vi.mock("../hooks/useAccountData", () => ({
       isSuccess: !mocks.isPending && !mocks.isError,
     },
     rename: { mutateAsync: vi.fn() },
-    revoke: { mutateAsync: vi.fn(), isPending: false },
+    revoke: { mutateAsync: mocks.revoke, isPending: false },
     revokeOthers: { mutateAsync: mocks.revokeOthers, isPending: false },
   }),
 }));
@@ -35,8 +36,10 @@ const device = (id: string) => ({
   platform: "windows",
   osVersion: "11",
   appVersion: "1",
+  createdAt: "2026-11-08T10:00:00Z",
   lastSeenAt: "2026-11-08T10:00:00Z",
   revokedAt: null,
+  current: false,
 });
 let root: Root;
 let container: HTMLDivElement;
@@ -44,11 +47,12 @@ const bulk = () =>
   [...container.querySelectorAll("button")].find(
     (b) => b.textContent === "Sign out of all other devices",
   );
-const render = async () => {
+const onSignOutThisDevice = vi.fn();
+const thisDevice = () =>
+  [...container.querySelectorAll("button")].find((b) => b.textContent === "Remove this computer");
+const render = async (currentDeviceId: string | null = "a") => {
   await act(async () =>
-    root.render(
-      createElement(AccountDevices, { currentDeviceId: "a", onSignOutThisDevice: vi.fn() }),
-    ),
+    root.render(createElement(AccountDevices, { currentDeviceId, onSignOutThisDevice })),
   );
 };
 
@@ -58,6 +62,8 @@ describe("AccountDevices sign out of other devices", () => {
     document.body.append(container);
     root = createRoot(container);
     mocks.confirm.mockReset();
+    mocks.revoke.mockReset().mockResolvedValue(undefined);
+    onSignOutThisDevice.mockReset();
     mocks.revokeOthers.mockReset().mockResolvedValue({ revoked: 1 });
     mocks.isPending = false;
     mocks.isError = false;
@@ -88,6 +94,27 @@ describe("AccountDevices sign out of other devices", () => {
     mocks.devices = [];
     await render();
     expect(container.textContent).toContain("No phone signed in");
+  });
+
+  it.each([
+    ["its id", "a", false],
+    ["the server's current flag alone", null, true],
+  ])("removes this computer, known by %s, and signs it out", async (_name, currentId, current) => {
+    mocks.devices = [{ ...device("a"), kind: "desktop", current }];
+    mocks.confirm.mockResolvedValueOnce(false).mockResolvedValue(true);
+    await render(currentId);
+    await act(async () => thisDevice()!.click());
+    expect(mocks.confirm).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: "Remove this computer?" }),
+    );
+    expect(mocks.revoke).not.toHaveBeenCalled();
+
+    mocks.revoke.mockRejectedValueOnce(new Error("down"));
+    await act(async () => thisDevice()!.click());
+    expect(onSignOutThisDevice).not.toHaveBeenCalled();
+
+    await act(async () => thisDevice()!.click());
+    expect(onSignOutThisDevice).toHaveBeenCalledTimes(1);
   });
 
   it("is offered only with more than one device", async () => {

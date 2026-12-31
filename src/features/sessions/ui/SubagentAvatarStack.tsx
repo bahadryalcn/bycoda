@@ -25,13 +25,18 @@ export function SubagentAvatarStack({
   extraCount?: number;
 }) {
   if (agents.length === 0) return null;
-  const ordered = [...agents].sort(
-    (a, b) => Number(b.status === "running") - Number(a.status === "running"),
-  );
-  const total = ordered.length + Math.max(0, extraCount);
+  const total = agents.length + Math.max(0, extraCount);
   const visibleLimit =
-    total <= maxVisible + 1 ? ordered.length : Math.min(ordered.length, maxVisible);
-  const visible = ordered.slice(0, visibleLimit);
+    total <= maxVisible + 1 ? agents.length : Math.min(agents.length, maxVisible);
+  // Running runs first, each group in its given order; only the few shown are collected.
+  const running: (typeof agents)[number][] = [];
+  const others: (typeof agents)[number][] = [];
+  for (const agent of agents) {
+    if (running.length === visibleLimit) break;
+    if (agent.status === "running") running.push(agent);
+    else if (others.length < visibleLimit) others.push(agent);
+  }
+  const visible = [...running, ...others].slice(0, visibleLimit);
   const overflow = total - visible.length;
   return (
     <span

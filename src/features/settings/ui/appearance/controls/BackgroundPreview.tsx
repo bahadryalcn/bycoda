@@ -3,6 +3,7 @@ import { chatBackgroundKind } from "../../../../../shared/lib/chatBackgroundKind
 import { ChatBackgroundMedia } from "../../ChatBackgroundMedia";
 import { Button } from "../../../../../shared/ui/Button";
 import { Dices } from "../../../../../shared/ui/icons";
+import { Text } from "../../../../../shared/ui/Text";
 import { workspaceBackgroundImage } from "../../../../../shared/theme/workspaceBackground";
 import { useBackgroundPlaybackEnabled } from "../../../model/decorativeMotion";
 import {
@@ -128,8 +129,14 @@ export function BackgroundPreview({
             <span data-selected />
             <span />
             <span />
+            <Text as="div" size="caption" tone="secondary" truncate>
+              {t("Sidebar")}
+            </Text>
           </div>
           <div className={styles.main}>
+            <Text as="div" size="caption" tone="secondary" truncate>
+              {t("Chat")}
+            </Text>
             <span />
           </div>
         </div>

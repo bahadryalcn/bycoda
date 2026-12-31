@@ -50,7 +50,7 @@ export function AccountHeader({
           <div className={styles.identity}>
             <div className={styles.nameLine}>
               <Heading size="section" truncate>
-                {user.displayName || user.email}
+                {user.displayName || t("Account")}
               </Heading>
               <Badge size="sm" tone="accent">
                 {planLabel(entitlements.planTier)}

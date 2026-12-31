@@ -191,3 +191,53 @@ it.each(resetCases)("resets only the fields in %s with one write", (title, field
     ...Object.fromEntries(fields.map((field) => [field, APPEARANCE_DEFAULTS[field]])),
   });
 });
+
+it("disables Surface color while Reading surface is Off and preserves the saved choice", () => {
+  render({ transcriptSurface: "off", messageColor: "neutral" });
+  const colorRow = container.querySelector('[data-setting-id="chat-message-color"]')!;
+  expect(colorRow.getAttribute("data-disabled")).toBe("true");
+  const neutralRadio = Array.from(
+    colorRow.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+  ).find((node) => node.textContent === "Neutral")!;
+  expect(neutralRadio.getAttribute("aria-checked")).toBe("true");
+  expect(neutralRadio.disabled).toBe(true);
+
+  render({ transcriptSurface: "reply", messageColor: "neutral" });
+  const enabledRow = container.querySelector('[data-setting-id="chat-message-color"]')!;
+  expect(enabledRow.getAttribute("data-disabled")).toBeNull();
+  const enabledRadio = Array.from(
+    enabledRow.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+  ).find((node) => node.textContent === "Neutral")!;
+  expect(enabledRadio.disabled).toBe(false);
+});
+
+it("uses distinct labels for Transcript layout vs Chat width and avoids echoing group headings", () => {
+  render();
+  const layoutOptions = Array.from(
+    container.querySelectorAll('[data-setting-id="transcript-layout"] [role="radio"]'),
+  ).map((node) => node.textContent);
+  const widthOptions = Array.from(
+    container.querySelectorAll('[data-setting-id="chat-width"] [role="radio"]'),
+  ).map((node) => node.textContent);
+  expect(layoutOptions).toEqual(["Transcript", "Chat"]);
+  expect(widthOptions).toEqual(["Comfortable", "Wide", "Full width"]);
+
+  expect(
+    container.querySelector('[data-setting-id="transcript-surface"] .settings-row-title')
+      ?.textContent,
+  ).toBe("Style");
+  expect(
+    container
+      .querySelector('[data-setting-id="transcript-surface"] [role="radiogroup"]')
+      ?.getAttribute("aria-label"),
+  ).toBe("Reading surface");
+  expect(
+    container.querySelector('[data-setting-id="transcript-file-refs"] .settings-row-title')
+      ?.textContent,
+  ).toBe("Style");
+  expect(
+    container
+      .querySelector('[data-setting-id="transcript-file-refs"] [role="radiogroup"]')
+      ?.getAttribute("aria-label"),
+  ).toBe("File references");
+});

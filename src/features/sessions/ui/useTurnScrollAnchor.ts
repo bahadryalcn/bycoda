@@ -24,6 +24,18 @@ function unchangedClassList(record: MutationRecord) {
   return before.size === after.size && [...before].every((token) => after.has(token));
 }
 
+// Running subagent elapsed clocks mutate only their own text node once a second.
+// Ignoring characterData inside [data-live-clock] keeps settled turns content-visibility:auto.
+// On-screen turns are never height-locked by content-visibility:auto (so a rare width wrap such
+// as "59s" -> "1m 1s" still fires ResizeObserver); off-screen clocks sit in single-line/tabular
+// containers and re-measure automatically when scrolled into view or when the run completes.
+function liveClockTextMutation(record: MutationRecord) {
+  return (
+    record.type === "characterData" &&
+    record.target.parentElement?.hasAttribute("data-live-clock") === true
+  );
+}
+
 /**
  * Hold the reader's place when loaded turns above the viewport change height
  * (images, expanded work or Markdown). Native scroll anchoring is disabled;
@@ -263,7 +275,8 @@ export function useTurnScrollAnchor(
             (record.target === liveTurn &&
               record.type === "attributes" &&
               record.attributeName === "class")) &&
-          !unchangedClassList(record),
+          !unchangedClassList(record) &&
+          !liveClockTextMutation(record),
       );
       if (!relevant.length) return;
       const changed = new Set<Element>();

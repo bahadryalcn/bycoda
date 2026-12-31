@@ -1,5 +1,6 @@
 import type { DesktopConcealedGroups, DesktopProjectDirectory } from "../../connections";
 import { getGroupLockView } from "../../group-lock/model/groupLock";
+import { concealmentKnown } from "../../group-lock/public/projectConcealment";
 import {
   computeLockSnapshot,
   NOTHING_LOCKED,
@@ -334,6 +335,10 @@ export function buildMobileProjectDirectory(
     ...directory,
     projects: directory.projects.filter((project) => !archived.has(pathKey(project.cwd))),
     excludedPaths: [...new Set([...directory.excludedPaths, ...archived])],
+    // Without it the Host counts every excluded project as hidden.
+    ...(concealmentKnown()
+      ? { archivedPaths: [...archived].filter((key) => !view.lock.lockedProjectKeys.has(key)) }
+      : {}),
   };
   lastBuild = { inputs, directory: result };
   return result;

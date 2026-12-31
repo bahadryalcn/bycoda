@@ -14,6 +14,10 @@ import {
 import { registerStreamingTextUpdate, streamingTextUpdate } from "./stableBlocks";
 import { newSession, type Block, type Session } from "./session";
 import { groupTurnItems } from "./transcriptActivity";
+import {
+  forgetUnsentHostSessionBinding,
+  saveHostSessionBinding,
+} from "../../connections/model/sessionExecutionBinding";
 
 const PARENT = "parent-1";
 
@@ -427,12 +431,14 @@ describe("one placement index per projection", () => {
     const asked = countedUser("u1", "go\n\nDelegated to @reviewer (task member-ask-9)", 1_000);
     const blocks: Block[] = [asked.block, reply("a1")];
     const children = [member("c1", {}, "member-ask-9")];
-    placeDelegatedCards(blocks, children);
+    const place = createCardPlacer();
+    const output = place(blocks, children);
     const reads = asked.reads.count;
     expect(reads).toBeGreaterThan(0);
-    expect([...cardedChildren(blocks, children)]).toEqual(["c1"]);
-    placeDelegatedCards(blocks, children);
+    expect([...cardedChildren(blocks, [...children])]).toEqual(["c1"]);
     expect(asked.reads.count).toBe(reads);
+    expect(place(blocks, [...children])).toBe(output);
+    expect(place(blocks, [{ ...children[0], busy: true }])).not.toBe(output);
   });
 
   it("hands a caller its own set, so one reader cannot change another's", () => {
@@ -441,6 +447,33 @@ describe("one placement index per projection", () => {
     const first = cardedChildren(blocks, children);
     first.clear();
     expect([...cardedChildren(blocks, children)]).toEqual(["c1"]);
+  });
+
+  it("rechecks the Host alias and child order before sharing a plan", () => {
+    const first = member("first-shell");
+    const second = member("second-shell");
+    const call = countedDelegate("call", "first-host");
+    const blocks = [call.block, user("u", "ask", 1_000)];
+    const place = createCardPlacer();
+    const ids = (children: Session[]) => place(blocks, children).map((block) => block.id);
+    const a = delegatedBlockId(first.id);
+    const b = delegatedBlockId(second.id);
+    expect(ids([first, second])).toEqual(["call", "u", a, b]);
+    expect(ids([second, first])).toEqual(["call", "u", b, a]);
+    try {
+      saveHostSessionBinding(first, {
+        kind: "local-host",
+        machineId: "machine",
+        environmentId: "env",
+        projectId: "project",
+        sessionId: "first-host",
+        authorityGeneration: null,
+        created: false,
+      });
+      expect(ids([second, first])).toEqual([a, "u", b]);
+    } finally {
+      forgetUnsentHostSessionBinding(first.id);
+    }
   });
 
   it("parses a delegate call once however many projections read the block", () => {

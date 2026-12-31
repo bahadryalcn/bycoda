@@ -34,8 +34,8 @@ with **Sign out** at the top. The tabs are **Account**, **Active time**, **Notif
 Details saved earlier refresh on their own when the window gets focus or the network
 returns. Membership details live under **Account → Profile**.
 
-The **Daily summary** e-mail cell controls the daily digest. Its send-time field appears
-when enabled. Active time uses one overview with a device-scope selector, rather than
+The **Daily summary** e-mail choice controls the daily digest. One **Delivery time** covers
+every daily summary. Active time uses one overview with a device-scope selector, rather than
 repeating the same account totals and seven-day chart.
 Signed out, you see the sign-in panel, local activity and a **Contact by e-mail** link.
 
@@ -48,8 +48,9 @@ the account uses for daily summaries and active-time days. When it differs from 
 ## My devices
 
 Every computer and phone signed in to your account. This computer is marked. Rename a device
-by clicking its name. **Sign out** next to a device removes it from your account; it is signed
-out the next time it connects. Signing out this computer from here also signs it out locally.
+by clicking its name. **Sign out** next to another device removes it from your account; it is signed
+out the next time it connects. **Remove this computer** does the same for the computer you are on
+and signs it out at once. **Sign out** at the top of the page keeps the computer registered.
 
 ### Let signed-in devices find this computer
 
@@ -83,14 +84,16 @@ charts and a table by project. It is local, needs no account and is also shown s
 The time you actively used bycoda today, this week, this month and this year, summed across
 all your devices, with the last seven days as bars. Active time never includes what you did.
 
-The **Active time** and **Privacy & data** tabs retain their work when you switch account tabs. This includes summary results and the optional diagnostic note. Signing out clears this account screen state.
+The **Active time** and **Privacy & data** tabs retain their work when you switch account tabs. This includes summary results and the optional diagnostic note. An unsent support request also survives leaving Settings while the app stays open. Signing out clears this account screen state.
 
 ## Notifications
 
-Choose, per event, which channels notify you: in the app, on the desktop, on your phone or by
-email. A sign-in from a new device always notifies you and cannot be switched off. Quiet hours
-silence other notifications during the hours you set: a push sent during quiet hours is
-dropped, not deferred until they end. The server's duplicate suppression resets when it
+Settings → Notifications has one row per event with every channel that applies to it: desktop,
+account feed, account push and email. Signed out, each event has a desktop choice only.
+Deliveries that cannot be switched off, such as a sign-in from a new device, read **Required**.
+Quiet hours skip optional account push and desktop alerts from the account during the hours you
+set: they are dropped, not deferred until the hours end. Local alerts and email are unchanged.
+The server's duplicate suppression resets when it
 restarts, so a rare repeat notification after a restart is possible. Phone notifications show no project or
 session names unless you turn on **Show details in phone notifications**.
 
@@ -146,7 +149,8 @@ Shows, one row per category, what bycoda stores about your account (profile, dev
 route hints if you turned on phone connect, active-time days, notification items, support
 requests) and how long it is kept, and never your sessions, prompts, code or file names.
 **Request export** prepares a JSON copy of your account in the background; when it is ready,
-**Save file** downloads it. Data sharing choices apply to this computer.
+**Save file** downloads it. Data sharing choices apply to this computer and are not listed here;
+**Manage data sharing** opens them.
 
 In **Settings → Privacy and security**, choose **Do not send**, **Ask every time** or **Send every time** for each sharing category. **Send every time** sends without a notice beforehand; only **Ask every time** asks for approval. Active time uses **Ask daily** by default. Choosing **Do not send** keeps new active-time records on the local Host. Previous uploads remain in the account.
 

@@ -168,7 +168,7 @@ it("reorders the shared tools list by keyboard and saves only on confirmation", 
   expect(container.textContent!.indexOf("Cua Driver")).toBeLessThan(
     container.textContent!.indexOf("ChatGPT Computer Use"),
   );
-  await click("Save computer controls");
+  await click("Save");
   expect(mock.request).toHaveBeenCalledWith(
     expect.objectContaining({
       op: "configure",
@@ -215,7 +215,7 @@ it("ranks only the tools a Mac can run and keeps the saved order complete", asyn
       }),
     ),
   );
-  await click("Save computer controls");
+  await click("Save");
   expect(mock.request).toHaveBeenCalledWith(
     expect.objectContaining({
       op: "configure",
@@ -313,6 +313,11 @@ it("lists approved apps outside full access and saves the mode with the version"
   // The mode is shown, not chosen here: the Assistant access settings own it.
   expect(container.textContent).toContain("Ask every time");
   expect(container.querySelector('[aria-label="Permission"]')).toBeNull();
+  const opened = vi.fn();
+  window.addEventListener("bycoda:open-assistant", opened, { once: true });
+  await click("Assistant settings");
+  expect(opened).toHaveBeenCalledWith(expect.objectContaining({ detail: { tab: "settings" } }));
+  expect(mock.request.mock.calls.every(([input]) => input.op === "status")).toBe(true);
   await act(() => root.unmount());
   root = createRoot(container);
   mock.request.mockReset().mockResolvedValue({
@@ -325,7 +330,7 @@ it("lists approved apps outside full access and saves the mode with the version"
   await act(async () =>
     container.querySelector<HTMLButtonElement>('[aria-label="Allow physical input"]')!.click(),
   );
-  await click("Save computer controls");
+  await click("Save");
   const saved = mock.request.mock.calls.filter(([input]) => input.op === "configure").at(-1)?.[0];
   expect(saved).toMatchObject({
     expectedVersion: 4,
@@ -358,6 +363,19 @@ it("distinguishes a verified helper from the saved permission and an ongoing ope
   expect(switchState()).toBe("true");
   expect(container.textContent).toContain("Running");
 });
+it("recovers both failed status reads with one retry", async () => {
+  mock.request.mockRejectedValueOnce(new Error("Offline"));
+  mock.helper.mockRejectedValueOnce(new Error("Offline"));
+  await render();
+  expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  expect(container.querySelector('[aria-label="Refresh"]')).toBeNull();
+  expect(container.textContent).not.toContain("Could not check the helper.");
+  await click("Retry");
+  expect(mock.request).toHaveBeenCalledTimes(2);
+  expect(mock.helper).toHaveBeenCalledTimes(2);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.textContent).toContain("Enable computer use");
+});
 it("clears stale status after a failed refresh", async () => {
   mock.request.mockResolvedValueOnce({
     ...state,
@@ -366,10 +384,13 @@ it("clears stale status after a failed refresh", async () => {
   await render();
   expect(container.textContent).toContain("Running");
   mock.request.mockRejectedValueOnce(new Error("Status failed"));
+  mock.helper.mockRejectedValueOnce(new Error("Helper failed"));
   await click("Refresh");
+  expect(mock.helper).toHaveBeenCalledTimes(2);
+  expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
   expect(container.textContent).not.toContain("Running");
   expect(switchState()).toBe("false");
-  expect(container.textContent).toContain("Desktop control could not complete this.");
+  expect(container.textContent).toContain("Computer use could not complete this.");
 });
 async function flush() {
   await act(async () => {
@@ -443,7 +464,7 @@ it("reports unsaved options and pending saves to its parent", async () => {
         })
       : Promise.resolve({ ...state, configuration: { ...config, enabled: true, version: 1 } }),
   );
-  await click("Save computer controls");
+  await click("Save");
   expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ dirty: true, pending: true }));
   await act(async () =>
     resolve({ ...state, configuration: { ...config, enabled: true, version: 1 } }),
@@ -521,7 +542,7 @@ it("can turn off while a save that turns computer use on is pending", async () =
         })
       : Promise.resolve(state),
   );
-  await click("Save computer controls");
+  await click("Save");
   await click("Enable computer use");
   expect(mock.request.mock.calls.map(([input]) => input.op)).toContain("stop");
   expect(switchState()).toBe("false");
@@ -547,14 +568,14 @@ it("ignores an accepted save response arriving after Stop and retains the Stop v
         })
       : Promise.resolve({ ...state, configuration: { ...config, version: 2 } }),
   );
-  await click("Save computer controls");
+  await click("Save");
   await click("Enable computer use");
   await act(async () => resolve({ ...state, configuration: enabled }));
   const switches = container.querySelectorAll('[role="switch"]');
   expect(switches[0].getAttribute("aria-checked")).toBe("false");
   expect(switches[1].getAttribute("aria-checked")).toBe("true");
   mock.request.mockResolvedValue({ ...state, configuration: { ...config, version: 3 } });
-  await click("Save computer controls");
+  await click("Save");
   expect(
     mock.request.mock.calls.filter(([input]) => input.op === "configure").at(-1)?.[0],
   ).toMatchObject({
@@ -579,7 +600,7 @@ it("does not let a save's older fallback status erase the newer Stop receipt", a
           }),
   );
   await act(async () => container.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
-  await click("Save computer controls");
+  await click("Save");
   await click("Enable computer use");
   await act(async () =>
     resolve({
@@ -598,7 +619,7 @@ it("refreshes status without overwriting an unsaved enable choice or adopting an
   mock.request.mockResolvedValue({ ...state, configuration: { ...config, version: 9 } });
   await click("Refresh");
   expect(container.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("true");
-  await click("Save computer controls");
+  await click("Save");
   expect(
     mock.request.mock.calls.filter(([input]) => input.op === "configure").at(-1)?.[0],
   ).toMatchObject({ expectedVersion: 0, configuration: { enabled: true } });
@@ -631,7 +652,7 @@ it("registers the shell save and hides the local Save when a saveRef is supplied
   const saveRef: { current: (() => Promise<void>) | null } = { current: null };
   await act(async () => root.render(createElement(DesktopControlSettings, { saveRef })));
   expect(typeof saveRef.current).toBe("function");
-  expect(container.textContent).not.toContain("Save computer controls");
+  expect(container.textContent).not.toContain("Save");
   expect(container.textContent).not.toContain("save separately");
   await act(async () =>
     container.querySelectorAll<HTMLButtonElement>('[role="switch"]')[1].click(),
@@ -669,7 +690,7 @@ it("makes the shell save throw on refusal and keeps the owner's unsaved choice",
 
 const badgeText = () =>
   [...container.querySelectorAll("span")]
-    .filter((node) => !node.children.length)
+    .filter((node) => !node.children.length || node.hasAttribute("data-status"))
     .map((node) => node.textContent)
     .filter((text) => ["Running", "Stopped", "Turns on when saved"].includes(text ?? ""));
 const switchState = () => container.querySelector('[role="switch"]')?.getAttribute("aria-checked");

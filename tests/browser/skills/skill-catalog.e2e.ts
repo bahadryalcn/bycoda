@@ -5,7 +5,7 @@ import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const folder = "temp/verification/2026-11-04-skill-marketplace";
 
-// Discovery lives in the library toolbar's "New" menu, next to New skill and New group.
+// Discovery lives in the "New" menu of the list header, next to New skill.
 async function discover(page: Page, label = "Discover skills", menu = "New") {
   await page.getByRole("button", { name: menu, exact: true }).click();
   await page.getByRole("menuitem", { name: label, exact: true }).click();
@@ -43,7 +43,8 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
   test(`skill start cost ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/tests/browser/skills/skill-catalog.html?theme=${theme}&startCost`);
-    await page.getByRole("button", { name: "Start cost" }).click();
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Start cost", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Skill start cost" });
     await expect(
       dialog.getByText("Partial estimate. Some skill metadata was omitted."),
@@ -186,7 +187,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
 test("Turkish catalog searches translated purposes", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 900 });
   await page.goto("/tests/browser/skills/skill-catalog.html?lang=tr&theme=light");
-  await discover(page, "Skill keşfet", "Yeni");
+  await discover(page, "Yetenek keşfet", "Yeni");
   await page.getByRole("searchbox", { name: "Önerilen skill’lerde ara" }).fill("tasarım");
   await expect(page.getByRole("heading", { name: "impeccable", exact: true })).toBeVisible();
   await page.screenshot({ path: `${folder}/turkish-light-800.png` });
@@ -220,7 +221,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await page.getByRole("radio", { name: "Split", exact: true }).click();
     await expect(editor).toContainText("Retain shared-frame draft.");
     await page.setViewportSize({ width: 600, height: 900 });
-    await page.getByRole("button", { name: "Close skill preview", exact: true }).click();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
     const library = page.getByRole("region", { name: "Skills", exact: true });
     await expect(library).toBeVisible();
     await expect(library).toHaveCSS("border-inline-end-width", "0px");

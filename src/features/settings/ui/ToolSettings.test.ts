@@ -197,6 +197,41 @@ it("restores only the current page defaults", async () => {
   }
 });
 
+it.each(["duckduckgo", "google", "bing", "custom"] as const)(
+  "switches %s off in one step without losing the custom template",
+  async (engine) => {
+    const template = "https://example.com/?q={query}";
+    toolPreferences.browserSearchTemplate.save(template);
+    toolPreferences.browserSearchEngine.save(engine);
+    const { container, dispose } = await renderWithReset(BrowserSettingsPage);
+    try {
+      const toggle = container.querySelector<HTMLElement>(
+        '#setting-browser-search-engine [role="switch"]',
+      )!;
+      await act(async () => toggle.click());
+      expect(toolPreferences.browserSearchEngine.load()).toBe("disabled");
+      await act(async () => toggle.click());
+      expect(toolPreferences.browserSearchEngine.load()).toBe(engine);
+      expect(toolPreferences.browserSearchTemplate.load()).toBe(template);
+    } finally {
+      dispose();
+    }
+  },
+);
+
+it("restores hidden device sources with Devices and leaves browser defaults alone", async () => {
+  toolPreferences.deviceHiddenMachines.save(["pc"]);
+  toolPreferences.browserLiveView.save(false);
+  const { state, dispose } = await renderWithReset(DevicesSettingsPage);
+  try {
+    await act(async () => state.registration!.run());
+    expect(toolPreferences.deviceHiddenMachines.load()).toEqual([]);
+    expect(toolPreferences.browserLiveView.load()).toBe(false);
+  } finally {
+    dispose();
+  }
+});
+
 it("saves numeric choices without converting persisted values to strings", async () => {
   const container = document.createElement("div");
   document.body.append(container);
@@ -242,6 +277,10 @@ it("selects revealed topics before rendering and keeps keyboard tabs linked to p
   try {
     await render("servers-auto-refresh", 1);
     expect(tab("Logs").getAttribute("aria-selected")).toBe("true");
+    await render("device-auto-live", 2);
+    expect(tab("Devices").getAttribute("aria-selected")).toBe("true");
+    await render("browser-live-view", 3);
+    expect(tab("Browser").getAttribute("aria-selected")).toBe("true");
     await render("browser-viewport-width", 2);
     expect(tab("Browser").getAttribute("aria-selected")).toBe("true");
     expect(

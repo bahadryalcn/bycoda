@@ -3,7 +3,6 @@ import {
   type DataExport,
   type DataSummary,
   type Device,
-  type NotificationSettings,
   type ProfileUpdate,
   type User,
 } from "@bycoda/account-contracts";
@@ -19,6 +18,14 @@ import { dateTimeFormat } from "../../../shared/lib/intl";
 import { accountController } from "../model/accountService";
 import { isSignedIn } from "../model/accountState";
 import { useAccountState } from "./useAccount";
+import { accountNotificationsPort } from "../model/notificationsPort";
+import {
+  activeServerSync,
+  notificationSettingsKey,
+  preferenceStorage,
+  syncPreferences,
+  type PreferenceChange,
+} from "../../notifications/public/preferences";
 
 /** Runs an API call and routes revoked-device, expired-session and offline failures to the controller. */
 async function guarded<T>(call: () => Promise<T>): Promise<T> {
@@ -93,42 +100,47 @@ export function useActivitySummary() {
 export function useNotificationSettings() {
   const { userId } = useAccountScope();
   const queryClient = useQueryClient();
-  const key = ["account", userId, "notifications"] as const;
+  const key = notificationSettingsKey(userId);
+  const synchronize = (operation: "read" | PreferenceChange) => {
+    if (!userId) throw new Error("Notification account unavailable");
+    const sync = activeServerSync();
+    if (sync?.userId === userId) return sync.syncSettings(operation);
+    return syncPreferences(
+      {
+        ...preferenceStorage,
+        userId,
+        port: accountNotificationsPort(),
+        isCurrent: () => {
+          const state = accountController().getState();
+          return isSignedIn(state) && state.context.user.id === userId;
+        },
+      },
+      operation,
+    );
+  };
   const query = useQuery({
     queryKey: key,
     enabled: userId !== null,
-    queryFn: () => guarded(() => accountController().api().getNotificationSettings()),
+    queryFn: () => synchronize("read"),
   });
   const mutationKey = ["account", userId, "notifications", "save"] as const;
   const pending = useIsMutating({ mutationKey }) > 0;
-  // Saves run one after another; only the newest one may write its outcome to the cache.
-  const newerPending = () => queryClient.isMutating({ mutationKey }) > 1;
+  // Apply each change to the latest merged settings, never to a captured form snapshot.
   const mutation = useMutation({
     mutationKey,
     scope: { id: `account-notifications-${userId}` },
-    mutationFn: ({ next }: { next: NotificationSettings; previous?: NotificationSettings }) =>
-      guarded(() => accountController().api().putNotificationSettings({ body: next })),
-    onMutate: async () => {
-      await queryClient.cancelQueries({ queryKey: key });
-    },
-    onError: (_error, { previous }) => {
-      if (newerPending()) return;
-      if (previous) queryClient.setQueryData(key, previous);
-      void queryClient.invalidateQueries({ queryKey: key });
-    },
-    onSuccess: (saved) => {
-      if (!newerPending()) queryClient.setQueryData(key, saved);
-    },
+    mutationFn: (change: PreferenceChange) => synchronize(change),
+    onSuccess: (saved) => queryClient.setQueryData(key, saved),
   });
-  // The switch moves at once from the latest cached value; a failed save puts the saved value back.
-  const mutate = (update: (current: NotificationSettings) => NotificationSettings) => {
-    const previous = queryClient.getQueryData<NotificationSettings>(key);
-    if (!previous) return;
-    const next = update(previous);
-    queryClient.setQueryData(key, next);
-    mutation.mutate({ next, previous });
+  return {
+    query,
+    save: {
+      isError: mutation.isError,
+      isPending: pending,
+      mutate: mutation.mutate,
+      mutateAsync: mutation.mutateAsync,
+    },
   };
-  return { query, save: { isError: mutation.isError, isPending: pending, mutate } };
 }
 
 export function useProfileUpdate() {

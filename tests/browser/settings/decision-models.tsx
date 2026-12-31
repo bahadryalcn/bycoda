@@ -49,7 +49,7 @@ const found: DiscoveryCandidate[] =
         } as DiscoveryCandidate,
       ];
 if (state === "many") {
-  for (let index = 1; index <= 14; index++) {
+  for (let index = 1; index <= 15; index++) {
     sources.push(source(`local-${index}`, `local-model-${index}`));
     found.push({
       ...found[0]!,
@@ -59,8 +59,22 @@ if (state === "many") {
     });
   }
 }
-const routing: DecisionRouting =
-  state === "custom" ? { sentiment: { sourceIds: ["s1"], threshold: 0.9 } } : {};
+const persistedRoute =
+  state === "unassigned" ? sessionStorage.getItem("fixture-unassigned-routing") : null;
+let routing: DecisionRouting = persistedRoute
+  ? JSON.parse(persistedRoute)
+  : state === "unassigned"
+    ? {
+        screen_state: { sourceIds: [], threshold: 0.85 },
+        sentiment: { sourceIds: ["s2"], threshold: 0 },
+      }
+    : state === "many"
+      ? {
+          screen_state: { sourceIds: sources.slice(0, 16).map((item) => item.id), threshold: 0.85 },
+        }
+      : state === "custom"
+        ? { sentiment: { sourceIds: ["s1"], threshold: 0.9 } }
+        : {};
 
 const never = () => new Promise<never>(() => undefined);
 const fail = () => Promise.reject(new Error("Host is offline"));
@@ -92,10 +106,12 @@ const client = {
       state === "routing-error"
         ? fail()
         : readOrFail({ routing, localOnlyPersonalData: state === "custom" }),
-    set: async (params: { routing?: DecisionRouting; localOnlyPersonalData?: boolean }) => ({
-      routing: params.routing ?? routing,
-      localOnlyPersonalData: params.localOnlyPersonalData ?? false,
-    }),
+    set: async (params: { routing?: DecisionRouting; localOnlyPersonalData?: boolean }) => {
+      routing = params.routing ?? routing;
+      if (state === "unassigned")
+        sessionStorage.setItem("fixture-unassigned-routing", JSON.stringify(routing));
+      return { routing, localOnlyPersonalData: params.localOnlyPersonalData ?? state === "custom" };
+    },
   },
   manual: {},
   catalog: { get: () => readOrFail({ version: 1, entries: [] }) },

@@ -9,18 +9,24 @@ import type { AppearanceSettings } from "../../useAppearanceSettings";
 vi.mock("../../../../../shared/ui/settings", () => ({
   Group: ({
     title,
+    info,
     modified,
     onReset,
     children,
   }: {
     title: string;
+    info?: React.ReactNode;
     modified?: boolean;
     onReset?: () => void;
     children: React.ReactNode;
   }) =>
     createElement(
       "div",
-      { "data-group": title, "data-modified": modified || undefined },
+      {
+        "data-group": title,
+        "data-group-info": typeof info === "string" ? info : undefined,
+        "data-modified": modified || undefined,
+      },
       modified && onReset
         ? createElement("button", { "data-group-reset": "", onClick: onReset }, "reset")
         : null,
@@ -29,11 +35,13 @@ vi.mock("../../../../../shared/ui/settings", () => ({
   Row: ({
     children,
     label,
+    info,
     dependsOn,
     modified,
   }: {
     children: React.ReactNode;
     label: string;
+    info?: React.ReactNode;
     dependsOn?: boolean;
     modified?: boolean;
   }) =>
@@ -41,6 +49,7 @@ vi.mock("../../../../../shared/ui/settings", () => ({
       "div",
       {
         "data-row": label,
+        "data-row-info": typeof info === "string" ? info : undefined,
         "data-disabled": dependsOn === false || undefined,
         "data-modified": modified || undefined,
       },
@@ -155,4 +164,12 @@ it("disables Stripe tone when all striping toggles are off and enables + resets 
       rowStripeTone: "subtle",
     }),
   );
+});
+
+it("places the alternating-stripes explanation once on the Group instead of five rows", () => {
+  render({ onPreferences: vi.fn() });
+  const group = host.querySelector('[data-group="Alternating row stripes"]')!;
+  expect(group.getAttribute("data-group-info")).toBeTruthy();
+  const rowInfos = [...host.querySelectorAll("[data-row-info]")];
+  expect(rowInfos).toHaveLength(0);
 });

@@ -171,7 +171,7 @@ it("keeps size controls in Size and sidebar rows in Sidebar", () => {
     "Show provider and model",
     "Show branch",
     "Collapsed project rail",
-    "Group after holding",
+    "Drag delay to group sessions",
   ]);
   expect(
     host.querySelector('[data-row="Show provider and model"]')!.getAttribute("data-setting-id"),

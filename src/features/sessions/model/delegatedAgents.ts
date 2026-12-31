@@ -1,4 +1,5 @@
-import { t } from "../../../shared/i18n/core";
+import { localeRevision, t } from "../../../shared/i18n/core";
+import { getModelSnapshot } from "./models";
 import { subagentStepStrip } from "./subagentStepStrip";
 import {
   CREW_MEMBER_KEY,
@@ -109,20 +110,37 @@ export function isDelegatedChildOf(child: Session, parent: Session): boolean {
   }
 }
 
-const linkedIndexes = new WeakMap<readonly Session[], Session[]>();
+type LinkedIndex = { linked: Session[]; byParent: Map<string, Session[]> };
+const linkedIndexes = new WeakMap<readonly Session[], LinkedIndex>();
 
-/**
- * The sessions of one array that carry a delegation link: the only ones that can
- * be a delegated child. Built once per array identity, so a lookup scans the few
- * linked sessions instead of every session.
- */
-function linkedSessions(sessions: readonly Session[]): Session[] {
-  let linked = linkedIndexes.get(sessions);
-  if (!linked) {
-    linked = sessions.filter((session) => delegationParentOf(session) !== undefined);
-    linkedIndexes.set(sessions, linked);
+/** Only lineage belongs to the array. Stored Host and remote bindings can change independently. */
+function linkedIndex(sessions: readonly Session[]): LinkedIndex {
+  const cached = linkedIndexes.get(sessions);
+  if (cached) return cached;
+  const linked: Session[] = [];
+  const byParent = new Map<string, Session[]>();
+  for (const session of sessions) {
+    const link = delegationParentOf(session);
+    if (!link) continue;
+    linked.push(session);
+    const bucket = byParent.get(link.parentSessionId);
+    if (bucket) bucket.push(session);
+    else byParent.set(link.parentSessionId, [session]);
   }
-  return linked;
+  const index = { linked, byParent };
+  linkedIndexes.set(sessions, index);
+  return index;
+}
+
+/** Each branch of isDelegatedChildOf admits exactly one parent id for this lookup. */
+function lineageId(parent: Session): string | undefined {
+  try {
+    const binding = hostSessionBinding(parent);
+    if (binding) return binding.sessionId;
+    return parseRemotePath(parent.cwd) ? remoteSessionFor(parent.id) : parent.id;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -138,12 +156,11 @@ export function delegatedChildren(
   structure: readonly Session[] = sessions,
 ): Session[] {
   const parent = selectSessionById(structure, parentId);
-  const family = linkedSessions(structure)
-    .filter((session) =>
-      parent
-        ? isDelegatedChildOf(session, parent)
-        : !session.hostBinding && delegationParentOf(session)?.parentSessionId === parentId,
-    )
+  const id = parent ? lineageId(parent) : parentId;
+  const candidates = id === undefined ? undefined : linkedIndex(structure).byParent.get(id);
+  if (!candidates) return [];
+  const family = candidates
+    .filter((session) => (parent ? isDelegatedChildOf(session, parent) : !session.hostBinding))
     .sort(
       (a, b) => (delegationParentOf(a)?.startedAt ?? 0) - (delegationParentOf(b)?.startedAt ?? 0),
     );
@@ -172,7 +189,7 @@ export function nestedDelegationOwner(
 ): Session | undefined {
   const child = selectSessionById(structure, childId);
   if (!child) return undefined;
-  const owner = linkedSessions(structure).find((session) => isDelegatedChildOf(child, session));
+  const owner = linkedIndex(structure).linked.find((session) => isDelegatedChildOf(child, session));
   if (!owner) return undefined;
   return structure === sessions ? owner : selectSessionById(sessions, owner.id);
 }
@@ -191,6 +208,16 @@ export function isDelegatedDescendantOf(
   );
 }
 
+const delegatedRows = new WeakMap<
+  Session,
+  {
+    locale: number;
+    catalog: number;
+    nestedNeedsInput: boolean;
+    row: DockAgent;
+  }
+>();
+
 /**
  * Rows for every child, earlier ones included, so the subagent history menu and
  * panels can reach them; `deriveActivityDock` keeps the current execution's. A
@@ -201,20 +228,37 @@ export function delegatedDockAgents(
   children: readonly Session[],
   _turnStartedAt: number | undefined,
   descendants?: ReadonlyMap<string, readonly Session[]>,
+  carded?: ReadonlySet<string>,
 ): DockAgent[] {
+  const locale = localeRevision();
+  const catalog = getModelSnapshot();
   return children.map((child) => {
-    const agent = delegatedDockAgent(child);
-    const own = descendants?.get(child.id) ?? [];
+    const own = descendants?.get(child.id);
+    const inline = carded?.has(child.id) ?? false;
     // A child whose subagent waits on the user is still in progress, even when
     // its own turn has yielded.
-    const nestedNeedsInput = own.some(
-      (grandchild) => delegatedStatus(grandchild) === "running" && sessionNeedsInput(grandchild),
-    );
-    return {
-      ...agent,
+    const nestedNeedsInput =
+      own?.some(
+        (grandchild) => delegatedStatus(grandchild) === "running" && sessionNeedsInput(grandchild),
+      ) ?? false;
+    const cached = delegatedRows.get(child);
+    if (
+      cached &&
+      cached.locale === locale &&
+      cached.catalog === catalog &&
+      cached.nestedNeedsInput === nestedNeedsInput &&
+      (cached.row.nested ?? 0) === (own?.length ?? 0) &&
+      !!cached.row.inline === inline
+    )
+      return cached.row;
+    const row = {
+      ...delegatedDockAgent(child),
       ...(nestedNeedsInput ? { needsInput: true, status: "running" as const } : {}),
-      ...(own.length ? { nested: own.length } : {}),
+      ...(own?.length ? { nested: own.length } : {}),
+      ...(inline ? { inline: true as const } : {}),
     };
+    delegatedRows.set(child, { locale, catalog, nestedNeedsInput, row });
+    return row;
   });
 }
 
@@ -299,11 +343,27 @@ export function delegatedFailureText(child: Session): string | undefined {
   return reason || undefined;
 }
 
+const summaries = new WeakMap<Session, Block>();
+
 /**
  * A tool-shaped block for a child session, so the subagent sheet renders it
  * exactly like a native run. Its steps are the child's own calls and prose.
  */
 export function delegatedAgentBlock(
+  child: Session,
+  options?: { history: true; receipts?: readonly DelegationMessage[] },
+): Block {
+  // The summary contains raw model ids and steps. Only history reads external receipts.
+  if (options) return buildAgentBlock(child, options);
+  let summary = summaries.get(child);
+  if (!summary) {
+    summary = buildAgentBlock(child);
+    summaries.set(child, summary);
+  }
+  return summary;
+}
+
+function buildAgentBlock(
   child: Session,
   options?: { history: true; receipts?: readonly DelegationMessage[] },
 ): Block {

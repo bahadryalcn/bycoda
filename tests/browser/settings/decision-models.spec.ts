@@ -11,6 +11,7 @@ const states = [
   "routing-error",
   "long",
   "custom",
+  "unassigned",
   "remote",
   "incomplete",
 ] as const;
@@ -54,6 +55,21 @@ for (const [theme, width] of [
       expect(await list.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
     }
     await capture("many");
+    const connected = page.locator('input[aria-label="Connected decision models"]');
+    const discovered = page.locator('input[aria-label="Found on this computer"]');
+    await connected.fill("local-model-15");
+    await discovered.fill("/models/model-15");
+    await expect(
+      page.getByRole("list", { name: "Connected decision models" }).getByRole("listitem"),
+    ).toHaveCount(1);
+    await expect(page.getByText("Used first")).toHaveCount(0);
+    await expect(page.getByText("model-15.gguf", { exact: true })).toBeVisible();
+    await connected.fill("");
+    await discovered.fill("");
+    await expect(page.getByText("Used first")).toBeVisible();
+    await expect(
+      page.getByRole("list", { name: "Found on this computer" }).getByRole("listitem").first(),
+    ).toContainText("shop-medium.gguf");
     await page.goto(url("incomplete", theme));
     await expect(page.getByText(/The scan is incomplete/)).toBeVisible();
     await capture("models");
@@ -97,4 +113,60 @@ test("Decision models routing is reachable by keyboard", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page.getByRole("button", { name: "Done" })).toBeVisible();
   await expect(page.getByLabel("Minimum confidence").first()).toBeVisible();
+});
+
+test("saving and reloading another task preserves an unassigned route and exact confidence", async ({
+  page,
+}) => {
+  await page.goto(url("unassigned", "light"));
+  const routing = page.getByRole("tab", { name: "Task routing" });
+  await routing.click();
+  await expect(page.getByText("No source assigned")).toBeVisible();
+  await page.getByRole("button", { name: "Customize" }).click();
+  const field = page.getByLabel("Minimum confidence").first();
+  await expect(field).toHaveValue("0.85");
+  await field.fill("0");
+  const save = page.getByRole("button", { name: "Save routing" });
+  await expect(save).toBeDisabled();
+  await field.fill("0,876");
+  await field.blur();
+  await expect(field).toHaveValue("0.876");
+  await save.click();
+  await expect(save).toHaveCount(0);
+  await page.reload();
+  await routing.click();
+  await expect(page.getByText("No source assigned")).toBeVisible();
+  await expect(page.getByText("Minimum confidence 0.876")).toBeVisible();
+  await page.getByRole("button", { name: "Customize" }).click();
+  await page.getByRole("button", { name: "Reset to automatic" }).first().click();
+  await expect(page.getByRole("button", { name: "Screen type", exact: true })).toContainText(
+    "Automatic",
+  );
+  await save.click();
+  await expect(save).toHaveCount(0);
+  await page.reload();
+  await routing.click();
+  await expect(page.getByText("Minimum confidence 0.876")).toBeVisible();
+  await expect(page.getByText("No source assigned")).toHaveCount(0);
+});
+
+test("the seventeenth source needs a free slot even when filtered", async ({ page }) => {
+  await page.goto(url("many", "dark"));
+  await page.getByRole("tab", { name: "Task routing" }).click();
+  await page.getByRole("button", { name: "Customize" }).click();
+  const picker = page.getByRole("button", { name: "Screen type", exact: true });
+  await picker.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Screen type" });
+  const search = dialog.getByPlaceholder("Search sources");
+  await search.fill("local-model-15");
+  await expect(dialog.getByRole("checkbox")).toBeDisabled();
+  await expect(dialog.getByText("Remove a source before adding another.")).toBeVisible();
+  await search.fill("local-model-14");
+  await dialog.getByRole("checkbox").press("Space");
+  await search.fill("local-model-15");
+  await dialog.getByRole("checkbox").press("Space");
+  await expect(dialog.getByRole("checkbox")).toBeChecked();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Save routing" }).click();
+  await expect(picker).toContainText("16 local-model-15");
 });

@@ -267,6 +267,35 @@ it("validates new account names against the selected provider before sign-in", a
   expect(document.activeElement).toBe(add);
 });
 
+it.each([
+  { targets: [], label: undefined },
+  { targets: ["claude"], label: undefined },
+  { targets: ["codex"], label: "Update all (1)" },
+  { targets: ["claude", "codex"], label: "Update all (2)" },
+] as const)("shows a bulk action only when needed for $targets", async ({ targets, label }) => {
+  const spy = vi.spyOn(harnessUpdates, "getHarnessUpdateSnapshot").mockReturnValue({
+    checking: false,
+    runs: {},
+    checks: targets.map((harness) => ({
+      harness,
+      installed: "1.0.0",
+      latest: "2.0.0",
+      status: "behind" as const,
+    })),
+  });
+  try {
+    await render();
+    const buttons = [...container.querySelectorAll("button")];
+    expect(
+      buttons.find((button) => button.textContent?.startsWith("Update all"))?.textContent,
+    ).toBe(label);
+    if (targets.some((harness) => harness === "claude"))
+      expect(buttons.find((button) => button.textContent === "Update")).toBeDefined();
+  } finally {
+    spy.mockRestore();
+  }
+});
+
 it("does not claim every installed CLI is current from a checked subset", async () => {
   const snapshot = {
     checking: false,

@@ -4,6 +4,7 @@ import { ErrorDetails } from "../../../../../shared/ui/ErrorDetails";
 import { Button } from "../../../../../shared/ui/Button";
 import { TextField } from "../../../../../shared/ui/TextField";
 import { canRunHarnessTextPrompt } from "../../../../../integrations/harness";
+import { AppearanceModelPicker } from "./AppearanceModelPicker";
 import { useThemeGeneratorModel } from "./useThemeGeneratorModel";
 import { generatorSession, useGeneratorState } from "./themeGeneratorSession";
 import { themeSuggestionFailureDetail } from "./themeSuggestionRequest";
@@ -67,9 +68,9 @@ export function BackgroundGenerator({
           onChange={(event) => setPrompt(event.target.value)}
           onKeyDown={onKeyDown}
         />
+        <AppearanceModelPicker />
         <Button
-          variant="primary"
-          tone="accent"
+          variant="secondary"
           size="sm"
           className="shrink-0"
           loading={busy}

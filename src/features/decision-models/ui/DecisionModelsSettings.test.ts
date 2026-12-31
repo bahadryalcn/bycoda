@@ -826,6 +826,19 @@ describe("DecisionModelsSettings privacy and routing", () => {
     expect(Array.from(thresholds).every((field) => field.disabled)).toBe(true);
   });
 
+  it("offers reset for an explicitly empty route even with no remaining model", async () => {
+    await renderSettings({
+      sources: [],
+      routing: { screen_state: { sourceIds: [], threshold: 0.85 } },
+    });
+    clickButton("Task routing");
+    await settleDecisionUi();
+    expect(bodyText()).toContain("No source assigned");
+    clickButton("Customize");
+    await settleDecisionUi();
+    expect(document.querySelector('button[aria-label="Reset to automatic"]')).not.toBeNull();
+  });
+
   it("opens existing custom routes and keeps their threshold editable", async () => {
     await renderSettings({
       sources: [source()],
@@ -1037,6 +1050,40 @@ it("lists only new discoveries, leaving connected ones to Connected models", asy
   expect(list.textContent).not.toContain("Connected file");
 });
 
+it("filters long lists independently without changing first priority, exclusions or Test all", async () => {
+  const sources = Array.from({ length: 9 }, (_, index) =>
+    source({ id: String(index), name: `Local ${index}`, model: String(index) }),
+  );
+  const found: DiscoveryCandidate[] = sources.map(({ id }) => ({
+    id,
+    kind: "model_file",
+    label: `File ${id}`,
+    detail: `/models/path-${id}.gguf`,
+  }));
+  const { mocks } = await renderSettings({ sources, found });
+  const connected = document.querySelector<HTMLInputElement>(
+    'input[aria-label="Connected decision models"]',
+  )!;
+  const discovered = document.querySelector<HTMLInputElement>(
+    'input[aria-label="Found on this computer"]',
+  )!;
+  setInputValue(connected, "LOCAL 8");
+  setInputValue(discovered, "path-8");
+  expect(bodyText()).toContain("File 8");
+  expect(bodyText()).not.toContain("File 0");
+  expect(bodyText()).toContain("Local 8");
+  expect(bodyText()).not.toContain("Used first");
+  clickButton("Test all");
+  await settleDecisionUi();
+  expect(mocks.test).toHaveBeenCalledTimes(9);
+  setInputValue(discovered, "missing");
+  expect(bodyText()).toContain("No results");
+  setInputValue(discovered, "");
+  setInputValue(connected, "");
+  expect(bodyText()).toContain("Used first");
+  expect(bodyText()).toContain("File 0");
+});
+
 it("tests all models and keeps each result visible after stale list refresh", async () => {
   const { mocks } = await renderSettings({
     sources: [
@@ -1152,6 +1199,7 @@ it("reloads Host routing after removing a routed source while another remains co
   let currentSources = [source({ id: "s1", name: "Alpha" }), source({ id: "s2", name: "Beta" })];
   let currentRouting: Record<string, { sourceIds: string[]; threshold: number }> = {
     screen_state: { sourceIds: ["s1", "s2"], threshold: 0.85 },
+    sentiment: { sourceIds: ["s1"], threshold: 0.876 },
   };
   const { client } = createClient({ sources: currentSources, routing: currentRouting });
   vi.mocked(client.sources.list).mockImplementation(async () => ({ sources: currentSources }));
@@ -1161,7 +1209,10 @@ it("reloads Host routing after removing a routed source while another remains co
   }));
   vi.mocked(client.sources.remove).mockImplementation(async ({ id }) => {
     currentSources = currentSources.filter((item) => item.id !== id);
-    currentRouting = { screen_state: { sourceIds: ["s2"], threshold: 0.85 } };
+    currentRouting = {
+      screen_state: { sourceIds: ["s2"], threshold: 0.85 },
+      sentiment: { sourceIds: [], threshold: 0.876 },
+    };
     return { removed: true };
   });
 
@@ -1181,6 +1232,7 @@ it("reloads Host routing after removing a routed source while another remains co
   clickButton("Task routing");
   await settleDecisionUi();
   expect(bodyText()).toContain("1 Beta");
+  expect(bodyText()).toContain("No source assigned");
   expect(bodyText()).not.toContain("Alpha");
   expect(bodyText()).not.toContain("s1");
 });

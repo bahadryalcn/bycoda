@@ -12,15 +12,13 @@ import { AgentMarkdown } from "../../sessions/public/AgentMarkdown";
 import { POLICIES } from "../model/policies";
 import "./policies.css";
 
-/** The policy reader: document switcher, language, section jump and the bundled text. */
+/** The policy reader: language, section jump and the bundled text for one document. */
 export function PoliciesSettings({ initialPolicyId }: { initialPolicyId?: string } = {}) {
   const locale = useLocale();
   const [languageOverride, setLanguageOverride] = useState<string | null>(null);
   // The mail failure belongs to the document and language it was raised for.
   const [contactErrorContext, setContactErrorContext] = useState<string | null>(null);
-  const [activePolicy, setActivePolicy] = useState(
-    () => POLICIES.find((policy) => policy.id === initialPolicyId) ?? POLICIES[0],
-  );
+  const activePolicy = POLICIES.find((policy) => policy.id === initialPolicyId) ?? POLICIES[0];
   const language = languageOverride ?? (locale === "tr" ? "tr" : "en");
   const turkish = language === "tr";
   const body = turkish ? activePolicy.tr : activePolicy.en;
@@ -62,18 +60,6 @@ export function PoliciesSettings({ initialPolicyId }: { initialPolicyId?: string
       }}
     >
       <div className="policy-toolbar">
-        <Select
-          value={activePolicy.id}
-          label={t("Policy documents")}
-          options={POLICIES.map((policy) => ({
-            value: policy.id,
-            label: turkish ? policy.trTitle : policy.title,
-          }))}
-          onChange={(id) => {
-            setContactErrorContext(null);
-            setActivePolicy(POLICIES.find((policy) => policy.id === id) ?? activePolicy);
-          }}
-        />
         <Select
           value={language}
           label={t("Policy language")}
@@ -156,6 +142,7 @@ export function LegalDocuments() {
   const locale = useLocale();
   const [openId, setOpenId] = useState<string | null>(null);
   const turkish = locale === "tr";
+  const openPolicy = openId ? (POLICIES.find((policy) => policy.id === openId) ?? null) : null;
   return (
     <>
       <Group id="policy-language" title={t("Legal")}>
@@ -175,9 +162,14 @@ export function LegalDocuments() {
           );
         })}
       </Group>
-      {openId ? (
-        <Modal title={t("Legal")} size="lg" height="tall" onClose={() => setOpenId(null)}>
-          <PoliciesSettings key={openId} initialPolicyId={openId} />
+      {openPolicy ? (
+        <Modal
+          title={turkish ? openPolicy.trTitle : openPolicy.title}
+          size="lg"
+          height="tall"
+          onClose={() => setOpenId(null)}
+        >
+          <PoliciesSettings key={openPolicy.id} initialPolicyId={openPolicy.id} />
         </Modal>
       ) : null}
     </>

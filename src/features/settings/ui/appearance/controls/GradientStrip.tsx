@@ -104,7 +104,8 @@ export function GradientStrip({
   };
   const edit = (change: Partial<WorkspaceBackground>) => {
     generatorSession.invalidateImageIntent();
-    update(change);
+    // Editing a layer that is off turns it on, as picking a preset does; otherwise nothing shows.
+    update(value.enabled ? change : { enabled: true, ...change });
   };
   useEffect(
     () => () => {
@@ -181,7 +182,7 @@ export function GradientStrip({
               }
               onClick={() => {
                 const { style, colors, angle, strength } = preset.value;
-                edit({ enabled: true, style, colors, angle, strength });
+                edit({ style, colors, angle, strength });
               }}
             >
               {presetLabels[preset.id] ?? preset.label}

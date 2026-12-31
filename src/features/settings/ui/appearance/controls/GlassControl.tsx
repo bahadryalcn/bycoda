@@ -36,10 +36,11 @@ export function GlassControl({
 }) {
   const glassOn = IS_LINUX || appearance.windowGlass;
   const active = !light && !covered && glassOn;
-  const reason = covered
-    ? t("Window glass is hidden while the live background is on.")
-    : light
-      ? t("Window glass is unavailable in light mode.")
+  // Light mode comes first: turning Live off cannot bring glass back there.
+  const reason = light
+    ? t("Window glass is unavailable in light mode.")
+    : covered
+      ? t("Window glass is hidden while the live background is on.")
       : t("Turn on Glass to change translucency.");
   const percent = Math.round(appearance.opacity * 100);
   const mainPercent = Math.round(appearance.mainOpacity * 100);
@@ -51,7 +52,7 @@ export function GlassControl({
     appearance.windowGlass !== WINDOW_GLASS_DEFAULT;
   return (
     <Group
-      title={t("Translucency")}
+      title={null}
       modified={modified}
       resetLabel={t("Reset translucency")}
       onReset={() => {
@@ -67,7 +68,7 @@ export function GlassControl({
         <SettingsFeedback
           state="warning"
           action={
-            covered
+            !light && covered
               ? { label: t("Turn off Live"), onClick: () => saveLiveBackground("none") }
               : undefined
           }

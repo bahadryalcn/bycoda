@@ -170,7 +170,7 @@ export function AppearancePage({
             "appearance-generator",
           )}
         >
-          <TabList label={t("Appearance")} className="appearance-tabs" scroll="wrap">
+          <TabList label={t("Appearance")} className="appearance-tabs" scroll="auto">
             {sections.map(({ id, label }) => (
               <Tab key={id} value={id}>
                 {label}

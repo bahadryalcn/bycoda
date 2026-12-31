@@ -9,7 +9,6 @@ import { t, useLocale } from "../../../../../shared/i18n";
 import { copyText } from "../../../../../platform/tauri/clipboard";
 import { openExternal } from "../../../../../platform/tauri/openExternal";
 import { errorText } from "../../../../../shared/lib/errors";
-import { isImeComposition } from "../../../../../shared/lib/keyboard";
 import { observeVisible } from "../../../../../shared/lib/observeVisible";
 import { Badge, type BadgeTone } from "../../../../../shared/ui/Badge";
 import { Button } from "../../../../../shared/ui/Button";
@@ -19,7 +18,6 @@ import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError";
 import { SearchInput } from "../../../../../shared/ui/SearchInput";
 import { SegmentedControl } from "../../../../../shared/ui/SegmentedControl";
-import { TextField } from "../../../../../shared/ui/TextField";
 import {
   Check,
   Copy,
@@ -50,7 +48,6 @@ import {
 import { useSharedAppearanceImageUrl } from "../../../model/appearanceImageTransfer";
 import { captureAppearanceSnapshot } from "../../../model/appearanceSnapshot";
 import {
-  parseShareCodeInput,
   subscribeCommunityAppearancesChanged,
   toSharedAppearancePayload,
 } from "../../../model/sharedAppearance";
@@ -168,8 +165,6 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
   const [activated, setActivated] = useState(false);
 
   // Group 1: inline import bar
-  const [importInput, setImportInput] = useState("");
-  const [importValidation, setImportValidation] = useState<string | null>(null);
 
   // Group 2: community gallery
   const [searchInput, setSearchInput] = useState("");
@@ -540,20 +535,6 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
     }).catch((cause: unknown) => console.error(cause));
   };
 
-  const submitImportPreview = () => {
-    const trimmed = importInput.trim();
-    if (!trimmed) {
-      setImportValidation(t("Paste an appearance link or share code."));
-      return;
-    }
-    if (!parseShareCodeInput(trimmed)) {
-      setImportValidation(t("Enter a valid appearance link or share code."));
-      return;
-    }
-    setImportValidation(null);
-    openImportAppearance(trimmed);
-  };
-
   const renderNotice = (notice: Notice | null, dismiss: () => void) =>
     notice ? (
       notice.tone === "danger" ? (
@@ -570,44 +551,6 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
   return (
     <AppearanceSection id="community" title={t("Community")}>
       <div ref={rootRef} className="settings-topics">
-        <Group
-          id="community-import"
-          title={t("Import from link or code")}
-          description={t("Preview and apply an appearance shared from Bycoda.")}
-          feedback={importValidation ? <InlineError>{importValidation}</InlineError> : undefined}
-        >
-          <Row label={t("Share link or code")} stacked>
-            <div className={styles.importBar}>
-              <div className={styles.importField}>
-                <TextField
-                  hideLabel
-                  label={t("Share link or code")}
-                  value={importInput}
-                  placeholder={t("https://account.bycoda.codes/appearances/… or share code")}
-                  onChange={(event) => {
-                    setImportInput(event.target.value);
-                    if (importValidation) setImportValidation(null);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !isImeComposition(event.nativeEvent)) {
-                      event.preventDefault();
-                      submitImportPreview();
-                    }
-                  }}
-                />
-              </div>
-              <Button
-                variant="secondary"
-                disabled={!importInput.trim()}
-                disabledReason={t("Paste a share link or code first.")}
-                onClick={submitImportPreview}
-              >
-                {t("Preview")}
-              </Button>
-            </div>
-          </Row>
-        </Group>
-
         <Group
           id="community-gallery"
           title={t("Community gallery")}
@@ -631,18 +574,32 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                   {t("Open gallery")}
                 </Button>
               ) : null}
-              <Button
-                variant="primary"
-                size="sm"
-                startIcon={<Share />}
-                onClick={() => openShareAppearance()}
-              >
-                {t("Share current look")}
-              </Button>
+              {notConfigured ? null : (
+                // Signed out, the sign-in action below leads.
+                <Button
+                  variant={signedIn ? "primary" : "secondary"}
+                  size="sm"
+                  startIcon={<Share />}
+                  onClick={() => openShareAppearance()}
+                >
+                  {t("Share current look")}
+                </Button>
+              )}
             </div>
           }
           feedback={renderNotice(galleryNotice, () => setGalleryNotice(null))}
         >
+          <Row
+            id="community-import"
+            label={t("Import from link or code")}
+            description={t("Preview and apply an appearance shared from Bycoda.")}
+            disabled={notConfigured}
+            disabledReason={t("Community appearances are not configured in this build.")}
+          >
+            <Button size="sm" startIcon={<Download />} onClick={() => openImportAppearance()}>
+              {t("Import")}
+            </Button>
+          </Row>
           {notConfigured ? (
             <div className={styles.stateWrap}>
               <EmptyState
@@ -716,10 +673,6 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                       size="inline"
                       kind="empty"
                       description={t("No public appearances have been shared yet.")}
-                      action={{
-                        label: t("Share current look"),
-                        onClick: () => openShareAppearance(),
-                      }}
                     />
                   )
                 ) : (
@@ -898,10 +851,6 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                     size="inline"
                     kind="empty"
                     description={t("You have not shared any appearances yet.")}
-                    action={{
-                      label: t("Share current look"),
-                      onClick: () => openShareAppearance(),
-                    }}
                   />
                 ) : (
                   <ul className={styles.grid} aria-label={t("Shared by you")}>

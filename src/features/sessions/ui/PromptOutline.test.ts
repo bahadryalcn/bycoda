@@ -7,6 +7,19 @@ import { setLanguagePreference } from "../../../shared/i18n";
 import type { Block } from "../model/session";
 import { PromptOutline } from "./PromptOutline";
 
+const barRenders = vi.hoisted(() => ({ count: 0 }));
+vi.mock("../../../shared/ui/Button", async (original) => {
+  const actual = await original<typeof import("../../../shared/ui/Button")>();
+  const { createElement } = await import("react");
+  return {
+    ...actual,
+    Button(props: Record<string, unknown>) {
+      if (props["data-prompt-bar"]) barRenders.count++;
+      return createElement(actual.Button, props as never);
+    },
+  };
+});
+
 let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
@@ -85,4 +98,38 @@ it("offers a header menu of prompts when the rail is hidden, and removes it with
   expect(item?.label).toBe("Prompts");
   await render([prompt("a", "First")]);
   expect(onTriggerChange.mock.lastCall?.[0]).toBeNull();
+});
+
+it("keeps the bars' render across tool steps, and keeps the preview reply current", async () => {
+  const scope = createRef<HTMLDivElement>();
+  const first = prompt("u1", "First prompt");
+  const second = prompt("u2", "Second prompt");
+  const reply = (text: string) => ({ id: "a1", role: "assistant", text }) as unknown as Block;
+  const tool = { id: "t1", role: "tool", text: "shell" } as unknown as Block;
+  const render = (blocks: Block[]) =>
+    act(async () =>
+      root.render(
+        createElement("div", { ref: scope }, createElement(PromptOutline, { blocks, scope })),
+      ),
+    );
+  await render([first, reply("Early answer"), second]);
+  barRenders.count = 0;
+  await render([first, reply("Early answer"), second, tool]);
+  await render([first, reply("Newer answer"), second, tool, { ...tool, id: "t2" }]);
+  expect(barRenders.count).toBe(0);
+
+  const bar = host.querySelector<HTMLElement>('[data-prompt-bar="u1"]')!;
+  await act(async () => {
+    bar.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  });
+  // The card waits out a pointer that only passes through.
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 60)));
+  expect(document.body.textContent).toContain("Newer answer");
+  await render([first, reply("Latest answer"), second, tool]);
+  expect(document.body.textContent).toContain("Latest answer");
+
+  barRenders.count = 0;
+  await render([first, reply("Latest answer"), second, tool, prompt("u3", "Third prompt")]);
+  expect(host.querySelectorAll("[data-prompt-bar]")).toHaveLength(3);
+  expect(barRenders.count).toBeGreaterThan(0);
 });

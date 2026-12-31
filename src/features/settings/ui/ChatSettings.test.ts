@@ -69,6 +69,56 @@ it("shows automatic settling once the Host answers and turns it off from the res
   expect(row.textContent).toContain("Could not save changes");
 });
 
+it("switches auto-settle on with 7 days by default and restores the previous day count when re-enabled", async () => {
+  const change = vi.fn().mockResolvedValue(undefined);
+  mocks.autoSettle = { afterDays: null, change };
+  await act(async () => root.render(createElement(ChatPage)));
+  const row = () => container.querySelector("#setting-auto-settle")!;
+  const toggle = () =>
+    row().querySelector<HTMLButtonElement>('[role="switch"][aria-label="Auto-settle after"]')!;
+  expect(toggle().getAttribute("aria-checked")).toBe("false");
+  expect(row().querySelector('[aria-haspopup="listbox"]')).toBeNull();
+
+  await act(async () => toggle().click());
+  expect(change).toHaveBeenLastCalledWith({ afterDays: 7 });
+
+  mocks.autoSettle = { afterDays: 5, change };
+  await act(async () => root.render(createElement(ChatPage)));
+  expect(toggle().getAttribute("aria-checked")).toBe("true");
+  expect(row().querySelector('[aria-haspopup="listbox"]')?.textContent).toContain("5 days");
+
+  await act(async () => toggle().click());
+  expect(change).toHaveBeenLastCalledWith({ afterDays: null });
+
+  mocks.autoSettle = { afterDays: null, change };
+  await act(async () => root.render(createElement(ChatPage)));
+  await act(async () => toggle().click());
+  expect(change).toHaveBeenLastCalledWith({ afterDays: 5 });
+});
+
+it("uses clear copy and a switch for extras summary, limit reset and remote media", async () => {
+  await act(async () => root.render(createElement(ChatPage)));
+  const extras = container.querySelector<HTMLButtonElement>(
+    '#setting-model-controls [role="switch"][aria-label="Show active extras in the message box"]',
+  )!;
+  expect(extras).not.toBeNull();
+  expect(extras.getAttribute("aria-checked")).toBe("false");
+  await act(async () => extras.click());
+  expect(localStorage.getItem("bycoda.modelControls")).toBe("beside");
+  expect(extras.getAttribute("aria-checked")).toBe("true");
+  await act(async () => extras.click());
+  expect(localStorage.getItem("bycoda.modelControls")).toBe("menu");
+
+  expect(
+    container.querySelector(
+      '#setting-resume-at-reset [role="switch"][aria-label="Continue when the limit resets"]',
+    ),
+  ).not.toBeNull();
+  expect(container.querySelector("#setting-remote-media")?.textContent).toContain(
+    "Video and audio played from a connected computer.",
+  );
+});
+
 it("reports a failed streaming animation save on its row only, without a toast", async () => {
   const appearance = { preferences: APPEARANCE_DEFAULTS, onPreferences: vi.fn() };
   await act(async () =>

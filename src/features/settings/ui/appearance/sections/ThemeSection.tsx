@@ -70,7 +70,7 @@ export function ThemeSection({ appearance }: { appearance: AppearanceSettings })
         {/* One topic column: it spaces the groups, so each keeps no gap of its own. */}
         <div className="settings-topics">
           <Group
-            title={<span className="sr-only">{t("Theme")}</span>}
+            title={t("Theme")}
             modified={colorsModified || appearance.themePreference !== THEME_PREFERENCE_DEFAULT}
             resetLabel={t("Reset colors")}
             onReset={() => {
@@ -104,6 +104,23 @@ export function ThemeSection({ appearance }: { appearance: AppearanceSettings })
               }}
             >
               <AccentRing appearance={appearance} />
+            </Row>
+            <Row
+              id="accent-readability"
+              label={t("Accent readability")}
+              info={t("Strong keeps text on the accent at 7:1 contrast or higher.")}
+            >
+              <Segmented<"auto" | "strong">
+                label={t("Accent readability")}
+                value={appearance.preferences.accentReadability}
+                options={[
+                  { value: "auto", label: t("Auto") },
+                  { value: "strong", label: t("Strong") },
+                ]}
+                onChange={(accentReadability) =>
+                  appearance.onPreferences({ ...appearance.preferences, accentReadability })
+                }
+              />
             </Row>
             <CanvasBackgroundRow appearance={appearance} />
           </Group>

@@ -132,14 +132,7 @@ export function WorktreeRow({
         </div>
         {caption && (
           <Tooltip label={caption} when="overflow">
-            <Text
-              size="caption"
-              tone="muted"
-              leading="inherit"
-              family="mono"
-              truncate
-              className={styles.caption}
-            >
+            <Text size="caption" tone="muted" truncate className={styles.caption}>
               {caption}
             </Text>
           </Tooltip>

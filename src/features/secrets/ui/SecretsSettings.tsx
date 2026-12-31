@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useT } from "../../../shared/i18n";
 import { formatArchiveDate } from "../../../shared/i18n/format";
 import { Button } from "../../../shared/ui/Button";
@@ -88,6 +88,25 @@ function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: Setti
     );
     return groupSecretsByProject(visible, state.projectNames);
   }, [state, lock, machine, removedRefs]);
+  const [clock, setClock] = useState(Date.now);
+  const now = state.status === "ready" ? Math.max(clock, state.loadedAt) : clock;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Refresh expiry labels at the next deadline or after sleep, without rereading the Host.
+  useEffect(() => {
+    let next = Infinity;
+    for (const group of groups) {
+      for (const { expiresAt } of group.secrets) {
+        if (expiresAt !== null && expiresAt > now) next = Math.min(next, expiresAt);
+      }
+    }
+    if (!Number.isFinite(next)) return;
+    const wake = () => setClock(Date.now());
+    const timer = setTimeout(wake, Math.max(0, Math.min(next - Date.now(), 2147483647)));
+    window.addEventListener("focus", wake);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", wake);
+    };
+  }, [groups, now]);
   const searching = query.trim() !== "";
   const shown = useMemo(() => filterSecretGroups(groups, query), [groups, query]);
   const totalSecrets = groups.reduce((count, group) => count + group.secrets.length, 0);
@@ -147,7 +166,6 @@ function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: Setti
         onRetry={reload}
       />
     );
-  const now = state.loadedAt;
   return (
     <div className="settings-topics">
       {unresolvedProjects ? (

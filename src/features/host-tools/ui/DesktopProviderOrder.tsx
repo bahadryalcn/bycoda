@@ -9,6 +9,7 @@ import { useAnimatedReorder } from "../../../shared/hooks/useAnimatedReorder";
 import { Button } from "../../../shared/ui/Button";
 import { GripVertical } from "../../../shared/ui/icons";
 import { Text } from "../../../shared/ui/Text";
+import { StatusText } from "../../../shared/ui/StatusText";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 
 type Capabilities = NonNullable<NonNullable<DesktopControlResponse["status"]>["capabilities"]>;
@@ -42,17 +43,26 @@ export function DesktopProviderOrder({
     { label: (id) => labels[id] },
   );
   const chat =
-    providers.chatgpt === "closed"
-      ? t("Closed")
-      : providers.chatgpt === "unavailable" || providers["cua-driver"] === false
-        ? t("Unavailable")
-        : !draft.allowPhysicalInput
-          ? t("Permission required")
-          : t("Running");
+    providers.chatgpt === "closed" ? (
+      <StatusText tone="idle">{t("Closed")}</StatusText>
+    ) : providers.chatgpt === "unavailable" || providers["cua-driver"] === false ? (
+      <StatusText tone="needs-you">{t("Unavailable")}</StatusText>
+    ) : !draft.allowPhysicalInput ? (
+      <StatusText tone="needs-you">{t("Permission required")}</StatusText>
+    ) : (
+      <StatusText tone="done">{t("Running")}</StatusText>
+    );
   return (
     <ol aria-label={t("Priority")} className="m-0 list-none p-0">
       {order.map((id, index) => {
-        const status = id === "chatgpt" ? chat : providers[id] ? t("Ready") : t("Not installed");
+        const status =
+          id === "chatgpt" ? (
+            chat
+          ) : providers[id] ? (
+            <StatusText tone="done">{t("Ready")}</StatusText>
+          ) : (
+            <StatusText tone="idle">{t("Not installed")}</StatusText>
+          );
         return (
           <li
             key={id}
@@ -91,9 +101,7 @@ export function DesktopProviderOrder({
                     )}
               </InfoTooltip>
             )}
-            <span className="ms-auto text-end">
-              <Text tone="secondary">{status}</Text>
-            </span>
+            <span className="ms-auto text-end">{status}</span>
           </li>
         );
       })}

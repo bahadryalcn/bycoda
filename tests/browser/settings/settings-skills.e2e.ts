@@ -2,11 +2,21 @@ import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { THEMES, themeByWidth } from "../support/uiLayoutAssertions";
 
-async function selectSkillOption(page: Page, filter: "Skill view" | "Show skills", name: string) {
+/** The groups and computers sit beside the list, or behind its back button on a narrow page. */
+async function browseSkills(page: Page) {
+  const nav = page.getByRole("navigation", { name: "Skill library" });
+  const back = page.getByRole("button", { name: "Show groups and computers", exact: true });
+  await expect(nav.or(back)).toBeVisible();
+  if (await back.isVisible()) await back.click();
+  await expect(nav).toBeVisible();
+  return nav;
+}
+
+async function filterSkills(page: Page, name: string) {
   const radio = page
-    .getByRole("radiogroup", { name: filter, exact: true })
+    .getByRole("radiogroup", { name: "Show skills", exact: true })
     .getByRole("radio", { name: new RegExp(`^${name}(?:, [0-9]+)?$`) });
-  const trigger = page.getByRole("button", { name: new RegExp(`^${filter}: `) });
+  const trigger = page.getByRole("button", { name: /^Show skills: / });
   await expect(radio.or(trigger)).toBeVisible();
   if (await radio.isVisible()) return radio.click();
   await trigger.click();
@@ -20,13 +30,12 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await page.goto(
       `/tests/browser/settings/settings.html?section=skills&skills=1&skillGroupSources=1&theme=${theme}&lang=en`,
     );
-    await selectSkillOption(page, "Skill view", "Groups");
-    await page.getByRole("button", { name: "New", exact: true }).click();
-    await page.getByRole("menuitem", { name: "New group", exact: true }).click();
+    const nav = await browseSkills(page);
+    await nav.getByRole("button", { name: "New group", exact: true }).click();
     await page.getByRole("textbox", { name: "Group name" }).fill("Skills and agent setup");
     await page.getByRole("button", { name: "Save", exact: true }).click();
 
-    const editor = page.getByRole("region", { name: "Edit Skills and agent setup" });
+    const editor = page.getByRole("dialog", { name: "Choose skills for Skills and agent setup" });
     await expect(editor.getByRole("checkbox")).toHaveCount(6);
     const dir = "temp/verification/2026-12-03-ui-batch/W-E10";
     mkdirSync(dir, { recursive: true });
@@ -77,34 +86,58 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await expect(editor.getByRole("listitem")).toHaveCount(1);
     await editor.getByRole("checkbox", { name: "Select all 1 shown" }).click();
     await expect(codexSkill).not.toBeChecked();
+    await codexSkill.click();
+    await editor.getByRole("button", { name: "Done", exact: true }).click();
+    // The group's own list shows its members with the command that runs them.
+    await expect(editor).toHaveCount(0);
+    await expect(
+      page.getByText("Type /group-skills-and-agent-setup in a message to use this group."),
+    ).toBeVisible();
+    await expect(page.locator("[data-skill-list]").getByRole("switch")).toHaveCount(2);
+    await page.screenshot({ path: `${dir}/group-${theme}-${width}.png` });
   });
 }
 
 for (const { theme, width } of themeByWidth([390, 800, 1280])) {
-  test(`skill grouping toolbar ${theme} ${width}`, async ({ page }) => {
+  test(`skill grouping with AI ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(
-      `/tests/browser/settings/settings.html?section=skills&skills=1&theme=${theme}&lang=en`,
+      `/tests/browser/settings/settings.html?section=skills&skills=1&skillGrouping=1&theme=${theme}&lang=en`,
     );
-    // Grouping tools belong to the Groups view; creating a group is a New menu action.
-    await selectSkillOption(page, "Skill view", "Groups");
-    const grouping = page.getByRole("button", { name: "Group with AI", exact: true });
-    const settings = page.getByRole("button", { name: "Manage models", exact: true });
-    await expect(grouping).toBeVisible();
-    await expect(settings).toBeVisible();
-    await expect(page.getByText(/Model set in Settings/)).toHaveCount(0);
-    const boxes = await Promise.all([grouping, settings].map((button) => button.boundingBox()));
-    // One row: the controls differ in height, so compare their vertical centres. Linux font
-    // metrics shift a centre by up to half a pixel more than Windows.
-    const centres = boxes.map((box) => box!.y + box!.height / 2);
-    expect(Math.abs(centres[0] - centres[1])).toBeLessThanOrEqual(4);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-      true,
+    const nav = await browseSkills(page);
+    const grouping = nav.getByRole("button", { name: "Group with AI", exact: true });
+    await grouping.click();
+    const dialog = page.getByRole("dialog", { name: "Group with AI", exact: true });
+    const suggested = dialog.getByRole("list", { name: "Suggested groups", exact: true });
+    await expect(suggested.getByRole("listitem")).toHaveCount(4);
+    await expect(dialog.getByText("Adds to your group", { exact: true })).toBeVisible();
+    // Rename one group, drop another and take one skill out.
+    await suggested.getByRole("textbox", { name: "Group name" }).first().fill("React work");
+    await dialog.getByRole("checkbox", { name: "Include Feature demos", exact: true }).click();
+    await dialog.getByRole("button", { name: "Leave out ffmpeg", exact: true }).click();
+    await expect(dialog.getByText(/^Stay ungrouped: .*ffmpeg/)).toBeVisible();
+    const sizes = await dialog.evaluate((element) =>
+      [...element.querySelectorAll("*"), element].every(
+        (node) =>
+          getComputedStyle(node).overflowX === "hidden" ||
+          !["auto", "scroll"].includes(getComputedStyle(node).overflowX) ||
+          node.scrollWidth <= node.clientWidth,
+      ),
     );
-    mkdirSync("temp/verification/2026-11-13-skill-grouping", { recursive: true });
+    expect(sizes, "nothing in the dialog scrolls sideways").toBe(true);
+    mkdirSync("temp/verification/skill-grouping-2026-12-31", { recursive: true });
     await page.screenshot({
-      path: `temp/verification/2026-11-13-skill-grouping/toolbar-${theme}-${width}.png`,
+      path: `temp/verification/skill-grouping-2026-12-31/review-${theme}-${width}.png`,
+    });
+    await dialog.getByRole("button", { name: "Save groups", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(nav.getByRole("button", { name: /^Interface design/ })).toContainText("4");
+    await expect(nav.getByRole("button", { name: /^React work/ })).toContainText("3");
+    await expect(nav.getByRole("button", { name: /^Product videos/ })).toContainText("3");
+    await expect(nav.getByRole("button", { name: /^Feature demos/ })).toHaveCount(0);
+    await page.screenshot({
+      path: `temp/verification/skill-grouping-2026-12-31/saved-${theme}-${width}.png`,
     });
     // This SettingsView fixture has no workspace navigation owner. Verify its
     // public navigation request without pretending to exercise the app shell.
@@ -119,7 +152,8 @@ for (const { theme, width } of themeByWidth([390, 800, 1280])) {
         { once: true },
       );
     });
-    await settings.click();
+    await grouping.click();
+    await dialog.getByRole("button", { name: "Manage models", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-requested-models-tab", "roles");
   });
 }
@@ -178,9 +212,16 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
     expect(bounds!.height).toBeGreaterThan(600);
     expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(901);
     if (width === 1440) {
-      await expect(page.getByRole("textbox", { name: "Filter skills", exact: true })).toBeVisible();
-      const list = await page.getByRole("region", { name: "Skills", exact: true }).boundingBox();
-      expect(bounds!.width).toBeGreaterThan(list!.width);
+      // The preview takes the list's place; groups and computers stay beside it.
+      const nav = page.getByRole("navigation", { name: "Skill library" });
+      await expect(nav).toBeVisible();
+      expect(bounds!.width).toBeGreaterThan((await nav.boundingBox())!.width * 2);
+    }
+    mkdirSync("temp/verification/skills-workspace", { recursive: true });
+    await page.screenshot({ path: `temp/verification/skills-workspace/${theme}-${width}.png` });
+    await page.getByRole("button", { name: /^(Close skill preview|Back)$/ }).click();
+    await expect(page.getByRole("textbox", { name: "Filter skills", exact: true })).toBeVisible();
+    if (width === 1440) {
       const actions = page.getByRole("button", { name: "Actions for arc", exact: true });
       await actions.click();
       const menu = page.getByRole("menu", { name: "Actions for arc", exact: true });
@@ -200,12 +241,7 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
       await page.keyboard.press("Escape");
       await expect(menu).toBeHidden();
       await expect(actions).toBeFocused();
-      await expect(panel).toBeVisible();
     }
-    mkdirSync("temp/verification/skills-workspace", { recursive: true });
-    await page.screenshot({ path: `temp/verification/skills-workspace/${theme}-${width}.png` });
-    await page.getByRole("button", { name: /^(Close skill preview|Back)$/ }).click();
-    await expect(page.getByRole("textbox", { name: "Filter skills", exact: true })).toBeVisible();
     expect(errors).toEqual([]);
   });
 }
@@ -331,7 +367,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await row.hover();
     await page.screenshot({ path: `${dir}/skill-row-${theme}-${width}.png` });
     await skill.click();
-    // At 800px the preview replaces the visible library; its retained row remains selected.
+    // The preview replaces the visible list; its retained row remains selected.
     await expect(
       page.locator('[data-action-host][data-selected="true"]').filter({
         has: page.locator('button[aria-label="remote-notes"]'),
@@ -370,9 +406,11 @@ for (const theme of THEMES)
         list.getByRole("switch", { name: "Enable skill-2", exact: true }),
       ).not.toBeChecked();
       // Status chips narrow the list without the search box.
-      await selectSkillOption(page, "Show skills", "Off");
+      await filterSkills(page, "Off");
       await expect(list.getByRole("switch")).toHaveCount(1);
-      await selectSkillOption(page, "Show skills", "All");
+      await filterSkills(page, "All");
+
+      if (width < 1000) return expect(errors).toEqual([]); // The narrow row leaves the group out.
 
       // A group is one click from the row: the add icon opens the group checklist.
       const row = list.locator("[data-action-host]").filter({
@@ -386,18 +424,15 @@ for (const theme of THEMES)
       await expect(
         row.getByRole("button", { name: "Group: Design and interface review", exact: true }),
       ).toBeVisible();
-      // The list stays in view; the group filter now offers the new group.
-      await page.getByRole("button", { name: "All groups", exact: true }).click();
-      await page
-        .getByRole("menuitemradio", { name: "Design and interface review", exact: true })
-        .click();
+      // The list stays in view; the navigation now offers the new group.
+      const nav = page.getByRole("navigation", { name: "Skill library" });
+      await nav.getByRole("button", { name: /^Design and interface review/ }).click();
       await expect(list.getByRole("switch")).toHaveCount(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       );
       await page.screenshot({ path: `${dir}/skills-grouped-${theme}-${width}.png` });
-      await page.getByRole("button", { name: "Design and interface review", exact: true }).click();
-      await page.getByRole("menuitemradio", { name: "All groups", exact: true }).click();
+      await nav.getByRole("button", { name: /^All skills/ }).click();
       await row
         .getByRole("button", { name: "Group: Design and interface review", exact: true })
         .click();

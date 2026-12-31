@@ -17,7 +17,7 @@ export function readingComposerMaxHeight(viewportHeight: number): number {
 }
 
 type Resizable = {
-  style: { height: string };
+  style: { height: string; textIndent?: string };
   closest?: (selector: string) => unknown;
   scrollHeight: number;
   value?: string;
@@ -28,7 +28,27 @@ type Resizable = {
   } | null;
 };
 
-const cappedFields = new WeakMap<Resizable, { value: string; width: number; maxHeight: number }>();
+type MeasuredField = {
+  value: string;
+  width: number;
+  maxHeight: number;
+  height: number;
+  capped: boolean;
+  textIndent: string;
+  env: string;
+};
+
+const measuredFields = new WeakMap<Resizable, MeasuredField>();
+
+// Pure attribute/property reads (no style recalc or layout) that capture font,
+// density, viewport-height and zoom changes affecting textarea metrics.
+function resizeEnvironmentKey(): string {
+  if (typeof document === "undefined") return "";
+  const root = document.documentElement;
+  const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
+  const innerHeight = typeof window === "undefined" ? 0 : window.innerHeight;
+  return `${root.getAttribute("data-control-density") ?? ""}|${root.getAttribute("style") ?? ""}|${root.className}|${dpr}|${innerHeight}`;
+}
 
 /**
  * The field's height ceiling. Reading mode marks its composer root with
@@ -45,27 +65,46 @@ export function composerMaxHeight(el: Resizable): number {
 export function resizeComposer(el: Resizable, maxHeight = composerMaxHeight(el)) {
   // Empty fields already have their intrinsic rows, padding and CSS minimum height.
   if (el.value === "") {
-    cappedFields.delete(el);
+    measuredFields.delete(el);
     if (el.style.height) el.style.height = "";
     return true;
   }
-  const capped = cappedFields.get(el);
-  // Appending to an already overflowing draft cannot make it fit. Keep the
-  // capped box instead of laying the entire draft out twice (auto -> cap).
-  // Deletion, replacement, width changes and explicit height changes remeasure.
+  const textIndent = el.style.textIndent ?? "";
+  const env = resizeEnvironmentKey();
+  const prev = measuredFields.get(el);
+  // Appending to an unchanged-width field cannot shrink its content height.
+  // Avoid collapsing to height:auto (and toggling wrapper.style.minHeight) on
+  // every keystroke: capped fields skip measurement altogether, and growing
+  // fields below maxHeight read scrollHeight directly and only write when taller.
+  // Deletion, replacement, width/indent/density/font/zoom changes fall through to auto.
   if (
-    capped &&
-    capped.maxHeight === maxHeight &&
-    el.style.height === `${maxHeight}px` &&
+    prev &&
+    prev.maxHeight === maxHeight &&
+    el.style.height === `${prev.height}px` &&
     el.value !== undefined &&
-    el.value.length > capped.value.length &&
-    el.value.startsWith(capped.value) &&
-    el.clientWidth === capped.width
+    el.value.length > prev.value.length &&
+    el.value.startsWith(prev.value) &&
+    prev.textIndent === textIndent &&
+    prev.env === env &&
+    el.clientWidth === prev.width
   ) {
-    capped.value = el.value;
-    return true;
+    if (prev.capped) {
+      prev.value = el.value;
+      return true;
+    }
+    const scrollHeight = el.scrollHeight;
+    if (scrollHeight >= prev.height) {
+      if (scrollHeight > prev.height) {
+        const nextHeight = Math.min(scrollHeight, maxHeight);
+        el.style.height = `${nextHeight}px`;
+        prev.height = nextHeight;
+        prev.capped = scrollHeight > maxHeight;
+      }
+      prev.value = el.value;
+      return true;
+    }
   }
-  cappedFields.delete(el);
+  measuredFields.delete(el);
   if (el.scrollHeight === 0) return false;
   const wrapper = el.parentElement;
   const minHeight = wrapper?.style.minHeight ?? "";
@@ -75,9 +114,18 @@ export function resizeComposer(el: Resizable, maxHeight = composerMaxHeight(el))
   try {
     el.style.height = "auto";
     const height = el.scrollHeight;
-    el.style.height = `${Math.min(height, maxHeight)}px`;
-    if (height > maxHeight && el.value !== undefined && el.clientWidth) {
-      cappedFields.set(el, { value: el.value, width: el.clientWidth, maxHeight });
+    const nextHeight = Math.min(height, maxHeight);
+    el.style.height = `${nextHeight}px`;
+    if (el.value !== undefined && el.clientWidth) {
+      measuredFields.set(el, {
+        value: el.value,
+        width: el.clientWidth,
+        maxHeight,
+        height: nextHeight,
+        capped: height > maxHeight,
+        textIndent,
+        env,
+      });
     }
   } finally {
     if (wrapper) wrapper.style.minHeight = minHeight;

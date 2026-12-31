@@ -21,15 +21,17 @@ it("states the open-terminal rule once in the shell popover", () => {
   expect(source).not.toMatch(/in this computer's synced sessions/);
 });
 
-// OS guidance and the remote `!commands` difference are the facts the popover must keep.
+// OS guidance and the remote !commands difference are the facts the popover must keep, without raw backticks.
 it("keeps OS shell guidance and the remote !commands behavior in the popover", () => {
   expect(source).toMatch(/Automatic follows the system: PowerShell on Windows/);
-  expect(source).toMatch(/`!commands` in this server's sessions run on the remote server/);
+  expect(source).toMatch(/!commands in a remote server's sessions run on that server/);
+  expect(source).not.toMatch(/t\([^)]*`!commands`/);
 });
 
-// The Code blocks toggle label already says what it does; its row carries no second sentence.
-it("does not repeat the Code blocks toggle label as a row description", () => {
-  expect(source).not.toMatch(/description=\{t\(\s*"When a code block you run/);
+it("explains what the Code blocks toggle attaches", () => {
+  expect(source).toMatch(
+    /When you run a chat code block in the terminal, attach its output to the message box\./,
+  );
 });
 
 // Error and discovery feedback is not help copy and must survive the consolidation,

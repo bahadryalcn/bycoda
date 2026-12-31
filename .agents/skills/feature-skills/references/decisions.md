@@ -43,3 +43,24 @@ Owner quote, 2026-12-28, asked about hooks, `CLAUDE.md` and synced plugins.
 
 Added accounts get no hook of the owner's but bykit's, which Bycoda adds itself, and no
 user-level `CLAUDE.md`. Synced plugins the owner turned off stay off there.
+
+## One list, chosen from the left
+
+Owner quote, 2026-12-31, on a screenshot of the Skills screen.
+
+> skills ekranını iyileştirelim daha iyi hale geitrelim gerekirse yeniden yap çok kötü ve
+> anlaşılmaz duruyor
+
+Implementation interpretation: groups and computers are places in one navigation, not a
+view switch and a dialog. Every place shows the same skill rows; group membership is
+edited in a separate checklist. Quick jump is replaced by the navigation and one search.
+
+## AI grouping fills the owner's groups
+
+Owner quote, 2026-12-31.
+
+> gruplama işini daha güzel yaptırmalıyız
+
+Implementation interpretation: the model sees the existing groups and places only ungrouped
+skills by default; it may leave skills out, and there is no catch-all group. The owner edits the
+suggestion before one write. Planning everything again is a separate choice that replaces groups.

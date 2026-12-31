@@ -38,11 +38,16 @@ async function openProvidersTab(page: Page, name = "Providers") {
   await page.getByRole("tab", { name, exact: true }).click();
 }
 
-/** A Background layer row (its disclosure button) is found through its on/off switch. */
+/** A Background layer row: by its switch, or by its name for the chat background, which has none. */
 function layerRow(page: Page, layer: "Chat background" | "Color" | "Glass" | "Live") {
   return page
     .getByRole("listitem")
-    .filter({ has: page.getByRole("switch", { name: layer, exact: true }) })
+    .filter({
+      has:
+        layer === "Chat background"
+          ? page.getByText(layer, { exact: true })
+          : page.getByRole("switch", { name: layer, exact: true }),
+    })
     .getByRole("button")
     .first();
 }

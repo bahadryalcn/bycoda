@@ -10,6 +10,8 @@ import type { SyncSnapshot } from "./serverPreferences";
 export type ServerSyncDeps = {
   port: NotificationsServerPort;
   userId: string;
+  isCurrent?(): boolean;
+  onSettings?(settings: NotificationSettings): void;
   now(): number;
   /** Whether the app window is in front (read state is only synced then). */
   isFocused(): boolean;

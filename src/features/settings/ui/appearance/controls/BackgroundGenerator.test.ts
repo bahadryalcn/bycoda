@@ -14,6 +14,7 @@ vi.mock("./useThemeGeneratorModel", () => ({
   ],
 }));
 vi.mock("../../../../../integrations/harness", () => ({ canRunHarnessTextPrompt: () => true }));
+vi.mock("./AppearanceModelPicker", () => ({ AppearanceModelPicker: () => "model picker" }));
 const { BackgroundGenerator } = await import("./BackgroundGenerator");
 const { resetGeneratorSession, writeGeneratorValue, generatorSession } =
   await import("./themeGeneratorSession");
@@ -52,7 +53,7 @@ it("retains draft and pending state across remount and ignores completion after 
       resolve = done;
     }),
   );
-  expect(host.textContent).not.toContain("model-a");
+  expect(host.textContent).toContain("model picker");
   click();
   expect(mocks.request).toHaveBeenCalledWith(
     expect.objectContaining({ harness: "codex", model: "model-a", providerAccountId: "account-a" }),

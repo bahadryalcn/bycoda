@@ -53,7 +53,7 @@ export function GradientBackgroundCard() {
   return (
     <Group
       id="workspace-background"
-      title={t("Workspace background")}
+      title={null}
       modified={JSON.stringify(value) !== JSON.stringify(WORKSPACE_BACKGROUND_DEFAULT)}
       resetLabel={t("Reset workspace background")}
       onReset={() => saveWorkspaceBackground(WORKSPACE_BACKGROUND_DEFAULT, { replace: true })}

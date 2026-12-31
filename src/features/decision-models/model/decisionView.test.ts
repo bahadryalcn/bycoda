@@ -79,13 +79,16 @@ describe("routing helpers", () => {
     });
   });
 
-  it("drops tasks without sources before saving", () => {
+  it("preserves unassigned tasks when saving another route", () => {
     expect(
       cleanRouting({
         screen_state: { sourceIds: ["a"], threshold: 0.85 },
         optout: { sourceIds: [], threshold: 0.85 },
       }),
-    ).toEqual({ screen_state: { sourceIds: ["a"], threshold: 0.85 } });
+    ).toEqual({
+      screen_state: { sourceIds: ["a"], threshold: 0.85 },
+      optout: { sourceIds: [], threshold: 0.85 },
+    });
   });
 });
 

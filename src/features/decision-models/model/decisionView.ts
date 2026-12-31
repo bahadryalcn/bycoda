@@ -187,12 +187,12 @@ export function setRouteThreshold(
   return { sourceIds: route?.sourceIds ?? [], threshold };
 }
 
-/** Drops tasks without sources so a cleared row does not reach the Host as an empty route. */
+/** Only absent routes are automatic. The Host keeps an empty route after source removal. */
 export function cleanRouting(routing: DecisionRouting): DecisionRouting {
   const next: DecisionRouting = {};
   for (const task of DECISION_TASK_TYPES) {
     const route = routing[task];
-    if (route && route.sourceIds.length > 0) next[task] = route;
+    if (route) next[task] = route;
   }
   return next;
 }

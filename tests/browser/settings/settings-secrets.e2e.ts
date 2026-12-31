@@ -19,6 +19,29 @@ async function openSecrets(page: Page, theme: "dark" | "light") {
   return form;
 }
 
+for (const wake of ["timer", "focus"] as const) {
+  test(`secret expiry updates on ${wake} with the inventory open`, async ({ page }) => {
+    const start = new Date("2026-01-10T09:00:00Z");
+    await page.clock.install({ time: start });
+    const form = await openSecrets(page, "light");
+    const due = form.locator('[data-settings-part="row"]', {
+      hasText: "Staging DB password (fixture)",
+    });
+    await expect(due).toContainText("Expires");
+    if (wake === "timer") await page.clock.fastForward(2 * 86400_000 + 1000);
+    else {
+      await page.clock.setSystemTime(new Date(start.getTime() + 3 * 86400_000));
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+    }
+    await expect(due).toContainText("Expired");
+    await expect(
+      form.locator('[data-settings-part="row"]', { hasText: "DOKPLOY_API_KEY" }),
+    ).not.toContainText("Expired");
+  });
+}
+
 for (const theme of ["dark", "light"] as const) {
   for (const width of [800, 1280]) {
     test(`long secret descriptions wrap beside the date and remove button ${theme} ${width}`, async ({

@@ -1,7 +1,7 @@
 import { Skeleton } from "../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { EmptyState } from "../../../shared/ui/EmptyState";
-import { testedSources } from "../model/routingEditor";
+import { ModelList } from "./ModelList";
 import { automaticSources, sameSource } from "../model/presentation";
 import { t } from "../../../shared/i18n";
 import type { DecisionModelsState } from "../hooks/useDecisionModels";
@@ -58,6 +58,7 @@ export function SourcesList({
       />
     );
   }
+  const ordered = automaticSources(sources);
   return (
     <>
       {sourcesError !== null ? (
@@ -65,38 +66,28 @@ export function SourcesList({
           <ErrorNotice error={sourcesError} onRetry={onRetry} />
         </div>
       ) : null}
-      <ul className="decision-model-list" aria-label={t("Connected decision models")}>
-        {automaticSources(
-          testedSources(
-            sources,
-            Object.fromEntries(
-              sources.flatMap((source) =>
-                testResults[source.id]
-                  ? [[source.id, { source, result: testResults[source.id]! }]]
-                  : [],
-              ),
-            ),
-          ) ?? sources,
-        ).map((effective, index) => {
-          const source = sources.find((item) => item.id === effective.id)!;
-          return (
-            <SourceRow
-              key={source.id}
-              source={source}
-              testResult={testResults[source.id]}
-              removing={removing[source.id]}
-              usedFirst={index === 0}
-              duplicate={
-                sources.find((other) => other.id !== source.id && sameSource(source, other))?.name
-              }
-              actions={actions}
-              isPending={isPending}
-              onEdit={onEdit}
-              onRemove={onRemove}
-            />
-          );
-        })}
-      </ul>
+      <ModelList
+        label={t("Connected decision models")}
+        items={ordered}
+        searchText={(source) => source.name}
+      >
+        {(source) => (
+          <SourceRow
+            key={source.id}
+            source={source}
+            testResult={testResults[source.id]}
+            removing={removing[source.id]}
+            usedFirst={source === ordered[0]}
+            duplicate={
+              sources.find((other) => other.id !== source.id && sameSource(source, other))?.name
+            }
+            actions={actions}
+            isPending={isPending}
+            onEdit={onEdit}
+            onRemove={onRemove}
+          />
+        )}
+      </ModelList>
     </>
   );
 }

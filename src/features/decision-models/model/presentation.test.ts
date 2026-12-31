@@ -50,10 +50,10 @@ describe("decision settings presentation", () => {
     ).toBe(a);
     expect(connectedCandidate({ id: "x", kind: "api_key", label: "key" }, [a])).toBeUndefined();
   });
-  it("diffs thresholds and source order while ignoring empty automatic routes", () => {
+  it("distinguishes unassigned tasks from automatic routes, thresholds and order", () => {
     const route = { sourceIds: ["a", "b"], threshold: 0.85 };
     expect(routingChanges({ screen_state: route }, { screen_state: { ...route } })).toBe(0);
-    expect(routingChanges({ generic: { sourceIds: [], threshold: 0.9 } }, {})).toBe(0);
+    expect(routingChanges({ generic: { sourceIds: [], threshold: 0.9 } }, {})).toBe(1);
     expect(
       routingChanges(
         { screen_state: { ...route, sourceIds: ["b", "a"] }, generic: route },

@@ -152,7 +152,7 @@ export function CrewStageCard() {
         <Row
           id="follow-system-motion"
           label={t("Follow system setting")}
-          description={t("Reduced motion in your system turns decorative and tab animations off.")}
+          info={t("Reduced motion in your system turns decorative and tab animations off.")}
         >
           <Toggle
             label={t("Follow system setting")}
@@ -163,42 +163,46 @@ export function CrewStageCard() {
         <Row
           id="decorative-motion"
           label={t("Decorative animations")}
+          dependsOn={!reducedMotion}
           description={
             reducedMotion
               ? t("Your system requests reduced motion, so decorative animations stay still.")
-              : t("Background effects, project sigils and the agent crew scene.")
+              : undefined
           }
+          info={t("Background effects, project icons and the agent crew scene.")}
         >
           <Toggle
             label={t("Decorative animations")}
             on={decorative}
+            disabled={reducedMotion}
             onChange={saveDecorativeMotionEnabled}
           />
         </Row>
         <Row
           id="pause-backgrounds-unfocused"
           label={t("Pause backgrounds when unfocused")}
-          description={t(
-            "Animated chat and live backgrounds hold still while another app is in front.",
-          )}
-          disabled={!decorative}
-          disabledReason={t("Decorative animations are off.")}
+          info={t("Animated chat and live backgrounds hold still while another app is in front.")}
+          dependsOn={decorative && !reducedMotion}
+          disabledReason={reducedMotion ? undefined : t("Decorative animations are off.")}
         >
           <Toggle
             label={t("Pause backgrounds when unfocused")}
             on={pauseUnfocused}
             onChange={savePauseBackgroundsUnfocused}
-            disabled={!decorative}
+            disabled={!decorative || reducedMotion}
           />
         </Row>
         <Row
           id="tab-animations"
           label={t("Tab animations")}
-          description={t("Slide tabs as they open and close. Off makes tab changes instant.")}
+          info={t("Slide tabs as they open and close. Off makes tab changes instant.")}
+          dependsOn={!reducedMotion}
+          disabledReason={t("Your system requests reduced motion.")}
         >
           <Toggle
             label={t("Tab animations")}
             on={tabs}
+            disabled={reducedMotion}
             onChange={(next) => {
               saveTabAnimationsEnabled(next);
               setTabs(loadTabAnimationsEnabled());

@@ -11,10 +11,10 @@ export {
   removeSkillFromGroup,
   moveSkillBetweenGroups,
   replaceAllSkillGroups,
-  appendSkillGroups,
+  addProposedSkillGroups,
   resolveSkillGroup,
 } from "./model/skillGroups";
-export type { SkillGroup, SkillGroupInput } from "./model/skillGroups";
+export type { SkillGroup, SkillGroupInput, SkillGroupProposal } from "./model/skillGroups";
 export { autoGroupSkills, parseSkillGroupProposal } from "./model/autoGroupSkills";
 export type { GroupingSkill, AutoGroupSkillsOptions } from "./model/autoGroupSkills";
 export type { SkillGroupingModel } from "./model/skillGroupingModel";

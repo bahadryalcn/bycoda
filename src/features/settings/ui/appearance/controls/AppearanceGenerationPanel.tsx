@@ -34,7 +34,7 @@ export function AppearanceGenerationLauncher() {
       >
         <WandSparkles className="icon-sm" />
         <span className="appearance-generation-label">{t("Generate with AI")}</span>
-        {status ? <span className="appearance-generation-short-label">{t("AI")}</span> : null}
+        <span className="appearance-generation-short-label">{t("AI")}</span>
         {status ? <StatusText tone={status.tone}>{status.label}</StatusText> : null}
       </Button>
       {status && !running.length && !open ? (

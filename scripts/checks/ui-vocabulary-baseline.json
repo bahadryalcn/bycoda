@@ -26,7 +26,7 @@
       "feature-css-lines": 74
     },
     "src/features/account/ui/accountNotifications.module.css": {
-      "feature-css-lines": 30
+      "feature-css-lines": 34
     },
     "src/features/account/ui/accountSections.module.css": {
       "feature-css-lines": 14
@@ -344,7 +344,7 @@
       "feature-css-lines": 63
     },
     "src/features/settings/ui/AppearanceSettings.css": {
-      "feature-css-lines": 126
+      "feature-css-lines": 125
     },
     "src/features/settings/ui/ArchiveSettings.css": {
       "feature-css-lines": 13
@@ -371,7 +371,7 @@
       "feature-css-lines": 80
     },
     "src/features/settings/ui/NotificationsSettings.css": {
-      "feature-css-lines": 19
+      "feature-css-lines": 13
     },
     "src/features/settings/ui/ProviderDefaults.css": {
       "feature-css-lines": 36
@@ -389,13 +389,13 @@
       "feature-css-lines": 93
     },
     "src/features/settings/ui/TerminalSettings.css": {
-      "feature-css-lines": 89
+      "feature-css-lines": 64
     },
     "src/features/settings/ui/WorkspaceSettings.css": {
       "feature-css-lines": 5
     },
     "src/features/settings/ui/appearance/community/CommunitySection.module.css": {
-      "feature-css-lines": 63
+      "feature-css-lines": 57
     },
     "src/features/settings/ui/appearance/controls/AppearanceCard.module.css": {
       "feature-css-lines": 39
@@ -416,7 +416,7 @@
       "feature-css-lines": 13
     },
     "src/features/settings/ui/appearance/controls/GradientStrip.module.css": {
-      "feature-css-lines": 57
+      "feature-css-lines": 58
     },
     "src/features/settings/ui/appearance/controls/InterfaceSections.css": {
       "feature-css-lines": 44
@@ -425,7 +425,7 @@
       "feature-css-lines": 103
     },
     "src/features/settings/ui/appearance/controls/SceneStrip.module.css": {
-      "feature-css-lines": 36
+      "feature-css-lines": 38
     },
     "src/features/settings/ui/appearance/controls/ThemeControls.css": {
       "feature-css-lines": 194
@@ -452,7 +452,7 @@
       "feature-css-lines": 79
     },
     "src/features/skills/ui/SkillsPage.module.css": {
-      "feature-css-lines": 352
+      "feature-css-lines": 322
     },
     "src/features/social/ui/accounts/accounts.css": {
       "feature-css-lines": 152

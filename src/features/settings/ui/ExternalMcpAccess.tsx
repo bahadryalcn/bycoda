@@ -593,7 +593,12 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
   return (
     <Group
       id="external-mcp-access"
-      title={t("External MCP access")}
+      title={
+        <span className="inline-flex flex-wrap items-center gap-2">
+          {t("External MCP access")}
+          <Badge size="xs">{t("This computer")}</Badge>
+        </span>
+      }
       action={
         <div className={styles.actions}>
           <Button

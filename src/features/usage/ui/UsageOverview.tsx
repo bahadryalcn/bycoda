@@ -373,8 +373,10 @@ export function UsageOverview({
               ),
           ),
           refreshedAt: previousLoad.turnsKey === queryKey ? Date.now() : previousLoad.refreshedAt,
+          // Accounts without local logs answer with no rows and never fail, so the test is
+          // "something failed and nothing was read", not "every account failed".
           error:
-            accounts.length > 0 && failed === accounts.length
+            failed > 0 && reports.every((report) => report.failed || !report.rows.length)
               ? "Usage could not be read for the selected accounts. Reload usage to try again."
               : null,
         }));
@@ -778,6 +780,8 @@ export function UsageOverview({
   const unavailable =
     !firstLoad &&
     !ledger &&
+    // Figures read from anywhere, such as another computer, stay on screen under the warning.
+    !samples.length &&
     ((!!load.error && !hasCachedUsage && !load.turns?.turns.length) ||
       (!accounts.length && load.turnsFailed && !load.turns));
   const stale = !ledger && (load.reportsStale || load.turnsStale);
@@ -791,8 +795,10 @@ export function UsageOverview({
   const hasFilteredData = filtered.length > 0 || runtime.length > 0;
   const hasMeteredSamples = filtered.some((s) => s.source === "logs");
   const showAnalytics = !firstLoad && !unavailable;
-  // True zero usage or an empty filter result: one empty state stands in for every panel.
-  const isEmptyPeriod = showAnalytics && !refreshing && !hasFilteredData && !partial;
+  // Something is missing from the figures, so an empty result is not proof of zero usage.
+  const incomplete = partial || machineUsage.unavailable.length > 0;
+  // Nothing to plot: one empty state stands in for every panel, never $0.00 tiles.
+  const isEmptyPeriod = showAnalytics && !refreshing && !hasFilteredData;
   const durationUnavailable = !ledger && load.turns === null;
   const metricUnavailable = metric === "duration" && durationUnavailable;
   const refreshData = () => {
@@ -907,12 +913,11 @@ export function UsageOverview({
       {view === "overview" && (
         <Select
           hideLabel
-          controlWidth="compact"
           label={t("Resolution")}
           value={resolution}
           onValueChange={(v) => setResolution(v as UsageResolution | "auto")}
           options={[
-            { value: "auto", label: t("Automatic") },
+            { value: "auto", label: t("Automatic resolution") },
             { value: "15m", label: t("15 minutes") },
             { value: "hour", label: t("Hourly") },
             { value: "day", label: t("Daily") },
@@ -921,6 +926,51 @@ export function UsageOverview({
         />
       )}
     </div>
+  );
+  const dateControls = (
+    <>
+      <Select
+        hideLabel
+        controlWidth="compact"
+        label={t("Date range")}
+        value={preset}
+        options={presets.map((value) => ({
+          value,
+          label: presetLabel(value),
+        }))}
+        onValueChange={(v) => {
+          if (v === "custom") {
+            // Keeps the current interval; the picker edits it.
+            setPreset("custom");
+            setOpenDateRange(true);
+            return;
+          }
+          setOpenDateRange(false);
+          const nextPreset = v as Exclude<Preset, "custom">;
+          setPreset(nextPreset);
+          setLastStandardPreset(nextPreset);
+          setInterval(presetWindow(nextPreset, Date.now()));
+        }}
+      />
+      {preset === "custom" && (
+        <Button
+          variant="ghost"
+          iconOnly
+          label={t("Edit date range")}
+          selected={openDateRange}
+          aria-haspopup="dialog"
+          aria-expanded={openDateRange}
+          onClick={() => setOpenDateRange(!openDateRange)}
+        >
+          <Calendar aria-hidden className="icon-sm" strokeWidth={1.5} />
+        </Button>
+      )}
+    </>
+  );
+  // Only fields that can narrow something, plus any with a choice to undo. The computer picker
+  // in the toolbar owns the machine filter.
+  const popoverKeys = filterKeys.filter(
+    (key) => key !== "machine" && (options[key].size > 1 || effectiveFilters[key].length > 0),
   );
   return (
     <section
@@ -954,78 +1004,51 @@ export function UsageOverview({
           />
         )}
         <div className="usage-analytics-actions">
-          <div className="usage-controls" ref={dateAnchor}>
-            {otherMachines.length > 0 && view !== "limits" ? (
-              <SearchableSelect
-                multiple
-                hideLabel
-                label={t("Machine")}
-                placeholder={t("All machines")}
-                value={filters.machine}
-                options={[
-                  { value: LOCAL_USAGE_MACHINE.id, label: t("This machine") },
-                  ...otherMachines.map((machine) => ({ value: machine.id, label: machine.label })),
-                ]}
-                onChange={(values) => {
-                  // Every machine chosen is the same as no machine filter.
-                  setFilters((current) => ({
-                    ...current,
-                    machine: values.length > otherMachines.length ? [] : values,
-                  }));
-                  setSelectedSession(null);
-                }}
-              />
-            ) : null}
-            <Select
-              hideLabel
-              controlWidth="compact"
-              label={t("Date range")}
-              value={preset}
-              options={presets.map((value) => ({
-                value,
-                label: presetLabel(value),
-              }))}
-              onValueChange={(v) => {
-                if (v === "custom") {
-                  // Keeps the current interval; the picker edits it.
-                  setPreset("custom");
-                  setOpenDateRange(true);
-                  return;
-                }
-                setOpenDateRange(false);
-                const nextPreset = v as Exclude<Preset, "custom">;
-                setPreset(nextPreset);
-                setLastStandardPreset(nextPreset);
-                setInterval(presetWindow(nextPreset, Date.now()));
-              }}
-            />
-            {preset === "custom" && (
-              <Button
-                variant="ghost"
-                iconOnly
-                label={t("Edit date range")}
-                selected={openDateRange}
-                aria-haspopup="dialog"
-                aria-expanded={openDateRange}
-                onClick={() => setOpenDateRange(!openDateRange)}
-              >
-                <Calendar aria-hidden className="icon-sm" strokeWidth={1.5} />
-              </Button>
-            )}
-          </div>
-          <Button
-            ref={filterAnchor}
-            variant="ghost"
-            iconOnly
-            label={`${t("Filters")}${activeFilterCount ? ` (${activeFilterCount})` : ""}`}
-            badge={activeFilterCount > 0 ? <CountBadge count={activeFilterCount} /> : undefined}
-            selected={!!activeFilters.length}
-            aria-haspopup="dialog"
-            aria-expanded={openFilters}
-            onClick={() => setOpenFilters(!openFilters)}
-          >
-            <ListFilter aria-hidden className="icon-sm" strokeWidth={1.5} />
-          </Button>
+          {/* The date range scopes only the limit history on Limits, so it sits in that panel. */}
+          {view !== "limits" && (
+            <div className="usage-controls" ref={dateAnchor}>
+              {otherMachines.length > 0 ? (
+                <SearchableSelect
+                  multiple
+                  hideLabel
+                  label={t("Machine")}
+                  placeholder={t("All machines")}
+                  value={filters.machine}
+                  options={[
+                    { value: LOCAL_USAGE_MACHINE.id, label: t("This machine") },
+                    ...otherMachines.map((machine) => ({
+                      value: machine.id,
+                      label: machine.label,
+                    })),
+                  ]}
+                  onChange={(values) => {
+                    // Every machine chosen is the same as no machine filter.
+                    setFilters((current) => ({
+                      ...current,
+                      machine: values.length > otherMachines.length ? [] : values,
+                    }));
+                    setSelectedSession(null);
+                  }}
+                />
+              ) : null}
+              {dateControls}
+            </div>
+          )}
+          {(popoverKeys.length > 0 || activeFilters.length > 0) && (
+            <Button
+              ref={filterAnchor}
+              variant="ghost"
+              iconOnly
+              label={`${t("Filters")}${activeFilterCount ? ` (${activeFilterCount})` : ""}`}
+              badge={activeFilterCount > 0 ? <CountBadge count={activeFilterCount} /> : undefined}
+              selected={!!activeFilters.length}
+              aria-haspopup="dialog"
+              aria-expanded={openFilters}
+              onClick={() => setOpenFilters(!openFilters)}
+            >
+              <ListFilter aria-hidden className="icon-sm" strokeWidth={1.5} />
+            </Button>
+          )}
           <Button
             variant="ghost"
             iconOnly
@@ -1178,7 +1201,7 @@ export function UsageOverview({
         >
           <div className="usage-filter-panel">
             <SectionLabel>{t("Filters")}</SectionLabel>
-            {filterKeys.map((key) => (
+            {popoverKeys.map((key) => (
               <SearchableSelect
                 key={key}
                 multiple
@@ -1244,13 +1267,6 @@ export function UsageOverview({
               )}
         </InlineError>
       )}
-      {view !== "limits" && machineUsage.unavailable.length > 0 && (
-        <Alert tone="warning">
-          {t("Usage of {p0} could not be read. It is not included.", {
-            p0: machineUsage.unavailable.map((machine) => machine.label).join(", "),
-          })}
-        </Alert>
-      )}
       {view !== "limits" &&
         otherMachines.length > 0 &&
         ((machineUsage.coveredSince !== null && machineUsage.coveredSince > since) ||
@@ -1261,8 +1277,15 @@ export function UsageOverview({
               : t("Other machines show at most their last 90 days of usage.")}
           </Text>
         )}
-      {view !== "limits" && partial && (
+      {view !== "limits" && incomplete && (
         <Alert tone="warning">
+          {machineUsage.unavailable.length > 0 && (
+            <p>
+              {t("Usage of {p0} could not be read. It is not included.", {
+                p0: machineUsage.unavailable.map((machine) => machine.label).join(", "),
+              })}
+            </p>
+          )}
           {!ledger &&
             (load.failed > 0 || stale) &&
             (stale
@@ -1306,7 +1329,9 @@ export function UsageOverview({
               description={
                 activeFilters.length
                   ? t("No usage matches these filters.")
-                  : t("No usage recorded in this period.")
+                  : incomplete
+                    ? t("No usage in the data that could be read.")
+                    : t("No usage recorded in this period.")
               }
               {...(activeFilters.length
                 ? {
@@ -1475,7 +1500,7 @@ export function UsageOverview({
                 </div>
               </div>
               <Contribution
-                title={names[dimension]}
+                title={t("Usage breakdown")}
                 rows={matchedRows}
                 total={usageTotals(breakdown)[metric]}
                 metric={metric}
@@ -1517,6 +1542,13 @@ export function UsageOverview({
             {limits(quotaFilters)}
             <QuotaHistory
               window={window}
+              rangeControls={
+                view === "limits" ? (
+                  <div className="usage-controls" ref={dateAnchor}>
+                    {dateControls}
+                  </div>
+                ) : null
+              }
               filters={quotaFilters}
               accounts={accounts.filter((a) => !hiddenProviders.includes(a.provider))}
               extra={extraQuotas}

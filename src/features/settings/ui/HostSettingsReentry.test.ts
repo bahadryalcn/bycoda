@@ -4,6 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BrowserProfileSettings } from "./BrowserProfileSettings";
 import { AgentDevicesRow, DeviceSourcesGroup } from "./DeviceSourcesSettings";
+import { toolPreferences } from "../../host-tools/public/toolPreferences";
+import { searchSettings } from "../model/settings";
 
 const mock = vi.hoisted(() => ({
   request: vi.fn(),
@@ -81,6 +83,54 @@ const scriptsSwitch = () =>
   [...container.querySelectorAll<HTMLElement>('[role="switch"]')].find(
     (node) => node.getAttribute("aria-label") === "Agents can run page scripts",
   )!;
+
+it("finds desktop profile rows and shows a failed save only beside the unchanged switch", async () => {
+  mock.request.mockResolvedValue(scriptProfiles(true));
+  await act(async () => root.render(createElement(BrowserProfileSettings)));
+  for (const label of [
+    "Default browser profile",
+    "Agent browser access",
+    "Allow browser downloads",
+  ]) {
+    const result = searchSettings(label)[0];
+    expect(result?.section).toBe("tools");
+    expect(
+      container.querySelector(`[data-setting-id="${result?.settingId}"]`)?.textContent,
+    ).toContain(label);
+  }
+  const row = container.querySelector('[data-setting-id="browser-downloads"]')!;
+  const toggle = row.querySelector<HTMLElement>('[role="switch"]')!;
+  mock.request.mockRejectedValueOnce(new Error("save failed"));
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect(row.textContent).toContain("Could not save browser profile settings.");
+  expect(container.textContent?.match(/Could not save browser profile settings/g)).toHaveLength(1);
+  mock.request.mockResolvedValueOnce({ ...scriptProfiles(true), browserDownloads: false });
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(row.textContent).not.toContain("Could not save");
+});
+
+it("checks only restored computers and keeps a single retry for local failure", async () => {
+  toolPreferences.deviceHiddenMachines.save(["restored"]);
+  mock.machines.mockResolvedValue([
+    { id: "restored", name: "Saved", endpoint: "https://saved.local" },
+  ]);
+  mock.request.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ platforms: [] });
+  await act(async () => root.render(createElement(DeviceSourcesGroup)));
+  expect(mock.request).toHaveBeenCalledTimes(1);
+  expect(container.querySelector('[aria-label="Test connection"]')).toBeNull();
+  const retry = [...container.querySelectorAll("button")].find(
+    (item) => item.textContent === "Retry",
+  )!;
+  await act(async () => retry.click());
+  expect(mock.request).toHaveBeenCalledTimes(2);
+  expect(container.querySelector('[aria-label="Test connection"]')).not.toBeNull();
+  await act(async () => toolPreferences.deviceHiddenMachines.save([]));
+  expect(mock.request).toHaveBeenCalledTimes(3);
+  expect(mock.request.mock.lastCall?.[4]).toEqual({ kind: "machine", machineId: "restored" });
+  expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+});
 
 it("stores the agent page scripts switch on the Host when it supports the setting", async () => {
   mock.supports.mockResolvedValue(true);

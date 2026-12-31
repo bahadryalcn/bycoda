@@ -24,6 +24,7 @@ export function RemoteMediaRow() {
     <Row
       id="remote-media"
       label={t("Remote media")}
+      description={t("Video and audio played from a connected computer.")}
       modified={mode !== REMOTE_MEDIA_MODE_DEFAULT}
       onReset={() => saveRemoteMediaMode(REMOTE_MEDIA_MODE_DEFAULT)}
     >

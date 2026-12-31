@@ -3,6 +3,7 @@ import { openExternal } from "../../../platform/tauri/openExternal";
 import { isAccountMockMode } from "./accountClient";
 import { createAccountController, type AccountController } from "./accountController";
 import { tauriAccountNative, type AccountNative } from "./accountNative";
+import { supportDraft } from "./supportDraft";
 
 let controller: AccountController | null = null;
 let nativeInUse: AccountNative = tauriAccountNative;
@@ -45,7 +46,9 @@ export function accountController(): AccountController {
   } else {
     controller = createAccountController({ native: tauriAccountNative, openExternal });
   }
-  return controller;
+  const current = controller;
+  current.subscribe(() => supportDraft.follow(current.getState()));
+  return current;
 }
 
 let started: Promise<void> | null = null;

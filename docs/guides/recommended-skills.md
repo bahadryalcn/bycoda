@@ -74,7 +74,7 @@ Skill groups reference installed skills by name. In the composer, type `/` (or `
 
 Groups work in the chat composer, the quick composer, a queued message's editor and the task and automation instruction fields. Saved drafts, side questions, queued messages and task or automation prompts store the member commands, so they still work when they run later. A group resolves against the skills available to that conversation's agent and machine. If none of a group's skills are available there, the message is not sent: the draft stays and a notice names the group. A group's command cannot reuse an installed skill's name, because the group would hide that skill. Groups are saved on this desktop and are not listed on other devices yet.
 
-AI grouping uses the selected skill grouping provider and model, falling back to the title-generation utility choice. Only skill names and descriptions are sent. Generation returns a proposal; existing groups change only when that proposal is explicitly applied.
+AI grouping uses the selected skill grouping provider and model, falling back to the title-generation utility choice. Only skill names, shortened descriptions and the names and members of your groups are sent. Generation returns a proposal; existing groups change only when that proposal is explicitly applied.
 
 ## Which agents get a skill
 
@@ -106,7 +106,7 @@ unless the account's own settings turn it on.
 
 ## Check skill start cost
 
-In **Settings > Skills**, open **Start cost** and choose a provider. If several
+In **Settings > Skills**, open **More > Start cost** and choose a provider. If several
 machines are available, choose the machine that will run the session. The
 project's machine includes the open project's skill folders. Other machines
 show their personal scope.
@@ -125,6 +125,12 @@ provider's configuration, packages, startup mode and how it builds context.
 
 Selecting a skill always opens its rendered **Preview**; choose **Edit** (or **Source** for read-only copies) or **Split** to change the view.
 
-Switch between **All skills** and **Groups** in the Skills library. **Groups** lists every group with its size; select one to edit it, and its command shows in the editor header. A group with members opens filtered to **In group**; an empty group opens on **All**. The editor shows every installed skill as a checklist with a one-line description: search, filter to **All**, **In group** or **Ungrouped**, and check or uncheck skills, or use **Select all shown** to add or remove a whole filtered set at once. Each change saves immediately, and a toggled row stays in place until you change the filter or search. **New group** asks for a name and command, then opens the new group in the editor. A skill's actions menu (or right-click) can still add it to a group or start a new group with it. Rename and delete live in the editor header; deleting a group keeps its skills installed. Members that are no longer installed stay saved and are listed above the checklist, with **Remove missing** to clear them. The view and open group are remembered locally.
+The left side of **Settings > Skills** decides what the list shows: **All skills**, **Ungrouped**, one of your groups or, when another computer is connected, one computer. Every list has the same rows, with a description, a switch and the skill's group. Search and the **All**, **Enabled** and **Off** filters apply to the open list. `Cmd/Ctrl+K` moves to the search. On a narrow window the back arrow beside the title shows the groups and computers. The open list is remembered locally.
 
-Use **Manage models** beside **Group with AI** to open **Settings > Accounts and defaults > Automatic models > Jobs**. Look under **Helper models > Skill grouping**. Generation can be canceled. Review the proposed names and skills, then explicitly choose **Replace my groups** or **Add as new groups**. Cancel leaves existing groups unchanged.
+A computer's list shows that computer's own copies: a switch there changes only that computer. A warning icon beside a computer means that its skills could not be read; open it to see why and retry.
+
+Open a group to see its skills and the command that runs them. **Choose skills** lists every installed skill as a checklist: search, filter to **All**, **In group** or **Ungrouped**, and check or uncheck skills, or use **Select all shown** to add or remove a whole filtered set at once. Each change saves immediately, and a toggled row stays in place until you change the filter or search. The **+** beside **Groups** asks for a name, then opens the checklist for the new group. In any list, a skill's group name (or the folder icon when it has none) puts it in other groups, and its actions menu in an open group can remove it from that group. Rename and delete are in the menu beside **Choose skills**; deleting a group keeps its skills installed. Members that are no longer installed stay saved and are named above the list, with **Remove missing** to clear them.
+
+**Group with AI** suggests small groups of skills that belong to one kind of job, named in your app language. When you already have groups, it works on **Ungrouped** skills: it adds them to your groups where they fit and suggests new groups only for the rest. Skills that fit nowhere stay ungrouped. Before saving you can rename a new group, clear its checkbox, or take single skills out and put them back. **Try again** asks for another suggestion. **Save groups** writes the result; until then nothing changes.
+
+Choose **All skills** in the same dialog to plan every group again. Saving that plan deletes your current groups, so **Replace my groups** asks first. The gear opens **Settings > Accounts and defaults > Automatic models > Jobs**, where **Helper models > Skill grouping** sets the model. A large library can take about a minute.

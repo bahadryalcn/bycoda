@@ -53,7 +53,9 @@ vi.mock("./SessionFolderSettings", () => ({
   SessionFolderRow: () => null,
   restoreSessionFolderDefault: mocks.session,
 }));
-vi.mock("./GeneralProductDetails", () => ({ ProductDetails: () => null }));
+vi.mock("./GeneralProductDetails", () => ({
+  ProductDetails: () => createElement("div", { "data-testid": "product-details" }),
+}));
 it("restores language preferences without resetting workspace folders", async () => {
   mocks.language.mockResolvedValue(undefined);
   mocks.domain.mockResolvedValue(undefined);
@@ -228,6 +230,58 @@ it("stops showing a loading version once it could not be read", async () => {
     expect(container.textContent).not.toContain("Loading…");
   } finally {
     mocks.version.mockReset();
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("labels the post-agent sleep delay clearly and explains disabled sleep sub-rows", async () => {
+  mocks.version.mockResolvedValue("0.5.70");
+  mocks.enabled.mockResolvedValue(true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    await act(async () => root.render(createElement(GeneralPage, { onOpenWhatsNew: () => {} })));
+    const durationRow = container.querySelector('[data-setting-id="keep-awake-duration"]')!;
+    const screenRow = container.querySelector('[data-setting-id="keep-awake-screen"]')!;
+    expect(durationRow.textContent).toContain("Stay awake after agents finish");
+    expect(durationRow.textContent).toContain("No extra time");
+    expect(
+      durationRow.querySelector('button[aria-label^="Stay awake after agents finish:"]'),
+    ).not.toBeNull();
+
+    const keepAwakeSwitch = container.querySelector<HTMLButtonElement>(
+      '[data-setting-id="keep-awake"] [role="switch"]',
+    )!;
+    if (keepAwakeSwitch.getAttribute("aria-checked") === "true") {
+      await act(async () => keepAwakeSwitch.click());
+    }
+    expect(durationRow.getAttribute("aria-disabled")).toBe("true");
+    expect(screenRow.getAttribute("aria-disabled")).toBe("true");
+    expect(durationRow.textContent).toContain("Turn on Prevent sleep while agents work first");
+    expect(screenRow.textContent).toContain("Turn on Prevent sleep while agents work first");
+
+    // Restore default on state for sibling tests.
+    await act(async () => keepAwakeSwitch.click());
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("places Build details last under About", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    await act(async () => root.render(createElement(HelpSettings)));
+    const product = container.querySelector('[data-testid="product-details"]')!;
+    const build = container.querySelector('[data-testid="build-identity-details"]')!;
+    expect(product.compareDocumentPosition(build) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  } finally {
     await act(async () => root.unmount());
     container.remove();
   }

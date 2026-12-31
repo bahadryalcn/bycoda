@@ -99,8 +99,11 @@ it("lists every document as a row and opens the reader dialog at the chosen one"
   await act(async () => rows[1]!.click());
   const dialog = document.querySelector('[role="dialog"]')!;
   expect(dialog).not.toBeNull();
+  expect(
+    dialog.querySelector("h2, h1, [data-modal-title]")?.textContent ?? dialog.textContent,
+  ).toContain(POLICIES[1].title);
   expect(dialog.querySelector("article")?.textContent).toContain(POLICIES[1].en);
-  expect(dialog.querySelector('[aria-label^="Policy documents"]')).not.toBeNull();
+  expect(dialog.querySelector('[aria-label^="Policy documents"]')).toBeNull();
   await act(async () =>
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
   );

@@ -49,7 +49,7 @@ export function ScrollbarGroup() {
                 { value: "thin", label: t("Thin") },
                 { value: "medium", label: t("Medium") },
                 { value: "large", label: t("Large") },
-                { value: "xlarge", label: t("XLarge") },
+                { value: "xlarge", label: t("Extra large") },
               ]}
               onChange={(size) => update({ size: size as ScrollbarSize })}
             />
@@ -57,7 +57,7 @@ export function ScrollbarGroup() {
           <Row
             id="scrollbar-visibility"
             label={t("Show scrollbars")}
-            description={t("On hover shows a scrollbar while the pointer is over its area.")}
+            info={t("On hover shows a scrollbar while the pointer is over its area.")}
           >
             <Segmented<ScrollbarVisibility>
               label={t("Show scrollbars")}
@@ -75,7 +75,7 @@ export function ScrollbarGroup() {
         id="scrollbar-color"
         controlWidth="fill"
         label={t("Scrollbar color")}
-        description={t("Automatic follows the accent color of your theme.")}
+        info={t("Automatic follows the accent color of your theme.")}
       >
         <ColorSourceControl<ScrollbarColor>
           label={t("Scrollbar color")}

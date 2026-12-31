@@ -110,8 +110,9 @@ Missing credentials, unsupported CLI versions and failed reads remain explicit;
 local token costs are not treated as plan quota. Reads do not start a conversation.
 
 **Limit history** shows all filtered accounts together by default. Use the account
-selector to focus one account and the window selector to compare the same quota
-period. Colors identify accounts; percentages remain separate, never pooled.
+filter at the top of the page to focus one account and the window selector to compare
+the same quota period. The date range sits in this panel, the only part of **Limits**
+it changes. Colors identify accounts; percentages remain separate, never pooled.
 The expandable table retains exact observations and account names. This computer's
 Host records each quota reading it makes and keeps 90 days. The first time an updated app
 opens, it moves the history an older app saved on this computer to the Host. When the

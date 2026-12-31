@@ -1501,6 +1501,39 @@ it("shows Sign out even when static headers exist and collapses built-in tool hi
   expect(signOut).toHaveBeenCalledWith("linear");
 });
 
+it("distinguishes no further imports from a search miss with managed servers", async () => {
+  invoke.mockImplementation(async (command: string) => (command === "mcp_discover" ? [] : ""));
+  hubMock.hub = makeHub({
+    loading: {
+      policy: { version: 1, mode: "onDemand", direct: [] },
+      corrupt: false,
+      servers: ["linear"],
+      managedServers: true,
+      inventory: [
+        {
+          name: "linear",
+          kind: "http",
+          source: "bycoda",
+          sources: ["bycoda"],
+          aliases: [],
+          signedIn: false,
+          managed: { name: "linear", scope: "user", revision: "r1", enabled: true },
+        },
+      ],
+    },
+  });
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
+  expect(rowButton("linear")).not.toBeNull();
+  const found = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((button) =>
+    button.textContent?.startsWith("Found in your agents"),
+  )!;
+  await act(async () => found.click());
+  expect(container.textContent).toContain("No additional servers found in your agents");
+  await search("unmatched");
+  expect(container.textContent).toContain("No MCP servers match your search.");
+  expect(container.textContent).not.toContain("No additional servers");
+});
+
 it("shows both server tabs and brings search hits in agent discoveries into view", async () => {
   invoke.mockImplementation(async (command: string) => (command === "mcp_discover" ? [] : ""));
   hubMock.hub = makeHub({

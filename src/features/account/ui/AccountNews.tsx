@@ -10,12 +10,19 @@ const RECENT = 5;
 /** Recent announcements, dismissed ones included. The feed is kept fresh by the workspace notices. */
 export function AccountNews() {
   useLocale();
-  const recent = [...useAnnouncementFeed().items]
+  const { items, status } = useAnnouncementFeed();
+  const recent = [...items]
     .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
     .slice(0, RECENT);
   return (
     <Group title={t("News")}>
-      {recent.length === 0 ? (
+      {status === "loading" ? (
+        <SettingsFeedback state="loading">{t("Loading announcements…")}</SettingsFeedback>
+      ) : status === "unavailable" ? (
+        <SettingsFeedback state="warning">
+          {t("Announcements are unavailable right now.")}
+        </SettingsFeedback>
+      ) : recent.length === 0 ? (
         <SettingsFeedback state="empty">{t("No announcements right now.")}</SettingsFeedback>
       ) : null}
       {recent.map((item) => (

@@ -1,6 +1,8 @@
 /* Effect cards sit in one even grid: seven columns, four when the panel is narrow. */
 .wrap {
   container-type: inline-size;
+  display: grid;
+  gap: var(--ui-space-2);
   width: 100%;
   min-width: 0;
 }

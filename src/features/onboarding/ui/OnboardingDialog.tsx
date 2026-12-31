@@ -107,7 +107,7 @@ export default function OnboardingDialog({ onFinish, onImported, onOpenProject }
   const current = steps[step];
   const stepHelp = {
     Workspace: t(
-      "Choose which tools to show. You can change this in Settings → Files and folders.",
+      "Choose which tools to show. You can change this in Settings → Files and navigation.",
     ),
     Agents: t("Use the providers found on this computer, or add one from another location."),
     Machines: t(

@@ -5,7 +5,6 @@ import { useId, useMemo, useState, type ReactNode } from "react";
 import {
   ActivitySources,
   activityBars,
-  activityStatusNote,
   formatActiveMinutes,
   localDay,
   useActivityOverview,
@@ -105,6 +104,16 @@ export function TodayView() {
     useTodayData(period);
   const overview = useActivityOverview();
   const { summary: activity, failed: activityFailed } = overview;
+  const [activityReading, setActivityReading] = useState(false);
+  // One button for both reads; each keeps its own failure beside its figures.
+  const refresh = () => {
+    reload();
+    setActivityReading(true);
+    overview
+      .reload()
+      .catch(() => undefined) // -- the overview already records the failed read.
+      .finally(() => setActivityReading(false));
+  };
   // Every figure beside the loaded data follows the period it was loaded for, not the selected one.
   const activeMinutes = activity
     ? loadedPeriod === "today"
@@ -113,7 +122,6 @@ export function TodayView() {
     : null;
   const empty =
     !!data && data.totals.sessions === 0 && data.totals.cost === 0 && data.totals.runMs === 0;
-  const activeStatus = activityStatusNote(overview);
   const activeStat = (
     <Stat
       label={t("Active time")}
@@ -128,13 +136,7 @@ export function TodayView() {
           />
         ) : null
       }
-      hint={
-        !activity && activityFailed
-          ? t("Active time is unavailable right now.")
-          : empty
-            ? activeStatus
-            : null
-      }
+      hint={!activity && activityFailed ? t("Active time is unavailable right now.") : null}
     />
   );
   return (
@@ -165,10 +167,10 @@ export function TodayView() {
             variant="ghost"
             iconOnly
             label={t("Refresh")}
-            disabled={loading || refreshing}
+            disabled={loading || refreshing || activityReading}
             disabledReason={t("Wait for the current operation to finish")}
-            loading={(loading || refreshing) && Boolean(data)}
-            onClick={reload}
+            loading={(loading || refreshing || activityReading) && Boolean(data)}
+            onClick={refresh}
           >
             <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.5} />
           </Button>
@@ -204,8 +206,9 @@ export function TodayView() {
           }
         />
       ) : empty ? (
-        <>
+        <div className={styles.body}>
           <div className={styles.stats}>{activeStat}</div>
+          <ActivitySources overview={overview} />
           {/* A failed read is explained by the alert above; it must not read as "no activity". */}
           {failed ? null : (
             <EmptyState
@@ -219,7 +222,7 @@ export function TodayView() {
               }
             />
           )}
-        </>
+        </div>
       ) : (
         <Motion
           transition="opacity"

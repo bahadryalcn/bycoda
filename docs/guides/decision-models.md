@@ -47,7 +47,8 @@ connected source, decision-model requests are unavailable.
 Task routing uses one table, with customized tasks first. Its compact view shows
 existing custom routes; expand it to edit all tasks, their source order and
 confidence thresholds. Existing routes stay in place until you save. Clear a
-task's source selection to return it to Automatic. Selected source names appear
+task's source selection to return it to Automatic. If the last assigned source is removed,
+the task shows **No source assigned** until you choose one or clear it. Selected source names appear
 in fallback order. Saving confirms in place; failures retain the draft for retry.
 
 The confidence threshold decides when an answer can be used. A threshold of

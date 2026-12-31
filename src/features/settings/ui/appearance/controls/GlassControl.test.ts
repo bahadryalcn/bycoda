@@ -132,3 +132,9 @@ it("names the platform limit under Blur radius off macOS instead of a bare disab
     vi.doUnmock("../../../../../platform/tauri/platform");
   }
 });
+
+it("gives light mode as the reason even while a live background is on", () => {
+  render({ light: true, covered: true });
+  expect(container.textContent).toContain("Window glass is unavailable in light mode.");
+  expect(container.textContent).not.toContain("Turn off Live");
+});

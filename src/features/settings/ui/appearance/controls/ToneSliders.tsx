@@ -79,7 +79,11 @@ export function ToneSliders({ appearance }: { appearance: AppearanceSettings }) 
         />
       </Row>
       {light ? null : (
-        <Row id="dark-lightness" label={t("Depth")}>
+        <Row
+          id="dark-lightness"
+          label={t("Depth")}
+          info={t("How light the dark theme's surfaces are. Higher is lighter.")}
+        >
           <DraftSlider
             label={t("Depth")}
             value={depth}

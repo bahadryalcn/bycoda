@@ -119,8 +119,8 @@ export function ContextMeter({
   const tps = speed
     ? `${format.formatNumber(speed.tps, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} TPS`
     : null;
-  const agents = subagentReadings(contextBlocks);
-  if (empty && !usage && !sessionUsage && agents.size === 0 && !speed) {
+  // The panel reads the subagents when it shows; here only an empty conversation asks.
+  if (empty && !usage && !sessionUsage && !speed && subagentReadings(contextBlocks).size === 0) {
     return (
       <Tooltip label={`0%, ${t("No context used yet")}`} asChild>
         <Text
@@ -150,150 +150,153 @@ export function ContextMeter({
   const signal = <ContextSignal ratio={ratio} working={working} tps={speed?.tps} />;
 
   // Built only while a panel shows: the meter re-renders with the composer.
-  const renderPanel = () => (
-    <Text as="div" tone="neutral" leading="normal">
-      <div className="context-meter-overview">
-        <Text as="div" size="inherit" tone="inherit" weight="medium">
-          {t("Context usage")}
-        </Text>
-        <Text
-          as="strong"
-          size={ratio === null ? "secondary" : "heading"}
-          leading="none"
-          weight="medium"
-          tone={ratio === null ? "secondary" : ringTone(ratio)}
-          className="context-meter-percent"
-        >
-          {percent}
-        </Text>
-        <Text as="div" size="caption" tone="secondary">
-          {detail}
-        </Text>
-      </div>
-      {ratio !== null ? (
-        <Meter
-          label={t("Context usage")}
-          value={Math.round(ratio * 100)}
-          warning={WARNING_PERCENT}
-          danger={DANGER_PERCENT}
-          valueText={detail}
-          size="md"
-          className="context-meter-capacity"
-        />
-      ) : null}
-      <div {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "context-meter-stats")}>
-        <DescriptionList size="sm" className="context-meter-metrics">
-          <DescriptionItem term={t("Response speed")}>
-            {tps ?? t("Unavailable")}
-            {tps ? (
-              <InfoTooltip className="ms-1 align-middle">
-                {t("Average speed includes tools and waiting.")}
-              </InfoTooltip>
-            ) : null}
-          </DescriptionItem>
-          {sessionUsage ? (
-            <DescriptionItem term={t("Cost")}>
-              {formatCostWith(sessionUsage.costUsd, format)}
-            </DescriptionItem>
-          ) : null}
-          {sessionUsage && sessionUsage.apiMs > 0 ? (
-            <DescriptionItem term={t("API time")}>
-              {formatApiTime(sessionUsage.apiMs, format)}
-            </DescriptionItem>
-          ) : null}
-        </DescriptionList>
-      </div>
-      {agents.size > 0 ? (
-        <section
-          {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "context-meter-agents")}
-          aria-label={t("Subagents")}
-        >
+  const renderPanel = () => {
+    const agents = subagentReadings(contextBlocks);
+    return (
+      <Text as="div" tone="neutral" leading="normal">
+        <div className="context-meter-overview">
           <Text as="div" size="inherit" tone="inherit" weight="medium">
-            {t("Subagents")}, {agents.size}
+            {t("Context usage")}
           </Text>
-          {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the capped subagent list must stay keyboard-scrollable */}
-          <ul className="context-meter-agent-list" tabIndex={0} aria-label={t("Subagents")}>
-            {[...agents].map(([id, agent]) => {
-              const agentRatio = contextRatio(agent.usage);
-              return (
-                <li key={id} className="context-meter-agent">
-                  <span className="context-meter-agent-name">{agent.name}</span>
-                  <Text size="inherit" tone="secondary" className="context-meter-agent-value">
-                    {agentRatio !== null ? (
-                      <Text size="inherit" tone={ringTone(agentRatio)}>
-                        {Math.round(agentRatio * 100)}%
-                      </Text>
-                    ) : null}
-                    <span>
-                      {agent.usage === undefined
-                        ? t("Unavailable")
-                        : `${formatTokens(agent.usage.used)}${agentRatio !== null ? ` / ${formatTokens(agent.usage.window!)}` : ""} ${t("tokens")}`}
-                    </span>
-                  </Text>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ) : null}
-      {onCompact || showSessionAssist ? (
-        <div
-          {...surfaceAttributes(
-            { frame: "pane", edge: "block-start" },
-            "context-meter-actions flex flex-col gap-1.5",
-          )}
-        >
-          {onCompact ? (
-            <Button
-              fullWidth
-              size="sm"
-              variant="secondary"
-              type="button"
-              disabled={compactDisabled}
-              disabledReason={t("Wait for the current operation to finish")}
-              onClick={() => {
-                closeActions();
-                onCompact();
-              }}
-            >
-              {t("Compact now")}
-            </Button>
-          ) : null}
-          {showSessionAssist && sessionAssist ? (
-            <Button
-              fullWidth
-              size="sm"
-              variant="ghost"
-              type="button"
-              startIcon={<AiIdea className="icon-xs" strokeWidth={1.5} />}
-              data-decision-assist-trigger="session"
-              onClick={() => {
-                closeActions();
-                assist.openPreview(
-                  buildSessionAssistDraft({
-                    sessionTitle: sessionAssist.sessionTitle,
-                    harness: sessionAssist.harness,
-                    model: sessionAssist.model,
-                    blocks: contextBlocks,
-                    draftText: sessionAssist.getDraftText?.() ?? sessionAssist.draftText,
-                    contextUsage: usage,
-                    canCompact: Boolean(onCompact && !compactDisabled),
-                    labels: {
-                      continueExisting: t("Continue in this session"),
-                      startNew: t("Start new session"),
-                      compactFirst: t("Compact now"),
-                    },
-                  }),
-                );
-              }}
-            >
-              {t("New vs existing session")}
-            </Button>
-          ) : null}
+          <Text
+            as="strong"
+            size={ratio === null ? "secondary" : "heading"}
+            leading="none"
+            weight="medium"
+            tone={ratio === null ? "secondary" : ringTone(ratio)}
+            className="context-meter-percent"
+          >
+            {percent}
+          </Text>
+          <Text as="div" size="caption" tone="secondary">
+            {detail}
+          </Text>
         </div>
-      ) : null}
-    </Text>
-  );
+        {ratio !== null ? (
+          <Meter
+            label={t("Context usage")}
+            value={Math.round(ratio * 100)}
+            warning={WARNING_PERCENT}
+            danger={DANGER_PERCENT}
+            valueText={detail}
+            size="md"
+            className="context-meter-capacity"
+          />
+        ) : null}
+        <div {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "context-meter-stats")}>
+          <DescriptionList size="sm" className="context-meter-metrics">
+            <DescriptionItem term={t("Response speed")}>
+              {tps ?? t("Unavailable")}
+              {tps ? (
+                <InfoTooltip className="ms-1 align-middle">
+                  {t("Average speed includes tools and waiting.")}
+                </InfoTooltip>
+              ) : null}
+            </DescriptionItem>
+            {sessionUsage ? (
+              <DescriptionItem term={t("Cost")}>
+                {formatCostWith(sessionUsage.costUsd, format)}
+              </DescriptionItem>
+            ) : null}
+            {sessionUsage && sessionUsage.apiMs > 0 ? (
+              <DescriptionItem term={t("API time")}>
+                {formatApiTime(sessionUsage.apiMs, format)}
+              </DescriptionItem>
+            ) : null}
+          </DescriptionList>
+        </div>
+        {agents.size > 0 ? (
+          <section
+            {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "context-meter-agents")}
+            aria-label={t("Subagents")}
+          >
+            <Text as="div" size="inherit" tone="inherit" weight="medium">
+              {t("Subagents")}, {agents.size}
+            </Text>
+            {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the capped subagent list must stay keyboard-scrollable */}
+            <ul className="context-meter-agent-list" tabIndex={0} aria-label={t("Subagents")}>
+              {[...agents].map(([id, agent]) => {
+                const agentRatio = contextRatio(agent.usage);
+                return (
+                  <li key={id} className="context-meter-agent">
+                    <span className="context-meter-agent-name">{agent.name}</span>
+                    <Text size="inherit" tone="secondary" className="context-meter-agent-value">
+                      {agentRatio !== null ? (
+                        <Text size="inherit" tone={ringTone(agentRatio)}>
+                          {Math.round(agentRatio * 100)}%
+                        </Text>
+                      ) : null}
+                      <span>
+                        {agent.usage === undefined
+                          ? t("Unavailable")
+                          : `${formatTokens(agent.usage.used)}${agentRatio !== null ? ` / ${formatTokens(agent.usage.window!)}` : ""} ${t("tokens")}`}
+                      </span>
+                    </Text>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ) : null}
+        {onCompact || showSessionAssist ? (
+          <div
+            {...surfaceAttributes(
+              { frame: "pane", edge: "block-start" },
+              "context-meter-actions flex flex-col gap-1.5",
+            )}
+          >
+            {onCompact ? (
+              <Button
+                fullWidth
+                size="sm"
+                variant="secondary"
+                type="button"
+                disabled={compactDisabled}
+                disabledReason={t("Wait for the current operation to finish")}
+                onClick={() => {
+                  closeActions();
+                  onCompact();
+                }}
+              >
+                {t("Compact now")}
+              </Button>
+            ) : null}
+            {showSessionAssist && sessionAssist ? (
+              <Button
+                fullWidth
+                size="sm"
+                variant="ghost"
+                type="button"
+                startIcon={<AiIdea className="icon-xs" strokeWidth={1.5} />}
+                data-decision-assist-trigger="session"
+                onClick={() => {
+                  closeActions();
+                  assist.openPreview(
+                    buildSessionAssistDraft({
+                      sessionTitle: sessionAssist.sessionTitle,
+                      harness: sessionAssist.harness,
+                      model: sessionAssist.model,
+                      blocks: contextBlocks,
+                      draftText: sessionAssist.getDraftText?.() ?? sessionAssist.draftText,
+                      contextUsage: usage,
+                      canCompact: Boolean(onCompact && !compactDisabled),
+                      labels: {
+                        continueExisting: t("Continue in this session"),
+                        startNew: t("Start new session"),
+                        compactFirst: t("Compact now"),
+                      },
+                    }),
+                  );
+                }}
+              >
+                {t("New vs existing session")}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </Text>
+    );
+  };
 
   return (
     <div ref={root} className="context-meter relative shrink-0" {...hover.trigger}>

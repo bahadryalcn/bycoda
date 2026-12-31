@@ -3,7 +3,7 @@ import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-supp
 import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import * as clipboard from "../../../platform/tauri/clipboard";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
@@ -154,7 +154,7 @@ vi.mock("../model/installedFonts", () => ({
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async () => undefined),
   convertFileSrc: (path: string) => path,
-  isTauri: () => false,
+  isTauri: vi.fn(() => false),
 }));
 vi.mock("@tauri-apps/api/app", () => ({
   getIdentifier: async () => "com.bycoda.desktop", // the official build enables the updater row
@@ -282,6 +282,7 @@ function renderedSettingIds(): string[] {
 
 beforeEach(() => {
   platform.isWindows = false;
+  vi.mocked(isTauri).mockReturnValue(false);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   mockLocalStorage();
   acceptAgentDefaults({ agentDefaults: { ...DEFAULT_AGENT_DEFAULTS, version: 1 } });
@@ -388,7 +389,7 @@ describe("settings pages", () => {
       key: "bycoda.modelControls",
       initial: "menu",
       next: "beside",
-      selector: '[data-setting-id="model-controls"] [role="radio"]',
+      selector: '[data-setting-id="model-controls"] [role="switch"]',
       index: 0,
     },
     {
@@ -1015,10 +1016,10 @@ describe("settings pages", () => {
     const hold = [
       ...container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="listbox"]'),
     ].find((button) =>
-      button.closest(".settings-row")?.textContent?.includes("After agents finish"),
+      button.closest(".settings-row")?.textContent?.includes("Stay awake after agents finish"),
     )!;
     expect(hold.closest(".settings-row")).not.toBe(toggle.closest(".settings-row"));
-    expect(hold.closest(".settings-row")?.textContent).toContain("After agents finish");
+    expect(hold.closest(".settings-row")?.textContent).toContain("Stay awake after agents finish");
     expect(hold.disabled).toBe(false);
     expect(loadKeepAwakeEnabled()).toBe(true);
 
@@ -1698,6 +1699,23 @@ describe("settings pages", () => {
     expect(document.activeElement).toBe(late);
   });
 
+  it("moves focus into a browser control when its Host finishes loading", async () => {
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([
+      {},
+    ] as unknown as DOMRectList);
+    await render("tools", { anchor: "browser-downloads" });
+    const row = container.querySelector<HTMLElement>("#setting-browser-downloads")!;
+    await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    expect(document.activeElement).toBe(row);
+    const toggle = row.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    await act(async () => {
+      toggle.disabled = false;
+      toggle.removeAttribute("aria-disabled");
+    });
+    await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    expect(document.activeElement).toBe(toggle);
+  });
+
   it("gives every section a rail group", () => {
     const groups = new Set(SETTINGS_SECTIONS.map((section) => section.group));
     expect([...groups].sort()).toEqual(
@@ -1851,6 +1869,36 @@ describe("settings pages", () => {
   it.each(
     [...new Set(SETTINGS_INDEX.map((entry) => entry.section))].map((section) => ({ section })),
   )("renders every indexed setting on the $section page", async ({ section }) => {
+    if (section === "mcp" || section === "tools") {
+      vi.mocked(isTauri).mockReturnValue(true);
+      const machine = {
+        id: "settings-local",
+        localHost: true,
+        name: "This computer",
+        environmentId: "local",
+        endpoint: "http://127.0.0.1:9999",
+      };
+      vi.mocked(invoke).mockImplementation(async (command, args) => {
+        if (command === "remote_machines") return [machine];
+        if (command === "local_host_connect") return machine;
+        if (command === "mcp_discover") return { connections: [], warnings: [] };
+        if (command !== "remote_request" || !args || !("method" in args)) return undefined;
+        switch (args.method) {
+          case "environment.describe":
+            return { environmentId: machine.environmentId, capabilities: ["browser.profiles.v1"] };
+          case "browser.profiles.list":
+            return { profiles: [], localSignIn: true, agentAccess: true, autoShow: true };
+          case "projects.list":
+            return [];
+          case "mcp.tokens.list":
+            return { tokens: [] };
+          case "mcp.remote.status":
+            return { enabled: false, urls: [] };
+          case "mcp.oauth.consents.list":
+            return { consents: [] };
+        }
+      });
+    }
     // Depth is indexed but only shown in dark mode; the default follows the (light) test system.
     if (section === "appearance") {
       localStorage.setItem("bycoda.colorScheme", "dark");
@@ -1896,7 +1944,7 @@ describe("settings pages", () => {
     if (section === "skills") {
       await act(async () =>
         [...container.querySelectorAll<HTMLButtonElement>("button")]
-          .find((button) => button.textContent?.trim() === "New")!
+          .find((button) => button.getAttribute("aria-label") === "More")!
           .click(),
       );
       await act(async () =>
@@ -2102,6 +2150,70 @@ describe("settings search", () => {
       ),
     );
   }
+
+  it("distinguishes the live view switches and places development servers under Logs", async () => {
+    await render("tools");
+    await type("Live view by default");
+    expect(options().map((item) => item.textContent)).toEqual([
+      expect.stringContaining("Browser"),
+      expect.stringContaining("Devices"),
+    ]);
+    await type("Development servers");
+    await vi.waitFor(() =>
+      expect(
+        options().find((item) => item.textContent?.includes("Automatic refresh"))?.textContent,
+      ).toContain("Logs"),
+    );
+  });
+
+  it.each([
+    ["browser-live-view", "Restore browser defaults?"],
+    ["device-auto-live", "Restore device preferences and show hidden device sources?"],
+    ["servers-auto-refresh", "Restore defaults for logs and development servers?"],
+  ])("confirms the reset scope for %s", async (anchor, message) => {
+    await render("tools", { anchor });
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button[aria-label="Restore defaults"]')!.click(),
+    );
+    expect(document.body.textContent).toContain(message);
+  });
+
+  it("focuses local help for a permission confirmed unnecessary and never requests access", async () => {
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([
+      {},
+    ] as unknown as DOMRectList);
+    vi.mocked(invoke).mockImplementation(async (method) => {
+      if (method === "system_permissions_status")
+        return {
+          version: 1,
+          platform: "windows",
+          elevated: false,
+          signing: "unknown",
+          entries: [
+            {
+              id: "screen-recording",
+              state: "not-required",
+              canOpenSettings: false,
+              canRequest: false,
+            },
+          ],
+        };
+      return undefined;
+    });
+    await render("permissions", { anchor: "permission-screen-recording" });
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    const help = container.querySelector(
+      '#setting-permission-screen-recording [aria-label="Help"]',
+    );
+    expect(help).not.toBeNull();
+    expect(document.activeElement).toBe(help);
+    expect(
+      vi.mocked(invoke).mock.calls.some(([method]) => method === "system_permission_request"),
+    ).toBe(false);
+  });
 
   it("finds a setting that lives on another page", async () => {
     await render("general");

@@ -8,7 +8,7 @@ import {
 import { delegationToolKind, pendingAgentWait } from "./bycodaToolCall";
 import { delegatedChildIdOf } from "./delegatedBlockId";
 import { failedAskCard } from "./delegatedFailedCalls";
-import { hostSessionBinding } from "../../connections/public/sessionExecutionBinding";
+import { hostSessionBindingSnapshot } from "../../connections/public/sessionExecutionBinding";
 import type { Block, Session } from "./session";
 import { registerStreamingBlockUpdate, streamingBlockUpdate } from "./stableBlocks";
 
@@ -79,19 +79,13 @@ function parseDelegateCall(block: Block): DelegateCall | undefined {
   return { kind, sessionIds };
 }
 
-/** A child by the session id the Host reports: its own, or the Host's id for it. */
-function childIndex(children: readonly Session[]): Map<string, Session> {
-  const index = new Map<string, Session>();
-  for (const child of children) {
-    index.set(child.id, child);
-    try {
-      const hostId = hostSessionBinding(child)?.sessionId;
-      if (hostId) index.set(hostId, child);
-    } catch {
-      // No readable binding: the local id still matches.
-    }
+/** A missing binding still lets a delegate call match the child's own id. */
+function hostIdOf(child: Session): string | undefined {
+  try {
+    return hostSessionBindingSnapshot(child)?.sessionId;
+  } catch {
+    return undefined;
   }
-  return index;
 }
 
 const cardBlocks = new WeakMap<Session, Block>();
@@ -172,7 +166,8 @@ export function cardedChildren(blocks: Block[], children: readonly Session[]): S
 
 /** Where every card of one projection goes: `blocks` and `children` read once. */
 type CardPlan = {
-  placed: Set<Session>;
+  count: number;
+  members: WeakMap<Session, { index: number; hostId?: string }>;
   /** Blocks swapped for a card, by index. */
   inPlace: Map<number, Block>;
   /** Wait and reply calls whose runs all have a card, by index. */
@@ -183,7 +178,18 @@ type CardPlan = {
   carded: Set<string>;
 };
 
-const plans = new WeakMap<readonly Block[], WeakMap<readonly Session[], CardPlan>>();
+const plans = new WeakMap<readonly Block[], CardPlan>();
+
+/** Dock and transcript build different arrays. Check order and live aliases without retaining sessions. */
+function matches(plan: CardPlan, children: readonly Session[]): boolean {
+  return (
+    plan.count === children.length &&
+    children.every((child, index) => {
+      const member = plan.members.get(child);
+      return member?.index === index && member.hostId === hostIdOf(child);
+    })
+  );
+}
 
 /**
  * The plan for one projection, built once. The transcript's card placement and the dock's
@@ -191,21 +197,22 @@ const plans = new WeakMap<readonly Block[], WeakMap<readonly Session[], CardPlan
  * takes the first one's plan rather than walking every block and ask again.
  */
 function planFor(blocks: Block[], children: readonly Session[]): CardPlan {
-  let byChildren = plans.get(blocks);
-  if (!byChildren) {
-    byChildren = new WeakMap();
-    plans.set(blocks, byChildren);
-  }
-  let plan = byChildren.get(children);
-  if (!plan) {
-    plan = planCards(blocks, children);
-    byChildren.set(children, plan);
-  }
+  const previous = plans.get(blocks);
+  if (previous && matches(previous, children)) return previous;
+  const plan = planCards(blocks, children);
+  plans.set(blocks, plan);
   return plan;
 }
 
 function planCards(blocks: Block[], children: readonly Session[]): CardPlan {
-  const byId = childIndex(children);
+  const members: CardPlan["members"] = new WeakMap();
+  const byId = new Map<string, Session>();
+  children.forEach((child, index) => {
+    const hostId = hostIdOf(child);
+    members.set(child, { index, hostId });
+    byId.set(child.id, child);
+    if (hostId) byId.set(hostId, child);
+  });
   const placed = new Set<Session>();
   const inPlace = new Map<number, Block>();
   const hidden = new Set<number>();
@@ -258,29 +265,7 @@ function planCards(blocks: Block[], children: readonly Session[]): CardPlan {
       if (ids.every((id) => visibleRuns.has(id))) hidden.add(index);
     }
   }
-  return { placed, inPlace, hidden, after, carded };
-}
-
-/**
- * Reuse the plan when the frame keeps every call and ask. Changing a tool's
- * label can name another child; output-only frames exclude delegation calls.
- */
-function carryPlan(
-  previous: Block[],
-  next: Block[],
-  children: readonly Session[],
-  changed: Block,
-  outputOnly: boolean,
-): void {
-  if (changed.role === "tool" && !outputOnly) return;
-  const plan = plans.get(previous)?.get(children);
-  if (!plan) return;
-  let byChildren = plans.get(next);
-  if (!byChildren) {
-    byChildren = new WeakMap();
-    plans.set(next, byChildren);
-  }
-  byChildren.set(children, plan);
+  return { count: children.length, members, inPlace, hidden, after, carded };
 }
 
 /**
@@ -291,17 +276,25 @@ function carryPlan(
  * and older block keeps its identity.
  */
 export function createCardPlacer(): (blocks: Block[], children: readonly Session[]) => Block[] {
-  let last: { blocks: Block[]; children: readonly Session[]; output: Block[] } | undefined;
+  let last: { blocks: Block[]; plan: CardPlan; output: Block[] } | undefined;
   return (blocks, children) => {
-    if (last && last.children === children) {
+    if (last && matches(last.plan, children)) {
+      if (last.blocks === blocks) return last.output;
       const update = streamingBlockUpdate(last.blocks, blocks);
       const from = update && last.blocks[update.index];
       const to = update && blocks[update.index];
-      // A user block's text can change which turn a card belongs to, so it re-places.
-      if (update && from && to && from.role !== "user" && to.role !== "user") {
+      // A user message or tool label can change placement. Output-only frames exclude delegation calls.
+      if (
+        update &&
+        from &&
+        to &&
+        from.role !== "user" &&
+        to.role !== "user" &&
+        (to.role !== "tool" || update.kind === "tool-output")
+      ) {
         if (last.output === last.blocks) {
-          carryPlan(last.blocks, blocks, children, to, update.kind === "tool-output");
-          last = { blocks, children, output: blocks };
+          plans.set(blocks, last.plan);
+          last = { blocks, plan: last.plan, output: blocks };
           return blocks;
         }
         const at = last.output.lastIndexOf(from);
@@ -309,15 +302,16 @@ export function createCardPlacer(): (blocks: Block[], children: readonly Session
           const output = last.output.slice();
           output[at] = to;
           registerStreamingBlockUpdate(last.output, output, at, update.kind);
-          carryPlan(last.blocks, blocks, children, to, update.kind === "tool-output");
-          last = { blocks, children, output };
+          plans.set(blocks, last.plan);
+          last = { blocks, plan: last.plan, output };
           return output;
         }
       }
     }
     // The plan is kept for this projection: the dock reads the same one.
-    const output = placeFromPlan(blocks, planFor(blocks, children));
-    last = { blocks, children, output };
+    const plan = planFor(blocks, children);
+    const output = placeFromPlan(blocks, plan);
+    last = { blocks, plan, output };
     return output;
   };
 }

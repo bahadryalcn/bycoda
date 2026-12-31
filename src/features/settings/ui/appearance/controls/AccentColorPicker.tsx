@@ -3,9 +3,7 @@ import { themePalette } from "../../../../../shared/theme/palette";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { ColorPickerPopover, ColorSwatchRow } from "../../../../../shared/ui/ColorPickerPopover";
 import { Popover } from "../../../../../shared/ui/Popover";
-import { Button } from "../../../../../shared/ui/Button";
 import { ACCENT_COLOR_DEFAULT } from "../../../model/appearance";
-import { settingDomId } from "../../../../../shared/ui/settings";
 import "./ThemeControls.css";
 
 export const ACCENT_COLOR_PRESETS = [
@@ -20,13 +18,9 @@ export const ACCENT_COLOR_PRESETS = [
 export function AccentColorPicker({
   value,
   onChange,
-  readability,
-  onReadabilityChange,
 }: {
   value: string | null;
   onChange: (value: string | null) => void;
-  readability?: "auto" | "strong";
-  onReadabilityChange?: (value: "auto" | "strong") => void;
 }) {
   useLocale();
   const [open, setOpen] = useState(false);
@@ -68,20 +62,6 @@ export function AccentColorPicker({
         }}
         onToggleCustom={() => setOpen((current) => !current)}
       />
-      {onReadabilityChange && (
-        <Button
-          id={settingDomId("accent-readability")}
-          data-setting-id="accent-readability"
-          variant="secondary"
-          size="sm"
-          pressed={readability === "strong"}
-          aria-label={t("Accent readability")}
-          tooltip={t("Strong readability: text on the accent keeps at least 7:1 contrast")}
-          onClick={() => onReadabilityChange(readability === "strong" ? "auto" : "strong")}
-        >
-          {t("Strong")}
-        </Button>
-      )}
       {open ? (
         <Popover
           anchor={root}

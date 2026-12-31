@@ -1,6 +1,8 @@
 import type { Session } from "../../sessions";
-import type { HostSession } from "./protocol";
+import { keepUnchangedFields, type HostSession } from "./protocol";
 import { parseRemotePath, remotePath, type RemoteProject } from "./remoteProjects";
+
+export { keepUnchangedFields };
 
 /**
  * Turn state only the host writes. It omits a finished wait or an answered question from its
@@ -59,30 +61,4 @@ export function remoteSessionState(
       : undefined,
     worktreeRemoved: host.worktreeRemoved || (!!host.workspaceId && !executionCwd),
   });
-}
-
-/**
- * `next` with each non-block field that equals `previous`'s by value keeping
- * `previous`'s object. Every host sync parses fresh objects (settings, binding,
- * usage), so without this a streamed-text delta fails `isTextOnlyChange` and
- * re-renders the whole workspace shell.
- */
-export function keepUnchangedFields(previous: Session, next: Session): Session {
-  const kept: Record<string, unknown> = { ...next };
-  const before = previous as Record<string, unknown>;
-  for (const key of Object.keys(kept)) {
-    if (key === "blocks") continue;
-    const a = before[key];
-    const b = kept[key];
-    if (
-      !Object.is(a, b) &&
-      typeof a === "object" &&
-      typeof b === "object" &&
-      a !== null &&
-      b !== null &&
-      JSON.stringify(a) === JSON.stringify(b)
-    )
-      kept[key] = a;
-  }
-  return kept as Session;
 }

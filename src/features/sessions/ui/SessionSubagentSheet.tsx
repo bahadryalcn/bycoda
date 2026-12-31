@@ -24,6 +24,7 @@ import {
   type Block,
   type ComposerTurnOptions,
   type HarnessId,
+  type Session,
 } from "../model/session";
 import type { ParentAdmission } from "../data/parentInputClosure";
 import {
@@ -59,6 +60,7 @@ import { SubagentSheet, type SubagentRelay } from "./SubagentSheet";
 import { NestedSubagentList } from "./NestedSubagentList";
 
 const NO_BLOCKS: Block[] = [];
+const NO_SESSIONS: Session[] = [];
 
 export function isHostChild(
   session: NonNullable<ReturnType<typeof useSession>>,
@@ -451,7 +453,8 @@ export function SessionSubagentSheet({
   const stopping = new Set([...(delegated.stopping ?? []), ...(delegated.connecting ?? [])]);
   if (selected) stopping.delete(child.id);
   const pending = useSessionsSelector(
-    (sessions) => sessions.filter((session) => stopping.has(session.id)),
+    (sessions) =>
+      stopping.size ? sessions.filter((session) => stopping.has(session.id)) : NO_SESSIONS,
     (a, b) => a.length === b.length && a.every((entry, index) => entry === b[index]),
   );
   const readHostBinding = useHostSessionBindingReader();
@@ -493,7 +496,10 @@ export function SessionSubagentSheet({
     agent.needsInput && agent.sessionId ? [agent.sessionId] : [],
   );
   const waiting = useSessionsSelector(
-    (sessions) => sessions.filter((session) => waitingIds.includes(session.id)),
+    (sessions) =>
+      waitingIds.length
+        ? sessions.filter((session) => waitingIds.includes(session.id))
+        : NO_SESSIONS,
     (a, b) => a.length === b.length && a.every((entry, index) => entry === b[index]),
   );
   const owner = useNestedDelegationOwner(selected ? child.id : undefined);

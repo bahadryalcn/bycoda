@@ -35,8 +35,8 @@ vi.mock("../../../model/settings", () => ({
 vi.mock("../../../../../shared/ui/WorkingIndicator", () => ({ WorkingIndicator: () => null }));
 vi.mock("../../../../../shared/ui/Select", () => ({ Select: () => null }));
 vi.mock("./ColorSourceControl", () => ({
-  ColorSourceControl: ({ label }: { label: string }) =>
-    createElement("div", { "aria-label": label }),
+  ColorSourceControl: ({ label, disabled }: { label: string; disabled?: boolean }) =>
+    createElement("div", { "aria-label": label, "data-disabled": disabled || undefined }),
 }));
 vi.mock("../../../../../shared/ui/RadioGroup", () => ({
   RadioGroup: ({
@@ -45,7 +45,7 @@ vi.mock("../../../../../shared/ui/RadioGroup", () => ({
     disabled,
     onValueChange,
   }: {
-    options: { value: string }[];
+    options: { value: string; content?: React.ReactNode }[];
     value: string;
     disabled?: boolean;
     onValueChange: (value: string) => void;
@@ -54,14 +54,18 @@ vi.mock("../../../../../shared/ui/RadioGroup", () => ({
       "div",
       { role: "radiogroup" },
       options.map((option) =>
-        createElement("button", {
-          key: option.value,
-          role: "radio",
-          "data-value": option.value,
-          "aria-checked": option.value === value,
-          disabled,
-          onClick: () => onValueChange(option.value),
-        }),
+        createElement(
+          "button",
+          {
+            key: option.value,
+            role: "radio",
+            "data-value": option.value,
+            "aria-checked": option.value === value,
+            disabled,
+            onClick: () => onValueChange(option.value),
+          },
+          option.content,
+        ),
       ),
     ),
 }));
@@ -121,17 +125,34 @@ it("offers the six animations without Off in the picker", () => {
   expect(toggle().getAttribute("aria-checked")).toBe("true");
 });
 
-it("turns the animation off and restores the one in use before", () => {
-  render({ style: "ripple" });
+it("turns the animation off and restores the one in use before, disabling color and strength rows", () => {
+  render({ style: "ripple", color: "custom", customColor: "#112233", strength: 80 });
+  const colorRow = () => host.querySelector('[data-setting-id="working-indicator-color"]')!;
+  const strengthRow = () => host.querySelector('[data-setting-id="working-indicator-strength"]')!;
+  expect(colorRow().getAttribute("data-disabled")).toBeNull();
+  expect(strengthRow().getAttribute("data-disabled")).toBeNull();
   click(toggle());
   expect(store.value.style).toBe("off");
+  expect(store.value.color).toBe("custom");
+  expect(store.value.strength).toBe(80);
   expect(picker().getAttribute("data-disabled")).toBe("true");
+  expect(colorRow().getAttribute("data-disabled")).toBe("true");
+  expect(strengthRow().getAttribute("data-disabled")).toBe("true");
   expect(picker().querySelector('[aria-checked="true"]')!.getAttribute("data-value")).toBe(
     "ripple",
   );
   click(toggle());
   expect(store.value.style).toBe("ripple");
   expect(picker().getAttribute("data-disabled")).toBeNull();
+  expect(colorRow().getAttribute("data-disabled")).toBeNull();
+  expect(strengthRow().getAttribute("data-disabled")).toBeNull();
+});
+
+it("frames animation style preview boxes with a resting hairline border", () => {
+  render();
+  const previews = [...picker().querySelectorAll("[data-working-preview]")];
+  expect(previews).toHaveLength(6);
+  expect(previews.every((node) => node.getAttribute("data-surface-frame") === "pane")).toBe(true);
 });
 
 it("turns a stored Off back on with Pulse", () => {

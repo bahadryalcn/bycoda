@@ -1,8 +1,13 @@
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { InlineMessage } from "../../../shared/ui/InlineError";
-import { Group, SettingsFeedback } from "../../../shared/ui/settings";
+import {
+  Group,
+  RevealedSetting,
+  settingDomId,
+  SettingsFeedback,
+} from "../../../shared/ui/settings";
 import { usePermissionStatus } from "../hooks/usePermissionStatus";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import { linuxPermissionInstructions, PERMISSION_IDS, permissionInfo } from "../model/permissions";
@@ -12,12 +17,15 @@ import styles from "./PermissionRow.module.css";
 export function PermissionsSettings({ children }: { children?: ReactNode }) {
   useLocale();
   const { report, failed, loading, refresh } = usePermissionStatus();
+  const revealed = useContext(RevealedSetting);
   const initialLoading = !report && loading && !failed;
   // Group capabilities without an OS gate in the section help.
   const notRequired = PERMISSION_IDS.filter(
     (id) => report?.entries.find((entry) => entry.id === id)?.state === "not-required",
   );
   const permissionHelp = [];
+  const helpTarget =
+    revealed && notRequired.some((id) => revealed === `permission-${id}`) ? revealed : undefined;
   if (notRequired.length > 0) {
     permissionHelp.push(
       t("This system does not ask for these permissions: {p0}", {
@@ -39,11 +47,13 @@ export function PermissionsSettings({ children }: { children?: ReactNode }) {
         title={t("This computer")}
         info={
           permissionHelp.length > 0 ? (
-            <InfoTooltip>
-              {permissionHelp.map((note) => (
-                <div key={note}>{note}</div>
-              ))}
-            </InfoTooltip>
+            <span className="inline-flex" id={helpTarget ? settingDomId(helpTarget) : undefined}>
+              <InfoTooltip>
+                {permissionHelp.map((note) => (
+                  <div key={note}>{note}</div>
+                ))}
+              </InfoTooltip>
+            </span>
           ) : undefined
         }
         feedback={

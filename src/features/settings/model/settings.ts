@@ -3,7 +3,11 @@ import { isImeComposition } from "../../../shared/lib/keyboard";
 import { loadAgentDefault, saveAgentDefault, subscribeAgentDefaults } from "./agentDefaultsStore";
 import type { StreamingTextMode } from "../../tasks/public/agentDefaults";
 import { modelsSettingsEntries } from "./modelsSettingsEntries";
-import { TOOL_SETTINGS_INDEX, TOOL_SETTINGS_SECTIONS } from "./toolSettingsSections";
+import {
+  BROWSER_PROFILE_SETTINGS_INDEX,
+  TOOL_SETTINGS_INDEX,
+  TOOL_SETTINGS_SECTIONS,
+} from "./toolSettingsSections";
 import { toolSettingsAnchorForSection, toolSettingsTabForSection } from "./toolSettingsSections";
 import type { ToolSettingsTab } from "./toolSettingsSections";
 import {
@@ -190,12 +194,12 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "workspace",
     group: "workspace",
     get label() {
-      return t("Files and folders");
+      return t("Files and navigation");
     },
     get description() {
       return t("Workspace tools, file tabs and editing.");
     },
-    keywords: "notes agents rail editor files format save explorer",
+    keywords: "files and folders notes agents rail editor files format save explorer",
   },
   {
     id: "terminal",
@@ -261,7 +265,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "experimental",
     group: "app",
     get label() {
-      return t("Experimentals");
+      return t("Experimental features");
     },
     get description() {
       return t(
@@ -478,6 +482,7 @@ const WINDOWS_DICTATION_SETTING_IDS = new Set(
 
 export const SETTINGS_INDEX: SettingsEntry[] = [
   ...TOOL_SETTINGS_INDEX,
+  ...BROWSER_PROFILE_SETTINGS_INDEX,
   {
     id: "browser-downloads",
     section: "tools",
@@ -669,6 +674,14 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "mcp external token bearer scopes read write revoke dış erişim yetki iptal",
   },
   {
+    id: "remote-mcp-access",
+    section: "mcp",
+    get label() {
+      return t("Remote MCP access");
+    },
+    keywords: "oauth public tunnel remote",
+  },
+  {
     id: "mcp-servers",
     section: "mcp",
     get label() {
@@ -681,10 +694,10 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     id: "mcp-loading",
     section: "mcp",
     get label() {
-      return t("Session startup");
+      return t("Start MCP servers");
     },
     keywords:
-      "on demand session start context load yükleme isteğe bağlı oturum başında startup start every session when needed başlangıç",
+      "session startup on demand session start context load yükleme isteğe bağlı oturum başında startup start every session when needed başlangıç",
   },
   {
     id: "workspace-policy",
@@ -794,9 +807,9 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   ...[
     {
       id: "workspace-tasks",
-      label: () => t("Work"),
+      label: () => t("Workflows"),
       keywords:
-        "work tasks automations repeats sprints workspace navigation show hide görev otomasyon",
+        "work tasks automations repeats sprints workspace navigation show hide iş akışları görev otomasyon",
     },
     {
       id: "workspace-inbox",
@@ -991,9 +1004,9 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     id: "git-generation-default",
     section: "worktrees",
     get label() {
-      return t("Commit and pull request generation");
+      return t("Commit and pull request model");
     },
-    keywords: "git commit pull request generation model provider default varsayılan mesaj",
+    keywords: "git commit and pull request generation model provider default varsayılan mesaj",
   },
   {
     id: "tool-visibility",
@@ -1098,6 +1111,30 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
       "voice speech microphone whisper voxcpm python models ses konuşma mikrofon sesli model kurulum",
   },
   {
+    id: "voice-hold-announcements",
+    section: "voice",
+    get label() {
+      return t("Hold background updates");
+    },
+    keywords: "hold spoken progress updates",
+  },
+  {
+    id: "voice-visual-style",
+    section: "voice",
+    get label() {
+      return t("Compact indicator");
+    },
+    keywords: "visual style",
+  },
+  {
+    id: "voice-call-visual",
+    section: "voice",
+    get label() {
+      return t("Call screen");
+    },
+    keywords: "call appearance",
+  },
+  {
     id: "voice-wake",
     section: "voice",
     get label() {
@@ -1126,9 +1163,9 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     id: "resume-at-reset",
     section: "chat",
     get label() {
-      return t("Resume at reset");
+      return t("Continue when the limit resets");
     },
-    keywords: "usage limit rate limit continue automatically wait",
+    keywords: "resume at reset usage limit rate limit continue automatically wait",
   },
   {
     id: "usage-limit-failover",
@@ -1151,10 +1188,10 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     id: "model-controls",
     section: "chat",
     get label() {
-      return t("Extras summary");
+      return t("Show active extras in the message box");
     },
     keywords:
-      "extras advisor subagent effort thinking reasoning fast service tier model picker composer",
+      "extras summary advisor subagent effort thinking reasoning fast service tier model picker composer",
   },
   {
     id: "auto-save",
@@ -1246,9 +1283,9 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     id: "provider-usage",
     section: "usage",
     get label() {
-      return t("Provider usage");
+      return t("Projects");
     },
-    keywords: "usage tokens cost spend billing cache model project account",
+    keywords: "provider usage tokens cost spend billing cache model project account",
   },
   {
     id: "claude-hooks",
@@ -1294,8 +1331,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     {
       id: "keep-awake-duration",
       section: "general",
-      label: () => t("After agents finish"),
-      keywords: "sleep awake duration hold minutes uyku süre",
+      label: () => t("Stay awake after agents finish"),
+      keywords: "after agents finish sleep awake duration hold minutes uyku süre",
     },
     {
       id: "policy-language",
@@ -1379,15 +1416,22 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     {
       id: "account-limits",
       section: "usage",
-      label: () => t("Provider account limit"),
-      keywords: "quota weekly session reset account limits kota hafta oturum hesap sınır",
+      label: () => t("Provider account limits"),
+      keywords:
+        "provider account limit quota weekly session reset account limits kota hafta oturum hesap sınır",
+    },
+    {
+      id: "usage-budgets",
+      section: "usage",
+      label: () => t("Usage budgets"),
+      keywords: "budget spending cost limits",
     },
     {
       id: "cost-overview",
       section: "usage",
-      label: () => t("Cost by project and day"),
+      label: () => t("Overview"),
       keywords:
-        "range cost tokens input output cache api estimates dates project model provider maliyet gün tarih aralık tahmin token",
+        "cost by project and day range cost tokens input output cache api estimates dates project model provider maliyet gün tarih aralık tahmin token",
     },
     {
       id: "terminal-account-profiles",
@@ -1527,6 +1571,7 @@ export function settingsSectionForAnchor(
   anchor?: string | null,
 ): SettingsSectionId | undefined {
   if (anchor?.startsWith("keybinding-")) return "keybindings";
+  if (anchor === "terminal-available-shells") return "terminal";
   if (anchor === "workspace-social") {
     return isSocialExperimentalEnabled() ? "workspace" : "experimental";
   }
@@ -1562,6 +1607,7 @@ export const keybindingSettingId = (command: string) => `keybinding-${encodeURIC
 
 /** Retain the reveal target when a setting is consolidated into an existing row. */
 export function settingsRevealAnchor(anchor: string | null): string | null {
+  if (anchor === "terminal-available-shells") return "terminal-default-profile";
   if (anchor === "quick-composer") return keybindingSettingId("App: Quick Composer");
   if (anchor === "show-archived") return "archived-conversations";
   if (anchor === "workspace-social" && !isSocialExperimentalEnabled()) {
@@ -1598,20 +1644,15 @@ function settingsControlLabels(): Record<string, readonly string[]> {
       t("Detailed"),
       t("Show model"),
       t("Show branch"),
-      t("Group after holding"),
+      t("Drag delay to group sessions"),
     ],
     "diff-colors": [t("Red & green"), t("Blue & orange"), t("Blue & orange, stronger")],
     "chat-width": [t("Comfortable"), t("Wide"), t("Full width")],
     "interface-font": [t("System default")],
-    "transcript-layout": [t("Full width"), t("Chat")],
+    "transcript-layout": [t("Transcript"), t("Chat")],
     "tool-visibility": [t("Show all"), t("Hide successful"), t("Hide all"), t("Summary only")],
     "composer-spelling": [t("Queue"), t("Steer")],
-    "model-controls": [
-      t("Compact"),
-      t("Show active choices"),
-      t("Advanced conversation settings"),
-      t("Continuation and model options"),
-    ],
+    "model-controls": [t("Advanced conversation settings"), t("Continuation and model options")],
     "streaming-text-mode": [t("Paced (default)"), t("Immediate with adaptive fade")],
     "crew-growth": [t("Color with context"), t("Grow with context")],
     "chat-background": [t("Empty only"), t("All sessions")],
@@ -1653,7 +1694,9 @@ function settingsControlLabels(): Record<string, readonly string[]> {
     "prompt-templates": [t("Template name"), t("Template trigger"), t("Template text")],
     "cost-overview": [t("Cost range"), t("Estimated cost"), t("Input"), t("Output"), t("Cache")],
     "daily-summary": [t("Daily summary time")],
-    "terminal-available-shells": [t("Advanced terminal settings"), t("Available shells")],
+    "terminal-default-profile": [t("Available shells")],
+    "mcp-loading": [t("Session startup")],
+    "servers-auto-refresh": [t("Development servers")],
     "group-lock-options": [t("Advanced: automatic locking")],
     "claude-hooks": [t("Advanced provider options")],
     "archived-projects": [t("Restore"), t("Delete")],
@@ -1685,9 +1728,12 @@ function settingsControlLabels(): Record<string, readonly string[]> {
   };
 }
 
+// Unicode lowercasing of Turkish İ adds a combining dot that plain keyboard input lacks.
+const searchText = (text: string) => text.toLowerCase().replace(/i\u0307/g, "i");
+
 /** Ranks a label/keyword pair against a lowercased needle; `null` means no match. */
 function matchScore(needle: string, label: string, keywords?: string): number | null {
-  const labels = [label, ...sourceMessages(label)].map((value) => value.toLowerCase());
+  const labels = [label, ...sourceMessages(label)].map(searchText);
   if (labels.some((value) => value === needle)) return 0;
   if (labels.some((value) => value.startsWith(needle))) return 1;
   if (labels.some((value) => value.includes(needle))) return 2;
@@ -1709,12 +1755,14 @@ export function searchSettings(
   query: string,
   limit = SETTINGS_SEARCH_LIMIT,
   voiceEnabled = true,
+  { silent, browserSignIn }: { silent?: boolean; browserSignIn?: boolean } = {},
 ): SettingsSearchResult[] {
-  const needle = query.trim().toLowerCase();
+  const needle = searchText(query.trim());
   if (!needle) return [];
   const scored: { score: number; result: SettingsSearchResult }[] = [];
 
   const includeWindowsDictation = isWindowsDesktop();
+  const desktop = typeof isTauri === "function" && isTauri();
   const baseEntries = SETTINGS_INDEX.filter(
     (entry) => !WINDOWS_DICTATION_SETTING_IDS.has(entry.id) || includeWindowsDictation,
   );
@@ -1748,7 +1796,16 @@ export function searchSettings(
   ];
   const controlLabels = settingsControlLabels();
   for (const entry of entries) {
-    if (!voiceEnabled && entry.id === "voice-wake") continue;
+    if (!desktop && BROWSER_PROFILE_SETTINGS_INDEX.includes(entry)) continue;
+    if (entry.id === "browser-profile-sign-in" && !browserSignIn) continue;
+    if (entry.id === "voice-hold-announcements" && silent) continue;
+    if (
+      !voiceEnabled &&
+      entry.section === "voice" &&
+      entry.id !== "voice-companion" &&
+      entry.id !== "voice-microphone-input"
+    )
+      continue;
     const section =
       !voiceEnabled && entry.id === "voice-microphone-input" ? "dictation" : entry.section;
     const controls = entry.id.startsWith("cli-path-")
@@ -2156,7 +2213,7 @@ export const KEEP_AWAKE_HOLD_AFTER = [
   {
     value: "0",
     get label() {
-      return t("When it ends");
+      return t("No extra time");
     },
   },
   {

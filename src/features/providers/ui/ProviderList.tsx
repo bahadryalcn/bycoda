@@ -1,6 +1,6 @@
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
-import { useId, useState } from "react";
+import { Fragment, useId, useState, type ReactNode } from "react";
 import { t, useLocale, useT } from "../../../shared/i18n";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { Disclosure } from "../../../shared/ui/Disclosure";
@@ -33,6 +33,7 @@ export type ProviderListEntry = {
   unknown?: "checking" | "unchecked";
   isDefault: boolean;
   inPicker: boolean;
+  pickerFeedback?: ReactNode;
   /** Hidden for every project, so a project cannot turn it back on. */
   pickerLocked: boolean;
   /** Installed version, once a version check has run. */
@@ -194,15 +195,17 @@ export function ProviderList({
   const activeMissing = expanded ? undefined : missing.find((entry) => entry.harness === active);
   const remainingMissing = missing.filter((entry) => entry !== activeMissing);
   const item = (entry: ProviderListEntry) => (
-    <ProviderListItem
-      key={entry.harness}
-      entry={entry.harness === "grok" ? { ...entry, auth: grokAuth } : entry}
-      selected={active === entry.harness}
-      disabled={disabled}
-      busyReasonId={disabled ? busyReasonId : undefined}
-      onSelect={onSelect}
-      onPickerVisible={onPickerVisible}
-    />
+    <Fragment key={entry.harness}>
+      <ProviderListItem
+        entry={entry.harness === "grok" ? { ...entry, auth: grokAuth } : entry}
+        selected={active === entry.harness}
+        disabled={disabled}
+        busyReasonId={disabled ? busyReasonId : undefined}
+        onSelect={onSelect}
+        onPickerVisible={onPickerVisible}
+      />
+      {entry.available ? entry.pickerFeedback : null}
+    </Fragment>
   );
   return (
     <nav className="provider-cli-selector" aria-label={translate("Providers")}>

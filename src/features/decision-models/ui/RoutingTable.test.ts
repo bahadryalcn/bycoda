@@ -51,6 +51,105 @@ it("distinguishes a source search miss and clears only the search", async () => 
   }
 });
 
+it("shows an unassigned route, preserves it on save and only resets it explicitly", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const save = vi.fn().mockResolvedValue({});
+  const empty = { sourceIds: [], threshold: 0.8 };
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find((b) => b.textContent === label)!;
+  try {
+    await act(async () =>
+      root.render(
+        createElement(RoutingTable, {
+          routing: { screen_state: empty, sentiment: { sourceIds: ["b"], threshold: 0 } },
+          sources: [
+            { id: "b", name: "Beta", kind: "local", adapter: "systemone", status: "ready" },
+          ],
+          busy: false,
+          onSave: save,
+        }),
+      ),
+    );
+    expect(container.textContent).toContain("No source assigned");
+    await act(async () => button("Customize").click());
+    expect(container.querySelector('[aria-label="Screen type"]')?.textContent).toContain(
+      "No source assigned",
+    );
+    const field = container.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!;
+    expect(field.value).toBe("0.85");
+    setInputValue(field, "0");
+    expect(button("Save routing").disabled).toBe(true);
+    setInputValue(field, "0.01");
+    expect(
+      container.querySelector('[aria-label="Decrease value"]')!.getAttribute("aria-disabled"),
+    ).toBe("true");
+    setInputValue(field, "0,876");
+    await act(async () => {
+      field.dispatchEvent(new Event("focusout", { bubbles: true }));
+    });
+    expect(field.value).toBe("0.876");
+    await act(async () => button("Save routing").click());
+    expect(save).toHaveBeenCalledWith({
+      screen_state: empty,
+      sentiment: { sourceIds: ["b"], threshold: 0.876 },
+    });
+    await act(async () => button("Done").click());
+    expect(container.textContent).toContain("0.876");
+    await act(async () => button("Customize").click());
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Reset to automatic"]')!.click(),
+    );
+    await act(async () => button("Save routing").click());
+    expect(save.mock.calls[1][0]).not.toHaveProperty("screen_state");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("blocks only new choices at the routing limit even during search", async () => {
+  const sources = Array.from({ length: 17 }, (_, i) => ({
+    id: String(i),
+    name: `Model ${i}`,
+    kind: "local" as const,
+    adapter: "systemone" as const,
+    status: "ready" as const,
+  }));
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const change = vi.fn();
+  try {
+    await act(async () =>
+      root.render(
+        createElement(SourceOrderPicker, {
+          label: "Sources",
+          value: sources.slice(0, 16).map((s) => s.id),
+          sources,
+          disabled: false,
+          onChange: change,
+        }),
+      ),
+    );
+    await act(async () => container.querySelector("button")!.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const search = dialog.querySelector<HTMLInputElement>("input")!;
+    setInputValue(search, "Model 16");
+    expect(dialog.textContent).toContain("Remove a source before adding another.");
+    expect(dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')!.disabled).toBe(true);
+    setInputValue(search, "Model 15");
+    await act(async () =>
+      dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
+    );
+    expect(change).toHaveBeenCalledWith(sources.slice(0, 15).map((s) => s.id));
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it.each(["0.8", "unfinished"])(
   "keeps the owner's threshold draft across incoming Host routing: %s",
   async (value) => {

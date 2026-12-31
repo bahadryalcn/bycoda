@@ -73,7 +73,7 @@ function buildKeybindingLabels(locale: string): KeybindingLabels {
       "Settings: Notifications": t("Settings: Notifications"),
       "Settings: Providers": t("Settings: Accounts and defaults"),
       "Settings: Terminal": t("Settings: Terminal"),
-      "Settings: Workspace": t("Settings: Files and folders"),
+      "Settings: Workspace": t("Settings: Files and navigation"),
       "Tab: Activate 1–8": t("Tab: Activate 1–8"),
       "Tab: Activate Last": t("Tab: Activate Last"),
       "Tab: Back": t("Tab: Back"),

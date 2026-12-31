@@ -5,6 +5,18 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ContextMeter } from "./ContextMeter";
 import type { Block } from "../model/session";
 
+const names = vi.hoisted(() => ({ reads: 0 }));
+vi.mock("../model/transcriptActivity", async (original) => {
+  const actual = await original<typeof import("../model/transcriptActivity")>();
+  return {
+    ...actual,
+    subagentName(block: Parameters<typeof actual.subagentName>[0]) {
+      names.reads++;
+      return actual.subagentName(block);
+    },
+  };
+});
+
 let container: HTMLDivElement;
 let root: Root;
 const usage = { used: 231_000, window: 1_000_000 };
@@ -307,4 +319,25 @@ it("shows the percentage in the meter's tone only from the warning ratio", async
     expect(trigger().getAttribute("data-button-tone")).toBe(tone);
     expect(trigger().getAttribute("aria-label")).toContain(`Context usage: ${used}%`);
   }
+});
+
+it("reads the subagents only while its panel shows, and then the current ones", async () => {
+  const render = (contextBlocks: Block[]) =>
+    act(async () => root.render(createElement(ContextMeter, { usage, contextBlocks })));
+  names.reads = 0;
+  await render([agent("a", "Review", 1000)]);
+  await render([agent("a", "Review", 2000), agent("b", "Research", 3000)]);
+  expect(names.reads).toBe(0);
+  await act(async () => container.querySelector("button")!.click());
+  expect(dialog()!.textContent).toContain("Subagents, 2");
+  expect(dialog()!.textContent).toContain("Review2K tokens");
+});
+
+it("still shows the ring for an empty conversation that has a subagent", async () => {
+  await act(async () =>
+    root.render(
+      createElement(ContextMeter, { empty: true, contextBlocks: [agent("a", "Review", 1000)] }),
+    ),
+  );
+  expect(container.querySelector("button")).not.toBeNull();
 });

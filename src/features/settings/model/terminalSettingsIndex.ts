@@ -5,8 +5,9 @@ import type { SettingsEntry } from "./settings";
 export const TERMINAL_SETTINGS_INDEX: SettingsEntry[] = [
   {
     id: "terminal-default-profile",
-    label: () => t("Default terminal profile"),
-    keywords: "shell bash git bash powershell pwsh cmd wsl zsh default ! command",
+    label: () => t("Default shell"),
+    keywords:
+      "default terminal profile advanced terminal settings available shells bash git bash powershell pwsh cmd wsl zsh default ! command",
   },
   {
     id: "terminal-code-result",
@@ -14,14 +15,9 @@ export const TERMINAL_SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "code block run output result chat composer kod bloğu çalıştır çıktı sonuç sohbet",
   },
   {
-    id: "terminal-available-shells",
-    label: () => t("Advanced terminal settings"),
-    keywords: "local available shells discovery advanced gelişmiş kabuk keşif",
-  },
-  {
     id: "host-shells",
-    label: () => t("Default shell"),
-    keywords: "remote server local sync host shell ssh uzak sunucu kabuk",
+    label: () => t("Default shell by machine"),
+    keywords: "default shell by computer remote server local sync host shell ssh uzak sunucu kabuk",
   },
 ].map((item) => ({
   id: item.id,

@@ -4,6 +4,7 @@ import {
   advisorPhase,
   blockLifecycle,
   deriveActivityDock,
+  dockAgent,
   dockCountLabel,
   dockRunningFigures,
   dockTurnOpen,
@@ -14,6 +15,7 @@ import {
 } from "./activityDock";
 import type { Block, Session } from "./session";
 import { newSession } from "./session";
+import { sessionSubagents } from "./sessionSubagents";
 import { delegatedAgentBlock } from "./delegatedAgents";
 import { canStopAgent } from "./backgroundStop";
 import { appendSteerUser, applyHarnessEvent } from "../../../integrations/harness/core/apply";
@@ -41,6 +43,19 @@ function agent(id: string, status: string, patch: Partial<Block> = {}): Block {
 }
 
 describe("dock agent timing", () => {
+  it("shares finished rows with history and refreshes a pending call when its turn stops", () => {
+    const finished = agent("finished", "completed");
+    const pending = agent("pending", "in_progress");
+    const row = dockAgent(finished, true)[0];
+    expect(
+      sessionSubagents([finished, user, pending], true).find(
+        (item) => item.blockId === finished.id,
+      ),
+    ).toBe(row);
+    expect(dockAgent(pending, true)[0].status).toBe("running");
+    expect(dockAgent(pending, false)[0].status).toBe("interrupted");
+  });
+
   it("follows visible continuations without filtering older turns", () => {
     let reads = 0;
     const old = {
@@ -168,6 +183,11 @@ describe("built-in advisor rows", () => {
     role: "tool",
     text: "advisor",
     tool: { callId: id, kind: "advisor", title: "advisor", status, detail },
+  });
+
+  it("keeps a finished advisor row when the turn ends", () => {
+    const block = advisorCall("adv", "completed", "Check the migration order.");
+    expect(dockAgent(block, true)[0]).toBe(dockAgent(block, false)[0]);
   });
 
   it("lists advisor calls without counting them, and never offers to stop one", () => {

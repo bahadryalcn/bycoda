@@ -98,13 +98,13 @@ export function InterfaceLayoutGroup({ appearance: a }: { appearance: Appearance
         />
       </Row>
       <Row
-        label={t("Group after holding")}
+        label={t("Drag delay to group sessions")}
         info={t("How long a dragged session rests on another before they form a group.")}
         modified={display.groupDelayMs !== DEFAULT_SESSION_LIST_DISPLAY.groupDelayMs}
         onReset={resetGroupDelay}
       >
         <Slider
-          label={t("Group after holding")}
+          label={t("Drag delay to group sessions")}
           value={delay}
           display={t("{p1} ms", { p1: delay })}
           min={GROUP_DELAY_MIN_MS}

@@ -1,7 +1,6 @@
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
-import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Row } from "../../../shared/ui/settings";
@@ -67,15 +66,9 @@ export function LocalHostModeSwitch() {
     <>
       <Row
         label={label}
-        info={
-          <InfoPopover label={t("About keeping this computer reachable")}>
-            <Text as="p">
-              {t(
-                "Your phone and other computers can reach this computer's projects while bycoda is closed, and automations keep running. When off, this computer's host starts and stops with bycoda.",
-              )}
-            </Text>
-          </InfoPopover>
-        }
+        info={t(
+          "Your phone and other computers can reach this computer's projects while bycoda is closed, and automations keep running. When off, this computer's host starts and stops with bycoda.",
+        )}
         disabled={disabled}
         disabledReason={
           view.unsupported ? t("Update this computer's Host to change this.") : undefined

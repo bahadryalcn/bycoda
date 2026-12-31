@@ -103,6 +103,8 @@ it("retains empty numeric drafts and native token/percentage constraints in the 
 it("shows a workspace under its group but saves only the workspace's own name", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   readings.tree = [{ group: { id: "shop", name: "Shop" }, workspace: true, label: "Team / Shop" }];
+  // happy-dom has no layout; the dropdown scrolls its highlighted option into view.
+  HTMLElement.prototype.scrollIntoView = () => {};
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);

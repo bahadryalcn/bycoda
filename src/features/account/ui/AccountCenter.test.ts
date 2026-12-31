@@ -1,4 +1,3 @@
-import { OPEN_SETTINGS_EVENT } from "../../settings/public/settingsLink";
 // @vitest-environment happy-dom
 import type { AccountContext } from "@bycoda/account-contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -87,7 +86,7 @@ const deactivatedContext: AccountContext = {
   user: { ...ACCOUNT_CONTEXT.user, status: "deactivated", deactivatedAt: "2026-11-08T10:00:00Z" },
 };
 
-async function render(node: Parameters<typeof createElement>[0], props: object = {}) {
+async function render(node: unknown, props: object = {}) {
   await act(async () => {
     root.render(
       createElement(
@@ -265,22 +264,19 @@ describe("account center", () => {
     expect(container.textContent).toContain("ada@example.com");
   });
 
-  it("links Security privacy controls to the Settings owner", async () => {
-    mocks.state = signedIn();
-    const open = vi.fn();
-    window.addEventListener(OPEN_SETTINGS_EVENT, open);
-    try {
-      await render(AccountScreen);
-      await click(
-        [...container.querySelectorAll("button")].find(
-          (button) => button.textContent === "Open settings",
-        ),
-      );
-      expect(open).toHaveBeenCalledOnce();
-      expect((open.mock.calls[0][0] as CustomEvent).detail).toBe("groupLock");
-    } finally {
-      window.removeEventListener(OPEN_SETTINGS_EVENT, open);
-    }
+  it("never shows the address in plain text when the display name is missing", async () => {
+    const nameless = {
+      ...ACCOUNT_CONTEXT,
+      user: { ...ACCOUNT_CONTEXT.user, displayName: "" },
+    };
+    mocks.state = signedIn(nameless);
+    await render(AccountScreen);
+    expect(container.querySelector("h2, h3")?.textContent).toBe("Account");
+    await render(AccountRailRow, { active: false, onSelect: vi.fn() });
+    const row = container.querySelector("button")!;
+    expect(row.textContent).toContain("Account");
+    expect(row.getAttribute("aria-label")).toBe("Account");
+    expect(container.innerHTML).not.toContain("ada@example.com");
   });
 
   it("opens the web security page from the Security tab", async () => {

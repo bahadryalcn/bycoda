@@ -9,8 +9,8 @@ import {
 
 /** Columns of the event by channel grid, in display order. */
 export const NOTIFICATION_CHANNELS: readonly NotificationChannel[] = [
-  "in_app",
   "os",
+  "in_app",
   "push",
   "email",
 ];
@@ -38,7 +38,8 @@ export function isChannelOn(
   event: NotificationEventKey,
   channel: NotificationChannel,
 ): boolean {
-  if (isDigestCell(event, channel)) return settings.emailDigest;
+  if (isRequiredChannel(event, channel)) return true;
+  if (isDigestCell(event, channel) && !settings.emailDigest) return false;
   return settings.preferences.some(
     (preference) =>
       preference.scope === "user" &&
@@ -53,13 +54,20 @@ export function isLocked(event: NotificationEventKey): boolean {
   return notificationEvent(event).mandatory;
 }
 
+/** Security feed items bypass the OS preference. Deletion mail bypasses unsubscribe. */
+export function isRequiredChannel(event: NotificationEventKey, channel: NotificationChannel) {
+  if (isLocked(event))
+    return channel === "os" || notificationEvent(event).defaultChannels.includes(channel);
+  return event === "account.deletion_scheduled" && channel === "email";
+}
+
 export function setChannel(
   settings: NotificationSettings,
   event: NotificationEventKey,
   channel: NotificationChannel,
   enabled: boolean,
 ): NotificationSettings {
-  if (!enabled && isLocked(event)) return settings;
+  if (isLocked(event) || isRequiredChannel(event, channel)) return settings;
   if (isDigestCell(event, channel)) return setEmailDigest(settings, enabled);
   const others = settings.preferences.filter(
     (preference) =>

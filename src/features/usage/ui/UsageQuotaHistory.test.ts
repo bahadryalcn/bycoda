@@ -61,7 +61,8 @@ it("shows distinct accounts together by default and obeys provider/account filte
     );
   try {
     await render();
-    expect(host.textContent).toContain("All accounts");
+    // The page's Filters own the account choice; the panel has no second one.
+    expect(host.textContent).not.toContain("All accounts");
     expect(host.querySelectorAll(".usage-quota-point")).toHaveLength(2);
     const legend = () =>
       [...host.querySelectorAll(".usage-quota-legend-item")].map(
@@ -272,10 +273,14 @@ it.each([
             machine: [],
           },
           accounts: [{ id: "work", provider: "claude" as const, label: "Work" }],
+          // Without any reading there is nothing for a date range or a chart type to change.
+          rangeControls: createElement("button", null, "Range control"),
         }),
       ),
     );
     expect(host.textContent).toContain(message);
+    expect(host.textContent).not.toContain("Range control");
+    expect(host.querySelector('[role="radiogroup"]')).toBeNull();
     // No per-account "No records" rows repeat or contradict that state.
     expect(host.querySelector(".usage-quota-legend-item")).toBeNull();
   } finally {

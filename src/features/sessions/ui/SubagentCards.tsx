@@ -12,7 +12,7 @@ import { delegationResultFor } from "../model/delegationNotice";
 import { delegatedChildIdOf } from "../model/delegatedBlockId";
 import { HARNESS_TITLE, sessionNeedsInput, type Block } from "../model/session";
 import { subagentStepStrip } from "../model/subagentStepStrip";
-import { useSession, useSessionsSelector } from "../model/sessionsStore";
+import { selectSessionById, useSession, useSessionsSelector } from "../model/sessionsStore";
 import { useSubagentModelName } from "../model/reactiveReads";
 import {
   needsApproval,
@@ -257,8 +257,9 @@ export function SubagentRow({
   const running = toolCallState(block) === "pending";
   const runId = child && delegationParentOf(child)?.runId;
   const resultReceived = useSessionsSelector((sessions) => {
-    const parent = sessions.find((session) => session.id === parentId);
-    return !!parent && !!runId && !!delegationResultFor(parent.blocks, runId);
+    if (!runId) return false;
+    const parent = selectSessionById(sessions, parentId);
+    return !!parent && !!delegationResultFor(parent.blocks, runId);
   });
   const delegated: DelegatedCard | undefined =
     childId && parentId

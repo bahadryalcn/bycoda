@@ -9,18 +9,17 @@ import { MonitorSmartphone, Server, RefreshCw } from "../../../shared/ui/icons";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { t } from "../../../shared/i18n";
 import { type ShellProfiles } from "../../terminal/public/terminalProfiles";
-import { RevealedSetting, settingDomId } from "../../../shared/ui/settings";
-import { useContext, useId, useState, type ReactNode } from "react";
+import { RevealedSetting, SettingsFeedback, settingDomId } from "../../../shared/ui/settings";
+import { useContext, type ReactNode } from "react";
 
 type HostKind = "local" | "synced" | "remote";
 
 /**
  * One host in the shell list: identity, detection/connection status, the effective
- * profile and the choice. The machine's shell inventory is its expandable detail.
+ * profile and the choice.
  */
 export function HostShellRow({
   settingId,
-  detailId,
   name,
   kind,
   saveState,
@@ -39,8 +38,6 @@ export function HostShellRow({
 }: {
   /** Search id for the host's default-shell row. */
   settingId?: string;
-  /** Search id that opens the shell inventory. */
-  detailId?: string;
   name: string;
   kind: HostKind;
   saveState?: "saving" | "saved";
@@ -62,18 +59,12 @@ export function HostShellRow({
 }) {
   const revealed = useContext(RevealedSetting);
   const flash = settingId != null && revealed === settingId;
-  const detailTargeted = detailId != null && revealed === detailId;
-  const [open, setOpen] = useState(detailTargeted);
-  const [wasTargeted, setWasTargeted] = useState(detailTargeted);
-  if (detailTargeted !== wasTargeted) {
-    setWasTargeted(detailTargeted);
-    if (detailTargeted) setOpen(true);
-  }
-  const detailPanel = useId();
   // A machine with no shells keeps its install guidance in view: it is a recovery state, not detail.
   const noShells = !!listed && listed.profiles.length === 0;
-  const expanded = open || noShells;
   const systemDefault = listed?.profiles.find((profile) => profile.id === listed.defaultId);
+  const missingValue = missing ? chosen || "__missing__" : "";
+  const hasFeedback = Boolean(missing || noShells || feedback);
+
   return (
     <div
       id={settingId ? settingDomId(settingId) : undefined}
@@ -119,60 +110,53 @@ export function HostShellRow({
               </StatusText>
             ) : null}
           </Text>
-          {missing ? (
-            <Text
-              as="p"
-              size="caption"
-              tone="muted"
-              leading="normal"
-              className="settings-collection-meta"
-            >
-              {t("The shell you picked is no longer installed, so the system default is used.")}{" "}
-              <Button
-                variant="link"
-                size="sm"
-                type="button"
-                disabled={disabled || loading}
-                disabledReason={t("Wait for the current operation to finish")}
-                onClick={() => onChoose("")}
-              >
-                {t("Restore default")}
-              </Button>
-            </Text>
-          ) : null}
         </div>
-        <div className="terminal-host-select">
-          <SearchableSelect
-            hideLabel
-            label={selectLabel}
-            disabled={disabled || loading || !listed}
-            value={listed && chosen && !missing ? chosen : ""}
-            options={
-              listed
-                ? [
-                    {
-                      value: "",
-                      label: systemDefault
-                        ? t("Automatic ({p0})", { p0: systemDefault.name })
-                        : t("Automatic"),
-                    },
-                    ...listed.profiles.map((profile) => ({
-                      value: profile.id,
-                      label: profile.name,
-                      description: profile.path,
-                    })),
-                  ]
-                : // Nothing was read yet, so no choice may pose as the saved one.
-                  [{ value: "", label: loading ? t("Loading…") : t("Unavailable") }]
-            }
-            onChange={onChoose}
-          />
-        </div>
-        <div className="settings-collection-actions">
+        <div className="terminal-host-controls">
+          <div className="terminal-host-select">
+            <SearchableSelect
+              hideLabel
+              label={selectLabel}
+              disabled={disabled || loading || !listed}
+              value={listed ? (missing ? missingValue : chosen) : ""}
+              options={
+                listed
+                  ? [
+                      ...(missing
+                        ? [
+                            {
+                              value: missingValue,
+                              label: systemDefault
+                                ? t("Unavailable (using {p0})", { p0: systemDefault.name })
+                                : t("Unavailable"),
+                              description: chosen || undefined,
+                              disabled: true,
+                            },
+                          ]
+                        : []),
+                      {
+                        value: "",
+                        label: systemDefault
+                          ? t("Automatic ({p0})", { p0: systemDefault.name })
+                          : t("Automatic"),
+                      },
+                      ...listed.profiles.map((profile) => ({
+                        value: profile.id,
+                        label: profile.name,
+                        description: profile.path,
+                        meta: profile.id === effectiveId ? t("Default") : undefined,
+                      })),
+                    ]
+                  : // Nothing was read yet, so no choice may pose as the saved one.
+                    [{ value: "", label: loading ? t("Loading…") : t("Unavailable") }]
+              }
+              onChange={onChoose}
+            />
+          </div>
           <Button
             variant="ghost"
             size="sm"
             iconOnly
+            className="shrink-0"
             label={refreshLabel}
             loading={loading}
             disabled={refreshDisabled || loading}
@@ -185,78 +169,23 @@ export function HostShellRow({
           >
             <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.5} />
           </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            iconOnly
-            label={t("Available shells on {p0}", { p0: name })}
-            expanded={expanded}
-            aria-controls={detailPanel}
-            disabled={!listed || noShells}
-            disabledReason={
-              noShells
-                ? t("No shells found")
-                : loading
-                  ? t("Wait for the shell list to load.")
-                  : undefined
-            }
-            onClick={() => setOpen((current) => !current)}
-          />
         </div>
       </ActionHost>
-      {feedback ? (
-        <div className="settings-collection-feedback terminal-host-feedback">{feedback}</div>
-      ) : null}
-      {detailId ? (
-        <span
-          id={settingDomId(detailId)}
-          data-setting-id={detailId}
-          tabIndex={-1}
-          className="terminal-host-detail-anchor"
-        />
-      ) : null}
-      <div
-        id={detailPanel}
-        {...surfaceAttributes({ radius: "control", variant: "inset" }, "terminal-host-detail")}
-        hidden={!expanded}
-      >
-        {expanded && listed ? (
-          listed.profiles.length ? (
-            <ul
-              className="terminal-shell-list"
-              aria-label={t("Available shells on {p0}", { p0: name })}
+      {hasFeedback ? (
+        <div className="settings-collection-feedback terminal-host-feedback grid gap-2">
+          {missing ? (
+            <SettingsFeedback
+              state="warning"
+              action={{
+                label: t("Restore default"),
+                disabled: disabled || loading,
+                onClick: () => onChoose(""),
+              }}
             >
-              {listed.profiles.map((profile) => (
-                <li key={profile.id} className="terminal-shell-item">
-                  <div className="settings-collection-main">
-                    <Text
-                      as="p"
-                      size="secondary"
-                      tone="primary"
-                      weight="medium"
-                      leading="normal"
-                      truncate
-                      className="settings-collection-title"
-                    >
-                      {profile.name}
-                    </Text>
-                    <Text
-                      as="p"
-                      size="caption"
-                      tone="muted"
-                      leading="normal"
-                      className="settings-collection-meta"
-                    >
-                      {profile.path}
-                    </Text>
-                  </div>
-                  {profile.id === effectiveId ? (
-                    <StatusText tone="done">{t("Default")}</StatusText>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          ) : (
+              {t("The shell you picked is no longer installed, so the system default is used.")}
+            </SettingsFeedback>
+          ) : null}
+          {noShells ? (
             <EmptyState
               size="inline"
               className="settings-collection-empty"
@@ -266,9 +195,10 @@ export function HostShellRow({
                 "Install PowerShell, Git for Windows or another shell, then look again.",
               )}
             />
-          )
-        ) : null}
-      </div>
+          ) : null}
+          {feedback}
+        </div>
+      ) : null}
     </div>
   );
 }

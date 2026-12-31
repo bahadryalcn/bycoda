@@ -288,6 +288,23 @@ describe("TypographySection and TypographySpecimenDock", () => {
     expect(contrastBadge.textContent).toMatch(/^\d+\.\d:1, AA{1,2}$/);
     expect(dock!.textContent).toContain("Georgia");
     expect(dock!.textContent).toContain("15px");
+
+    // Code font and Terminal drop repeated group prefixes while keeping full accessible control names.
+    const rowTitle = (id: string) =>
+      container.querySelector(`[data-setting-id="${id}"] .settings-row-title`)?.textContent;
+    expect(rowTitle("code-font-size")).toBe("Size");
+    expect(rowTitle("code-theme")).toBe("Theme");
+    expect(rowTitle("terminal-font-size")).toBe("Size");
+    expect(rowTitle("terminal-font-weight")).toBe("Weight");
+    expect(rowTitle("terminal-line-height")).toBe("Line spacing");
+    expect(container.querySelector('input[aria-label="Code font size"]')).not.toBeNull();
+    expect(container.querySelector('[role="radiogroup"][aria-label="Code theme"]')).not.toBeNull();
+    expect(
+      container.querySelector('[role="radiogroup"][aria-label="Terminal font weight"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[role="radiogroup"][aria-label="Terminal line spacing"]'),
+    ).not.toBeNull();
   });
 
   it("shows a live theme contrast readout when textColor is theme", () => {

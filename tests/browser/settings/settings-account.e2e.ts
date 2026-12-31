@@ -44,6 +44,53 @@ const MATRIX = (["dark", "light"] as const).flatMap((theme) =>
   [1280, 800].map((width) => ({ theme, width })),
 );
 
+test.describe("account behavior", () => {
+  const signedIn = "/tests/browser/settings/settings.html?section=account&account=signedIn&lang=en";
+  const openTab = (page: Page, name: string) =>
+    page.getByRole("tablist", { name: "Account" }).getByRole("tab", { name, exact: true }).click();
+
+  test("an unsent support request survives leaving Settings", async ({ page }) => {
+    await page.goto(signedIn);
+    await openTab(page, "Support");
+    await page.getByRole("textbox", { name: "Subject" }).fill("Sync stuck");
+    await page.getByRole("textbox", { name: "Message" }).fill("It never finishes.");
+    await page.getByRole("tab", { name: "General", exact: true }).click();
+    await page.getByRole("button", { name: "Account: Mock User", exact: true }).click();
+    await openTab(page, "Support");
+    await expect(page.getByRole("textbox", { name: "Subject" })).toHaveValue("Sync stuck");
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("It never finishes.");
+  });
+
+  test("data sharing is linked, not repeated", async ({ page }) => {
+    await page.goto(signedIn);
+    await openTab(page, "Privacy & data");
+    await expect(page.getByText("Share anonymous token totals", { exact: true })).toHaveCount(0);
+    // The app shell owns the navigation; the page only asks for the sharing rows.
+    const opened = page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          window.addEventListener(
+            "bycoda:open-settings",
+            (event) => resolve((event as CustomEvent).detail),
+            { once: true },
+          ),
+        ),
+    );
+    await page.getByRole("button", { name: "Manage data sharing", exact: true }).click();
+    expect(await opened).toEqual({ section: "groupLock", anchor: "anonymous-token-totals" });
+  });
+
+  test("a missing display name never exposes the address", async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 900 });
+    await page.goto(`${signedIn}&accountName=empty`);
+    await expect(page.getByRole("heading", { name: "Account", exact: true }).first()).toBeVisible();
+    const row = page.getByRole("button", { name: "Account", exact: true });
+    await row.hover();
+    await expect(row).not.toContainText("@");
+    await expect(page.getByRole("tooltip").filter({ hasText: "@" })).toHaveCount(0);
+  });
+});
+
 for (const { theme, width } of MATRIX) {
   test.describe(`account ${theme} ${width}`, () => {
     test.beforeEach(async ({ page }) => {

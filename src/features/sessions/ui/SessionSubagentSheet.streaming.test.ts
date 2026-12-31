@@ -211,3 +211,38 @@ it("moves a nested request to its new parent's row and clears it when answered",
   act(() => setSessions([parent, first, second, { ...moved, pendingOwnerApproval: false }]));
   expect(container.textContent).toBe("first\nsecond");
 });
+
+it("does not search the sessions for its requests while nothing is open or stopping", async () => {
+  const run = child("worker", "parent", "");
+  resetSessionsStore([run]);
+  await act(async () =>
+    root.render(
+      createElement(SessionSubagentSheet, {
+        visible: true,
+        busy: false,
+        delegated: {
+          isOpen: false,
+          open: noop,
+          close: noop,
+          agents: [],
+          stopping: [],
+          connecting: [],
+          stop: async () => {},
+          stopRunning: async () => {},
+        } as never,
+        native: {
+          relay: { draft: "", setDraft: noop, send: noop, check: noop, discard: noop },
+          close: noop,
+          open: noop,
+          showInTranscript: () => true,
+        },
+        onSubmitToSession: () => true,
+        onStopSession: noop,
+      }),
+    ),
+  );
+  const next = [{ ...run, title: "renamed" }];
+  const search = vi.spyOn(next, "filter");
+  act(() => setSessions(next));
+  expect(search).not.toHaveBeenCalled();
+});

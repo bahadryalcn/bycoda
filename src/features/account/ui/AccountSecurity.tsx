@@ -1,4 +1,3 @@
-import { openSettingsSection } from "../../settings/public/settingsLink";
 import type { User } from "@bycoda/account-contracts";
 import { useState } from "react";
 import { openExternal } from "../../../platform/tauri/openExternal";
@@ -80,9 +79,9 @@ export function SecurityActivity() {
 }
 
 /**
- * Sign-in security owned by bycoda in one card: the sign-in methods, the password page when a
- * portal is configured (password and two-step belong to the sign-in provider) and the link to this
- * computer's privacy settings. The account's activity log is `SecurityActivity`.
+ * Sign-in security owned by bycoda in one card: the sign-in methods and the password page when a
+ * portal is configured (password and two-step belong to the sign-in provider). The account's
+ * activity log is `SecurityActivity`.
  */
 export function AccountSecurity({ user }: { user: User }) {
   useLocale();
@@ -118,11 +117,6 @@ export function AccountSecurity({ user }: { user: User }) {
           </Button>
         </Row>
       ) : null}
-      <Row label={t("Privacy settings")}>
-        <Button variant="secondary" size="sm" onClick={() => openSettingsSection("groupLock")}>
-          {t("Open settings")}
-        </Button>
-      </Row>
     </Group>
   );
 }

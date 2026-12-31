@@ -12,7 +12,7 @@ vi.mock("../../account", () => ({
   statsDisclosure: () => "Statistics disclosure",
   subscribeStatisticsMode: () => () => {},
 }));
-vi.mock("../../diagnostics", () => ({ DiagnosticsSharingSetting: () => null }));
+vi.mock("../../diagnostics", () => ({ DiagnosticsSharingSetting: () => "Diagnostic logs" }));
 vi.mock("./FileAccessSettings", () => ({ FileAccessSettings: () => null }));
 vi.mock("../../group-lock/model/roomPrivacyProjection", () => ({
   queueRoomPrivacyProjection: vi.fn(),
@@ -35,6 +35,10 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 const render = () => act(async () => root.render(createElement(PrivacyStartupSettings)));
+it("places sharing history after the diagnostic choice", async () => {
+  await render();
+  expect(host.textContent).toMatch(/Diagnostic logs.*View history/s);
+});
 const remount = async () => {
   await act(async () => root.unmount());
   root = createRoot(host);

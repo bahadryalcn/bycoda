@@ -88,5 +88,9 @@ export function AgentClock({
   const at = usePresentationNow(ticking);
   const label = agentClockLabel(formatElapsedLocalized, startedAt, endedAt, live, at);
   if (!label) return null;
-  return <span className={`shrink-0 whitespace-nowrap tabular-nums ${className}`}>{label}</span>;
+  return (
+    <span data-live-clock="" className={`shrink-0 whitespace-nowrap tabular-nums ${className}`}>
+      {label}
+    </span>
+  );
 }

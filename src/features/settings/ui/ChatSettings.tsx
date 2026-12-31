@@ -162,29 +162,14 @@ export function ChatPage() {
         <Row
           id="model-controls"
           feedback={feedback("model-controls")}
-          label={t("Extras summary")}
+          label={t("Show active extras in the message box")}
           modified={modelControls !== MODEL_CONTROLS_DEFAULT && !pending("model-controls")}
           onReset={() => onModelControls(MODEL_CONTROLS_DEFAULT)}
-          description={t("Choose whether Extras also shows your active options.")}
         >
-          <Segmented
-            label={t("Extras summary")}
-            value={modelControls}
-            options={[
-              {
-                value: "menu",
-                get label() {
-                  return t("Compact");
-                },
-              },
-              {
-                value: "beside",
-                get label() {
-                  return t("Show active choices");
-                },
-              },
-            ]}
-            onChange={(value) => onModelControls(value as ModelControls)}
+          <Toggle
+            label={t("Show active extras in the message box")}
+            on={modelControls === "beside"}
+            onChange={(on) => onModelControls(on ? "beside" : "menu")}
             disabled={pending("model-controls")}
           />
         </Row>
@@ -254,7 +239,7 @@ export function ChatPage() {
         <Row
           id="resume-at-reset"
           feedback={feedback("resume-at-reset")}
-          label={t("Resume at reset")}
+          label={t("Continue when the limit resets")}
           modified={resumeAtReset !== RESUME_AT_RESET_DEFAULT && !pending("resume-at-reset")}
           onReset={() => onResumeAtReset(RESUME_AT_RESET_DEFAULT)}
           info={
@@ -273,7 +258,7 @@ export function ChatPage() {
           }
         >
           <Toggle
-            label={t("Resume at reset")}
+            label={t("Continue when the limit resets")}
             on={resumeAtReset}
             onChange={onResumeAtReset}
             disabled={pending("resume-at-reset")}

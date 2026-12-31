@@ -120,7 +120,7 @@
               "title": "Give the agent context and set access",
               "body": [
                 "Type @ followed by part of a file or folder name and pick a match. Try @crews: to find a crew or member. Connected work items can appear here too.",
-                "In chats running on this computer, use @notes: with Notes enabled or @srv: for a saved SSH server. For @mail: to appear, enable Email under Experimentals in Settings. This experiment is off by default. Mail mentions are unavailable while any project group is locked.",
+                "In chats running on this computer, use @notes: with Notes enabled or @srv: for a saved SSH server. For @mail: to appear, enable Email under Experimental features in Settings. This experiment is off by default. Mail mentions are unavailable while any project group is locked.",
                 "Choose a model and a reasoning level if offered. Supervised asks before commands and file changes. Auto-accept edits approves edits and asks about other actions. Auto lets an AI reviewer decide. Use Full access only for work you trust. Check the target and action before you approve a request."
               ]
             },
@@ -532,7 +532,7 @@
               "body": [
                 "Use Add trigger to choose Hourly, Daily, Weekdays or Weekly. Continuous lets you set a minimum gap between runs. To switch triggers, remove the current one first. General is for work without a project. Choose a project for events, steps or a project scan.",
                 "Task events include Task created, Task finished, Task blocked and Task ready for review. You can also choose Session waiting or Automation failed.",
-                "Social Media is experimental and off by default. To use its templates, enable it under Experimentals in Settings. With an account linked to the project and a compatible Host, the events are Message received, Comment received, Post published and Post failed.",
+                "Social Media is experimental and off by default. To use its templates, enable it under Experimental features in Settings. With an account linked to the project and a compatible Host, the events are Message received, Comment received, Post published and Post failed.",
                 "GitHub offers Pull request opened, Draft opened and Issue opened. Sign in to the GitHub CLI (gh) on the computer that runs the automation. Template shows choices supported by the selected Host and project. For example, Review draft PRs fills in Draft opened. Check the trigger again after applying a template."
               ]
             },
@@ -681,7 +681,7 @@
             {
               "title": "Find and organize notes",
               "body": [
-                "Choose Open note library from the panel or open Notes in the sidebar. The default library shortcut is Ctrl+Shift+L (Cmd+Shift+L on Mac). If Notes is hidden, open Settings, select Files and folders and turn on Notes under Workspace tools.",
+                "Choose Open note library from the panel or open Notes in the sidebar. The default library shortcut is Ctrl+Shift+L (Cmd+Shift+L on Mac). If Notes is hidden, open Settings, select Files and navigation and turn on Notes under Workspace tools.",
                 "Use Filter notes to search titles and content. Filter by project or tag, or group notes by Project or Tags. Choose No project for notes without a project. The assistant’s own notebook is in the Notes tab of its Room.",
                 "In the library, press Enter in a title to start writing. Document lets you edit formatted text and insert images. Use Source for the Markdown or Split to see both when there is enough space. Ctrl+S (Cmd+S on Mac) saves immediately."
               ]
@@ -952,8 +952,8 @@
               "title": "Choose and share Skills",
               "body": [
                 "Open Settings → Skills. Search by name or filter by source. Select a skill to read its instructions and change its switch. Off shows your saved preference. Enabled alone cannot tell you whether a particular agent loaded the skill.",
-                "Use Discover skills to find a public skill. Review its instructions and choose Install to… to check the destination. Use Remote machines to check another computer before copying a skill there. If a name already exists, review the replacement prompt carefully.",
-                "Use New group to keep related skills together. In a chat, choose the skill or group that fits the task. Start cost helps you inspect what skill descriptions can add to a new conversation."
+                "Use Discover skills to find a public skill. Review its instructions and choose Install to… to check the destination. Choose a computer under Computers to see what it has before copying a skill there. If a name already exists, review the replacement prompt carefully.",
+                "Use the + beside Groups to keep related skills together, then Choose skills to fill the group. In a chat, choose the skill or group that fits the task. Start cost in the More menu helps you inspect what skill descriptions can add to a new conversation."
               ]
             }
           ]
@@ -966,9 +966,9 @@
             {
               "title": "Choose a source",
               "body": [
-                "Open Inbox from the sidebar or press Ctrl+Shift+I (Cmd+Shift+I on Mac). If the sidebar entry is hidden, turn on Inbox in Settings → Files and folders.",
-                "GitHub and Jira Cloud are available from the start. For GitLab, Azure DevOps or Linear, open Settings → Experimentals → Inbox connections and turn on the services you want. Each starts off. Turning one off hides it and keeps your saved account.",
-                "Mail and chat accounts have their own tabs in Inbox. Their switches are under Messages in Experimentals."
+                "Open Inbox from the sidebar or press Ctrl+Shift+I (Cmd+Shift+I on Mac). If the sidebar entry is hidden, turn on Inbox in Settings → Files and navigation.",
+                "GitHub and Jira Cloud are available from the start. For GitLab, Azure DevOps or Linear, open Settings → Experimental features → Inbox connections and turn on the services you want. Each starts off. Turning one off hides it and keeps your saved account.",
+                "Mail and chat accounts have their own tabs in Inbox. Their switches are under Messages in Experimental features."
               ]
             },
             {
@@ -1009,7 +1009,7 @@
             {
               "title": "Turn on the services you need",
               "body": [
-                "Open Settings → Experimentals → Messages. Email, Slack, Discord and Microsoft Teams are separate experiments, all off by default. Turn on each service you want, then open Settings → Services to connect it. Turning a switch off hides the service and keeps the account.",
+                "Open Settings → Experimental features → Messages. Email, Slack, Discord and Microsoft Teams are separate experiments, all off by default. Turn on each service you want, then open Settings → Services to connect it. Turning a switch off hides the service and keeps the account.",
                 "After you connect, open Inbox. Email appears as Mail. Each chat service has its own tab. Open a conversation to read it, check which account will reply and choose Send when ready."
               ]
             },
@@ -1053,7 +1053,7 @@
             {
               "title": "Connect accounts and control sending",
               "body": [
-                "Social Media is an experiment, off by default. Turn it on in Settings → Experimentals → Messages, then open Social Media in the sidebar. If hidden, enable Social Media in Settings → Files and folders. Its sections are Overview, Posts, Inbox, People, Rules and Accounts.",
+                "Social Media is an experiment, off by default. Turn it on in Settings → Experimental features → Messages, then open Social Media in the sidebar. If hidden, enable Social Media in Settings → Files and navigation. Its sections are Overview, Posts, Inbox, People, Rules and Accounts.",
                 "In Accounts, choose Connect account and pick the network. Choose how to sign in and which projects use the account. Complete sign-in and verification yourself. AI only prepares drafts for a new account until you allow more.",
                 "The status at the top shows Running, Sending off, AI stopped or Offline. Open it for All sending and AI. Check your scheduled posts and rules before you turn All sending on. They can send without another prompt. You can still prepare drafts while sending is off.",
                 "In Rules → What AI may do, choose Only prepares, Asks me or By itself for each action, for all accounts or one. With By itself, AI acts within the account's limits and hours. What waits for your approval is under Needs you on Overview.",
@@ -1322,11 +1322,11 @@
             {
               "title": "Choose a page",
               "body": [
-                "App groups General, Appearance, Shortcuts, Archive settings and Experimentals. Use General for language, sleep behavior and updates. Open Shortcuts to look up or change a key combination.",
+                "App groups General, Appearance, Shortcuts, Archive settings and Experimental features. Use General for language, sleep behavior and updates. Open Shortcuts to look up or change a key combination.",
                 "Conversation contains Chat, Voice assistant, Dictation and Notifications. Use Chat for conversation behavior and templates. In Notifications, choose sounds and desktop alerts and check preferences for individual projects.",
                 "Models contains Accounts and defaults, Decision support and Usage & limits. Start with Accounts and defaults to connect a provider or choose which models handle work.",
-                "Workspace contains Files and folders, Terminal and Source Control. In Files and folders, show or hide Workflows, Inbox and Notes. Hiding a tool leaves running work alone.",
-                "Connections contains Devices & sharing for computers, phones and links, and Services for connected accounts such as GitHub and Jira. Check Experimentals if an optional integration is missing.",
+                "Workspace contains Files and navigation, Terminal and Source Control. In Files and navigation, show or hide Workflows, Inbox and Notes. Hiding a tool leaves running work alone.",
+                "Connections contains Devices & sharing for computers, phones and links, and Services for connected accounts such as GitHub and Jira. Check Experimental features if an optional integration is missing.",
                 "Privacy contains Privacy and security, Permissions and Secrets. Tools contains Skills, MCP, Conversation tools and Computer use. Under Help, open Help and About for setup, the guide, feedback, build details and diagnostics."
               ]
             },
@@ -1426,7 +1426,7 @@
               "title": "Check the affected feature",
               "body": [
                 "If an agent cannot start, open Settings → Accounts and defaults → Providers. Check the provider installation and sign-in on the computer running the session. For a usage limit, check Usage & limits before sending again.",
-                "If a tool has disappeared, check Workflows, Inbox and Notes in Files and folders. Look in Experimentals for optional features and Services for connected accounts. If an alert is missing, check Notifications, quiet hours and the device’s notification permission.",
+                "If a tool has disappeared, check Workflows, Inbox and Notes in Files and navigation. Look in Experimental features for optional features and Services for connected accounts. If an alert is missing, check Notifications, quiet hours and the device’s notification permission.",
                 "For a missed automation, open its Run history. Check whether the computer was awake and its Host was running at the scheduled time. If the desktop app was closed, check Keep this computer reachable when bycoda is closed under Devices & sharing → Access."
               ]
             },

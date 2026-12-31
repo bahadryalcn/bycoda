@@ -6,7 +6,20 @@ import {
   testedSources,
   sourceOptions,
   mergeRoutingDraft,
+  pruneRemovedSourcesFromDraft,
 } from "./routingEditor";
+
+it("keeps explicit empty routes through pruning, threshold edits and unrelated refreshes", () => {
+  const original = { generic: { sourceIds: ["a"], threshold: 0.7 } };
+  const edited = { generic: { sourceIds: ["a"], threshold: 0.876 } };
+  const empty = { generic: { sourceIds: [], threshold: 0.876 } };
+  expect(pruneRemovedSourcesFromDraft(edited, new Set(["a"]))).toEqual(empty);
+  expect(
+    mergeRoutingDraft(original, edited, { generic: { sourceIds: [], threshold: 0.7 } }),
+  ).toEqual(empty);
+  expect(mergeRoutingDraft({}, empty, original)).toEqual(empty);
+  expect(mergeRoutingDraft(empty, {}, original)).toEqual({});
+});
 
 it("keeps edited routes while adopting incoming changes to untouched routes", () => {
   const route = { sourceIds: ["old"], threshold: 0.7 };
@@ -43,7 +56,9 @@ it("resets only requested task including its threshold", () => {
 it("validates decimal drafts without accepting empty or out of range values", () => {
   for (const text of ["", " ", "NaN", "1.01", "-0.1"]) expect(parseThreshold(text)).toBeNull();
   expect(parseThreshold("0,75")).toBe(0.75);
-  expect(parseThreshold("0")).toBe(0);
+  expect(parseThreshold("0")).toBeNull();
+  expect(parseThreshold("0.01")).toBe(0.01);
+  expect(parseThreshold("0,876")).toBe(0.876);
   expect(parseThreshold("1")).toBe(1);
 });
 

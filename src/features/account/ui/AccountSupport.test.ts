@@ -4,6 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountSupport, GuestSupport } from "./AccountSupport";
+import { supportDraft } from "../model/supportDraft";
 
 const mocks = vi.hoisted(() => ({
   createSupportTicket: vi.fn(),
@@ -49,6 +50,7 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
   vi.clearAllMocks();
+  supportDraft.reset();
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -131,6 +133,24 @@ describe("support tab", () => {
     expect(subject().value).toBe("New unsent issue");
     expect(message().value).toBe("New unsent message");
     expect(container.textContent).toContain("Reference: earlier-ticket");
+  });
+
+  it("keeps the draft and the outcome of a send that fails after the form is closed", async () => {
+    let fail!: (error: Error) => void;
+    mocks.createSupportTicket.mockImplementationOnce(
+      () => new Promise((_, reject) => (fail = reject)),
+    );
+    await act(async () => root.render(createElement(AccountSupport)));
+    type(subject(), "Sync stuck");
+    type(message(), "It never finishes.");
+    await click(button("Send to support"));
+    await act(async () => root.render(null));
+    await act(async () => fail(new TypeError("network")));
+    await act(async () => root.render(createElement(AccountSupport)));
+    expect(subject().value).toBe("Sync stuck");
+    expect(message().value).toBe("It never finishes.");
+    expect(container.textContent).toContain("Your message is kept");
+    expect(mocks.createSupportTicket).toHaveBeenCalledTimes(1);
   });
 
   it("drops a stale field error once the user fixes that field", async () => {

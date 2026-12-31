@@ -20,7 +20,8 @@ export function AccountRailRow({
   useLocale();
   const { state } = useAccount();
   const user = state.phase === "signed-in" ? state.context.user : null;
-  const label = user ? user.displayName || user.email : t("Sign in");
+  // Never the e-mail: it stays behind the reveal control of the account page.
+  const label = user ? user.displayName || t("Account") : t("Sign in");
   return (
     <Button
       id={id}
@@ -29,10 +30,12 @@ export function AccountRailRow({
       motion="none"
       type="button"
       onClick={onSelect}
-      tooltip={user ? user.email : undefined}
+      tooltip={user ? label : undefined}
       tooltipWhen="overflow"
       tooltipSide="right"
-      aria-label={user ? t("Account: {p0}", { p0: label }) : t("Account: sign in")}
+      aria-label={
+        !user ? t("Account: sign in") : user.displayName ? t("Account: {p0}", { p0: label }) : label
+      }
       aria-current={active ? "true" : undefined}
       className="flex w-full items-center gap-2 @max-[140px]/rail:justify-center"
     >

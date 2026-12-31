@@ -65,6 +65,11 @@ it.each(["rejection", "false-result"])(
     const root = createRoot(container);
     try {
       await act(async () => root.render(createElement(ExternalMcpAccess, { cwd: "/fixture" })));
+      expect(container.querySelector("#setting-external-mcp-access h3")?.textContent).toContain(
+        "This computer",
+      );
+      expect(container.querySelector('#setting-remote-mcp-access [role="switch"]')).not.toBeNull();
+      expect(mock.remote).toHaveBeenCalledWith(machine.id, "mcp.remote.status");
       const findButton = () =>
         [...container.querySelectorAll<HTMLButtonElement>("button")].find(
           (node) => !node.closest("[inert]") && node.textContent?.trim() === "Revoke token",

@@ -139,7 +139,10 @@ it("shows the share panel as a donut or as ranked bars", async () => {
   expect(host.querySelector(".usage-rank-track")).toBeNull();
   const donuts = seen.donut;
 
-  await choose("Bar");
+  const bar = [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
+    (option) => option.textContent === "Bar",
+  )!;
+  await act(async () => bar.click());
   expect(seen.donut).toBe(donuts);
   expect(host.querySelectorAll(".usage-rank-track")).toHaveLength(2);
 });

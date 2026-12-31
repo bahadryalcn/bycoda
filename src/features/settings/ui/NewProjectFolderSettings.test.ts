@@ -15,6 +15,9 @@ it("keeps an unreadable native home directory recoverable instead of crashing", 
   const root = createRoot(container);
   try {
     await act(async () => root.render(createElement(NewProjectFolderRow)));
+    expect(container.textContent).toContain(
+      "Projects created by voice or the assistant are placed here. Chosen automatically when unset.",
+    );
     expect(container.textContent).toContain("Could not read your home folder.");
     const retry = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Retry",

@@ -1,4 +1,4 @@
-import { t } from "../../../shared/i18n";
+import { keybindingCommandLabel } from "./keybindingLabels";
 
 /**
  * Splits off the category of a translated binding ("App: Search", "应用：快速输入"). The category
@@ -14,7 +14,7 @@ const CATEGORY_SEPARATOR = /^[^:：]+[:：]\s*/;
  */
 export function keybindingActionLabel(
   command: string,
-  translate: (message: string) => string = t,
+  translate: (message: string) => string = keybindingCommandLabel,
 ): string {
   const label = translate(command);
   const action = label.replace(CATEGORY_SEPARATOR, "");

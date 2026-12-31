@@ -22,7 +22,7 @@ type SyncField = {
   /** Server event whose `os` channel carries this boolean. */
   event?: NotificationEventKey;
   read(): SyncValue;
-  write(value: SyncValue): void;
+  write(value: SyncValue): boolean;
 };
 
 /** Server default of `dailySummaryTime` in the contract (`defaultNotificationSettings`). */
@@ -34,9 +34,7 @@ const osEvent = (local: NotificationEventSetting, event: NotificationEventKey): 
   localDefault: true,
   serverDefault: true,
   read: () => loadNotificationEvents()[local],
-  write: (value) => {
-    saveNotificationEvent(local, value === true);
-  },
+  write: (value) => saveNotificationEvent(local, value === true),
 });
 
 /**
@@ -49,9 +47,7 @@ const FIELDS: readonly SyncField[] = [
     localDefault: DAILY_SUMMARY_TIME_DEFAULT,
     serverDefault: SERVER_SUMMARY_TIME_DEFAULT,
     read: loadDailySummaryTime,
-    write: (value) => {
-      saveDailySummaryTime(String(value));
-    },
+    write: (value) => saveDailySummaryTime(String(value)),
   },
   {
     key: "os:summary.daily",
@@ -59,9 +55,7 @@ const FIELDS: readonly SyncField[] = [
     localDefault: DAILY_SUMMARY_ENABLED_DEFAULT,
     serverDefault: false,
     read: loadDailySummaryEnabled,
-    write: (value) => {
-      saveDailySummaryEnabled(value === true);
-    },
+    write: (value) => saveDailySummaryEnabled(value === true),
   },
   osEvent("finished", "agent.finished"),
   osEvent("failed", "agent.failed"),
@@ -75,7 +69,8 @@ export function readLocalSnapshot(): SyncSnapshot {
 export function writeLocalSnapshot(changes: SyncSnapshot): void {
   for (const field of FIELDS) {
     const value = changes[field.key];
-    if (value !== undefined) field.write(value);
+    if (value !== undefined && !field.write(value))
+      throw new Error("Could not save notification settings");
   }
 }
 

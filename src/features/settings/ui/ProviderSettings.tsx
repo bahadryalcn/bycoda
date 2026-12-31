@@ -57,10 +57,7 @@ import {
   providerSessionDefaultsSnapshot,
   subscribeProviderSessionDefaults,
 } from "../../sessions/public/providerSessionDefaults";
-import {
-  persistProviderPreference,
-  type ProviderPreferenceOutcome,
-} from "../../providers/public/providerPreferenceOutcome";
+import { persistProviderPreference } from "../../providers/public/providerPreferenceOutcome";
 import {
   ProviderList,
   providerMetaLine,
@@ -140,7 +137,7 @@ export function ProvidersPage({
     loadClaudeHooks,
     subscribeClaudeHooks,
   );
-  const [hiddenGlobally, setHiddenGlobally] = useStoredPreferenceState(
+  const [hiddenGlobally] = useStoredPreferenceState(
     loadHiddenPickerProviders,
     subscribePickerVisibility,
   );
@@ -161,9 +158,7 @@ export function ProvidersPage({
   // When this window last finished a version check; the snapshot itself carries no time.
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
   // The list's picker switches save at once; storage can refuse the write.
-  const [listOutcome, setListOutcome] = useState<
-    (ProviderPreferenceOutcome & { retry: () => void }) | null
-  >(null);
+  const [pickerRetries, setPickerRetries] = useState<Partial<Record<HarnessId, boolean>>>({});
   const updateSnapshot = useSyncExternalStore(
     subscribeHarnessUpdates,
     getHarnessUpdateSnapshot,
@@ -204,16 +199,33 @@ export function ProvidersPage({
   };
 
   const onPickerVisible = (harness: HarnessId, visible: boolean) => {
-    const attempt = () => {
-      const outcome = persistProviderPreference(
-        () => savePickerProviderVisible(harness, visible),
-        () => loadHiddenPickerProviders().includes(harness) === !visible,
-      );
-      setListOutcome({ ...outcome, retry: attempt });
-    };
-    attempt();
-    setHiddenGlobally((prev) =>
-      visible ? prev.filter((id) => id !== harness) : [...new Set([...prev, harness])],
+    // The subscription reads the same stored value as the model picker, even after a failed write.
+    const outcome = persistProviderPreference(
+      () => savePickerProviderVisible(harness, visible),
+      () => loadHiddenPickerProviders().includes(harness) === !visible,
+    );
+    setPickerRetries((current) => ({
+      ...current,
+      [harness]: outcome.state === "unsaved" ? visible : undefined,
+    }));
+  };
+  const pickerFeedback = (harness: HarnessId) => {
+    const retry = pickerRetries[harness];
+    if (retry === undefined || retry === !hiddenGlobally.includes(harness)) return null;
+    return (
+      <SettingsFeedback
+        state="error"
+        action={
+          accountBusy
+            ? undefined
+            : { label: t("Retry"), onClick: () => onPickerVisible(harness, retry) }
+        }
+      >
+        {t("{p0}: {p1}", {
+          p0: HARNESS_TITLE[harness],
+          p1: t("Could not save this change. It was not applied."),
+        })}
+      </SettingsFeedback>
     );
   };
 
@@ -332,6 +344,7 @@ export function ProvidersPage({
       unknown: cliState(harness),
       isDefault: listDefault === harness,
       inPicker: !hiddenGlobally.includes(harness),
+      pickerFeedback: pickerFeedback(harness),
       pickerLocked: false,
       version: check && check.status !== "unknown" ? check.installed : undefined,
       updateAvailable: check?.status === "behind",
@@ -349,6 +362,12 @@ export function ProvidersPage({
     (update) => runs[update.harness]?.status !== "updating",
   );
   const updating = Object.values(runs).some((run) => run.status === "updating");
+  const updatesShown = pendingUpdates.length ? pendingUpdates : behindUpdates;
+  const detailHasOnlyUpdate =
+    updatesShown.length === 1 &&
+    activeProvider === updatesShown[0].harness &&
+    isHarnessAvailable(activeProvider) &&
+    !isUnknown(activeProvider);
   const attention = checks
     ? checks.filter(
         (check) => check.status !== "current" || runs[check.harness]?.status === "failed",
@@ -460,16 +479,6 @@ export function ProvidersPage({
               <SettingsPageLoading lines={6} />
             )
           ) : null}
-          {listOutcome?.state === "unsaved" ? (
-            <SettingsFeedback
-              state="error"
-              action={{ label: t("Retry"), onClick: listOutcome.retry }}
-            >
-              {t("Not saved. The choice applies until this window closes. {p0}", {
-                p0: listOutcome.message,
-              })}
-            </SettingsFeedback>
-          ) : null}
           <div className="provider-cli-container" hidden={tab !== "providers"}>
             {/* Bulk check and update; each provider's own version state is in its detail header. */}
             {tab === "providers" ? (
@@ -501,8 +510,7 @@ export function ProvidersPage({
                     >
                       {t("Check all")}
                     </Button>
-                    {/* Stays, disabled, while the last updates run so Check all does not jump. */}
-                    {behindUpdates.length ? (
+                    {behindUpdates.length && !detailHasOnlyUpdate ? (
                       <Button
                         size="sm"
                         stableWidth
@@ -620,6 +628,7 @@ export function ProvidersPage({
                         claudeHooks={claudeHooks}
                         onClaudeHooksChange={onClaudeHooks}
                         inPicker={!hiddenGlobally.includes(harness)}
+                        pickerFeedback={pickerFeedback(harness)}
                         onPickerVisible={(visible) => onPickerVisible(harness, visible)}
                       />
                       {harness === "acp" ? <GenericAcpSettings cwd={cwd} embedded /> : null}

@@ -14,6 +14,7 @@ import type { DecisionSource, DiscoveryCandidate } from "../model/decisionTypes"
 import { candidateKindLabel } from "../model/decisionView";
 import { ErrorNotice } from "./ErrorNotice";
 import { CandidateKindIcon } from "./SourceIcon";
+import { ModelList } from "./ModelList";
 /**
  * What the automatic scan found on this computer. Nothing is connected until the user presses Add.
  * The rescan action lives in the group header (DecisionModelsSettings); this renders the frame body.
@@ -71,11 +72,12 @@ export function FoundList({
         </div>
       ) : null}
       {items.length > 0 ? (
-        <ul
-          className="decision-model-list"
-          aria-label={target ? t("Found on the Host") : t("Found on this computer")}
+        <ModelList
+          items={items}
+          label={target ? t("Found on the Host") : t("Found on this computer")}
+          searchText={(candidate) => `${candidate.label} ${candidate.detail ?? ""}`}
         >
-          {items.map((candidate) => (
+          {(candidate) => (
             <li
               key={candidate.id}
               {...surfaceAttributes(
@@ -111,8 +113,8 @@ export function FoundList({
                 {t("Add")}
               </Button>
             </li>
-          ))}
-        </ul>
+          )}
+        </ModelList>
       ) : null}
       {empty ? (
         <div className="px-4 py-2.5">

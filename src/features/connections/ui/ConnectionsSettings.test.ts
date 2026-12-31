@@ -958,3 +958,18 @@ it.each([false, true])("changes the backup from the address list (remove: %s)", 
     }),
   );
 });
+
+it("places Public internet directly after Private to your devices and before the device lists", async () => {
+  machines = [local, machine];
+  await render();
+  await act(async () => tabNamed("Access").click());
+  const headings = [...container.querySelectorAll(".settings-section-title")].map((node) =>
+    node.textContent?.trim(),
+  );
+  expect(headings).toEqual([
+    "Private to your devices",
+    "Public internet",
+    "Devices with access",
+    "Devices with access to Home Mac",
+  ]);
+});

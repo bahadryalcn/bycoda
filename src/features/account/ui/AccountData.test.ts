@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountData } from "./AccountData";
+import { OPEN_SETTINGS_EVENT } from "../../settings/public/settingsLink";
 
 const mocks = vi.hoisted(() => ({
   days: 1,
@@ -79,6 +80,27 @@ afterEach(() => {
 });
 
 describe("account data summary", () => {
+  it("links to the sharing rows of Privacy and security instead of repeating them", async () => {
+    const open = vi.fn();
+    window.addEventListener(OPEN_SETTINGS_EVENT, open);
+    try {
+      await act(async () => root.render(createElement(AccountData)));
+      expect(container.textContent).not.toContain("Share anonymous token totals");
+      expect(container.textContent).not.toContain("Data sharing history");
+      await act(async () =>
+        [...container.querySelectorAll("button")]
+          .find((b) => b.textContent === "Manage data sharing")
+          ?.click(),
+      );
+      expect((open.mock.calls[0]![0] as CustomEvent).detail).toEqual({
+        section: "groupLock",
+        anchor: "anonymous-token-totals",
+      });
+    } finally {
+      window.removeEventListener(OPEN_SETTINGS_EVENT, open);
+    }
+  });
+
   it("shows a shared retention rule once", async () => {
     await act(async () => root.render(createElement(AccountData)));
     expect(container.textContent?.match(/Kept while your account exists/g)).toHaveLength(1);

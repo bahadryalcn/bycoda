@@ -35,6 +35,23 @@ describe("notification settings model", () => {
     expect(userNotificationEvents().every((event) => event.audience === "user")).toBe(true);
   });
 
+  it("keeps deletion email required even after unsubscribe and allows optional channels", () => {
+    const event = "account.deletion_scheduled";
+    const unsubscribed = {
+      ...base,
+      preferences: base.preferences.map((p) =>
+        p.event === event && p.channel === "email" ? { ...p, enabled: false } : p,
+      ),
+    };
+    expect(isChannelOn(unsubscribed, event, "email")).toBe(true);
+    expect(setChannel(base, event, "email", false)).toBe(base);
+    expect(isChannelOn(setChannel(base, event, "in_app", false), event, "in_app")).toBe(false);
+  });
+
+  it("requires both email preferences to deliver a digest", () => {
+    expect(isChannelOn({ ...base, emailDigest: true }, "summary.daily", "email")).toBe(false);
+  });
+
   it("sets quiet hours and ignores an empty window", () => {
     const quiet = setQuietHours(base, {
       start: "22:00",

@@ -50,7 +50,7 @@ export const INTEGRATIONS_SETTINGS_INDEX: SettingsEntry[] = INTEGRATION_CARDS.fi
     experimentalFeatureForMessagingProvider(id) === null,
 ).map(toEntry);
 
-/** Experimental service cards currently switched on in Settings → Experimentals. */
+/** Experimental service cards currently switched on in Settings → Experimental features. */
 export function enabledExperimentalIntegrationSettingsEntries(): SettingsEntry[] {
   return INTEGRATION_CARDS.filter(([id]) => {
     if (experimentalFeatureForInboxProvider(id) !== null) return isInboxProviderEnabled(id);

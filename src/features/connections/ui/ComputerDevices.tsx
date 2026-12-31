@@ -195,7 +195,10 @@ export function ComputerDevices({
       </InlineMessage>
     );
   return (
-    <Group title={isLocal ? t("Devices with access") : title} feedback={feedback}>
+    <Group
+      title={isLocal ? t("Devices with access") : t("Devices with access to {p0}", { p0: title })}
+      feedback={feedback}
+    >
       {visibleDevices.map((device) => (
         <DeviceRow
           key={device.id}

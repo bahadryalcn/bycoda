@@ -106,13 +106,25 @@ describe("planFeed", () => {
     const settings = context().settings;
     settings.quietHours = { start: "09:00", end: "12:00", timeZone: "UTC" };
     const plan = planFeed(
-      [item("announcement.published", "a3"), item("account.new_device_sign_in", "dev-1")],
+      [
+        item("announcement.published", "a3"),
+        item("account.new_device_sign_in", "dev-1"),
+        item("account.phone_connect_approved", "phone-1"),
+      ],
       { ...context(), settings },
     );
-    expect(plan.show.map((i) => i.dedupeKey)).toEqual(["dev-1"]);
+    expect(plan.show.map((i) => i.dedupeKey)).toEqual(["dev-1", "phone-1"]);
     expect(plan.handled.map((i) => i.dedupeKey)).toEqual(["a3"]);
   });
 
+  it("does not replay optional items after overnight quiet hours", () => {
+    const settings = context().settings;
+    settings.quietHours = { start: "22:00", end: "07:00", timeZone: "UTC" };
+    const entry = item("announcement.published", "overnight", {
+      createdAt: "2026-11-07T23:59:00Z",
+    });
+    expect(planFeed([entry], context({ settings }))).toEqual({ show: [], handled: [entry] });
+  });
   it("ignores items older than a day", () => {
     const old = item("account.new_device_sign_in", "old", {
       createdAt: new Date(NOW - FEED_MAX_AGE_MS - 1000).toISOString(),

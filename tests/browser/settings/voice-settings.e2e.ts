@@ -84,10 +84,40 @@ for (const { theme, width } of [
       });
     };
     await expect(setupStatus(region, "Ready")).toBeVisible();
+    const assistant = region
+      .locator(".settings-group")
+      .filter({ has: page.locator('[data-setting-id="voice-companion"]') });
+    await expect(
+      assistant
+        .locator(".settings-group-heading")
+        .getByRole("button", { name: "Assistant settings", exact: true }),
+    ).toBeVisible();
+    expect(
+      await assistant
+        .locator("[data-setting-id]")
+        .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-setting-id"))),
+    ).toEqual([
+      "voice-companion",
+      "voice-mode",
+      "voice-engine",
+      "voice-speaker",
+      "voice-device",
+      "voice-setup",
+    ]);
+    const activation = region.locator(".settings-group").filter({ hasText: "Voice activation" });
+    await expect(activation.locator('[data-setting-id="voice-idle-sleep"]')).toBeVisible();
+    await expect(activation.locator('[data-setting-id="voice-wake"]')).toBeVisible();
     await assertVoiceRows(region);
     await capture("top");
     const reply = region.locator('[data-setting-id="voice-reply-mode"]');
     const notices = region.locator('[data-setting-id="voice-reply-auto-speech"]');
+    const hold = region.getByRole("switch", { name: "Hold background updates", exact: true });
+    await expect(hold).toBeVisible();
+    await expect(
+      region.locator(
+        '[data-setting-id="voice-reply-auto-speech"] + [data-setting-id="voice-hold-announcements"]',
+      ),
+    ).toContainText("work updates and briefings");
     const progress = notices.getByRole("checkbox", { name: "Progress" });
     await expect(progress).not.toBeChecked();
     await expect(notices.getByRole("checkbox", { name: "Completed" })).toBeChecked();
@@ -103,12 +133,14 @@ for (const { theme, width } of [
     await reply.getByRole("radio", { name: "Never", exact: true }).click();
     await expect(reply.getByRole("radio", { name: "Never", exact: true })).toBeChecked();
     await expect(notices).toHaveCount(0);
+    await expect(hold).toHaveCount(0);
     await expect
       .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("bycoda.voice")!).replyMode))
       .toBe("silent");
     await capture("reply-mode");
     await reply.getByRole("radio", { name: "Always", exact: true }).click();
     await expect(reply.getByRole("radio", { name: "Always", exact: true })).toBeChecked();
+    await expect(hold).toBeVisible();
     await assertVoiceRows(region);
     // The Assistant owns identity: Voice settings has no persona, style dialog or appearance fold.
     await expect(region.locator('[data-setting-id="voice-persona"]')).toHaveCount(0);
@@ -133,7 +165,8 @@ for (const { theme, width } of [
     await assertVoiceRows(region);
     for (const [name, id] of [
       ["engine-expanded", "voice-device"],
-      ["conversation-expanded", "voice-idle-sleep"],
+      ["conversation-expanded", "voice-turn-silence"],
+      ["activation-expanded", "voice-idle-sleep"],
       ["appearance-expanded", "voice-visual-style"],
     ]) {
       await region.locator(`[data-setting-id="${id}"]`).scrollIntoViewIfNeeded();
@@ -141,7 +174,11 @@ for (const { theme, width } of [
     }
     // The last option of the visual style chooser.
     const style = region.locator('[data-setting-id="voice-visual-style"]');
-    const picker = style.getByRole("button", { name: /^Visual style:/ });
+    await expect(style).toContainText("voice pill");
+    await expect(region.locator('[data-setting-id="voice-call-visual"]')).toContainText(
+      "expand the call",
+    );
+    const picker = style.getByRole("button", { name: /^Compact indicator:/ });
     const collapsed = await picker.isVisible();
     if (collapsed) await picker.click();
     const last = collapsed
@@ -315,7 +352,7 @@ for (const theme of ["light", "dark"]) {
         path: join(output, `${theme}-${width}-computer-use.png`),
         animations: "disabled",
       });
-      await tools.getByRole("button", { name: "Save computer controls" }).click();
+      await tools.getByRole("button", { name: "Save", exact: true }).click();
       await expect
         .poll(() =>
           page.evaluate(
@@ -330,6 +367,13 @@ for (const theme of ["light", "dark"]) {
       await expect(list.getByRole("listitem").nth(1)).toContainText("ChatGPT Computer Use");
       await tools.getByRole("button", { name: "Discard", exact: true }).click();
       await expect(list.getByRole("listitem").last()).toContainText("ChatGPT Computer Use");
+      await expect(tools.getByText("Ask every time", { exact: true })).toBeVisible();
+      await tools.getByRole("button", { name: "Assistant settings", exact: true }).click();
+      await expect(
+        page
+          .getByRole("dialog", { name: /^Settings/ })
+          .getByRole("tab", { name: "Access", exact: true }),
+      ).toHaveAttribute("aria-selected", "true");
     });
   }
 }
@@ -401,6 +445,18 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await mkdir(output, { recursive: true });
     await page.mouse.move(0, 0);
     await page.screenshot({ path: join(output, `${theme}-${width}-dictation.png`) });
+    await region.getByText("Manage models", { exact: true }).click();
+    const variants = ["Whisper Small (Faster Whisper)", "Whisper Small (GGUF)"];
+    for (const name of variants)
+      await expect(region.getByText(name, { exact: true })).toBeVisible();
+    await region
+      .locator('[data-setting-id="dictation-local-models"]')
+      .getByRole("button", { name: /^Model:/ })
+      .click();
+    for (const name of variants)
+      await expect(page.getByRole("option", { name, exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await region.getByText("Manage models", { exact: true }).click();
     await region.getByRole("switch", { name: "Clean up text with Codex" }).check();
     await region.locator('[data-setting-id="dictation-dictionary"]').scrollIntoViewIfNeeded();
     await assertVoiceRows(region);
@@ -440,6 +496,11 @@ for (const { theme, width } of themeByWidth([390, 800, 1280])) {
   }, testInfo) => {
     const group = await openVoice(page, "missing", theme, width);
     await expect(setupStatus(group, "Setup needed")).toHaveCount(0);
+    await expect(
+      group
+        .locator('[data-setting-id="voice-setup"] .settings-row-label')
+        .getByRole("button", { name: "Technical details" }),
+    ).toBeVisible();
     await expect(group.getByRole("button", { name: "Install", exact: true })).toBeVisible();
     // Locate files is one visible action, not a one-item menu.
     const locate = group.getByRole("button", { name: "Locate files", exact: true });
@@ -484,8 +545,8 @@ for (const { theme, width } of themeByWidth([390, 800, 1280])) {
     await expect(group.getByRole("button", { name: /^Wait before replying:/ })).toBeVisible();
     await expect(group.getByRole("switch", { name: "Memory", exact: true })).toBeVisible();
     const visualStyle = group
-      .getByRole("button", { name: /^Visual style:/ })
-      .or(group.getByRole("radiogroup", { name: "Visual style", exact: true }));
+      .getByRole("button", { name: /^Compact indicator:/ })
+      .or(group.getByRole("radiogroup", { name: "Compact indicator", exact: true }));
     await expect(visualStyle).toBeVisible();
     await expect(group.getByRole("radiogroup", { name: "Processing", exact: true })).toBeVisible();
     // Settings owns an inner scroller: viewport captures at both ends show every row.

@@ -1,6 +1,6 @@
 import { isoTimestamp } from "../../../shared/lib/time/timestamps";
 import { isChannelOnForPush, type ServerSyncDeps } from "./serverSyncSupport";
-import { applyToServerSettings, mergeSettings, readServerSnapshot } from "./serverPreferences";
+import { syncPreferences, type PreferenceChange } from "./preferenceSync";
 import { planFeed } from "./serverFeed";
 import type { NotificationItem, NotificationSettings } from "@bycoda/account-contracts";
 import type { ServerReportEvent } from "./serverPort";
@@ -10,30 +10,27 @@ export type ServerSync = ReturnType<typeof createServerSync>;
 /**
  * One signed-in session of the notification client: keeps local preferences and the account's
  * `NotificationSettings` in step, announces server feed items the desktop has not announced yet,
- * syncs read state and reports agent events for the phone. Every call is best effort; a failure
- * is retried at the next poll and never reaches the user.
+ * syncs read state and reports agent events for the phone. Background polls are best effort.
+ * Settings edits propagate failures to the initiating row for explicit retry.
  */
 export function createServerSync(deps: ServerSyncDeps) {
-  const { port, userId, store, local } = deps;
+  const { port, userId, store } = deps;
   let settings: NotificationSettings | null = null;
   let announcing = false;
   /** Announced items by feed id, so reading them later can tell the in-app copy. */
   const announcedItems = new Map<string, NotificationItem>();
 
-  async function syncSettings(): Promise<NotificationSettings> {
-    const server = await port.getSettings();
-    const merge = mergeSettings({
-      base: store.loadBase(userId),
-      local: local.read(),
-      server: readServerSnapshot(server),
-    });
-    if (Object.keys(merge.toLocal).length > 0) local.write(merge.toLocal);
-    settings = server;
-    if (Object.keys(merge.toServer).length > 0) {
-      settings = await port.putSettings(applyToServerSettings(server, merge.toServer));
-    }
-    store.saveBase(userId, merge.merged);
-    return settings;
+  function syncSettings(operation: "sync" | "read" | PreferenceChange = "sync") {
+    return syncPreferences(
+      {
+        ...deps,
+        onSettings: (saved) => {
+          settings = saved;
+          deps.onSettings?.(saved);
+        },
+      },
+      operation,
+    );
   }
 
   /** Fetches the feed and announces what is new. Returns how many OS notifications went out. */
@@ -99,5 +96,5 @@ export function createServerSync(deps: ServerSyncDeps) {
     if (at) await port.reportEvent({ event, dedupeKey, occurredAt: at });
   }
 
-  return { syncSettings, poll, flushRead, report, settings: () => settings };
+  return { userId, syncSettings, poll, flushRead, report, settings: () => settings };
 }

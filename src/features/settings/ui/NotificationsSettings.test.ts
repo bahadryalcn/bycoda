@@ -1,8 +1,33 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { NotificationAlerts } from "./NotificationsSettings";
+import { defaultNotificationSettings } from "@bycoda/account-contracts";
+import { setChannel } from "../../account/model/notificationSettingsModel";
+import { setHostPushEvents } from "../../../shared/lib/hostPushEvents";
+import { ACCOUNT_CONTEXT } from "../../account/model/testFixtures";
+import { NotificationAlerts as ComputerSettings } from "./NotificationsSettings";
+import { SignedInAccountNotifications } from "../../account/ui/AccountNotifications";
+function NotificationAlerts() {
+  return createElement(
+    Fragment,
+    null,
+    createElement(ComputerSettings),
+    createElement(SignedInAccountNotifications),
+  );
+}
+const delivery = vi.hoisted(() => ({ signedIn: false, query: vi.fn(), save: vi.fn() }));
+vi.mock("../../account/hooks/useAccount", () => ({
+  useAccountState: () =>
+    delivery.signedIn ? { phase: "signed-in", context: ACCOUNT_CONTEXT } : { phase: "signed-out" },
+}));
+vi.mock("../../account/hooks/useAccountData", () => ({
+  localTimeZone: () => "Europe/Berlin",
+  useNotificationSettings: () => ({
+    query: delivery.query(),
+    save: { mutateAsync: delivery.save, isPending: false },
+  }),
+}));
 import { NOTIFICATION_EVENT_SETTINGS } from "../../notifications/model/notificationEvents";
 import { saveNotificationsEnabled } from "../../notifications/model/notifications";
 
@@ -41,9 +66,12 @@ vi.mock("../../../platform/tauri/platform", async (importOriginal) => ({
 vi.mock("../../notifications/model/notifications", () => ({
   NOTIFICATIONS_DEFAULT: false,
   cachedNotificationPermission: () => permission.deliveryCache,
-  loadNotificationsEnabled: () => false,
+  loadNotificationsEnabled: () => localStorage.getItem("bycoda.notifications") === "1",
   saveNotificationsEnabled: vi.fn(),
-  subscribeNotificationsEnabled: () => () => {},
+  subscribeNotificationsEnabled: (refresh: () => void) => {
+    window.addEventListener("notifications-change", refresh);
+    return () => window.removeEventListener("notifications-change", refresh);
+  },
   probeNotificationPermission: permission.probe,
   requestNotificationPermission: async () => permission.value,
   openNotificationSettings: async () => {
@@ -60,6 +88,9 @@ let container: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
+  delivery.signedIn = false;
+  delivery.save.mockReset();
+  setHostPushEvents([]);
   permission.value = "denied";
   permission.deliveryCache = "denied";
   permission.probe.mockReset().mockImplementation(async () => {
@@ -67,12 +98,19 @@ beforeEach(() => {
     return permission.value;
   });
   permission.windows = true;
-  vi.mocked(saveNotificationsEnabled).mockReset().mockReturnValue(true);
+  vi.mocked(saveNotificationsEnabled)
+    .mockReset()
+    .mockImplementation((next) => {
+      localStorage.setItem("bycoda.notifications", next ? "1" : "0");
+      window.dispatchEvent(new Event("notifications-change"));
+      return true;
+    });
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
 });
 afterEach(() => {
+  setHostPushEvents([]);
   act(() => root.unmount());
   window.dispatchEvent(new Event("focus"));
   container.remove();
@@ -80,6 +118,7 @@ afterEach(() => {
 });
 it("keeps event choices and schedule findable while application alerts are off", async () => {
   await act(async () => root.render(createElement(NotificationAlerts)));
+  expect(container.textContent).toContain("Show desktop alerts while bycoda is in the background.");
   for (const event of NOTIFICATION_EVENT_SETTINGS) {
     const control = container.querySelector<HTMLButtonElement>(
       `button[role="switch"][aria-label="${event.label}"]`,
@@ -95,6 +134,61 @@ it("keeps event choices and schedule findable while application alerts are off",
   ).toBeTruthy();
   expect(container.querySelector('button[aria-haspopup="dialog"]')).not.toBeNull();
   expect(localStorage.getItem("bycoda.notifications.events.v1")).toBeNull();
+});
+it.each(["in_app", "push", "email"] as const)(
+  "keeps one clock available for %s alone while desktop alerts are off",
+  async (channel) => {
+    delivery.signedIn = true;
+    const base = setChannel(defaultNotificationSettings(), "summary.daily", "in_app", false);
+    delivery.query.mockReturnValue({ data: setChannel(base, "summary.daily", channel, true) });
+    await act(async () => root.render(createElement(NotificationAlerts)));
+    expect(container.querySelectorAll('[aria-label="Daily summary time"]')).toHaveLength(1);
+    expect(
+      container.querySelector<HTMLButtonElement>('[aria-label="Daily summary time"]')!.disabled,
+    ).toBe(false);
+    expect(container.textContent).toContain("Europe/Berlin");
+    expect(container.textContent).toContain("Europe/Istanbul");
+    expect(container.textContent).toContain("Desktop alerts are off on this computer");
+    expect(
+      container.querySelectorAll('[data-setting-id="notification-event-finished"]'),
+    ).toHaveLength(1);
+    const channels = container.querySelectorAll<HTMLInputElement>(
+      '[data-setting-id="notification-event-finished"] input',
+    );
+    expect([...channels].map((control) => control.disabled)).toEqual([false, false, false]);
+    const rowNamed = (label: string) =>
+      [...container.querySelectorAll(".settings-row-title")]
+        .find((title) => title.textContent === label)!
+        .closest(".settings-row")!;
+    expect(rowNamed("Sign-in from a new device").querySelector("input")).toBeNull();
+    expect(rowNamed("Account deletion scheduled").textContent).toContain("Email (Required)");
+  },
+);
+it("explains paired phone ownership and retries a rejected account choice beside its event", async () => {
+  delivery.signedIn = true;
+  setHostPushEvents(["finished"]);
+  delivery.query.mockReturnValue({ data: defaultNotificationSettings() });
+  delivery.save
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(defaultNotificationSettings());
+  await act(async () => root.render(createElement(NotificationAlerts)));
+  const row = container.querySelector('[data-setting-id="notification-event-finished"]')!;
+  expect(row.textContent).toContain("Paired phones use their own alerts");
+  await act(async () => row.querySelector<HTMLInputElement>("input")!.click());
+  const retry = [...row.querySelectorAll("button")].find(
+    (button) => button.textContent === "Retry",
+  )!;
+  await act(async () => retry.click());
+  expect(delivery.save).toHaveBeenCalledTimes(2);
+  expect(row.querySelector('[role="alert"]')).toBeNull();
+});
+it("retains the local schedule and events if the account read fails", async () => {
+  delivery.signedIn = true;
+  delivery.query.mockReturnValue({ isError: true, refetch: vi.fn() });
+  await act(async () => root.render(createElement(NotificationAlerts)));
+  expect(container.textContent).toContain("Could not load your notification settings.");
+  expect(container.querySelector('[role="switch"][aria-label="Agent finished"]')).not.toBeNull();
+  expect(container.querySelector('[aria-label="Daily summary time"]')).not.toBeNull();
 });
 it("shows shared OS permission status separately from desktop delivery intent", async () => {
   await act(async () => root.render(createElement(NotificationAlerts)));

@@ -18,7 +18,7 @@ export function activeServerSync(): ServerSync | null {
 }
 
 export type AgentEventKind = "finished" | "failed" | "input";
-const EVENT_OF: Record<AgentEventKind, ServerReportEvent> = {
+export const EVENT_OF: Record<AgentEventKind, ServerReportEvent> = {
   finished: "agent.finished",
   failed: "agent.failed",
   input: "approval.pending",

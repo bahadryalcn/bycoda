@@ -1,84 +1,47 @@
-import { useRef, useState } from "react";
-import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
+import { useState } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
 import { skillSourceLabel } from "./skillSourceLabel";
-import { BrandMark } from "../../../shared/ui/BrandMark";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Button } from "../../../shared/ui/Button";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import { ClampText } from "../../../shared/ui/ClampText";
 import { Divider } from "../../../shared/ui/Divider";
 import { EmptyState } from "../../../shared/ui/EmptyState";
-import { Heading } from "../../../shared/ui/Heading";
+import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { ScrollArea } from "../../../shared/ui/ScrollArea";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { Surface } from "../../../shared/ui/Surface";
-import { Text } from "../../../shared/ui/Text";
 import { TextField } from "../../../shared/ui/TextField";
-import { OverflowTooltip, Tooltip } from "../../../shared/ui/Tooltip";
-import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
-import { Folder, MoreHorizontal, Pencil, Trash2, X } from "../../../shared/ui/icons";
-import { skillGroupInvocation, type SkillGroup } from "../index";
+import { OverflowTooltip } from "../../../shared/ui/Tooltip";
+import type { SkillGroup } from "../index";
 import { setSkillGroupMembers } from "../model/skillGroups";
-import { missingGroupMembers, type MachineSkillList, type SkillEntry } from "../model/skillLibrary";
-import type { GroupEdit } from "./SkillGroupDialogs";
+import type { SkillEntry } from "../model/skillLibrary";
+import { SkillSourceMark } from "./SkillSourceMark";
 import styles from "./SkillsPage.module.css";
 
 type MemberFilter = "all" | "members" | "ungrouped";
 
-function SkillGroupMemberSource({
-  source,
-  label,
-}: {
-  source: SkillEntry["primary"]["skill"]["source"];
-  label: string;
-}) {
-  return (
-    <Tooltip label={label} asChild>
-      <span className="inline-flex shrink-0" aria-hidden="true">
-        {source === "agents" ? (
-          <Folder className="icon-md" strokeWidth={1.5} aria-hidden />
-        ) : source === "bycoda" ? (
-          <BrandMark variant="smallMark" className="icon-md" />
-        ) : (
-          <HarnessIcon harness={source} />
-        )}
-      </span>
-    </Tooltip>
-  );
-}
-
 /**
- * Membership editor for one group: search every installed skill and check or uncheck many at
- * once. Each change is one durable write, so there is no draft to lose when switching groups.
+ * Chooses one group's skills: search every installed skill and check or uncheck many at once.
+ * Each change is one durable write, so Done only closes and there is no draft to lose.
  */
 export function SkillGroupEditor({
   group,
   groups,
   entries,
-  lists,
-  onEdit,
   onClose,
 }: {
   group: SkillGroup;
   groups: SkillGroup[];
   entries: SkillEntry[];
-  /** Per-machine lists: a member is missing only once every list has loaded and lacks it. */
-  lists: MachineSkillList[];
-  onEdit: (edit: GroupEdit) => void;
-  /** Back to the group list; on narrow widths the editor replaces it. */
   onClose: () => void;
 }) {
   useLocale();
   const [query, setQuery] = useState("");
-  // A group with members opens on them; an empty group opens on every skill to pick from.
-  const [filter, setFilter] = useState<MemberFilter>(() =>
-    group.skillNames.length ? "members" : "all",
-  );
+  // The page behind already lists the members, so this opens on everything there is to pick from.
+  const [filter, setFilter] = useState<MemberFilter>("all");
   const [error, setError] = useState<string | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const moreTrigger = useRef<HTMLButtonElement>(null);
   const members = new Set(group.skillNames);
   const membership = () => ({
     members: new Set(group.skillNames),
@@ -87,7 +50,7 @@ export function SkillGroupEditor({
   // Filters match membership as of the last filter or search change, so a checked row stays in
   // place (and keeps focus) instead of leaving "Ungrouped" or "In group" mid-review.
   const [basis, setBasis] = useState(membership);
-  const missing = missingGroupMembers(group.skillNames, lists);
+
   const needle = query.trim().toLocaleLowerCase();
   const shown = entries.filter(
     (entry) =>
@@ -111,62 +74,21 @@ export function SkillGroupEditor({
   };
   const allShown = shown.length > 0 && checkedShown === shown.length;
   return (
-    <section aria-label={t("Edit {p0}", { p0: group.name })} className={styles.detail}>
-      <header className={styles.detailHeader}>
-        <div className={styles.headingRow}>
-          <Heading size="page" level={2}>
-            {group.name}
-          </Heading>
-          <Button
-            ref={moreTrigger}
-            variant="ghost"
-            size="sm"
-            iconOnly
-            label={t("More")}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen(!menuOpen)}
-          >
-            <MoreHorizontal className="icon-sm" strokeWidth={1.5} aria-hidden />
+    <Modal
+      title={t("Choose skills for {p0}", { p0: group.name })}
+      size="md"
+      height="tall"
+      scroll="none"
+      initialFocus="input"
+      onClose={onClose}
+      footer={
+        <ModalActions>
+          <Button variant="primary" size="sm" onClick={onClose}>
+            {t("Done")}
           </Button>
-          {menuOpen ? (
-            <DropdownMenu
-              anchor={moreTrigger}
-              label={t("More")}
-              returnFocusRef={moreTrigger}
-              align="end"
-              onClose={() => setMenuOpen(false)}
-              onPick={(id) => onEdit({ kind: id === "rename" ? "rename" : "delete", group })}
-              items={[
-                {
-                  kind: "item",
-                  id: "rename",
-                  label: t("Rename"),
-                  icon: <Pencil className="icon-sm" strokeWidth={1.5} />,
-                },
-                {
-                  kind: "item",
-                  id: "delete",
-                  label: t("Delete group"),
-                  danger: true,
-                  icon: <Trash2 className="icon-sm" strokeWidth={1.5} />,
-                },
-              ]}
-            />
-          ) : null}
-          <Button variant="ghost" size="sm" iconOnly label={t("Close group")} onClick={onClose}>
-            <X className="icon-sm" strokeWidth={1.5} aria-hidden />
-          </Button>
-        </div>
-        <Text size="caption" tone="secondary">
-          {group.skillNames.length === 1
-            ? t("/{p0} runs 1 skill", { p0: skillGroupInvocation(group) })
-            : t("/{p0} runs {p1} skills", {
-                p0: skillGroupInvocation(group),
-                p1: group.skillNames.length,
-              })}
-        </Text>
-      </header>
+        </ModalActions>
+      }
+    >
       <div className={styles.groupEditorToolbar}>
         <TextField
           type="search"
@@ -201,19 +123,7 @@ export function SkillGroupEditor({
           <ErrorNotice variant="banner" title={t("Could not update the group.")} detail={error} />
         </div>
       ) : null}
-      {missing.length ? (
-        <div className={styles.groupEditorNote}>
-          <ClampText as="p" lines={1} size="caption" tone="secondary">
-            {t("{p0} missing skills stay in the group: {p1}", {
-              p0: missing.length,
-              p1: missing.join(", "),
-            })}
-          </ClampText>
-          <Button variant="ghost" size="sm" onClick={() => apply([], missing)}>
-            {t("Remove missing")}
-          </Button>
-        </div>
-      ) : null}
+
       {shown.length ? (
         <>
           <div className={styles.groupEditorBulk}>
@@ -279,7 +189,9 @@ export function SkillGroupEditor({
                                 {entry.name}
                               </ClampText>
                             </OverflowTooltip>
-                            <SkillGroupMemberSource source={source} label={sourceLabel} />
+                            {source !== "agents" || sourceLabel !== sourceName ? (
+                              <SkillSourceMark source={source} label={sourceLabel} />
+                            ) : null}
                           </span>
                         }
                         description={
@@ -325,6 +237,6 @@ export function SkillGroupEditor({
           resetLabel={t("Clear filters")}
         />
       )}
-    </section>
+    </Modal>
   );
 }

@@ -4,6 +4,19 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DockAgent } from "../model/activityDock";
 import { SessionSubagentsMenu } from "./SessionSubagentsMenu";
+import { SubagentAvatarStack } from "./SubagentAvatarStack";
+
+const grouping = vi.hoisted(() => ({ calls: 0 }));
+vi.mock("../model/activityDock", async (original) => {
+  const actual = await original<typeof import("../model/activityDock")>();
+  return {
+    ...actual,
+    groupDockAgents(...args: Parameters<typeof actual.groupDockAgents>) {
+      grouping.calls++;
+      return actual.groupDockAgents(...args);
+    },
+  };
+});
 
 let container: HTMLDivElement;
 let root: Root;
@@ -36,6 +49,39 @@ function render(agents: DockAgent[], onOpen = vi.fn()) {
 }
 
 describe("SessionSubagentsMenu", () => {
+  it("orders and groups the runs only while its list is open", () => {
+    grouping.calls = 0;
+    render([row("a", "done"), row("b", "running")]);
+    expect(grouping.calls).toBe(0);
+    act(() => container.querySelector<HTMLElement>("[data-composer-subagents-trigger]")!.click());
+    expect(
+      [...container.querySelectorAll("[data-dock-agent]")].map((item) =>
+        item.getAttribute("data-dock-agent"),
+      ),
+    ).toEqual(["b", "a"]);
+  });
+
+  it("picks the few avatars it shows without sorting every run", () => {
+    let reads = 0;
+    const agents = Array.from({ length: 50 }, (_, index) => ({
+      blockId: String(index),
+      harness: "claude" as const,
+      model: "Sonnet",
+      get status(): DockAgent["status"] {
+        reads++;
+        return index === 40 || index === 45 ? "running" : "done";
+      },
+    }));
+    act(() => root.render(createElement(SubagentAvatarStack, { agents })));
+    expect(reads).toBeLessThan(60);
+    expect(
+      [...container.querySelectorAll("[data-avatar-stack-item]")].map((item) =>
+        item.getAttribute("data-avatar-stack-item"),
+      ),
+    ).toEqual(["active", "active", "silent"]);
+    expect(container.querySelector("[data-avatar-stack-overflow]")?.textContent).toBe("+47");
+  });
+
   it("renders nothing without subagents", () => {
     render([]);
     expect(container.querySelector("[data-composer-subagents-trigger]")).toBeNull();

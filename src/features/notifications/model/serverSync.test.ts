@@ -72,6 +72,25 @@ const announcement = (key: string): NotificationItem => ({
 });
 
 describe("server sync", () => {
+  it("serializes a foreground sync with an edit and updates reporting immediately", async () => {
+    const { sync, port } = setup();
+    let server = defaultNotificationSettings();
+    vi.mocked(port.getSettings).mockImplementation(async () => server);
+    vi.mocked(port.putSettings).mockImplementation(async (next) => (server = next));
+    await Promise.all([
+      sync.syncSettings((current) => ({
+        ...current,
+        preferences: current.preferences.map((p) =>
+          p.event === "agent.finished" && p.channel === "push" ? { ...p, enabled: false } : p,
+        ),
+      })),
+      sync.syncSettings(),
+    ]);
+    expect(sync.settings()).toEqual(server);
+    await sync.report("agent.finished", "key-0000002", NOW);
+    expect(port.reportEvent).not.toHaveBeenCalled();
+  });
+
   it("tells the in-app copy about items read elsewhere and about banners once the user is back", async () => {
     const readElsewhere = {
       ...announcement("a1"),

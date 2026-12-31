@@ -971,8 +971,111 @@ for (const { theme, width } of [
     const directory = "temp/verification/browser-profiles";
     mkdirSync(directory, { recursive: true });
     await page.screenshot({ path: `${directory}/profile-routing-${theme}-${width}.png` });
+    const downloads = page.locator("#setting-browser-downloads");
+    await downloads.getByRole("switch").click();
+    await expect(downloads.getByRole("switch")).toBeChecked();
+    await expect(downloads).toContainText("Could not save browser profile settings.");
+    await expect(page.getByText("Could not save browser profile settings.")).toHaveCount(1);
   });
 }
+
+test("address bar search switches off in one step and keeps the custom template", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.goto("/tests/browser/settings/settings.html?section=tools&lang=en");
+  const row = page.locator("#setting-browser-search-engine");
+  const toggle = row.getByRole("switch");
+  await expect(toggle).not.toBeChecked();
+  await toggle.press("Space");
+  const engine = row.getByRole("button", { name: /^Search engine:/ });
+  await engine.press("Enter");
+  await page.getByRole("option", { name: "Custom", exact: true }).click();
+  const template = page.locator("#setting-browser-search-template input");
+  await template.fill("https://example.org/search?q={query}");
+  await template.press("Tab");
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  expect(
+    await page.evaluate(() =>
+      localStorage.getItem("bycoda.toolPreferences.browserSearchEngine.v1"),
+    ),
+  ).toBe('"disabled"');
+  await toggle.click();
+  await expect(template).toHaveValue("https://example.org/search?q={query}");
+});
+
+test("Devices retries once and checks a restored saved computer", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("bycoda.toolPreferences.deviceHiddenMachines.v1", '["mcp-host"]');
+  });
+  await page.goto(
+    "/tests/browser/settings/settings.html?section=tools&anchor=device-sources&lang=en&deviceSources",
+  );
+  const sources = page.locator("#setting-device-sources");
+  await expect(sources.getByText("Could not reach this device source.")).toHaveCount(1);
+  await expect(sources.getByRole("button", { name: "Test connection" })).toHaveCount(0);
+  await sources.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(sources.getByRole("button", { name: "Test connection" })).toBeEnabled();
+  await expect(page.locator("body")).not.toHaveAttribute("data-office-checks");
+  await sources.getByRole("button", { name: "Actions for Office PC" }).click();
+  await page.getByRole("menuitem", { name: "Show in Devices" }).click();
+  await expect(sources.locator('[aria-label="Android Emulator available"]')).toHaveCount(2);
+  await expect(page.locator("body")).toHaveAttribute("data-office-checks", "1");
+});
+
+test("keyboard search distinguishes tool tabs and focuses the matching controls", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.goto("/tests/browser/settings/settings.html?section=general&lang=en&browserProfiles");
+  for (const [query, topic, selector] of [
+    ["Live view by default", "Browser", "#setting-browser-live-view [role=switch]"],
+    ["Live view by default", "Devices", "#setting-device-auto-live [role=switch]"],
+    ["Development servers", "Logs", "#setting-servers-auto-refresh [role=switch]"],
+    [
+      "Default browser profile",
+      "Browser",
+      "#setting-browser-default-profile button[aria-haspopup=listbox]",
+    ],
+    ["Agent browser access", "Browser", "#setting-browser-agent-access [role=switch]"],
+    ["Workflows", "", "#setting-workspace-tasks [role=switch]"],
+  ]) {
+    await page.getByRole("button", { name: "Search settings", exact: true }).click();
+    const input = page.getByRole("combobox", { name: "Search settings" });
+    await input.fill(query);
+    const options = page.getByRole("option");
+    await expect(options.first()).toBeVisible();
+    if (topic === "Devices") await input.press("ArrowDown");
+    if (topic) await expect(options.nth(topic === "Devices" ? 1 : 0)).toContainText(topic);
+    await input.press("Enter");
+    await expect(page.locator(selector)).toBeFocused();
+  }
+});
+
+test("restore confirmation follows the active tools tab and cancel keeps its changes", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/settings/settings.html?section=tools&lang=en");
+  const restore = page.getByRole("button", { name: "Restore defaults", exact: true });
+  for (const [tab, id, message] of [
+    ["Browser", "browser-live-view", "Restore browser defaults?"],
+    ["Devices", "device-auto-live", "Restore device preferences and show hidden device sources?"],
+    ["Logs", "servers-auto-refresh", "Restore defaults for logs and development servers?"],
+  ]) {
+    await page.getByRole("tab", { name: tab, exact: true }).click();
+    const toggle = page.locator(`#setting-${id}`).getByRole("switch");
+    await toggle.click();
+    await restore.click();
+    const dialog = page.getByRole("dialog", { name: "Restore defaults", exact: true });
+    await expect(dialog).toContainText(message);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(toggle).not.toBeChecked();
+    await restore.click();
+    await dialog.getByRole("button", { name: "Restore defaults" }).click();
+    await expect(toggle).toBeChecked();
+  }
+});
 
 for (const { theme, width } of [
   ...themeByWidth([1280, 800]),
@@ -1062,13 +1165,19 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       .getByRole("radio", { name: "Neutral", exact: true });
     await expect(user).toHaveAttribute("aria-valuenow", "0");
     await expect(reply).toHaveAttribute("aria-valuenow", "90");
+    await expect(page.locator('[data-setting-id="chat-message-color"]')).toHaveAttribute(
+      "data-disabled",
+      "true",
+    );
+    await expect(neutral).toBeDisabled();
     await preview.scrollIntoViewIfNeeded();
     await user.press("End");
-    // Replies have no surface by default; its opacity can be set once one is chosen.
+    // Replies have no surface by default; its opacity and color can be set once one is chosen.
     await page
       .locator('[data-setting-id="transcript-surface"]')
       .getByRole("radio", { name: "Column", exact: true })
       .click();
+    await expect(neutral).toBeEnabled();
     await reply.press("Home");
     await neutral.click();
     await expect(page.locator("html")).toHaveAttribute("data-chat-message-color", "neutral");
@@ -1189,9 +1298,23 @@ for (const { theme, width } of themeByWidth([1280])) {
     await expect(enabled).not.toBeChecked();
     await expect(page.locator("html")).toHaveAttribute("data-working-indicator", "off");
     await expect(sweep).toBeDisabled();
+    await expect(page.locator('[data-setting-id="working-indicator-color"]')).toHaveAttribute(
+      "data-disabled",
+      "true",
+    );
+    await expect(page.locator('[data-setting-id="working-indicator-strength"]')).toHaveAttribute(
+      "data-disabled",
+      "true",
+    );
     await enabled.click();
     await expect(enabled).toBeChecked();
     await expect(sweep).toBeChecked();
+    await expect(page.locator('[data-setting-id="working-indicator-color"]')).not.toHaveAttribute(
+      "data-disabled",
+    );
+    await expect(
+      page.locator('[data-setting-id="working-indicator-strength"]'),
+    ).not.toHaveAttribute("data-disabled");
     await page.reload();
     await openAppearanceTab(page, "Motion");
     await expect(sweep).toBeChecked();
@@ -1763,7 +1886,7 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
     const screen = general.getByRole("switch", { name: "Keep the screen on", exact: true });
     const duration = general
       .locator('[data-setting-id="keep-awake-duration"]')
-      .getByRole("button", { name: /^Stay awake after an agent ends:/ });
+      .getByRole("button", { name: /^Stay awake after agents finish:/ });
     // Keeping the machine awake is on by default; turning it off disables its dependents.
     await expect(awake).toBeChecked();
     await expect(screen).toBeEnabled();
@@ -2272,6 +2395,12 @@ test("automatic settings preserve values and dependent controls after reopening 
   await page.getByRole("tab", { name: "Notifications", exact: true }).click();
   const summary = page.getByRole("switch", { name: "Daily summary", exact: true });
   await expect(summary).toBeDisabled();
+  await expect(page.locator('[data-setting-id="notifications"]')).toContainText(
+    "Show desktop alerts while bycoda is in the background.",
+  );
+  await expect(
+    page.locator('[data-setting-id="notification-event-finished"] input[type="checkbox"]'),
+  ).toHaveCount(0);
   await page.getByRole("switch", { name: "Desktop notifications", exact: true }).click();
   await expect(summary).toBeEnabled();
 });

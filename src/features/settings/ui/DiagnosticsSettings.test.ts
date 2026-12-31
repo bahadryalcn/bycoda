@@ -2,6 +2,11 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import {
+  clearPerformanceTrace,
+  getPerformanceTrace,
+  recordPerformanceEvent,
+} from "../../../shared/lib/performanceTrace";
 import { DiagnosticsGroup } from "./DiagnosticsSettings";
 const copy = vi.hoisted(() => vi.fn());
 vi.mock("../../../platform/tauri/clipboard", () => ({ copyText: copy }));
@@ -52,8 +57,6 @@ it("keeps copy feedback local, prevents duplicates, and preserves retry after fa
   const root = createRoot(container);
   try {
     await act(async () => root.render(createElement(DiagnosticsGroup)));
-    // Trace data is a sub-row that only works while the trace is on.
-    await act(async () => container.querySelector<HTMLElement>('[role="switch"]')!.click());
     const button = [...container.querySelectorAll("button")].find(
       (node) => node.textContent === "Copy trace",
     )!;
@@ -73,7 +76,6 @@ it("keeps copy feedback local, prevents duplicates, and preserves retry after fa
     expect(copy).toHaveBeenCalledTimes(2);
     expect(button.getAttribute("data-copy-state")).toBe("copied");
     expect(container.textContent).toContain("Copied");
-    await act(async () => container.querySelector<HTMLElement>('[role="switch"]')!.click());
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -126,6 +128,45 @@ it("says so, with a retry, when the trace preference cannot be stored", async ()
     await act(async () => container.querySelector<HTMLElement>('[role="switch"]')!.click());
   } finally {
     setItem.mockRestore();
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("lets recorded trace data be copied and cleared after recording is turned off", async () => {
+  clearPerformanceTrace();
+  copy.mockReset().mockResolvedValue(undefined);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(DiagnosticsGroup)));
+    const traceSwitch = container.querySelector<HTMLElement>(
+      '[data-setting-id="performance-trace"] [role="switch"]',
+    )!;
+    const named = (label: string) =>
+      [...container.querySelectorAll("button")].find((node) => node.textContent === label)!;
+
+    await act(async () => traceSwitch.click());
+    recordPerformanceEvent("startup", { elapsedMs: 12 });
+    await act(async () => traceSwitch.click());
+
+    expect(traceSwitch.getAttribute("aria-checked")).toBe("false");
+    const dataRow = container.querySelector('[data-setting-id="performance-trace-data"]')!;
+    expect(dataRow.getAttribute("aria-disabled")).toBeNull();
+
+    await act(async () => named("Copy trace").click());
+    expect(copy).toHaveBeenCalledOnce();
+    const exported = JSON.parse(copy.mock.calls[0][0] as string) as {
+      records: Array<{ stage: string }>;
+    };
+    expect(exported.records.some((record) => record.stage === "startup")).toBe(true);
+
+    await act(async () => named("Clear").click());
+    expect(getPerformanceTrace()).toHaveLength(0);
+    expect(container.textContent).toContain("Cleared");
+  } finally {
+    clearPerformanceTrace();
     await act(async () => root.unmount());
     container.remove();
   }

@@ -116,6 +116,9 @@ export function NewProjectFolderRow() {
       id="new-project-folder"
       controlWidth="wide"
       label={t("Folder for new projects")}
+      description={t(
+        "Projects created by voice or the assistant are placed here. Chosen automatically when unset.",
+      )}
       modified={Boolean(chosen) && !busy}
       resetLabel={t("Choose automatically")}
       onReset={resetChosen}

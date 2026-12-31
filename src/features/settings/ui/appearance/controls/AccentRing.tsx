@@ -6,7 +6,7 @@ import type { AppearanceSettings } from "../../useAppearanceSettings";
 import { AccentColorPicker } from "./AccentColorPicker";
 import "./ThemeControls.css";
 
-/** Accent swatches, custom colour, readability and the contrast of the ink on the accent fill. */
+/** Accent swatches, custom colour and the contrast of the ink on the accent fill. */
 export function AccentRing({ appearance }: { appearance: AppearanceSettings }) {
   useLocale();
   const readability = appearance.preferences.accentReadability;
@@ -14,14 +14,7 @@ export function AccentRing({ appearance }: { appearance: AppearanceSettings }) {
   const passes = ratio >= ACCENT_CONTRAST_TARGET.auto;
   return (
     <div className="accent-ring">
-      <AccentColorPicker
-        value={appearance.accentColor}
-        onChange={appearance.onAccentColor}
-        readability={readability}
-        onReadabilityChange={(accentReadability) =>
-          appearance.onPreferences({ ...appearance.preferences, accentReadability })
-        }
-      />
+      <AccentColorPicker value={appearance.accentColor} onChange={appearance.onAccentColor} />
       {passes ? null : (
         <Badge size="sm" tone="warning" className="theme-contrast-readout">
           {`${t("Below AA")} ${formatNumber(ratio, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}:1`}

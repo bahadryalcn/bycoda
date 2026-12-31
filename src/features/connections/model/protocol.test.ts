@@ -93,6 +93,81 @@ it("applies changed blocks and keeps unchanged ones", () => {
   expect(next.session.blocks[0]).toBe(known.session.blocks[0]);
 });
 
+it.each(["full", "stable stream", "growing stream"])(
+  "shares only unchanged metadata in a %s delta",
+  (mode) => {
+    const previous = {
+      ...known,
+      session: {
+        ...known.session,
+        modelSettings: { effort: "high" },
+        backgroundTasks: ["old"],
+        pendingQuestion: { requestId: 7, questions: [] },
+        retryMessage: "retry",
+      },
+    };
+    const reply = {
+      id: "reply",
+      role: "assistant" as const,
+      get text(): string {
+        throw new Error("Compared block contents");
+      },
+    };
+    const apply = mode === "full" ? applySessionSync : applyStreamSync;
+    const next = apply(previous, {
+      kind: "delta",
+      ...(mode === "full" ? {} : { partial: true }),
+      base: 4,
+      value: {
+        ...known,
+        revision: 5,
+        session: {
+          ...known.session,
+          modelSettings: { effort: "high" },
+          backgroundTasks: ["new"],
+          pendingQuestion: { requestId: 8, questions: [] },
+        },
+      },
+      blockIds: mode === "growing stream" ? ["reply", "more"] : ["user", "reply"],
+      blocks: [
+        reply,
+        ...(mode === "growing stream"
+          ? [{ id: "more", role: "assistant" as const, text: "" }]
+          : []),
+      ],
+    });
+    expect(next.session.modelSettings).toBe(previous.session.modelSettings);
+    expect(next.session.backgroundTasks).toEqual(["new"]);
+    expect(next.session.pendingQuestion?.requestId).toBe(8);
+    expect(next.session.retryMessage).toBeUndefined();
+    expect(next.session.blocks[1]).toBe(reply);
+  },
+);
+
+it("does not walk archived blocks when a delta carries rewind history", () => {
+  const archived = {
+    id: "old",
+    role: "assistant" as const,
+    get text(): string {
+      throw new Error("Compared archived block contents");
+    },
+  };
+  const entry = { id: "rewind", createdAt: 1, fromBlockId: "old", blocks: [archived] };
+  const previous = { ...known, session: { ...known.session, rewindHistory: [entry] } };
+  const replacement = {
+    ...entry,
+    blocks: [{ id: "old", role: "assistant" as const, text: "new" }],
+  };
+  const next = applySessionSync(previous, {
+    kind: "delta",
+    base: 4,
+    value: { ...known, revision: 5, session: { ...known.session, rewindHistory: [replacement] } },
+    blockIds: ["user", "reply"],
+    blocks: [],
+  });
+  expect(next.session.rewindHistory?.[0]).toBe(replacement);
+});
+
 it("returns the known value when nothing changed", () => {
   expect(applySessionSync(known, { kind: "unchanged", revision: 4 })).toBe(known);
 });

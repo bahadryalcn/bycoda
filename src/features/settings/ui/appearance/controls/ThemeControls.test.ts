@@ -2,7 +2,6 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
-import { AccentRing } from "./AccentRing";
 import { StateLadder } from "./StateLadder";
 import { ToneSliders } from "./ToneSliders";
 import { themeSuggestionFailureDetail } from "./themeSuggestionRequest";
@@ -143,17 +142,26 @@ it("toggles accent readability and keeps its search anchor", async () => {
   const root = createRoot(host);
   const onPreferences = vi.fn();
   const appearance = {
+    themePreference: "dark",
+    themeHue: 216,
+    themeSaturation: 20,
+    themeDarkLightness: 8,
     accentColor: null,
+    chatBackgroundPath: null,
+    preferences: { accentReadability: "auto", surfaceContrast: 125, canvasBackground: "tinted" },
     onAccentColor: vi.fn(),
-    preferences: { accentReadability: "auto" },
     onPreferences,
   } as unknown as AppearanceSettings;
   try {
-    await act(async () => root.render(createElement(AccentRing, { appearance })));
-    const button = host.querySelector<HTMLButtonElement>("#setting-accent-readability")!;
-    expect(button.getAttribute("aria-pressed")).toBe("false");
-    await act(async () => button.click());
-    expect(onPreferences).toHaveBeenCalledWith({ accentReadability: "strong" });
+    await act(async () => root.render(createElement(ThemeSection, { appearance })));
+    const strong = [
+      ...host.querySelectorAll<HTMLButtonElement>('#setting-accent-readability [role="radio"]'),
+    ].find((radio) => radio.textContent === "Strong")!;
+    expect(strong.getAttribute("aria-checked")).toBe("false");
+    await act(async () => strong.click());
+    expect(onPreferences).toHaveBeenCalledWith(
+      expect.objectContaining({ accentReadability: "strong" }),
+    );
   } finally {
     await act(async () => root.unmount());
     host.remove();

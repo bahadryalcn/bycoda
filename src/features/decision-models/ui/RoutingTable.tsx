@@ -35,6 +35,7 @@ import {
   parseThreshold,
   pruneRemovedSourcesFromDraft,
   resetRoute,
+  thresholdLabel,
 } from "../model/routingEditor";
 import type { DecisionRouting, DecisionSource, DecisionTaskType } from "../model/decisionTypes";
 import {
@@ -145,7 +146,11 @@ export function RoutingTable({
   const pendingChanges: PendingChange[] = changedTasks.map((task) => ({
     id: task,
     label: taskTypeLabel(task),
-    detail: draft[task]?.sourceIds.length ? undefined : t("Automatic"),
+    detail: !draft[task]
+      ? t("Automatic")
+      : draft[task].sourceIds.length
+        ? undefined
+        : t("No source assigned"),
     revert: () => {
       setDraft((current) => ({ ...current, [task]: draftSource[task] }));
       setThresholdText((current) => {
@@ -171,7 +176,11 @@ export function RoutingTable({
   };
   const changeSources = (task: DecisionTaskType, sourceIds: readonly string[]) => {
     setSaved(false);
-    setDraft((current) => ({ ...current, [task]: setRouteSources(current[task], sourceIds) }));
+    setDraft((current) =>
+      sourceIds.length
+        ? { ...current, [task]: setRouteSources(current[task], sourceIds) }
+        : resetRoute(current, task),
+    );
     if (sourceIds.length === 0) {
       setThresholdText((current) => {
         if (current[task] === undefined) return current;
@@ -231,7 +240,7 @@ export function RoutingTable({
       <Row
         label={
           // With a custom route, the automatic order only covers the other tasks.
-          DECISION_TASK_TYPES.some((task) => draft[task]?.sourceIds.length)
+          DECISION_TASK_TYPES.some((task) => draft[task])
             ? t("Other tasks: local models first")
             : t("Automatic: local models first")
         }
@@ -250,23 +259,14 @@ export function RoutingTable({
       </Row>
       <div className="decision-routing-list">
         {[...DECISION_TASK_TYPES]
-          .sort(
-            (a, b) =>
-              Number(Boolean(draft[b]?.sourceIds.length)) -
-              Number(Boolean(draft[a]?.sourceIds.length)),
-          )
-          .filter((task) => expanded || draft[task]?.sourceIds.length)
+          .sort((a, b) => Number(Boolean(draft[b])) - Number(Boolean(draft[a])))
+          .filter((task) => expanded || draft[task])
           .map((task) => {
             const route = draft[task];
             const Icon = taskIcons[task];
-            const text =
-              thresholdText[task] ??
-              formatNumber(route?.threshold ?? DEFAULT_ROUTE_THRESHOLD, {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              });
-            const thresholdInvalid =
-              thresholdText[task] !== undefined && parseThreshold(text) === null;
+            const text = thresholdText[task] ?? thresholdLabel(route?.threshold);
+            const parsed = parseThreshold(text);
+            const thresholdInvalid = thresholdText[task] !== undefined && parsed === null;
             const orderedNames = (route?.sourceIds ?? []).map(
               (id) =>
                 (sources ?? []).find((source) => source.id === id)?.name ?? t("Unavailable source"),
@@ -284,80 +284,77 @@ export function RoutingTable({
                     <div className="min-w-0 self-end">
                       <SourceOrderPicker
                         label={taskTypeLabel(task)}
-                        value={route?.sourceIds ?? []}
+                        value={route?.sourceIds}
                         sources={sources ?? []}
                         disabled={busy || retainedPending || sources === null}
                         onChange={(next) => changeSources(task, next)}
                       />
                     </div>
-                    {route?.sourceIds.length ? (
+                    {route ? (
                       <div className="flex min-w-0 items-end gap-1">
-                        <TextField
-                          label={t("Minimum confidence")}
-                          fieldSize="sm"
-                          inputMode="decimal"
-                          value={text}
-                          disabled={busy || retainedPending}
-                          error={thresholdInvalid ? t("Enter a number from 0 to 1.") : undefined}
-                          onChange={(event) => changeThreshold(task, event.target.value)}
-                          onBlur={() => {
-                            const value = parseThreshold(text);
-                            if (value !== null)
-                              setThresholdText((current) => ({
-                                ...current,
-                                [task]: formatNumber(value, {
-                                  minimumFractionDigits: 2,
-                                  maximumFractionDigits: 2,
-                                }),
-                              }));
-                          }}
-                          endAdornment={
-                            <span className="flex items-center">
-                              <InlineAction
-                                reveal="always"
-                                label={t("Decrease value")}
-                                disabled={busy || (parseThreshold(text) ?? 0) <= 0}
-                                disabledReason={t("The value is already at its minimum.")}
-                                onClick={() =>
-                                  changeThreshold(
-                                    task,
-                                    formatNumber(
-                                      Math.max(
-                                        0,
-                                        Math.round(((parseThreshold(text) ?? 0) - 0.01) * 100) /
-                                          100,
+                        {route.sourceIds.length ? (
+                          <TextField
+                            label={t("Minimum confidence")}
+                            fieldSize="sm"
+                            inputMode="decimal"
+                            value={text}
+                            disabled={busy || retainedPending}
+                            error={
+                              thresholdInvalid
+                                ? t("Enter a number greater than 0 and at most 1.")
+                                : undefined
+                            }
+                            onChange={(event) => changeThreshold(task, event.target.value)}
+                            onBlur={() => {
+                              const value = parseThreshold(text);
+                              if (value !== null)
+                                setThresholdText((current) => ({
+                                  ...current,
+                                  [task]: thresholdLabel(value),
+                                }));
+                            }}
+                            endAdornment={
+                              <span className="flex items-center">
+                                <InlineAction
+                                  reveal="always"
+                                  label={t("Decrease value")}
+                                  disabled={
+                                    busy || retainedPending || parsed === null || parsed <= 0.01
+                                  }
+                                  disabledReason={t("The value is already at its minimum.")}
+                                  onClick={() =>
+                                    changeThreshold(
+                                      task,
+                                      thresholdLabel(
+                                        Number(((parsed ?? 0) - 0.01).toPrecision(15)),
                                       ),
-                                      { minimumFractionDigits: 2, maximumFractionDigits: 2 },
-                                    ),
-                                  )
-                                }
-                              >
-                                <Minus />
-                              </InlineAction>
-                              <InlineAction
-                                reveal="always"
-                                label={t("Increase value")}
-                                disabled={busy || (parseThreshold(text) ?? 1) >= 1}
-                                disabledReason={t("The value is already at its maximum.")}
-                                onClick={() =>
-                                  changeThreshold(
-                                    task,
-                                    formatNumber(
-                                      Math.min(
-                                        1,
-                                        Math.round(((parseThreshold(text) ?? 0) + 0.01) * 100) /
-                                          100,
+                                    )
+                                  }
+                                >
+                                  <Minus />
+                                </InlineAction>
+                                <InlineAction
+                                  reveal="always"
+                                  label={t("Increase value")}
+                                  disabled={
+                                    busy || retainedPending || parsed === null || parsed >= 1
+                                  }
+                                  disabledReason={t("The value is already at its maximum.")}
+                                  onClick={() =>
+                                    changeThreshold(
+                                      task,
+                                      thresholdLabel(
+                                        Math.min(1, Number(((parsed ?? 0) + 0.01).toPrecision(15))),
                                       ),
-                                      { minimumFractionDigits: 2, maximumFractionDigits: 2 },
-                                    ),
-                                  )
-                                }
-                              >
-                                <Plus />
-                              </InlineAction>
-                            </span>
-                          }
-                        />
+                                    )
+                                  }
+                                >
+                                  <Plus />
+                                </InlineAction>
+                              </span>
+                            }
+                          />
+                        ) : null}
                         <Button
                           variant="ghost"
                           size="sm"
@@ -365,15 +362,7 @@ export function RoutingTable({
                           label={t("Reset to automatic")}
                           disabled={busy || retainedPending}
                           disabledReason={t("Wait for the current save to finish.")}
-                          onClick={() => {
-                            setDraft((current) => resetRoute(current, task));
-                            setThresholdText((current) => {
-                              const next = { ...current };
-                              delete next[task];
-                              return next;
-                            });
-                            setSaved(false);
-                          }}
+                          onClick={() => changeSources(task, [])}
                         >
                           <RotateCcw />
                         </Button>
@@ -383,6 +372,9 @@ export function RoutingTable({
                 ) : (
                   <>
                     <div className="flex min-w-0 flex-wrap items-center gap-1">
+                      {!orderedNames.length ? (
+                        <StatusText tone="needs-you">{t("No source assigned")}</StatusText>
+                      ) : null}
                       {orderedNames.map((name, index) => (
                         <Badge key={index} size="xs" truncate>
                           {formatNumber(index + 1)} {name}
@@ -390,13 +382,11 @@ export function RoutingTable({
                       ))}
                     </div>
                     <div className="flex items-center justify-end gap-2">
-                      <Text size="caption">
-                        {t("Minimum confidence")}{" "}
-                        {formatNumber(route?.threshold ?? DEFAULT_ROUTE_THRESHOLD, {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}
-                      </Text>
+                      {orderedNames.length ? (
+                        <Text size="caption">
+                          {t("Minimum confidence")} {thresholdLabel(route?.threshold)}
+                        </Text>
+                      ) : null}
                     </div>
                   </>
                 )}

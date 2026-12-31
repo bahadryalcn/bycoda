@@ -220,6 +220,7 @@ export function SettingsView({
   const [registeredReset, setRegisteredReset] = useState<SettingsPageResetRegistration | null>(
     null,
   );
+  const [toolsResetMessage, setToolsResetMessage] = useState("");
   const pageReset =
     section === "appearance" ? { run: appearance.restoreDefaults } : registeredReset;
   const { confirm: confirmPageReset, dialog: pageResetDialog } = useConfirm();
@@ -277,6 +278,7 @@ export function SettingsView({
     if (!panel) return;
     const REVEAL_LOOKUP_MS = 3000;
     let frame = 0;
+    let waitingRow: HTMLElement | undefined;
     const observer = new MutationObserver(locate);
     const lookupDeadline = setTimeout(() => observer.disconnect(), REVEAL_LOOKUP_MS);
     function locate() {
@@ -291,10 +293,18 @@ export function SettingsView({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (target.getClientRects().length === 0) return;
-        observer.disconnect();
-        target.scrollIntoView?.({ block: "center" });
+        if (waitingRow && document.activeElement !== waitingRow) {
+          observer.disconnect();
+          return;
+        }
         // Search should land on the setting itself, not its optional help trigger.
         const control = settingsRevealControl(target);
+        // A cached profile or startup row may render before its Host read enables the control.
+        if (!control && (revealed === "mcp-loading" || revealed?.startsWith("browser-"))) {
+          if (waitingRow === target) return;
+          waitingRow = target;
+        } else observer.disconnect();
+        target.scrollIntoView?.({ block: "center" });
         if (!control && !target.hasAttribute("tabindex")) target.tabIndex = -1;
         (control ?? target).focus({ preventScroll: true });
       });
@@ -303,7 +313,7 @@ export function SettingsView({
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ["hidden", "open"],
+      attributeFilter: ["hidden", "open", "disabled", "aria-disabled", "inert"],
     });
     locate();
     return () => {
@@ -431,9 +441,11 @@ export function SettingsView({
                       ? t(
                           "Reset every Appearance setting to its default? Saved themes and your background image library are kept. Each tab also keeps its own reset buttons.",
                         )
-                      : t(
-                          "Restore this page's settings to their defaults? Other pages are not affected.",
-                        ),
+                      : section === "tools"
+                        ? toolsResetMessage
+                        : t(
+                            "Restore this page's settings to their defaults? Other pages are not affected.",
+                          ),
                   confirmLabel: t("Restore defaults"),
                   onConfirm: pageReset.run,
                 });
@@ -612,6 +624,7 @@ export function SettingsView({
                         {section === "computerUse" ? <DesktopControlSettings /> : null}
                         {section === "tools" ? (
                           <ToolSettingsPage
+                            onResetMessage={setToolsResetMessage}
                             revealRequest={revealRequest + notificationSettingsRequest}
                           />
                         ) : null}

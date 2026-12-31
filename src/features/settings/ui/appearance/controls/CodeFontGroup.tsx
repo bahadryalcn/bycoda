@@ -48,7 +48,7 @@ export function CodeFontGroup({ appearance: a }: { appearance: AppearanceSetting
       </Row>
       <Row
         id="code-font-size"
-        label={t("Code font size")}
+        label={t("Size")}
         modified={p.codeSize !== d.codeSize}
         onReset={() => a.onPreferences({ ...p, codeSize: d.codeSize })}
       >
@@ -64,7 +64,7 @@ export function CodeFontGroup({ appearance: a }: { appearance: AppearanceSetting
       <Row
         id="code-ligatures"
         label={t("Ligatures")}
-        description={t("Join sequences such as => and != into single glyphs in code and editors.")}
+        info={t("Join sequences such as => and != into single glyphs in code and editors.")}
         modified={p.codeLigatures !== d.codeLigatures}
         onReset={() => a.onPreferences({ ...p, codeLigatures: d.codeLigatures })}
       >
@@ -76,7 +76,7 @@ export function CodeFontGroup({ appearance: a }: { appearance: AppearanceSetting
       </Row>
       <Row
         id="code-theme"
-        label={t("Code theme")}
+        label={t("Theme")}
         modified={p.codeTheme !== d.codeTheme}
         onReset={() => a.onPreferences({ ...p, codeTheme: d.codeTheme })}
       >

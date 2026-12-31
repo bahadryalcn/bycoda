@@ -156,6 +156,17 @@ it("shows an error with Retry after a failed automatic preparation instead of lo
   expect(prepares()).toBe(2);
 });
 
+it("defers read failures to the parent and reads again on a shared refresh", async () => {
+  mock.request.mockRejectedValueOnce(new Error("offline"));
+  await render({ statusUnavailable: true });
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.textContent).not.toContain("Retry");
+  mock.request.mockResolvedValueOnce({ phase: "ready", helper });
+  await render({ refreshCount: 1 });
+  expect(mock.request).toHaveBeenCalledTimes(2);
+  expect(container.querySelector('[data-status="done"]')?.textContent).toBe("Ready");
+  expect(prepares()).toBe(0);
+});
 it("offers Install for a helper that was never prepared", async () => {
   await render();
   expect(

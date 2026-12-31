@@ -38,6 +38,10 @@ import { orderDraft } from "../../../src/features/model-routing/model/modelRouti
 import { EMPTY_MODEL_ROUTING } from "../../../src/shared/model/host-contracts/model-routing";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { activityFixture } from "./settings-activity-fixture";
+import {
+  groupingFixtureSkills,
+  installSkillGroupingFixture,
+} from "./settings-skill-grouping-fixture";
 import { SettingsView } from "../../../src/features/settings/ui/SettingsView";
 import { InboxScopeCollection } from "../../../src/features/settings/ui/InboxScopeCollection";
 import { WorktreeRow } from "../../../src/features/source-control/ui/WorktreeRow";
@@ -492,6 +496,31 @@ mockIPC(
     }
     // Installed font families the Appearance pickers list; the browser's own fonts render them.
     if (command === "system_fonts_list") return ["Cascadia Code", "JetBrains Mono", "Segoe UI"];
+    if (new URLSearchParams(location.search).has("deviceSources")) {
+      if (command === "local_host_connect") return localMcpMachine;
+      if (command === "remote_machines") return [localMcpMachine, remoteMcpMachine];
+      if (command === "remote_request") {
+        if (args.method === "environment.describe")
+          return {
+            environmentId:
+              args.machineId === remoteMcpMachine.id
+                ? remoteMcpMachine.environmentId
+                : localMcpMachine.environmentId,
+            capabilities: ["device.host", "host.tools.machine-targets"],
+          };
+        if (args.method === "devices.status") {
+          if (args.machineId === remoteMcpMachine.id) {
+            document.body.dataset.officeChecks = String(
+              Number(document.body.dataset.officeChecks ?? 0) + 1,
+            );
+          } else if (!document.body.dataset.localChecks) {
+            document.body.dataset.localChecks = "1";
+            throw "Offline";
+          }
+          return { platforms: [{ platform: "android", available: true }] };
+        }
+      }
+    }
     if (browserProfileFixture) {
       const machine = {
         id: "fixture-browser-local",
@@ -527,6 +556,7 @@ mockIPC(
           };
         if (args.method === "browser.profiles.update") {
           const input = args.params as { action: string; value: unknown };
+          if (input.action === "setBrowserDownloads") throw "Could not update downloads";
           if (input.action === "openProfileSettings") {
             const { sourceId } = input.value as { sourceId: string };
             document.body.dataset.settingsSource = sourceId;
@@ -593,6 +623,7 @@ mockIPC(
     if (remoteMcpFixture) {
       if (command === "remote_machines") return [localMcpMachine, remoteMcpMachine];
       if (command === "remote_request" && args.machineId === localMcpMachine.id) {
+        if (args.method === "mcp.remote.status") return { enabled: false, urls: [] };
         if (args.method === "projects.list") return [localMcpProject];
         if (args.method === "mcp.tokens.list" || args.method === "mcp.oauth.status")
           return { tokens: [], servers: [] };
@@ -1529,6 +1560,14 @@ mockIPC(
         }
       }
       if (command === "skill_policy_get") return { disabledNames: ["skill-2"], disabledPaths: [] };
+      if (command === "list_skills" && params.has("skillGrouping"))
+        return groupingFixtureSkills.map(([name, description]) => ({
+          name,
+          path: `/fixture/user/.agents/skills/${name}/SKILL.md`,
+          scope: "user",
+          source: "agents",
+          description,
+        }));
       if (command === "list_skills" && params.has("skillGroupSources")) {
         return [
           ["find-skills", "agents", "Discover skills shared across supported tools."],
@@ -1677,6 +1716,7 @@ if (new URLSearchParams(location.search).has("generatorSuggestions")) {
   );
 }
 const params = new URLSearchParams(location.search);
+if (params.has("skillGrouping")) installSkillGroupingFixture();
 if (params.has("backgroundProbe")) {
   if (params.has("backgroundVideo"))
     localStorage.setItem("bycoda.chatBackgroundPath", "/fixture/video.webm");

@@ -417,15 +417,22 @@ describe("CommunitySection", () => {
     });
     await flush();
 
-    const importInput = container.querySelector<HTMLInputElement>(
-      'input[placeholder*="account.bycoda.codes"]',
+    const openImport = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Import",
     )!;
+    act(() => openImport.click());
+    await flush();
+    const importDialogInput =
+      document.body.querySelector<HTMLInputElement>('[role="dialog"] input')!;
     act(() => {
-      setInputValue(importInput, "https://account.bycoda.codes/appearances/blue_hour_1?lang=tr");
+      setInputValue(
+        importDialogInput,
+        "https://account.bycoda.codes/appearances/blue_hour_1?lang=tr",
+      );
     });
-    const previewButton = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent?.trim() === "Preview",
-    )!;
+    const previewButton = Array.from(document.body.querySelectorAll('[role="dialog"] button')).find(
+      (button) => button.textContent?.trim() === "Load preview",
+    ) as HTMLButtonElement;
     act(() => previewButton.click());
     await flush();
 

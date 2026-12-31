@@ -3,13 +3,29 @@ import { createMockAccountServer } from "@bycoda/account-contracts/mock";
 /** Host name the account controller calls; only this host is answered by the in-memory server. */
 const FIXTURE_API = "https://mock.bycoda.invalid";
 
+/** `&accountName=empty`: an account that never set a display name. */
+const NAMELESS_USER = {
+  id: "usr_mock",
+  email: "mock@example.com",
+  displayName: "",
+  avatarUrl: null,
+  locale: "en" as const,
+  timeZone: "Europe/Istanbul",
+  createdAt: "2026-01-02T00:00:00.000Z",
+  signInMethods: ["google" as const],
+  deletion: null,
+  status: "active" as const,
+  deactivatedAt: null,
+};
+
 /**
  * `?account=signedIn`: the Account section as a signed-in person sees it. The native commands report a
  * signed-in session and the contract package's in-memory server answers every account API call, so no
  * network, keychain or real account is reached. Call before the first account read.
  */
 export function installSignedInAccountFixture(): void {
-  const server = createMockAccountServer();
+  const nameless = new URLSearchParams(location.search).get("accountName") === "empty";
+  const server = createMockAccountServer(nameless ? { user: NAMELESS_USER } : {});
   const realFetch = globalThis.fetch.bind(globalThis);
   globalThis.fetch = ((input, init) => {
     const request = new Request(input, init);

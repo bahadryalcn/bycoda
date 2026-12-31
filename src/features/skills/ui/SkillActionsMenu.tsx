@@ -2,7 +2,7 @@ import type { DiscoveredSkill } from "../../../platform/tauri/fs";
 import type { SkillMachine } from "../model/skillLibrary";
 import { t, useLocale } from "../../../shared/i18n";
 import { ContextMenu } from "../../../shared/ui/ContextMenu";
-import { Copy, FolderOpen, Trash2 } from "../../../shared/ui/icons";
+import { Copy, FolderOpen, Trash2, Ungroup } from "../../../shared/ui/icons";
 import { canDeleteSkill } from "../model/deleteSkill";
 
 export type SkillActionsTarget = {
@@ -18,6 +18,7 @@ export type SkillActionsTarget = {
 export function SkillActionsMenu({
   target,
   deleteBlocked,
+  onRemoveFromGroup,
   onClose,
   onCopyPath,
   onReveal,
@@ -25,6 +26,8 @@ export function SkillActionsMenu({
 }: {
   target: SkillActionsTarget;
   deleteBlocked: boolean;
+  /** Offered while a group is open; the skill stays installed. */
+  onRemoveFromGroup?: (name: string) => void;
   onClose: () => void;
   onCopyPath: (path: string) => void;
   onReveal: (path: string) => void;
@@ -41,9 +44,21 @@ export function SkillActionsMenu({
       onPick={(id) => {
         if (id === "copy") onCopyPath(skill.path);
         else if (id === "reveal") onReveal(skill.path);
+        else if (id === "ungroup") onRemoveFromGroup?.(skill.name);
         else if (id === "delete") void onDelete(skill, machine);
       }}
       items={[
+        ...(onRemoveFromGroup
+          ? [
+              {
+                kind: "item" as const,
+                id: "ungroup",
+                label: t("Remove from group"),
+                icon: <Ungroup className="icon-sm" strokeWidth={1.5} />,
+              },
+              { kind: "sep" as const },
+            ]
+          : []),
         {
           kind: "item",
           id: "copy",

@@ -13,8 +13,7 @@ import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Group, Row } from "../../../shared/ui/settings";
-import { AnonymousUsageSetting } from "./AnonymousUsageSetting";
-import { ActivitySharingSetting, SharingHistorySetting } from "../../data-sharing";
+import { openSettingsSection } from "../../settings/public/settingsLink";
 import { useDataExport, useDataSummary } from "../hooks/useAccountData";
 
 export function retentionLabel(key: RetentionKey): string {
@@ -157,7 +156,10 @@ function DataExportRow() {
   );
 }
 
-/** What bycoda stores about the account, the export, and the device-level privacy choices. */
+/**
+ * What bycoda stores about the account and the export. The sharing choices belong to this
+ * computer and live under Privacy and security; one row links there.
+ */
 export function AccountData() {
   useLocale();
   const query = useDataSummary();
@@ -188,9 +190,15 @@ export function AccountData() {
       ) : null}
       {summary ? <StoredData summary={summary} /> : null}
       <DataExportRow />
-      <AnonymousUsageSetting />
-      <ActivitySharingSetting />
-      <SharingHistorySetting />
+      <Row label={t("Data sharing")}>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => openSettingsSection("groupLock", "anonymous-token-totals")}
+        >
+          {t("Manage data sharing")}
+        </Button>
+      </Row>
     </Group>
   );
 }

@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { t, useLocale, warmSourceMessages } from "../../../shared/i18n";
 import { ExpandingSearch } from "../../../shared/ui/ExpandingSearch";
 import { searchSettings, type SettingsSectionId } from "../model/settings";
+import { toolSettingsResultMeta } from "../model/toolSettingsSections";
 import { useExperimentalFeatures } from "../model/experimentalFeatures";
 import { useVoiceSettings } from "../../voice/public/settings";
+import { supportsBrowserProfileSignIn } from "./BrowserProfileSettings";
 
 /** Jumps to any setting by name, including ones on another page. */
 export function SettingsSearch({
@@ -18,11 +20,15 @@ export function SettingsSearch({
   const [query, setQuery] = useState("");
   const revealFrame = useRef<number | null>(null);
   if (query.trim()) warmSourceMessages();
-  const { enabled } = useVoiceSettings();
-  const matches = searchSettings(query, undefined, enabled);
+  const { enabled, replyMode } = useVoiceSettings();
+  const matches = searchSettings(query, undefined, enabled, {
+    silent: replyMode === "silent",
+    browserSignIn: supportsBrowserProfileSignIn(),
+  });
   const results = matches.map((result) => ({
     id: `${result.section}:${result.settingId ?? "*"}`,
     title: result.label,
+    meta: result.section === "tools" ? toolSettingsResultMeta(result.settingId) : undefined,
     group:
       result.settingId && result.label !== result.sectionLabel ? result.sectionLabel : undefined,
   }));

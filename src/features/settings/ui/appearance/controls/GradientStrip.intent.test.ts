@@ -49,7 +49,7 @@ it("keeps a later manual gradient edit when a deferred generated result arrives"
     radial.click();
     await new Promise((resolve) => requestAnimationFrame(resolve));
   });
-  expect(change).toHaveBeenLastCalledWith({ style: "radial" });
+  expect(change).toHaveBeenLastCalledWith({ enabled: true, style: "radial" });
   change.mockClear();
   await act(async () => {
     finish({

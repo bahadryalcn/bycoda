@@ -16,6 +16,8 @@ client.sources.list = hold;
 client.routing.get = hold;
 client.discovery.results = hold;
 client.catalog.get = hold;
+// A finished read: the plain account view shows an empty feed, not a loading one.
+announcementFeed.setItems([]);
 if (new URLSearchParams(location.search).get("visualCaller") === "account-controls")
   announcementFeed.setItems(
     [1, 2, 3].map((n) => ({

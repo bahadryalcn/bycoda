@@ -14,14 +14,25 @@ const theme = query.get("theme") ?? "light";
 document.documentElement.classList.toggle("dark", theme === "dark");
 document.documentElement.dataset.theme = theme;
 localStorage.clear();
+const extraGroups = query.has("manyHidden")
+  ? Array.from({ length: 5 }, (_, i) => ({
+      id: `hidden-${i}`,
+      name: i === 0 ? "Example second" : `Other ${i}`,
+      collapsed: false,
+    }))
+  : [];
 localStorage.setItem(
   "bycoda.projectGroups",
   JSON.stringify([
     { id: "work", name: "Example work", lockable: surface === "protected", collapsed: false },
     { id: "personal", name: "Example personal", collapsed: false },
+    ...extraGroups,
   ]),
 );
-localStorage.setItem("bycoda.groupLock.hiddenGroups.v1", '["personal"]');
+localStorage.setItem(
+  "bycoda.groupLock.hiddenGroups.v1",
+  JSON.stringify(["personal", ...extraGroups.map((group) => group.id)]),
+);
 if (surface === "corrupt" || surface === "gate")
   localStorage.setItem("bycoda.groupLock", "{broken");
 if (surface === "protected") {

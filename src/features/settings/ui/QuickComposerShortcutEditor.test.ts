@@ -695,3 +695,21 @@ it("names another command's recorder in the display language", async () => {
     spy.mockRestore();
   }
 });
+
+it("shows clean group headings without stray commas and mapped Settings page names", async () => {
+  await act(async () => root.render(createElement(KeybindingsPage)));
+  const headings = [...container.querySelectorAll(".settings-section-title")].map((node) =>
+    node.textContent?.replace(/\s+/g, " ").trim(),
+  );
+  expect(headings[0]).toBe("Voice 1");
+  expect(headings.every((heading) => !heading?.includes(","))).toBe(true);
+  const settingsRows = [
+    ...container.querySelectorAll<HTMLElement>(
+      '[data-setting-id^="keybinding-Settings%3A"] .settings-row-title',
+    ),
+  ].map((node) => node.textContent?.trim());
+  expect(settingsRows).toContain("Accounts and defaults");
+  expect(settingsRows).toContain("Files and navigation");
+  expect(settingsRows).not.toContain("Providers");
+  expect(settingsRows).not.toContain("Workspace");
+});

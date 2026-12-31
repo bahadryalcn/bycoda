@@ -59,7 +59,7 @@ describe("announcement polling", () => {
   const setup = (
     overrides: { online?: () => boolean; fetchItems?: () => Promise<Announcement[]> } = {},
   ) => {
-    const feed = { setItems: vi.fn() };
+    const feed = { setItems: vi.fn(), setUnavailable: vi.fn() };
     const fetchItems = vi.fn(
       overrides.fetchItems ?? (async () => [item("a", "info", "2026-11-01T00:00:00Z")]),
     );
@@ -80,9 +80,10 @@ describe("announcement polling", () => {
   });
 
   it("does nothing while offline", async () => {
-    const { fetchItems, stop } = setup({ online: () => false });
+    const { feed, fetchItems, stop } = setup({ online: () => false });
     await vi.advanceTimersByTimeAsync(ANNOUNCEMENT_POLL_MS);
     expect(fetchItems).not.toHaveBeenCalled();
+    expect(feed.setUnavailable).toHaveBeenCalled();
     stop();
   });
 
@@ -119,7 +120,20 @@ describe("announcement polling", () => {
     const { feed, stop } = setup({ fetchItems: async () => Promise.reject(new Error("down")) });
     await vi.advanceTimersByTimeAsync(0);
     expect(feed.setItems).not.toHaveBeenCalled();
+    expect(feed.setUnavailable).toHaveBeenCalledTimes(1);
     stop();
+  });
+
+  it("calls the feed empty only after a successful read, and keeps that list on failure", () => {
+    const feed = createAnnouncementFeed(memoryStorage());
+    expect(feed.getSnapshot().status).toBe("loading");
+    feed.setUnavailable();
+    expect(feed.getSnapshot().status).toBe("unavailable");
+    feed.setItems([item("a", "info", "2026-11-01T00:00:00Z")]);
+    feed.setUnavailable();
+    expect(feed.getSnapshot()).toMatchObject({ status: "ready", items: [{ id: "a" }] });
+    feed.clear();
+    expect(feed.getSnapshot()).toMatchObject({ status: "loading", items: [] });
   });
 });
 

@@ -50,6 +50,7 @@ export function ExternalMcpRemoteAccess({
   }
   return (
     <Row
+      id="remote-mcp-access"
       label={label}
       info={t(
         "Lets MCP clients on other computers connect through this computer's public tunnel. Each client signs in with OAuth and needs your approval with the code its browser shows. Tokens created here work only on this computer. Off by default.",

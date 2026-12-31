@@ -1,4 +1,5 @@
 import { t, useLocale } from "../../../shared/i18n";
+import type { ReactNode } from "react";
 import { isHarnessAvailable } from "../../../integrations/harness/core/availability";
 import { HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIdentity";
 import { Group, Row, Toggle } from "../../../shared/ui/settings";
@@ -10,12 +11,14 @@ export function ProviderRuntimeGroup({
   claudeHooks,
   onClaudeHooksChange,
   inPicker,
+  pickerFeedback,
   onPickerVisible,
 }: {
   harness: HarnessId;
   claudeHooks: boolean;
   onClaudeHooksChange: (next: boolean) => void;
   inPicker: boolean;
+  pickerFeedback?: ReactNode;
   onPickerVisible: (visible: boolean) => void;
 }) {
   useLocale();
@@ -27,6 +30,7 @@ export function ProviderRuntimeGroup({
         <div className="provider-picker-narrow" data-settings-part="narrow-picker">
           <Row
             label={t("Show in picker")}
+            feedback={pickerFeedback}
             modified={!inPicker}
             onReset={() => onPickerVisible(true)}
           >

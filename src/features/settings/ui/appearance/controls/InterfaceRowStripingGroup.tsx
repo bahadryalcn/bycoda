@@ -29,13 +29,15 @@ export function InterfaceRowStripingGroup({ appearance: a }: { appearance: Appea
     <Group
       id="alternating-row-stripes"
       title={t("Alternating row stripes")}
+      info={t(
+        "Shade every other row in the sidebar and left rail. Hover, selection and custom colors stay visible above it.",
+      )}
       modified={anyModified}
       onReset={resetAll}
     >
       <Row
         id="row-stripe-projects"
         label={t("Projects")}
-        info={t("Shade every other project and crew row in the left rail.")}
         modified={p.stripedProjects !== APPEARANCE_DEFAULTS.stripedProjects}
         onReset={() =>
           a.onPreferences({ ...p, stripedProjects: APPEARANCE_DEFAULTS.stripedProjects })
@@ -50,7 +52,6 @@ export function InterfaceRowStripingGroup({ appearance: a }: { appearance: Appea
       <Row
         id="row-stripe-groups"
         label={t("Groups")}
-        info={t("Shade every other project group and grouped project row.")}
         modified={p.stripedGroups !== APPEARANCE_DEFAULTS.stripedGroups}
         onReset={() => a.onPreferences({ ...p, stripedGroups: APPEARANCE_DEFAULTS.stripedGroups })}
       >
@@ -63,7 +64,6 @@ export function InterfaceRowStripingGroup({ appearance: a }: { appearance: Appea
       <Row
         id="row-stripe-sessions"
         label={t("Sessions")}
-        info={t("Shade every other session row in the sidebar.")}
         modified={p.stripedSessions !== APPEARANCE_DEFAULTS.stripedSessions}
         onReset={() =>
           a.onPreferences({ ...p, stripedSessions: APPEARANCE_DEFAULTS.stripedSessions })
@@ -78,7 +78,6 @@ export function InterfaceRowStripingGroup({ appearance: a }: { appearance: Appea
       <Row
         id="row-stripe-session-folders"
         label={t("Session folders")}
-        info={t("Shade every other session folder row in the sidebar.")}
         modified={p.stripedSessionFolders !== APPEARANCE_DEFAULTS.stripedSessionFolders}
         onReset={() =>
           a.onPreferences({
@@ -96,9 +95,6 @@ export function InterfaceRowStripingGroup({ appearance: a }: { appearance: Appea
       <Row
         id="row-stripe-tone"
         label={t("Stripe tone")}
-        info={t(
-          "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.",
-        )}
         dependsOn={anyEnabled}
         modified={p.rowStripeTone !== APPEARANCE_DEFAULTS.rowStripeTone}
         onReset={() => a.onPreferences({ ...p, rowStripeTone: APPEARANCE_DEFAULTS.rowStripeTone })}

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { Globe } from "../../../shared/ui/icons";
-import { InfoPopover } from "../../../shared/ui/InfoPopover";
+import { Text } from "../../../shared/ui/Text";
 import { Group, Row, Toggle, useConfirmedPreferences } from "../../../shared/ui/settings";
 import { MessagingProviderMark } from "../../messaging";
 import { inboxProviderMark } from "./InboxSettings";
@@ -83,19 +83,6 @@ function experimentalChoices(): ExperimentalChoice[] {
   ];
 }
 
-function ExperimentalHelp() {
-  useLocale();
-  return (
-    <InfoPopover label={t("About experimental features")} width={340}>
-      <p>
-        {t(
-          "Opt-in features and connections under active development. Turning one off hides it from the interface without deleting saved accounts or data.",
-        )}
-      </p>
-    </InfoPopover>
-  );
-}
-
 export function ExperimentalPage() {
   useLocale();
   const features = useExperimentalFeatures();
@@ -112,16 +99,27 @@ export function ExperimentalPage() {
   };
 
   const choices = experimentalChoices();
-  const groups: { id: ExperimentalFeatureGroup; title: string; info?: ReactNode }[] = [
-    // Social Media joins Messages so no group holds a single switch; one help covers the page.
-    { id: "messages", title: t("Messages"), info: <ExperimentalHelp /> },
+  const groups: { id: ExperimentalFeatureGroup; title: string }[] = [
+    // Social Media joins Messages so no group holds a single switch.
+    { id: "messages", title: t("Messages") },
     { id: "inbox", title: t("Inbox connections") },
   ];
 
   return (
     <div className="settings-topics">
+      <Text
+        as="p"
+        size="secondary"
+        tone="secondary"
+        leading="normal"
+        className="settings-help-text px-[var(--ui-row-inset-inline)]"
+      >
+        {t(
+          "Turn a feature on to show it in bycoda, then connect Inbox and messaging accounts under Services. Turning one off keeps saved accounts and data.",
+        )}
+      </Text>
       {groups.map((group) => (
-        <Group key={group.id} title={group.title} info={group.info}>
+        <Group key={group.id} title={group.title}>
           {choices
             .filter((choice) => choice.group === group.id)
             .map(({ id, label, description, icon }) => (

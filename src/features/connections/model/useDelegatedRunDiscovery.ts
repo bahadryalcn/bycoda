@@ -65,6 +65,10 @@ const port: DelegatedDiscoveryPort = {
   read: (machineId, id, known) => loadRemoteSession(machineId, id, known, { deferPreviews: true }),
 };
 
+/** How long children read after the first may wait to share one store commit. */
+const LIVE_BATCH_MS = 100;
+const FINISHED_BATCH_MS = 1_000;
+
 /** The store's row for each child as discovery last put it there. A live sheet or a local edit may
  * have replaced it since; an unchanged row stays when its chat is shown again. */
 const published = new WeakMap<Session, Session>();
@@ -94,6 +98,8 @@ export function useDelegatedRunDiscovery(parentId: string, visible: boolean) {
     let running = false;
     let failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let batchTimer: ReturnType<typeof setTimeout> | undefined;
+    let batchLive = false;
     const known = new Map<string, HostSession>();
     const nestedListed = new Map<string, number>();
     const online = () => typeof navigator === "undefined" || navigator.onLine !== false;
@@ -126,14 +132,12 @@ export function useDelegatedRunDiscovery(parentId: string, visible: boolean) {
         if (!snapshot || snapshot.cwd !== cwd) return;
         // Each child is offered once per load, so one removed after it was shown stays removed.
         const offered = new Set<string>();
-        const publish = (children: readonly Session[]) => {
-          const changed = children.filter(
-            (child) =>
-              !offered.has(child.id) &&
-              (published.get(child) !== before.get(child.id) || !before.has(child.id)),
-          );
-          for (const child of children) offered.add(child.id);
-          if (!current || !changed.length) return;
+        const pending: Session[] = [];
+        const flush = () => {
+          clearTimeout(batchTimer);
+          batchTimer = undefined;
+          if (!current || !pending.length) return;
+          const changed = pending.splice(0);
           setSessions((sessions) => {
             const present = new Map(sessions.map((session) => [session.id, session]));
             if (present.get(parentId)?.cwd !== snapshot.cwd) return sessions;
@@ -164,17 +168,39 @@ export function useDelegatedRunDiscovery(parentId: string, visible: boolean) {
             return [...next, ...updates.values()];
           });
         };
-        const children = await discoverDelegatedRuns(
-          snapshot,
-          port,
-          known,
-          () => current,
-          nestedListed,
-          (child) => publish([child]),
-        );
+        const offer = (child: Session) => {
+          if (!current || offered.has(child.id)) return;
+          offered.add(child.id);
+          if (before.has(child.id) && published.get(child) === before.get(child.id)) return;
+          pending.push(child);
+        };
+        try {
+          const children = await discoverDelegatedRuns(
+            snapshot,
+            port,
+            known,
+            () => current,
+            nestedListed,
+            (child) => {
+              offer(child);
+              // Show the first read immediately and gather the rest: every commit lays the
+              // transcript out again, and a long chat owns hundreds of finished children.
+              // A running child waits at most LIVE_BATCH_MS, however many finished ones are pending.
+              if (offered.size === 1) return flush();
+              const live = !!child.continuingElsewhere;
+              if (!pending.length || (batchTimer !== undefined && (batchLive || !live))) return;
+              clearTimeout(batchTimer);
+              batchLive = live;
+              batchTimer = setTimeout(flush, live ? LIVE_BATCH_MS : FINISHED_BATCH_MS);
+            },
+          );
+          for (const child of children) offer(child);
+        } finally {
+          // In-flight siblings finish before discovery rejects. Keep their progress.
+          flush();
+        }
         if (!current) return;
         failures = 0;
-        publish(children);
         setFailure(undefined);
       } catch (error) {
         failures = Math.min(4, failures + 1);
@@ -204,6 +230,7 @@ export function useDelegatedRunDiscovery(parentId: string, visible: boolean) {
     if (active()) load().catch(report);
     return () => {
       current = false;
+      clearTimeout(batchTimer);
       clearScheduled();
       stopPolling();
       if (typeof window !== "undefined") {

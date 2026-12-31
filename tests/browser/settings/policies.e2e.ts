@@ -10,18 +10,14 @@ for (const { theme, width } of themeByWidth([390, 1440], "dark")) {
     );
     await expect(page.locator(".policies-settings")).toHaveCount(0);
     await page.getByRole("button", { name: "Open: Privacy policy", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Legal" });
+    const dialog = page.getByRole("dialog", { name: "Privacy policy" });
     const policies = dialog.locator(".policies-settings");
-    const documents = policies.getByRole("button", { name: /^Policy documents: /, exact: false });
-    await expect(documents).toContainText("Privacy policy");
+    await expect(
+      policies.getByRole("button", { name: /^Policy documents: /, exact: false }),
+    ).toHaveCount(0);
     await expect(policies.locator("article")).toContainText(
       "What bycoda collects, and what it does not",
     );
-    await documents.click();
-    await expect(page.getByRole("option")).toHaveCount(4);
-    await page.getByRole("option", { name: "Software license (MIT)", exact: true }).click();
-    await expect(documents).toContainText("Software license (MIT)");
-    await expect(policies.locator("article")).toContainText("MIT License");
     await policies.locator("article").scrollIntoViewIfNeeded();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
@@ -29,6 +25,11 @@ for (const { theme, width } of themeByWidth([390, 1440], "dark")) {
     await page.screenshot({
       path: `temp/verification/2026-10-18-settings-layout/policies-${theme}-${width}.png`,
     });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: "Open: Software license (MIT)", exact: true }).click();
+    const licenseDialog = page.getByRole("dialog", { name: "Software license (MIT)" });
+    await expect(licenseDialog.locator("article")).toContainText("MIT License");
   });
 }
 
@@ -40,9 +41,13 @@ test("policy search lands on the document row, which opens the reader dialog", a
     .fill("Third-party services and data controls");
   await page.getByRole("option").first().click();
   await expect(page.locator("#setting-third-party-data")).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "Legal" })).toHaveCount(0);
+  await expect(
+    page.getByRole("dialog", { name: "Third-party services and data controls" }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "Open: Third-party services and data controls" }).click();
   await expect(
-    page.getByRole("dialog", { name: "Legal" }).locator(".policy-document"),
+    page
+      .getByRole("dialog", { name: "Third-party services and data controls" })
+      .locator(".policy-document"),
   ).toContainText("Third-party");
 });

@@ -231,7 +231,9 @@ export function UsageAccountRow({
           className="usage-account-error"
           details={limits.error}
           retry={{
-            label: retryLabel,
+            label: t("Retry"),
+            // The account's own heading is above; only assistive tech needs it repeated.
+            ariaLabel: retryLabel,
             pending: limits.status === "fetching",
             onRetry,
           }}

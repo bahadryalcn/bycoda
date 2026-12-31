@@ -119,6 +119,11 @@ it("lists each computer's devices and offers revoke only for the others", async 
   await render();
   expect(devices.loadPairedDevices).toHaveBeenCalledWith(local);
   expect(devices.loadPairedDevices).toHaveBeenCalledWith(remote);
+  const headings = [...container.querySelectorAll(".settings-section-title")].map((node) =>
+    node.textContent?.trim(),
+  );
+  expect(headings).toContain("Devices with access");
+  expect(headings).toContain("Devices with access to Home Mac");
   expect(container.textContent).toContain("Pixel 9");
   expect(container.textContent).toContain("Active");
   expect(buttons().filter((entry) => entry.textContent?.trim() === "Revoke")).toHaveLength(1);

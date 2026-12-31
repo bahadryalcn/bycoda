@@ -284,6 +284,53 @@ describe("useTurnScrollAnchor class mutations", () => {
     await settleMutations();
     expect(attribute).not.toHaveBeenCalled();
   });
+
+  it("keeps a settled turn contained when a live clock ticks, while other text mutations still re-measure", async () => {
+    const clock = document.createElement("span");
+    clock.setAttribute("data-live-clock", "");
+    clock.textContent = "59s";
+    const status = document.createElement("span");
+    status.textContent = "Running";
+    turn.append(clock, status);
+    await settleMutations();
+    contain();
+    const before = observed.filter((node) => node === turn).length;
+
+    clock.firstChild!.nodeValue = "1m";
+    clock.firstChild!.nodeValue = "1m 1s";
+    await settleMutations();
+
+    expect(turn.style.contentVisibility).toBe("auto");
+    expect(turn.style.containIntrinsicBlockSize).toBe("100px");
+    expect(observed.filter((node) => node === turn).length).toBe(before);
+
+    status.firstChild!.nodeValue = "Done";
+    await settleMutations();
+
+    expect(turn.style.contentVisibility).toBe("");
+    expect(turn.style.containIntrinsicBlockSize).toBe("");
+    expect(observed.filter((node) => node === turn).length).toBe(before + 1);
+  });
+
+  it("re-measures a settled turn when a live clock element is added or removed", async () => {
+    const clock = document.createElement("span");
+    clock.setAttribute("data-live-clock", "");
+    clock.textContent = "1s";
+    await settleMutations();
+    contain();
+    const before = observed.filter((node) => node === turn).length;
+
+    turn.append(clock);
+    await settleMutations();
+    expect(turn.style.contentVisibility).toBe("");
+    expect(observed.filter((node) => node === turn).length).toBe(before + 1);
+
+    contain();
+    clock.remove();
+    await settleMutations();
+    expect(turn.style.contentVisibility).toBe("");
+    expect(observed.filter((node) => node === turn).length).toBe(before + 2);
+  });
 });
 
 it("keeps existing resize subscriptions when a page replaces or reorders turns", async () => {

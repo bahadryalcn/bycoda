@@ -1,22 +1,21 @@
 import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { announcementFeed, announcementIdOfFeedItem, useAccountContext } from "../../account";
 import { isLeadWindow } from "../../../platform/tauri/workspaceWindows";
 import { loadDailySummarySentAt } from "../model/dailySummarySettings";
 import { isWindowFocused, notifyServerItem } from "../model/notifications";
 import { notificationsServerPort } from "../model/serverPort";
-import { readLocalSnapshot, writeLocalSnapshot } from "../model/serverPreferences";
+import { notificationSettingsKey, preferenceStorage } from "../model/preferenceSync";
 import { activateServerSync } from "../model/serverRuntime";
 import { createServerSync } from "../model/serverSync";
 import {
   loadLoggedKeys,
   loadPendingRead,
   loadShownKeys,
-  loadSyncBase,
   rememberLogged,
   rememberShown,
   savePendingRead,
-  saveSyncBase,
 } from "../model/serverShownStore";
 
 /** The feed is fetched on focus and this often while the app is open. */
@@ -46,13 +45,17 @@ async function refreshServerSync(state: RefreshState, sync: ReturnType<typeof cr
  * nothing and makes no request.
  */
 export function useServerNotifications(): void {
+  const client = useQueryClient();
   const userId = useAccountContext()?.user.id ?? null;
   useEffect(() => {
     const port = notificationsServerPort();
     if (!userId || !port) return;
+    const state: RefreshState = { cancelled: false, refreshing: false };
     const sync = createServerSync({
       port,
       userId,
+      isCurrent: () => !state.cancelled,
+      onSettings: (settings) => client.setQueryData(notificationSettingsKey(userId), settings),
       now: Date.now,
       isFocused: isWindowFocused,
       localSummarySentAt: loadDailySummarySentAt,
@@ -71,10 +74,9 @@ export function useServerNotifications(): void {
           if (id) announcementFeed.dismiss(id);
         }
       },
-      local: { read: readLocalSnapshot, write: writeLocalSnapshot },
+      local: preferenceStorage.local,
       store: {
-        loadBase: loadSyncBase,
-        saveBase: saveSyncBase,
+        ...preferenceStorage.store,
         loadShown: loadShownKeys,
         rememberShown,
         loadPendingRead,
@@ -82,7 +84,6 @@ export function useServerNotifications(): void {
       },
     });
     activateServerSync(sync);
-    const state: RefreshState = { cancelled: false, refreshing: false };
     const refresh = () => refreshServerSync(state, sync);
     const onFocus = () => refresh().catch(() => undefined);
     refresh().catch(() => undefined);
@@ -94,5 +95,5 @@ export function useServerNotifications(): void {
       stopAppForeground();
       activateServerSync(null);
     };
-  }, [userId]);
+  }, [client, userId]);
 }

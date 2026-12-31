@@ -206,6 +206,8 @@ export type DesktopProjectDirectory = {
   groups: HostProjectGroup[];
   excludedPaths: string[];
   excludedGroupIds: string[];
+  /** The excluded paths that are only archived, not hidden or locked. Missing: nobody can tell. */
+  archivedPaths?: string[];
   concealed?: DesktopConcealedGroups;
 };
 export type HostDirectory = {
@@ -377,6 +379,41 @@ export type SessionSyncTransfer = {
 export type SessionSyncChunk = { data: string };
 export type SessionSyncResponse = SessionSync | SessionSyncTransfer;
 
+/** Compare plain session metadata without JSON serialization dropping fields or coercing values. */
+function sameMetadata(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+  } else if (
+    Object.getPrototypeOf(a) !== Object.prototype ||
+    Object.getPrototypeOf(b) !== Object.prototype
+  )
+    return false;
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(b, key) &&
+        sameMetadata((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
+    )
+  );
+}
+
+/** Preserve unchanged Host fields across JSON reads. Blocks have their own reconciliation. */
+export function keepUnchangedFields(previous: Session, next: Session): Session {
+  const kept: Record<string, unknown> = { ...next };
+  const before = previous as Record<string, unknown>;
+  for (const key of Object.keys(kept)) {
+    // Rewind entries contain entire earlier transcripts, too.
+    if (key === "blocks" || key === "rewindHistory") continue;
+    if (typeof kept[key] === "object" && sameMetadata(before[key], kept[key]))
+      kept[key] = before[key];
+  }
+  return kept as Session;
+}
+
 /** Throws when the delta does not apply to `known`; request a snapshot then. */
 export function applySessionSync(known: HostSession | undefined, sync: SessionSync): HostSession {
   if (sync.kind === "snapshot") return sync.value;
@@ -393,7 +430,7 @@ export function applySessionSync(known: HostSession | undefined, sync: SessionSy
   for (const block of sync.blocks) blocks.set(block.id, block);
   return {
     ...sync.value,
-    session: {
+    session: keepUnchangedFields(known.session, {
       ...sync.value.session,
       // A block the delta did not resend keeps its object, so identity caches
       // downstream skip it. `remoteContent.revision` names the preview's own
@@ -403,7 +440,7 @@ export function applySessionSync(known: HostSession | undefined, sync: SessionSy
         if (!block) throw new Error("Session sync is missing a block");
         return block;
       }),
-    },
+    }),
   };
 }
 /**
@@ -479,7 +516,7 @@ export function applyStreamSync(known: HostSession | undefined, sync: SessionSyn
             },
           }
         : {}),
-      session: { ...sync.value.session, blocks: stable },
+      session: keepUnchangedFields(known.session, { ...sync.value.session, blocks: stable }),
     };
   }
   const knownIds = known.session.blocks.map((block) => block.id);
@@ -510,14 +547,14 @@ export function applyStreamSync(known: HostSession | undefined, sync: SessionSyn
           },
         }
       : {}),
-    session: {
+    session: keepUnchangedFields(known.session, {
       ...sync.value.session,
       blocks: ids.map((id) => {
         const block = blocks.get(id);
         if (!block) throw new Error("Session sync is missing a block");
         return block;
       }),
-    },
+    }),
   };
 }
 /** Machine-level invalidations share one authenticated control lane. Revisions

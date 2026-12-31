@@ -2735,4 +2735,62 @@ describe("Composer question focus", () => {
       window.removeEventListener("bycoda:open-mcp-settings", onOpen);
     }
   });
+
+  it("skips reading getComputedStyle for narrow settings when only composer height changes", async () => {
+    let rootResizeCallback: ResizeObserverCallback | undefined;
+    let observedRoot: Element | undefined;
+    const OrigRO = globalThis.ResizeObserver;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        readonly callback: ResizeObserverCallback;
+        constructor(cb: ResizeObserverCallback) {
+          this.callback = cb;
+        }
+        observe(target: Element) {
+          if (target.hasAttribute("data-composer")) {
+            observedRoot = target;
+            rootResizeCallback = this.callback;
+          }
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const computedSpy = vi.spyOn(globalThis, "getComputedStyle");
+    try {
+      await renderComposer(undefined, vi.fn(), true);
+      expect(observedRoot).toBeDefined();
+      expect(rootResizeCallback).toBeDefined();
+      const emit = (width: number, height: number) =>
+        act(() => {
+          rootResizeCallback!(
+            [
+              {
+                target: observedRoot!,
+                contentRect: new DOMRect(0, 0, width, height),
+                borderBoxSize: [{ inlineSize: width, blockSize: height }],
+              } as unknown as ResizeObserverEntry,
+            ],
+            {} as ResizeObserver,
+          );
+        });
+
+      // Prime width with initial resize entry.
+      emit(720, 120);
+      computedSpy.mockClear();
+
+      // Line wraps change height only: must not force getComputedStyle.
+      emit(720, 142);
+      emit(720, 164);
+      expect(computedSpy).not.toHaveBeenCalled();
+
+      // Width change still reads getComputedStyle to follow container query.
+      emit(340, 164);
+      expect(computedSpy).toHaveBeenCalled();
+    } finally {
+      computedSpy.mockRestore();
+      vi.stubGlobal("ResizeObserver", OrigRO);
+    }
+  });
 });

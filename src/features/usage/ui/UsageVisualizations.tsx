@@ -1111,7 +1111,6 @@ export function TimeDistribution({
             </div>
             <div className="usage-controls">
               {controls}
-              <UsageChartKindControl panel="hourly" kind={hourlyKind} onChange={setHourlyKind} />
               <Select
                 hideLabel
                 label={t("Time grouping")}
@@ -1125,13 +1124,14 @@ export function TimeDistribution({
                 value={groupBy}
                 onValueChange={(value) => setGroupBy(value as TimeGroup)}
                 options={[
-                  { value: "none", label: t("Total") },
+                  { value: "none", label: t("No grouping") },
                   { value: "provider", label: t("Provider") },
                   { value: "account", label: t("Account") },
                   { value: "accountKind", label: t("Account type") },
                   { value: "actorKind", label: t("Agent role") },
                 ]}
               />
+              <UsageChartKindControl panel="hourly" kind={hourlyKind} onChange={setHourlyKind} />
             </div>
           </div>
           {grouped ? (

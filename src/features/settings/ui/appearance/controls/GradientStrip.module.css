@@ -47,11 +47,12 @@
 }
 .generateRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--ui-space-2);
   min-width: 0;
 }
 .generatorPrompt {
-  flex: 1;
+  flex: 1 1 14rem;
   min-width: 0;
 }

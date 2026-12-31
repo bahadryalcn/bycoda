@@ -67,7 +67,10 @@ let root: Root;
 
 function button(label: string, scope: ParentNode = document): HTMLButtonElement {
   const found = Array.from(scope.querySelectorAll<HTMLButtonElement>("button")).find(
-    (item) => item.getAttribute("aria-label") === label || item.textContent === label,
+    (item) =>
+      item.getAttribute("aria-label") === label ||
+      item.textContent === label ||
+      item.querySelector("[data-skill-name]")?.textContent === label,
   );
   expect(found, `Button: ${label}`).toBeDefined();
   return found!;
@@ -89,6 +92,20 @@ async function click(label: string) {
   });
   return target;
 }
+
+/** Opens a list from the navigation by the name its row starts with. */
+async function openList(name: string) {
+  const row = Array.from(
+    container.querySelectorAll<HTMLButtonElement>("nav [data-collection-row] button"),
+  ).find((item) => item.textContent?.startsWith(name));
+  expect(row, `List: ${name}`).toBeDefined();
+  await act(async () => row!.click());
+}
+
+const shownSkills = () =>
+  Array.from(container.querySelectorAll<HTMLElement>("[data-skill-name]")).map(
+    (item) => item.textContent,
+  );
 
 async function chooseFromMenu(trigger: string, item: string) {
   await click(trigger);
@@ -122,7 +139,7 @@ it("keeps Advanced controls outside the single skill scroller", async () => {
   expect(container.querySelectorAll("[data-skill-list]")).toHaveLength(1);
   expect(scroller.querySelector("[data-continuous-list]")).toBeNull();
   expect(scroller.textContent).not.toContain("Skill folders");
-  await chooseFromMenu("New", "Skill folders");
+  await chooseFromMenu("More", "Skill folders");
   const dialog = document.querySelector('[role="dialog"]')!;
   expect(dialog.textContent).toContain("D:/repo/.agents/skills");
   expect(dialog.textContent).not.toContain("Disabled skills stay on disk.");
@@ -232,7 +249,7 @@ it("keeps policy explanations collapsed without changing owner restrictions", as
       .querySelector('[role="switch"][aria-label="Enable Project guide in bycoda"]')
       ?.getAttribute("aria-checked"),
   ).toBe("false");
-  await chooseFromMenu("New", "Skill folders");
+  await chooseFromMenu("More", "Skill folders");
   expect(
     document.querySelector('[role="dialog"] [data-setting-id="skill-folders"]'),
   ).not.toBeNull();
@@ -514,7 +531,11 @@ describe("Settings skill preview", () => {
     await render();
     await click(label);
     const reload = deferred<DiscoveredSkill[]>();
-    vi.mocked(invoke).mockImplementationOnce(() => reload.promise);
+    // Answer by command: a refocus also reads the connected computers.
+    const base = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (command, args) =>
+      command === "list_skills" ? reload.promise : base(command, args),
+    );
     await refocusWindow();
     // The list stays mounted while it refreshes, so the opener can be kept or replaced.
     await act(async () => reload.resolve(skills));
@@ -979,7 +1000,7 @@ describe("Skills on connected machines", () => {
     expect(text).toContain("Personal guide");
     // All three are personal skills: one group, one list.
     expect(container.querySelectorAll("[data-skill-list]")).toHaveLength(1);
-    expect(text).not.toContain("Notes from the Mac");
+
     // One column per machine, headed by its name; each cell shows ✓ or a copy action.
     expect(container.textContent).toContain("This PC");
     expect(container.textContent).toContain("Mac mini");
@@ -1203,24 +1224,73 @@ it("disables and re-enables a skill from its row switch without opening it", asy
   ).toEqual(["Copy path", "Reveal in file manager", "Delete"]);
 });
 
-it("filters the list with status chips and the group filter, no search needed", async () => {
+it("filters the list with status chips and the navigation, no search needed", async () => {
   saveDisabledSkillPaths([skills[0].path]);
   createSkillGroup({ name: "Writing", skillNames: ["Personal guide"] });
   await render();
-  const names = () =>
-    Array.from(
-      container.querySelectorAll<HTMLElement>("[data-skill-list] [data-action-primary]"),
-    ).map((item) => item.textContent);
-  expect(names()).toEqual(["Project guide", "Personal guide", "Other guide"]);
+  expect(shownSkills()).toEqual(["Project guide", "Personal guide", "Other guide"]);
   await click("Off, 1");
-  expect(names()).toEqual(["Project guide"]);
+  expect(shownSkills()).toEqual(["Project guide"]);
   await click("Enabled, 2");
-  expect(names()).toEqual(["Personal guide", "Other guide"]);
-  await click("All, 3");
-  await chooseFromMenu("All groups", "Writing");
-  expect(names()).toEqual(["Personal guide"]);
-  await chooseFromMenu("Writing", "Ungrouped");
-  expect(names()).toEqual(["Project guide", "Other guide"]);
+  expect(shownSkills()).toEqual(["Personal guide", "Other guide"]);
+  // Another list opens complete: the status filter stays behind.
+  await openList("Ungrouped");
+  expect(shownSkills()).toEqual(["Project guide", "Other guide"]);
+  await openList("Writing");
+  expect(shownSkills()).toEqual(["Personal guide"]);
+});
+
+it("focuses the search with Mod+K from the list, leaving an open preview", async () => {
+  await render();
+  await openPreview("Project guide");
+  await act(async () => {
+    button("Close skill preview").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+  });
+  expect(container.querySelector('[aria-label="Skill preview"]')).toBeNull();
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Filter skills");
+});
+
+it("switches a skill on the computer whose list is open, not on this one", async () => {
+  const calls: { command: string; args: Record<string, unknown> }[] = [];
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === "skill_policy_get") return { disabledNames: [], disabledPaths: [] };
+    if (command === "remote_machines")
+      return [
+        {
+          id: "machine-mac",
+          name: "Mac mini",
+          endpoint: "http://mac.example",
+          environmentId: "env-mac",
+        },
+      ];
+    if (command === "list_skills") return [skills[1]];
+    if (command === "remote_request") {
+      const params = (args as { params: (typeof calls)[number] }).params;
+      calls.push(params);
+      if (params.command === "skill_policy_set") throw new Error("Policy is read-only");
+      if (params.command === "skill_policy_get") return { disabledNames: [], disabledPaths: [] };
+      return [{ ...skills[1], path: "/Users/me/.agents/skills/guide/SKILL.md" }];
+    }
+    throw new Error(`Unexpected command: ${command}`);
+  });
+  createSkillGroup({ name: "Writing", skillNames: ["Personal guide"] });
+  await render();
+  await act(async () => {});
+  await act(async () => {});
+  await openList("Mac mini");
+  // One computer's list compares nothing, so it has no computer columns.
+  expect(container.querySelector('[role="img"][aria-label="On Mac mini"]')).toBeNull();
+  await click("Enable Personal guide");
+  expect(calls).toContainEqual(expect.objectContaining({ command: "skill_policy_set" }));
+  expect(vi.mocked(invoke).mock.calls.some(([name]) => name === "skill_policy_set")).toBe(false);
+  // The unsaved switch stays reported after leaving for a list that hides that computer's news.
+  await openList("Writing");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "Could not save the skill preference.",
+  );
 });
 
 it("assigns a skill to groups from the row in one click and starts a group from it", async () => {
@@ -1259,7 +1329,7 @@ it("assigns a skill to groups from the row in one click and starts a group from 
     "Project guide",
   ]);
   expect(button("Group: Writing, Design", row)).toBeDefined();
-  expect(container.querySelector('[aria-label="Edit Design"]')).toBeNull();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 
 function checkbox(label: string): HTMLInputElement {
@@ -1270,21 +1340,15 @@ function checkbox(label: string): HTMLInputElement {
   return found!;
 }
 
-it("edits group membership in bulk from the Groups view, keeping missing members", async () => {
+it("edits group membership in bulk from the group's list, keeping missing members", async () => {
   const group = createSkillGroup({ name: "Writing", skillNames: ["Project guide", "Gone"] });
   await render();
-  await click("Groups");
-  expect(container.querySelector('[aria-label="Skill groups"]')?.textContent).toContain("Writing");
-  expect(container.textContent).toContain("Select a group");
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>('[aria-label="Skill groups"] button')!.click(),
-  );
-  expect(container.textContent).toContain("/group-writing runs 2 skills");
-  expect(container.textContent).toContain("1 missing skills stay in the group: Gone");
-  // A group with members opens on them.
-  expect(button("In group").getAttribute("aria-checked")).toBe("true");
+  await openList("Writing");
+  expect(shownSkills()).toEqual(["Project guide"]);
+  expect(container.textContent).toContain("Type /group-writing in a message to use this group.");
+  expect(container.textContent).toContain("No longer installed: Gone");
+  await click("Choose skills");
   expect(checkbox("Project guide").checked).toBe(true);
-  await click("All");
   await act(async () => checkbox("Select all").click());
   const all = listSkillGroups().find((item) => item.id === group.id)!.skillNames;
   expect(all.slice(0, 2)).toEqual(["Project guide", "Gone"]);
@@ -1300,15 +1364,25 @@ it("edits group membership in bulk from the Groups view, keeping missing members
   await click("In group");
   await act(async () => checkbox("Project guide").click());
   expect(checkbox("Project guide").checked).toBe(false);
+  await click("Done");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
   await click("Remove missing");
   expect(listSkillGroups().find((item) => item.id === group.id)?.skillNames).toEqual([]);
-  await click("Close group");
-  expect(container.textContent).toContain("Select a group");
+  expect(container.textContent).toContain("No skills in this group yet.");
+});
+
+it("takes one skill out of the open group from its row menu", async () => {
+  createSkillGroup({ name: "Writing", skillNames: ["Project guide", "Personal guide"] });
+  await render();
+  await openList("Writing");
+  await chooseFromMenu("Actions for Project guide", "Remove from group");
+  expect(listSkillGroups()[0].skillNames).toEqual(["Personal guide"]);
+  expect(shownSkills()).toEqual(["Personal guide"]);
 });
 
 it("opens a new group in the membership editor", async () => {
   await render();
-  await chooseFromMenu("New", "New group");
+  await click("New group");
   const name = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
@@ -1316,7 +1390,9 @@ it("opens a new group in the membership editor", async () => {
     name.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await click("Save");
-  expect(container.querySelector('[aria-label="Edit Design"]')).not.toBeNull();
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+    "Choose skills for Design",
+  );
   await act(async () => checkbox("Project guide").click());
   expect(listSkillGroups()[0].skillNames).toEqual(["Project guide"]);
 });

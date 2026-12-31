@@ -57,6 +57,77 @@ export function toolSettingsTabForAnchor(anchor: string | null): ToolSettingsTab
   return null;
 }
 
+export function toolSettingsResultMeta(anchor: string | null) {
+  switch (toolSettingsTabForAnchor(anchor)) {
+    case "browser":
+      return t("Browser");
+    case "devices":
+      return t("Devices");
+    case "devServers":
+    case "logs":
+      return t("Logs");
+  }
+}
+
+export const BROWSER_PROFILE_SETTINGS_INDEX: SettingsEntry[] = [
+  {
+    id: "browser-profile-sign-in",
+    section: "tools",
+    get label() {
+      return t("Sign in to create a profile");
+    },
+  },
+  {
+    id: "browser-profile-import",
+    section: "tools",
+    get label() {
+      return t("Import browser profile");
+    },
+  },
+  {
+    id: "browser-default-profile",
+    section: "tools",
+    get label() {
+      return t("Default browser profile");
+    },
+  },
+  {
+    id: "browser-development-profile",
+    section: "tools",
+    get label() {
+      return t("Development browser profile");
+    },
+  },
+  {
+    id: "browser-agent-access",
+    section: "tools",
+    get label() {
+      return t("Agent browser access");
+    },
+  },
+  {
+    id: "browser-claude-chrome",
+    section: "tools",
+    get label() {
+      return t("Claude in Chrome");
+    },
+  },
+  {
+    id: "browser-agent-scripts",
+    section: "tools",
+    get label() {
+      return t("Agents can run page scripts");
+    },
+  },
+  {
+    id: "browser-auto-show",
+    section: "tools",
+    get label() {
+      return t("Auto-show browser preview");
+    },
+  },
+];
+
 export const TOOL_SETTINGS_INDEX: SettingsEntry[] = [
   {
     id: "browser-viewport-width",

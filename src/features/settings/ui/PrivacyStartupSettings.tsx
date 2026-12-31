@@ -109,8 +109,8 @@ export function PrivacyStartupSettings() {
       </Row>
       <AnonymousUsageSetting />
       <ActivitySharingSetting />
-      <SharingHistorySetting />
       <DiagnosticsSharingSetting />
+      <SharingHistorySetting />
     </Group>
   );
 }

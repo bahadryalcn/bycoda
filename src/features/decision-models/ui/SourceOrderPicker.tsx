@@ -9,29 +9,30 @@ import { Text } from "../../../shared/ui/Text";
 import { TextField } from "../../../shared/ui/TextField";
 import { ArrowUp, ArrowDown } from "../../../shared/ui/icons";
 import type { DecisionSource } from "../model/decisionTypes";
-import { moveSource, sourceOptions } from "../model/routingEditor";
+import { moveSource, sourceOptions, SEARCH_FROM } from "../model/routingEditor";
 import { SourceKindIcon } from "./SourceIcon";
-
-const SEARCH_FROM = 8;
+import { MAX_ROUTE_SOURCES } from "../model/decisionView";
 
 /** Membership and fallback order share one keyboard-accessible popover. */
 export function SourceOrderPicker({
   label,
-  value,
+  value: assigned,
   sources,
   disabled,
   onChange,
 }: {
   label: string;
-  value: readonly string[];
+  value: readonly string[] | undefined;
   sources: DecisionSource[];
   disabled: boolean;
   onChange: (value: readonly string[]) => void;
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [search, setSearch] = useState("");
+  const value = assigned ?? [];
+  const atLimit = value.length >= MAX_ROUTE_SOURCES;
   // A handful of sources needs no search; the popover closes on outside click or Escape.
-  const searchable = sources.length > SEARCH_FROM;
+  const searchable = sources.length > SEARCH_FROM || value.length > SEARCH_FROM;
   const ordered = sourceOptions(value, sources, searchable ? search : "");
   return (
     <>
@@ -71,7 +72,9 @@ export function SourceOrderPicker({
                   </Badge>
                 );
               })
-            : t("Automatic")}
+            : assigned
+              ? t("No source assigned")
+              : t("Automatic")}
         </span>
       </Button>
       {anchor ? (
@@ -94,13 +97,18 @@ export function SourceOrderPicker({
                 onChange={(event) => setSearch(event.target.value)}
               />
             ) : null}
+            {atLimit ? (
+              <Text size="caption" tone="secondary">
+                {t("Remove a source before adding another.")}
+              </Text>
+            ) : null}
             {ordered.map((id) => {
               const source = sources.find((item) => item.id === id);
               const index = value.indexOf(id);
               return (
                 <div key={id} className="flex min-w-0 items-center justify-between gap-2">
                   <Checkbox
-                    disabled={disabled}
+                    disabled={disabled || (atLimit && index < 0)}
                     disabledReason={
                       disabled ? t("Wait for the current change to finish.") : undefined
                     }

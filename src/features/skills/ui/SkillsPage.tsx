@@ -1,4 +1,3 @@
-import { SkillQuickJump } from "./SkillQuickJump";
 import { copyOff, skillOverview } from "../model/skillOverview";
 import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import {
@@ -12,24 +11,22 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { SkillActionsMenu } from "./SkillActionsMenu";
-import { SkillsLibraryToolbar, type SkillGroupFilter } from "./SkillsLibraryToolbar";
+import { SkillLibraryHeader } from "./SkillLibraryHeader";
+import { SkillLibraryNav } from "./SkillLibraryNav";
 import { SkillRowGroupPicker } from "./SkillRowGroupPicker";
 import { SkillStartCostDialog } from "./SkillStartCostDialog";
-import { useSkillGroups } from "../index";
-import { SkillGroupNavList } from "./SkillGroupNavList";
+import { removeSkillFromGroup, useSkillGroups } from "../index";
+import { setSkillGroupMembers } from "../model/skillGroups";
 import { SkillGroupEditor } from "./SkillGroupEditor";
 import { SkillGroupDialogs, type GroupEdit } from "./SkillGroupDialogs";
 import { AutoGroupDialog } from "./AutoGroupDialog";
-import { useSkillGroupView } from "./useSkillGroupView";
+import { useSkillScope } from "./useSkillScope";
 import { EmptyState } from "../../../shared/ui/EmptyState";
-import { Heading } from "../../../shared/ui/Heading";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { SkillList } from "./SkillList";
-import { SearchInput } from "../../../shared/ui/SearchInput";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { pathKey } from "../../../shared/lib/paths";
-import { Button } from "../../../shared/ui/Button";
 import { CollectionFooter } from "../../../shared/ui/ContinuousList";
 import { SkillRow } from "./SkillRow";
 import { SkillMachinesPanel, type MachineListState } from "./SkillMachinesPanel";
@@ -41,6 +38,8 @@ import { skillReachWarning, useSkillReach } from "./SkillReach";
 import styles from "./SkillsPage.module.css";
 import { t, useLocale } from "../../../shared/i18n";
 import { isImeComposition } from "../../../shared/lib/keyboard";
+import { matchesSkillSearchShortcut } from "../model/skillSearchShortcut";
+import { availableSkillScope, skillsInScope, type SkillScope } from "../model/skillScope";
 import {
   useContext,
   useEffect,
@@ -94,6 +93,7 @@ import {
   filterSkillEntries,
   installedNames,
   mergeSkillLibrary,
+  missingGroupMembers,
   skillPresence,
   type SkillCopy,
   type SkillListFilter,
@@ -111,8 +111,10 @@ export function SkillsPage({
 }): ReactNode {
   useLocale();
   const skillGroups = useSkillGroups();
-  const groupView = useSkillGroupView();
-  const openGroup = skillGroups.find((group) => group.id === groupView.groupId) ?? null;
+  const [storedScope, setStoredScope] = useSkillScope();
+  /** Narrow pages show either the groups and computers or the list. */
+  const [browsing, setBrowsing] = useState(false);
+  const [choosingMembers, setChoosingMembers] = useState(false);
   const [groupEdit, setGroupEdit] = useState<GroupEdit | null>(null);
   const [groupError, setGroupError] = useState<string | null>(null);
   const revealed = useContext(RevealedSetting);
@@ -128,6 +130,7 @@ export function SkillsPage({
   }
   const previewId = useId();
   const previewOpener = useRef<string | null>(null);
+  const workspace = useRef<HTMLDivElement>(null);
   const previewButtons = useRef(new Map<string, HTMLButtonElement>());
   const filterInput = useRef<HTMLInputElement>(null);
   const closePreview = useRef<HTMLButtonElement>(null);
@@ -172,15 +175,13 @@ export function SkillsPage({
     `skills:${pathKey(cwd)}:filter`,
     "all",
   );
-  const [storedGroupFilter, setGroupFilter] = useRetainedState<SkillGroupFilter>(
-    `skills:${pathKey(cwd)}:group-filter`,
-    "all",
+  const scope = availableSkillScope(
+    storedScope,
+    skillGroups,
+    machines.map((machine) => machine.environmentId),
   );
-  // A deleted group no longer narrows the list.
-  const groupFilter =
-    storedGroupFilter === "ungrouped" || skillGroups.some((group) => group.id === storedGroupFilter)
-      ? storedGroupFilter
-      : "all";
+  const openGroup =
+    (scope.kind === "group" && skillGroups.find((group) => group.id === scope.id)) || null;
   const [detailTab, setDetailTab] = useState<"document" | "machines">("document");
   const [actionsMenu, setActionsMenu] = useState<{
     skill: DiscoveredSkill;
@@ -211,6 +212,8 @@ export function SkillsPage({
   );
   const clearFeedback = () => setActionIssue(null);
   const [policyErrors, setPolicyErrors] = useState<Record<string, string>>({});
+  /** The machine whose last switch change was not saved: shown wherever the switch was used. */
+  const [unsavedPolicy, setUnsavedPolicy] = useState<string | null>(null);
   // Path of the skill being copied to the other machine, if any.
   const [transferring, setTransferring] = useState<string | null>(null);
   const transferPending = useRef(false);
@@ -221,7 +224,7 @@ export function SkillsPage({
   const [previewError, setPreviewError] = useState<RemoteErrorView | null>(null);
   const [previewRead, setPreviewRead] = useState(0);
   const [previewMode, setPreviewMode] = useMarkdownMode(`skill:${previewSkill?.path ?? ""}`);
-  const previewOpen = previewSkill !== null && groupView.view === "all";
+  const previewOpen = previewSkill !== null;
   const [editing, setEditing] = useState(false);
   const [split, setSplit] = useState(false);
   const [drafts, setDrafts] = useRetainedState<Record<string, string>>(
@@ -316,8 +319,8 @@ export function SkillsPage({
   useEffect(() => {
     if (!previewOpen) return;
     const close = closePreview.current;
-    if (close && getComputedStyle(close).display === "none")
-      close.parentElement?.querySelector<HTMLElement>("[data-skill-back]")?.focus();
+    if (close?.parentElement && getComputedStyle(close.parentElement).display === "none")
+      close.closest("header")?.querySelector<HTMLElement>("[data-skill-back]")?.focus();
     else close?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || isImeComposition(event)) return;
@@ -333,6 +336,24 @@ export function SkillsPage({
       restorePreviewFocus();
     };
   }, [previewOpen]);
+
+  const focusSearch = useEffectEvent((event: KeyboardEvent) => {
+    if (!workspace.current || !matchesSkillSearchShortcut(event, workspace.current)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (savePending.current) return;
+    // The list may be behind the preview or the group list; leaving the preview then focuses the search.
+    previewOpener.current = null;
+    setPreviewSkill(null);
+    setBrowsing(false);
+    requestAnimationFrame(() => filterInput.current?.focus());
+  });
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Routes Mod+K to this page's search before the application search handler.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => focusSearch(event);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Loads SKILL.md preview content from local filesystem or remote Host when previewSkill changes.
   useEffect(() => {
@@ -590,36 +611,28 @@ export function SkillsPage({
     policies[previewMachineId ?? "local"],
   );
   const entries = mergeSkillLibrary(lists);
-  const overview = skillOverview(entries, isOff);
+  const scopeEntries = skillsInScope(entries, scope, skillGroups);
+  const overview = skillOverview(scopeEntries, isOff);
   const [selectedSource, setSource] = useState("");
   const source = overview.sources.includes(selectedSource) ? selectedSource : "";
-  const [jump, setJump] = useState<"all" | "machines" | null>(null);
-  const [machineFilter, setMachineFilter] = useState("");
-  const filteredMachine = machines.find((machine) => machine.environmentId === machineFilter);
-  const showAll = () => {
-    groupView.setView("all");
+  const clearFilters = () => {
     setListFilter("all");
-    setGroupFilter("all");
     setQuery("");
     setSource("");
-    setMachineFilter("");
   };
-  const groupedNames = new Set(skillGroups.flatMap((group) => group.skillNames));
-  const groupMembers =
-    groupFilter === "all" || groupFilter === "ungrouped"
-      ? null
-      : new Set(skillGroups.find((group) => group.id === groupFilter)?.skillNames ?? []);
-  const shownEntries = filterSkillEntries(entries, query, listFilter, isOff, lists).filter(
-    (entry) =>
-      (!source || entry.primary.skill.source === source) &&
-      (!filteredMachine ||
-        entry.copies.some(
-          (copy) => copy.machine?.environmentId === filteredMachine.environmentId,
-        )) &&
-      (groupFilter === "all" ||
-        (groupFilter === "ungrouped"
-          ? !groupedNames.has(entry.name)
-          : groupMembers?.has(entry.name))),
+  /** Filters belong to the list they were set on, so another list opens complete. */
+  const openScope = (next: SkillScope) => {
+    if (savePending.current) return;
+    setStoredScope(next);
+    clearFilters();
+    setPreviewSkill(null);
+    setBrowsing(false);
+    workspace.current?.querySelector("[data-skill-list]")?.scrollTo({ top: 0 });
+  };
+  // Without other computers there is no "Missing" filter to leave again.
+  const statusFilter = listFilter === "missing" && !machines.length ? "all" : listFilter;
+  const shownEntries = filterSkillEntries(scopeEntries, query, statusFilter, isOff, lists).filter(
+    (entry) => !source || entry.primary.skill.source === source,
   );
   const groups = (["project", "user", "builtin"] as const)
     .map((scope) => ({
@@ -627,7 +640,11 @@ export function SkillsPage({
       entries: shownEntries.filter((entry) => entry.scope === scope),
     }))
     .filter((group) => group.entries.length > 0);
-  const machineNames = lists.map((list) => list.machine?.name ?? t("This PC"));
+  // One computer's page needs no columns, and a computer whose list never arrived has nothing to compare.
+  const columns = lists
+    .map((list, index) => ({ list, index }))
+    .filter(({ list }) => scope.kind !== "machine" && list.skills !== null);
+  const compareMachines = columns.length > 1;
   const libraryLoading = skills === null && !error;
   const onToggle = async (
     skill: DiscoveredSkill,
@@ -655,6 +672,7 @@ export function SkillsPage({
         ...current,
         [machine?.environmentId ?? "local"]: "",
       }));
+      setUnsavedPolicy(null);
       if (!machine) {
         cacheSkillPolicy(policy);
         setDisabledPaths(policy.disabledPaths);
@@ -663,6 +681,7 @@ export function SkillsPage({
       }
       setActionIssue(null);
     } catch (error) {
+      setUnsavedPolicy(machine?.environmentId ?? "local");
       setPolicyErrors((current) => ({
         ...current,
         [machine?.environmentId ?? "local"]: t("Could not save the skill preference. {p0}", {
@@ -826,6 +845,7 @@ export function SkillsPage({
           <SkillRowGroupPicker
             name={entry.name}
             groups={skillGroups}
+            openGroupId={openGroup?.id}
             onNewGroup={() => setGroupEdit({ kind: "create", skillNames: [entry.name] })}
             onError={setGroupError}
           />
@@ -841,8 +861,8 @@ export function SkillsPage({
           ) : null
         }
         cells={
-          machines.length
-            ? lists.map((list, index) => ({
+          compareMachines
+            ? columns.map(({ list, index }) => ({
                 machine: list.machine,
                 name: list.machine?.name ?? t("This computer"),
                 state: presence[index],
@@ -879,7 +899,13 @@ export function SkillsPage({
 
   const machineAlerts = lists.flatMap((list) => {
     const id = list.machine?.environmentId ?? "local";
-    const failure = (list.machine || skills !== null ? list.error : null) ?? policyErrors[id];
+    const unread = list.machine || skills !== null ? list.error : null;
+    // A computer that cannot be read is news for the whole library and for its own page, not for
+    // every group; a switch that was not saved shows wherever it was used.
+    const inView =
+      !list.machine || scope.kind === "all" || (scope.kind === "machine" && scope.id === id);
+    if (!inView && unsavedPolicy !== id) return [];
+    const failure = unsavedPolicy === id ? policyErrors[id] : (unread ?? policyErrors[id]);
     if (!failure && list.machine && list.truncated && list.skills)
       return [
         <InlineMessage key={`${id}:truncated`} tone="warning">
@@ -907,33 +933,24 @@ export function SkillsPage({
       </InlineError>
     </div>
   ) : null;
-  const filterField = (
-    <div className={styles.headingRow}>
-      <div className={styles.filter}>
-        <SearchInput
-          ref={filterInput}
-          appearance="field"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t("Search skills")}
-          aria-label={t("Filter skills")}
-          spellCheck={false}
-          autoComplete="off"
-        />
-      </div>
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => setStartCostOpen(true)}
-        aria-haspopup="dialog"
-        tooltip={t(
-          "Estimate from installed skill descriptions. Actual startup usage depends on the provider.",
-        )}
-      >
-        {t("Start cost")}
-      </Button>
-    </div>
-  );
+  const machineCount = (id: string) =>
+    skillsInScope(entries, { kind: "machine", id }, skillGroups).length;
+  const scopeTitle =
+    openGroup?.name ??
+    (scope.kind === "ungrouped"
+      ? t("Ungrouped")
+      : scope.kind === "machine"
+        ? (machines.find((machine) => machine.environmentId === scope.id)?.name ??
+          t("This computer"))
+        : t("All skills"));
+  const changeGroup = (change: () => void) => {
+    try {
+      change();
+      setGroupError(null);
+    } catch (cause) {
+      setGroupError(errorText(cause));
+    }
+  };
   const shownCopy: SkillCopy | null = previewSkill
     ? { skill: previewSkill, machine: previewMachine }
     : null;
@@ -945,7 +962,9 @@ export function SkillsPage({
       as="div"
       size="inherit"
       tone="primary"
+      ref={workspace}
       data-skills-workspace=""
+      data-browsing={browsing || undefined}
       {...surfaceAttributes({ variant: "canvas" }, styles.page)}
     >
       {showRecommended ? (
@@ -969,67 +988,83 @@ export function SkillsPage({
           onCreate={onCreate}
         />
       ) : null}
-      <section
-        {...surfaceAttributes(
-          { variant: "workspace-panel", frame: "pane", edge: "responsive-end" },
-          styles.library,
-        )}
-        aria-label={t("Skills")}
-      >
-        <header className={styles.libraryHeader}>
-          <div className={styles.headingRow}>
-            {/* Embedded in Settings the frame header already names the page: no second title row. */}
-            {header ? header : <Heading size="page">{t("Skills")}</Heading>}
-            <SkillQuickJump
-              mode={jump}
-              setMode={setJump}
-              entries={entries}
-              groups={skillGroups}
-              machines={machines}
-              onGroup={groupView.selectGroup}
-              onMachine={(machine) => {
-                showAll();
-                setMachineFilter(machine.environmentId);
-                if (!savePending.current) setPreviewSkill(null);
-              }}
-              onSkill={(entry) => {
-                showAll();
-                setDetailTab("document");
-                onPreview(entry.primary.skill, entry.primary.machine);
-              }}
-            />
-          </div>
-          {filterField}
-          <SkillsLibraryToolbar
-            counts={
-              skills === null
-                ? null
-                : { all: entries.length, enabled: overview.enabled, off: overview.off }
-            }
-            onMachines={() => setJump("machines")}
-            source={source}
-            sources={overview.sources}
-            onSource={setSource}
-            view={groupView.view}
-            onView={groupView.setView}
-            filter={listFilter}
-            onFilter={setListFilter}
-            groups={skillGroups}
-            groupFilter={groupFilter}
-            onGroupFilter={setGroupFilter}
-            showMissing={machines.length > 0}
-            busy={busy}
-            onNewSkill={() => setCreating(true)}
-            onDiscover={() => setShowRecommended(true)}
-            onNewGroup={() => setGroupEdit({ kind: "create", skillNames: [] })}
-            onFolders={() => setAdvancedOpen(true)}
+      {header}
+      <SkillLibraryNav
+        scope={scope}
+        onSelect={openScope}
+        total={skills === null ? null : entries.length}
+        ungrouped={
+          skills === null ? null : skillsInScope(entries, { kind: "ungrouped" }, skillGroups).length
+        }
+        groups={skillGroups.map((group) => ({
+          ...group,
+          count:
+            skills === null
+              ? null
+              : skillsInScope(entries, { kind: "group", id: group.id }, skillGroups).length,
+        }))}
+        machines={
+          machines.length
+            ? lists.map((list) => {
+                const id = list.machine?.environmentId ?? "local";
+                return {
+                  id,
+                  name: list.machine?.name ?? t("This computer"),
+                  count: list.skills === null ? null : machineCount(id),
+                  failed: !!(list.error || policyErrors[id]),
+                };
+              })
+            : []
+        }
+        onNewGroup={() => setGroupEdit({ kind: "create", skillNames: [] })}
+        grouping={
+          <AutoGroupDialog
+            cwd={cwd}
+            skills={entries.map((entry) => ({
+              name: entry.name,
+              description: entry.primary.skill.description,
+            }))}
           />
-          {filteredMachine && groupView.view === "all" ? (
-            <Button variant="ghost" size="sm" onClick={() => setMachineFilter("")}>
-              {filteredMachine.name}, {t("Clear filter")}
-            </Button>
-          ) : null}
-        </header>
+        }
+      />
+      <section className={styles.library} aria-label={t("Skills")}>
+        <SkillLibraryHeader
+          title={scopeTitle}
+          group={openGroup}
+          missing={openGroup ? missingGroupMembers(openGroup.skillNames, lists) : []}
+          onRemoveMissing={() => {
+            if (openGroup)
+              changeGroup(() =>
+                setSkillGroupMembers(
+                  openGroup.id,
+                  [],
+                  missingGroupMembers(openGroup.skillNames, lists),
+                ),
+              );
+          }}
+          onEditMembers={() => setChoosingMembers(true)}
+          onEditGroup={setGroupEdit}
+          onBrowse={() => setBrowsing(true)}
+          onNewSkill={() => setCreating(true)}
+          onDiscover={() => setShowRecommended(true)}
+          onFolders={() => setAdvancedOpen(true)}
+          onStartCost={() => setStartCostOpen(true)}
+          busy={busy}
+          searchRef={filterInput}
+          query={query}
+          onQuery={setQuery}
+          filter={statusFilter}
+          onFilter={setListFilter}
+          counts={
+            skills === null
+              ? null
+              : { all: scopeEntries.length, enabled: overview.enabled, off: overview.off }
+          }
+          showMissing={machines.length > 0}
+          sources={overview.sources}
+          source={source}
+          onSource={setSource}
+        />
         {groupError ? (
           <div className={styles.feedback}>
             <ErrorNotice
@@ -1040,33 +1075,20 @@ export function SkillsPage({
             />
           </div>
         ) : null}
+        {machineAlerts.length ? (
+          <div className="grid flex-none gap-1 px-4 pt-1 pb-2">{machineAlerts}</div>
+        ) : null}
+        {/* An open preview may cover the list, so it shows the outcome itself. */}
+        {previewOpen ? null : actionFeedback}
         <SkillList
-          groupedContent={
-            groupView.view === "groups" ? (
-              <SkillGroupNavList
-                groups={skillGroups}
-                query={query}
-                selectedId={openGroup?.id ?? null}
-                onSelect={groupView.selectGroup}
-                action={
-                  <AutoGroupDialog
-                    cwd={cwd}
-                    skills={entries.map((entry) => ({
-                      name: entry.name,
-                      description: entry.primary.skill.description,
-                    }))}
-                  />
-                }
-              />
-            ) : undefined
-          }
           cwd={cwd}
           groups={groups}
-          machineNames={machines.length && groupView.view !== "groups" ? machineNames : []}
+          machineNames={
+            compareMachines ? columns.map(({ list }) => list.machine?.name ?? t("This PC")) : []
+          }
           renderRow={renderRow}
           loading={localLoading}
         >
-          {machineAlerts}
           {libraryLoading ? (
             <SkeletonList
               rows={6}
@@ -1081,18 +1103,26 @@ export function SkillsPage({
             <CollectionFooter error={error} onRetry={() => requestRefresh("local")} />
           ) : null}
           {!libraryLoading &&
-            groupView.view !== "groups" &&
             shownEntries.length === 0 &&
-            (entries.length ? (
+            (scopeEntries.length ? (
               <EmptyState
                 context="list"
                 kind="filtered"
                 icon={null}
                 description={t("No matching skills")}
-                onReset={() => showAll()}
+                onReset={clearFilters}
                 resetLabel={t("Clear filters")}
               />
-            ) : skills !== null ? (
+            ) : openGroup ? (
+              <EmptyState
+                context="list"
+                icon={null}
+                description={t("No skills in this group yet.")}
+                action={{ label: t("Choose skills"), onClick: () => setChoosingMembers(true) }}
+              />
+            ) : scope.kind === "ungrouped" ? (
+              <EmptyState size="inline" description={t("Every skill is in a group.")} />
+            ) : scope.kind === "all" && skills !== null ? (
               <EmptyState
                 size="inline"
                 description={t("No skills yet. New skill creates a starter SKILL.md.")}
@@ -1114,24 +1144,16 @@ export function SkillsPage({
           onClose={() => setStartCostOpen(false)}
         />
       ) : null}
-      <div className={styles.workspace}>
-        {groupView.view === "groups" && openGroup ? (
-          <SkillGroupEditor
-            key={openGroup.id}
-            group={openGroup}
-            groups={skillGroups}
-            entries={entries}
-            lists={lists}
-            onEdit={setGroupEdit}
-            onClose={() => groupView.selectGroup(null)}
-          />
-        ) : groupView.view === "groups" ? (
-          <EmptyState
-            title={t("Select a group")}
-            description={t("Pick a group to edit its skills.")}
-            illustration="select-item"
-          />
-        ) : previewSkill && shownCopy ? (
+      {choosingMembers && openGroup ? (
+        <SkillGroupEditor
+          group={openGroup}
+          groups={skillGroups}
+          entries={entries}
+          onClose={() => setChoosingMembers(false)}
+        />
+      ) : null}
+      {previewSkill && shownCopy ? (
+        <div className={styles.workspace}>
           <SkillInspector
             previewId={previewId}
             previewSkill={previewSkill}
@@ -1226,23 +1248,18 @@ export function SkillsPage({
               });
             }}
           />
-        ) : (
-          <EmptyState
-            title={t("Select a skill")}
-            description={t("Pick a skill from the list to preview it.")}
-            illustration="select-item"
-          />
-        )}
-        {actionFeedback}
-      </div>
+          {actionFeedback}
+        </div>
+      ) : null}
       {groupEdit ? (
         <SkillGroupDialogs
           edit={groupEdit}
           onClose={() => setGroupEdit(null)}
           // A group started from a row already holds that skill; the list stays in view.
           onCreated={(group) => {
-            if (groupEdit.kind !== "create" || !groupEdit.skillNames.length)
-              groupView.selectGroup(group.id);
+            if (groupEdit.kind !== "create" || groupEdit.skillNames.length) return;
+            openScope({ kind: "group", id: group.id });
+            setChoosingMembers(true);
           }}
           skillNames={new Set(entries.map((entry) => entry.name))}
         />
@@ -1250,6 +1267,11 @@ export function SkillsPage({
       {actionsMenu ? (
         <SkillActionsMenu
           target={actionsMenu}
+          onRemoveFromGroup={
+            openGroup
+              ? (name) => changeGroup(() => removeSkillFromGroup(openGroup.id, name))
+              : undefined
+          }
           deleteBlocked={deleting !== null || transferring !== null || saving}
           onClose={() => setActionsMenu(null)}
           onCopyPath={onCopyPath}

@@ -34,7 +34,12 @@ export function AppearancePreviewLayout({
         {children}
       </div>
       <div
-        className={cn(styles.dock, "order-[-1] grid min-inline-0 self-start gap-(--space-2)")}
+        // Stacked above the controls, a tall dock scrolls so the first control stays on screen.
+        className={cn(
+          styles.dock,
+          "order-[-1] grid min-inline-0 self-start gap-(--space-2)",
+          "@max-[62rem]/settings:max-h-64 @max-[62rem]/settings:overflow-y-auto",
+        )}
         data-appearance-preview-dock=""
       >
         {preview}

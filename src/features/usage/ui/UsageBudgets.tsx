@@ -7,20 +7,14 @@ import { Alert } from "../../../shared/ui/Alert";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { Heading } from "../../../shared/ui/Heading";
 import { Surface } from "../../../shared/ui/Surface";
-import {
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ComponentProps,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { t, useFormat } from "../../../shared/i18n";
 import { Timestamp } from "../../../shared/ui/Timestamp";
 import { Button } from "../../../shared/ui/Button";
 import { ConfirmMorph } from "../../../shared/ui/ConfirmMorph";
 import { NumberField } from "../../../shared/ui/NumberField";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
+import { Select } from "../../../shared/ui/Select";
 import { UsageMeter } from "../../../shared/ui/UsageMeter";
 import { useLockSnapshot } from "../../group-lock/public/useGroupLock";
 import { isProjectLockedIn } from "../../group-lock/public/lockState";
@@ -582,17 +576,18 @@ function BudgetEditor({
       }}
     >
       <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2">
-        <BudgetSelect
+        <Select
+          controlWidth="fill"
           label={t("Scope")}
           value={scope}
-          onChange={(v) => {
+          onValueChange={(v) => {
             setScope(v as BudgetScope);
             setTarget(v === "machine" ? "local" : "");
             if (v === "machine") setMetric("tokens");
           }}
           options={scopes.map((s) => ({ value: s, label: scopeLabel(s) }))}
         />
-        <BudgetSelect
+        <SearchableSelect
           label={t("Budget target")}
           value={target}
           onChange={setTarget}
@@ -600,10 +595,11 @@ function BudgetEditor({
         />
         {/* A machine budget can only count tokens, so there is nothing to choose. */}
         {scope === "machine" ? null : (
-          <BudgetSelect
+          <Select
+            controlWidth="fill"
             label={t("Measurement")}
             value={metric}
-            onChange={(v) => {
+            onValueChange={(v) => {
               setMetric(v as UsageBudget["metric"]);
               if (v === "accountPercent" && period === "all") setPeriod("weekly");
             }}
@@ -623,7 +619,7 @@ function BudgetEditor({
             onChange={(e) => setCapacity(e.target.value)}
           />
         ) : (
-          <BudgetSelect
+          <SearchableSelect
             label={t("Provider account")}
             value={account}
             onChange={setAccount}
@@ -642,33 +638,35 @@ function BudgetEditor({
           value={percent}
           onChange={(e) => setPercent(e.target.value)}
         />
-        <BudgetSelect
+        <Select
+          controlWidth="fill"
           label={t("Period")}
           value={period}
-          onChange={(v) => setPeriod(v as UsageBudget["period"])}
+          onValueChange={(v) => setPeriod(v as UsageBudget["period"])}
           options={(metric === "tokens"
             ? (["all", "weekly", "fiveHour"] as const)
             : (["weekly", "fiveHour"] as const)
           ).map((p) => ({ value: p, label: periodLabel(p) }))}
         />
-        <BudgetSelect
-          label={t("When reached")}
-          value={action}
-          onChange={(v) => setAction(v as UsageBudget["action"])}
-          options={[
-            { value: "monitor", label: t("Monitor only") },
-            { value: "block", label: t("Block new turns") },
-          ]}
-          note={
-            action === "block" ? (
-              <Text as="p" size="caption" tone="muted">
-                {t(
-                  "If usage cannot be verified, the message is sent with a warning. Running turns can exceed the budget.",
-                )}
-              </Text>
-            ) : undefined
-          }
-        />
+        <div className="space-y-1">
+          <Select
+            controlWidth="fill"
+            label={t("When reached")}
+            value={action}
+            onValueChange={(v) => setAction(v as UsageBudget["action"])}
+            options={[
+              { value: "monitor", label: t("Monitor only") },
+              { value: "block", label: t("Block new turns") },
+            ]}
+          />
+          {action === "block" ? (
+            <Text as="p" size="caption" tone="muted">
+              {t(
+                "If usage cannot be verified, the message is sent with a warning. Running turns can exceed the budget.",
+              )}
+            </Text>
+          ) : null}
+        </div>
       </div>
       {problem ? <Alert tone="danger">{problem}</Alert> : null}
       <div className="flex flex-wrap items-center justify-end gap-2">
@@ -687,18 +685,5 @@ function BudgetEditor({
         </Button>
       </div>
     </form>
-  );
-}
-
-/** A budget field: the shared labelled select, with an optional note under it. */
-function BudgetSelect({
-  note,
-  ...props
-}: ComponentProps<typeof SearchableSelect> & { note?: ReactNode }) {
-  return (
-    <div className="space-y-1">
-      <SearchableSelect {...props} />
-      {note}
-    </div>
   );
 }

@@ -1108,7 +1108,18 @@ export const Composer = memo(function Composer({
     const controls = composerControls.current;
     if (!root || !controls) return;
     let previous: boolean | undefined;
-    const sync = () => {
+    let lastWidth: number | undefined;
+    let lastRootEnv: string | undefined;
+    const sync = (entry?: ResizeObserverEntry) => {
+      const rootEnv = `${document.documentElement.getAttribute("data-control-density") ?? ""}|${document.documentElement.getAttribute("style") ?? ""}`;
+      if (entry) {
+        const width = entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width;
+        // --composer-settings-in-picker depends only on container inline-size and root typography.
+        // Composer line wraps change block-size only and do not need a forced style read.
+        if (lastWidth !== undefined && width === lastWidth && rootEnv === lastRootEnv) return;
+        lastWidth = width;
+      }
+      lastRootEnv = rootEnv;
       const narrow =
         getComputedStyle(controls).getPropertyValue("--composer-settings-in-picker").trim() === "1";
       if (narrow === previous) return;

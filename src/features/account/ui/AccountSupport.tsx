@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { openExternal } from "../../../platform/tauri/openExternal";
 import { t, useLocale } from "../../../shared/i18n";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
@@ -10,7 +10,6 @@ import { TextField } from "../../../shared/ui/TextField";
 import { Group, Row } from "../../../shared/ui/settings";
 import { accountApi, reportAccountFailure } from "../model/accountApi";
 import {
-  EMPTY_SUPPORT_DRAFT,
   SUPPORT_BODY_MAX,
   SUPPORT_CATEGORIES,
   SUPPORT_SUBJECT_MAX,
@@ -19,8 +18,8 @@ import {
   type SupportCategory,
   type SupportDraft,
   type SupportDraftIssue,
-  type SupportSubmitResult,
 } from "../model/supportTicket";
+import { supportDraft } from "../model/supportDraft";
 import { openFeedbackDialog } from "../model/feedbackDialog";
 import { AccountExternalLink } from "./AccountExternalLink";
 import styles from "./account.module.css";
@@ -104,12 +103,13 @@ export function GuestSupport() {
   );
 }
 
-/** A support ticket written by the user. The draft survives every failure. */
+/** A support ticket written by the user. The draft survives every failure and leaving Settings. */
 export function AccountSupport() {
   useLocale();
-  const [draft, setDraft] = useState<SupportDraft>(EMPTY_SUPPORT_DRAFT);
-  const [result, setResult] = useState<SupportSubmitResult | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { draft, result, busy } = useSyncExternalStore(
+    supportDraft.subscribe,
+    supportDraft.getSnapshot,
+  );
   // Field errors follow the draft as it is now, and only while the last send was rejected.
   const issues = result?.status === "invalid" ? validateSupportDraft(draft) : [];
   // The first missing field names the blocker; its error only appears after a rejected send.
@@ -124,30 +124,9 @@ export function AccountSupport() {
   };
   // Any edit makes the last outcome stale, except a rejection of the fields: its errors follow
   // the draft through `issues`, so fixing one field leaves the other field's error in place.
-  // A send still in flight sets `result` when it settles, so its outcome is shown even if the
-  // user typed meanwhile.
-  const edit = (next: SupportDraft) => {
-    setDraft(next);
-    setResult((current) => (current?.status === "invalid" ? current : null));
-  };
-
-  const send = async () => {
-    setBusy(true);
-    try {
-      const next = await submitSupportTicket(accountApi(), draft, reportAccountFailure);
-      setResult(next);
-      if (next.status === "sent")
-        setDraft((current) =>
-          current.subject === draft.subject &&
-          current.body === draft.body &&
-          current.category === draft.category
-            ? EMPTY_SUPPORT_DRAFT
-            : current,
-        );
-    } finally {
-      setBusy(false);
-    }
-  };
+  const edit = (next: SupportDraft) => supportDraft.edit(next);
+  const send = () =>
+    supportDraft.send((sent) => submitSupportTicket(accountApi(), sent, reportAccountFailure));
 
   return (
     <>

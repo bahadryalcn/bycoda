@@ -9,7 +9,7 @@ import { Button } from "../../../shared/ui/Button";
 import { Badge } from "../../../shared/ui/Badge";
 import { Tabs, TabList, Tab } from "../../../shared/ui/Tabs";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
-import { X } from "../../../shared/ui/icons";
+import { ArrowLeft, X } from "../../../shared/ui/icons";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { SkillDocumentPreview } from "./SkillDocumentPreview";
 import { canDeleteSkill } from "../model/deleteSkill";
@@ -125,7 +125,7 @@ export function SkillInspector({
         anchor="container"
         side="end"
         title={t("Skill preview")}
-        resizable={{ min: 380, max: 900, defaultSize: 560 }}
+        expanded
         surface="canvas"
         dismissOnOutside={false}
         padding="none"
@@ -135,6 +135,21 @@ export function SkillInspector({
         header={
           <header className={styles.detailHeader}>
             <div className={styles.headingRow} aria-busy={savingHere}>
+              {/* Beside the list the pane closes; where it replaces the list it goes back. */}
+              <span className={styles.detailBack}>
+                <Button
+                  data-skill-back=""
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  label={t("Back")}
+                  tooltip={t("Close preview (Escape)")}
+                  disabled={saving}
+                  onClick={() => onClose()}
+                >
+                  <ArrowLeft className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
+                </Button>
+              </span>
               <Heading size="page" level={2}>
                 {previewSkill.name}
               </Heading>
@@ -150,19 +165,32 @@ export function SkillInspector({
                   onChange={onToggle}
                 />
               ) : null}
-              <Button
-                ref={closePreview}
-                variant="ghost"
-                size="sm"
-                iconOnly
-                label={t("Close skill preview")}
-                tooltip={t("Close preview (Escape)")}
-                disabled={saving}
-                onClick={() => onClose()}
-              >
-                <X className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
-              </Button>
+              <span className={styles.detailClose}>
+                <Button
+                  ref={closePreview}
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  label={t("Close skill preview")}
+                  tooltip={t("Close preview (Escape)")}
+                  disabled={saving}
+                  onClick={() => onClose()}
+                >
+                  <X className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
+                </Button>
+              </span>
             </div>
+            {previewSkill.description ? (
+              <ClampText
+                as="p"
+                lines={2}
+                size="secondary"
+                leading="relaxed"
+                className={styles.description}
+              >
+                {previewSkill.description}
+              </ClampText>
+            ) : null}
             <div className={styles.meta}>
               <DescriptionList size="sm" columns={2} className="w-full min-w-0">
                 <DescriptionItem term={t("Source")} truncate>
@@ -222,89 +250,79 @@ export function SkillInspector({
                 </Badge>
               ) : null}
             </div>
-            {previewSkill.description ? (
-              <ClampText
-                as="p"
-                lines={2}
-                expandable={false}
-                size="secondary"
-                leading="relaxed"
-                className={styles.description}
-              >
-                {previewSkill.description}
-              </ClampText>
-            ) : null}
-            {hasMachines ? (
-              <Tabs value={detailTab} onValueChange={setDetailTab} panels="none">
-                <TabList label={t("Skill details")} inset="sm">
-                  <Tab value="document">SKILL.md</Tab>
-                  <Tab value="machines">{t("Machines")}</Tab>
-                </TabList>
-              </Tabs>
-            ) : null}
-            {showMachines ? null : (
-              <div className={styles.toolbar}>
-                <Segmented
-                  label={t("Markdown view")}
-                  value={split ? "split" : editingSource ? "edit" : previewMode}
-                  options={[
-                    { value: "preview", label: t("Preview") },
-                    {
-                      value: editable ? "edit" : "source",
-                      label: editable ? t("Edit") : t("Source"),
-                    },
-                    { value: "split", label: t("Split") },
-                  ]}
-                  onChange={(mode) => {
-                    setEditing(mode === "edit");
-                    setSplit(mode === "split");
-                    if (mode === "preview" || mode === "source" || mode === "edit")
-                      setPreviewMode(mode === "edit" ? "preview" : mode);
-                  }}
-                />
-                {editable &&
-                (hasDraft ||
-                  dirty ||
-                  saving ||
-                  (savedDocument?.path === previewSkill.path &&
-                    savedDocument.content === draft)) ? (
-                  <div className="flex items-center gap-1.5">
-                    {hasDraft ? (
-                      <Button variant="ghost" size="sm" disabled={saving} onClick={onDiscard}>
-                        {t("Discard changes")}
-                      </Button>
-                    ) : null}
-                    {dirty ||
+            <div className={styles.toolbar}>
+              {hasMachines ? (
+                <Tabs value={detailTab} onValueChange={setDetailTab} panels="none">
+                  <TabList label={t("Skill details")}>
+                    <Tab value="document">SKILL.md</Tab>
+                    <Tab value="machines">{t("Machines")}</Tab>
+                  </TabList>
+                </Tabs>
+              ) : null}
+              {showMachines ? null : (
+                <>
+                  <Segmented
+                    label={t("Markdown view")}
+                    value={split ? "split" : editingSource ? "edit" : previewMode}
+                    options={[
+                      { value: "preview", label: t("Preview") },
+                      {
+                        value: editable ? "edit" : "source",
+                        label: editable ? t("Edit") : t("Source"),
+                      },
+                      { value: "split", label: t("Split") },
+                    ]}
+                    onChange={(mode) => {
+                      setEditing(mode === "edit");
+                      setSplit(mode === "split");
+                      if (mode === "preview" || mode === "source" || mode === "edit")
+                        setPreviewMode(mode === "edit" ? "preview" : mode);
+                    }}
+                  />
+                  {editable &&
+                  (hasDraft ||
+                    dirty ||
                     saving ||
                     (savedDocument?.path === previewSkill.path &&
-                      savedDocument.content === draft) ? (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        loading={saving}
-                        loadingLabel={t("Saving…")}
-                        success={
-                          !dirty &&
-                          savedDocument?.path === previewSkill.path &&
-                          savedDocument.content === draft
-                        }
-                        successLabel={t("Saved")}
-                        tooltip={t("Save (Ctrl/Cmd+S)")}
-                        disabled={!dirty || previewText === null}
-                        disabledReason={
-                          previewText === null
-                            ? t("The skill file is still loading.")
-                            : t("There are no changes to save.")
-                        }
-                        onClick={() => void onSave()}
-                      >
-                        {t("Save")}
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            )}
+                      savedDocument.content === draft)) ? (
+                    <div className="ms-auto flex items-center gap-1.5">
+                      {hasDraft ? (
+                        <Button variant="ghost" size="sm" disabled={saving} onClick={onDiscard}>
+                          {t("Discard changes")}
+                        </Button>
+                      ) : null}
+                      {dirty ||
+                      saving ||
+                      (savedDocument?.path === previewSkill.path &&
+                        savedDocument.content === draft) ? (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          loading={saving}
+                          loadingLabel={t("Saving…")}
+                          success={
+                            !dirty &&
+                            savedDocument?.path === previewSkill.path &&
+                            savedDocument.content === draft
+                          }
+                          successLabel={t("Saved")}
+                          tooltip={t("Save (Ctrl/Cmd+S)")}
+                          disabled={!dirty || previewText === null}
+                          disabledReason={
+                            previewText === null
+                              ? t("The skill file is still loading.")
+                              : t("There are no changes to save.")
+                          }
+                          onClick={() => void onSave()}
+                        >
+                          {t("Save")}
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </div>
           </header>
         }
       >

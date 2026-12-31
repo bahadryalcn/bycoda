@@ -4,11 +4,14 @@ import "./PromptOutline.css";
 import { Button } from "../../../shared/ui/Button";
 import { useT } from "../../../shared/i18n";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
+import { useStableValue } from "../../../shared/hooks/useStableValue";
+import { shallowArrayEqual } from "../model/stableBlocks";
 import {
   memo,
   useEffect,
   useRef,
   useState,
+  type ComponentProps,
   type CSSProperties,
   type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -90,7 +93,8 @@ export const PromptOutline = memo(function PromptOutline({
   onTriggerChange,
 }: Props) {
   const t = useT();
-  const prompts = promptBlocks(blocks);
+  // The same list while the prompts are the same: the rail bars below keep their render.
+  const prompts = useStableValue(promptBlocks(blocks), shallowArrayEqual);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [stackBudget, setStackBudget] = useState(BAR_STACK_MAX_PX);
   const [lastLayout, setLastLayout] = useState<StackLayout | null>(null);
@@ -234,7 +238,8 @@ export const PromptOutline = memo(function PromptOutline({
   const hoverId = hover?.id ?? null;
   const preview = hoverId ? promptPreview(blocks, hoverId) : null;
 
-  const jumpTo = (id: string) => {
+  // Stable: the bars are memoized, so their handlers must not change identity between events.
+  const jumpTo = useStableCallback((id: string) => {
     const scroller = scope.current?.querySelector<HTMLElement>(SCROLLER);
     if (!scroller) return;
     // The transcript scrolls to the bottom on each streaming update until a
@@ -260,7 +265,14 @@ export const PromptOutline = memo(function PromptOutline({
     // Turns that enter the screen get their real height. That can move the
     // target.
     window.requestAnimationFrame(align);
-  };
+  });
+  const enterBar = useStableCallback(hoverBar);
+  const focusBar = useStableCallback((id: string, el: HTMLElement) => {
+    setFocusId(id);
+    // A click focuses the bar too, and the pointer already opened
+    // the card. Only arrow keys and Tab open it from here.
+    if (el.matches(":focus-visible")) showBar(id, el);
+  });
 
   const [narrow, setNarrow] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -401,54 +413,18 @@ export const PromptOutline = memo(function PromptOutline({
         onKeyDown={onKeyDown}
         className="absolute top-1/2 right-4 z-(--layer-pane-sheet) flex -translate-y-1/2 flex-col items-end w-(--outline-width) max-h-(--outline-max-height) @max-[58rem]:hidden"
       >
-        {bars.map((prompt, index) => {
-          const lift = barLift(index, hoverIndex);
-          const distance = hoverIndex < 0 ? 0 : Math.abs(index - hoverIndex);
-          // The pointer owns the fill while it is on the rail. Off the rail, the
-          // fill goes back to marking the scroll position.
-          const lit = hoverIndex >= 0 ? index === hoverIndex : prompt.id === activeId;
-          return (
-            <Button
-              fullWidth
-              iconOnly
-              label={promptLabel(prompt)}
-              title=""
-              variant="item"
-              key={prompt.id}
-              type="button"
-              data-prompt-bar={prompt.id}
-              tabIndex={prompt.id === tabId ? 0 : -1}
-              aria-label={promptLabel(prompt)}
-              aria-current={prompt.id === activeId ? "true" : undefined}
-              onMouseEnter={(event) => hoverBar(prompt.id, event.currentTarget)}
-              onFocus={(event) => {
-                setFocusId(prompt.id);
-                // A click focuses the bar too, and the pointer already opened
-                // the card. Only arrow keys and Tab open it from here.
-                if (event.currentTarget.matches(":focus-visible")) {
-                  showBar(prompt.id, event.currentTarget);
-                }
-              }}
-              onClick={() => jumpTo(prompt.id)}
-              style={{ "--bar-pitch": `${BAR_HEIGHT_PX + stack.gap}px` } as CSSProperties}
-              className="prompt-outline-bar w-full shrink-0"
-            >
-              <span
-                aria-hidden="true"
-                style={
-                  {
-                    "--bar-height": `${BAR_HEIGHT_PX}px`,
-                    "--bar-width": `${BAR_WIDTH_PX + (BAR_WIDTH_LIFTED_PX - BAR_WIDTH_PX) * lift}px`,
-                    "--bar-opacity": lit ? BAR_OPACITY_LIT : BAR_OPACITY_IDLE,
-                    // The wave reaches the outer bars a beat after the hovered one.
-                    "--bar-delay": `${Math.min(distance, RIPPLE_SPAN) * RIPPLE_STEP_MS}ms`,
-                  } as CSSProperties
-                }
-                className="prompt-outline-mark rounded-full bg-(--ui-tone-neutral-solid) transition-[width,opacity] duration-200 ease-out"
-              />
-            </Button>
-          );
-        })}
+        <KeptPromptBars
+          prompts={prompts}
+          start={stack.start}
+          end={stack.end}
+          gap={stack.gap}
+          activeId={activeId}
+          tabId={tabId}
+          hoverIndex={hoverIndex}
+          onEnter={enterBar}
+          onFocusBar={focusBar}
+          onJump={jumpTo}
+        />
         {open && preview && hoverIndex >= 0 ? (
           <Popover
             anchor={hover?.el ?? null}
@@ -484,6 +460,85 @@ export const PromptOutline = memo(function PromptOutline({
     </>
   );
 });
+
+/**
+ * Hands React the same bars element while no bar input changed, so a tool step or streamed reply,
+ * which changes the transcript but no prompt, skips the whole rail.
+ */
+function KeptPromptBars(props: ComponentProps<typeof PromptBars>) {
+  return useStableValue(<PromptBars {...props} />, sameProps);
+}
+
+function sameProps(a: { props: object }, b: { props: object }): boolean {
+  return shallowArrayEqual(Object.values(a.props), Object.values(b.props));
+}
+
+function PromptBars({
+  prompts,
+  start,
+  end,
+  gap,
+  activeId,
+  tabId,
+  hoverIndex,
+  onEnter,
+  onFocusBar,
+  onJump,
+}: {
+  prompts: readonly Block[];
+  start: number;
+  end: number;
+  gap: number;
+  activeId: string | null;
+  tabId: string;
+  hoverIndex: number;
+  onEnter: (id: string, el: HTMLElement) => void;
+  onFocusBar: (id: string, el: HTMLElement) => void;
+  onJump: (id: string) => void;
+}) {
+  return prompts.slice(start, end).map((prompt, index) => {
+    const label = promptLabel(prompt);
+    const lift = barLift(index, hoverIndex);
+    const distance = hoverIndex < 0 ? 0 : Math.abs(index - hoverIndex);
+    // The pointer owns the fill while it is on the rail. Off the rail, the
+    // fill goes back to marking the scroll position.
+    const lit = hoverIndex >= 0 ? index === hoverIndex : prompt.id === activeId;
+    return (
+      <Button
+        fullWidth
+        iconOnly
+        label={label}
+        title=""
+        variant="item"
+        key={prompt.id}
+        type="button"
+        data-prompt-bar={prompt.id}
+        tabIndex={prompt.id === tabId ? 0 : -1}
+        aria-label={label}
+        aria-current={prompt.id === activeId ? "true" : undefined}
+        onMouseEnter={(event) => onEnter(prompt.id, event.currentTarget)}
+        onFocus={(event) => onFocusBar(prompt.id, event.currentTarget)}
+        onClick={() => onJump(prompt.id)}
+        style={{ "--bar-pitch": `${BAR_HEIGHT_PX + gap}px` } as CSSProperties}
+        className="prompt-outline-bar w-full shrink-0"
+      >
+        <span
+          aria-hidden="true"
+          style={
+            {
+              "--bar-height": `${BAR_HEIGHT_PX}px`,
+              "--bar-width": `${BAR_WIDTH_PX + (BAR_WIDTH_LIFTED_PX - BAR_WIDTH_PX) * lift}px`,
+              "--bar-opacity": lit ? BAR_OPACITY_LIT : BAR_OPACITY_IDLE,
+              // The wave reaches the outer bars a beat after the hovered one.
+              "--bar-delay": `${Math.min(distance, RIPPLE_SPAN) * RIPPLE_STEP_MS}ms`,
+            } as CSSProperties
+          }
+          className="prompt-outline-mark rounded-full bg-(--ui-tone-neutral-solid) transition-[width,opacity] duration-200 ease-out"
+        />
+      </Button>
+    );
+  });
+}
 
 /** Clicking a bar focuses it as well. Only a keyboard focus holds the card open. */
 function keyboardFocused(rail: HTMLElement | null): boolean {

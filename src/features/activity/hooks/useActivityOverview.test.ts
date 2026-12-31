@@ -82,6 +82,34 @@ it("never starts a second load while one is still in flight", async () => {
   await act(async () => root.unmount());
 });
 
+it("reads at once on reload, joining a read already in flight", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  let latest!: ReturnType<typeof useActivityOverview>;
+  const root = createRoot(document.createElement("div"));
+  function Probe() {
+    latest = useActivityOverview();
+    return null;
+  }
+  await act(async () => root.render(createElement(Probe)));
+  let release!: () => void;
+  mocks.getActivitySummary.mockReturnValueOnce(
+    new Promise((resolve) => {
+      release = () => resolve(summary);
+    }),
+  );
+  let settled = 0;
+  await act(async () => {
+    void latest.reload().then(() => settled++);
+    void latest.reload().then(() => settled++);
+  });
+  expect(mocks.getActivitySummary).toHaveBeenCalledTimes(2);
+  expect(settled).toBe(0);
+  await act(async () => release());
+  expect(settled).toBe(2);
+  await act(async () => root.unmount());
+});
+
 it("pauses polling while hidden and reloads once when shown again", async () => {
   const root = await mount();
   expect(mocks.getActivitySummary).toHaveBeenCalledTimes(1);

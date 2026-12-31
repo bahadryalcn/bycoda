@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, expect, it, vi } from "vitest";
 import {
+  addProposedSkillGroups,
   addSkillsToGroup,
   createSkillGroup,
   deleteSkillGroup,
@@ -38,6 +39,30 @@ it("persists operations, missing names and notifications", () => {
   expect(listSkillGroups()[0].source).toBe("ai");
   expect(changed).toHaveBeenCalledTimes(8);
   off();
+});
+it("saves a reviewed proposal in one write and keeps the identity of the groups it fills", () => {
+  const own = createSkillGroup({ name: "Mine", skillNames: ["a"], invocation: "mine" });
+  const changed = vi.fn();
+  const off = subscribeSkillGroups(changed);
+  addProposedSkillGroups([
+    { groupId: own.id, name: "Mine", skillNames: ["b"], source: "ai" },
+    { name: "New", skillNames: ["c", "d"], source: "ai" },
+  ]);
+  off();
+  expect(changed).toHaveBeenCalledTimes(1);
+  expect(listSkillGroups()).toMatchObject([
+    { id: own.id, invocation: "mine", source: "manual", skillNames: ["a", "b"] },
+    { name: "New", source: "ai", skillNames: ["c", "d"] },
+  ]);
+  // A group deleted elsewhere meanwhile: nothing of the proposal is half-saved.
+  const before = listSkillGroups();
+  expect(() =>
+    addProposedSkillGroups([
+      { name: "Half", skillNames: ["e", "f"] },
+      { groupId: "gone", name: "Gone", skillNames: ["g"] },
+    ]),
+  ).toThrow();
+  expect(listSkillGroups()).toEqual(before);
 });
 it("preserves corrupt data instead of silently replacing it", () => {
   for (const raw of ["garbage", "{}", '[{"name":"x"}]']) {

@@ -10,7 +10,6 @@
   inset-block-start: var(--settings-page-bar-height);
   z-index: 1;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding-block: 0 8px;
@@ -19,8 +18,8 @@
   min-inline-size: 0;
 }
 .appearance-tabs {
-  /* Wrap the launcher before wrapping the tab list. */
-  flex: 1 1 min(100%, 36rem);
+  /* One row: a narrow pane scrolls the tabs beside the launcher. */
+  flex: 1 1 0;
   min-inline-size: 0;
 }
 .appearance-generation-launcher {
@@ -33,7 +32,7 @@
   display: none;
 }
 @container settings (max-width: 640px) {
-  .appearance-generation-launcher[data-has-status] .appearance-generation-label {
+  .appearance-generation-label {
     display: none;
   }
   .appearance-generation-short-label {

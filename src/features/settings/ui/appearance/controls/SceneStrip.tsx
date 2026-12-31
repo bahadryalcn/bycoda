@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocale } from "../../../../../shared/i18n";
+import { t, useLocale } from "../../../../../shared/i18n";
 import { useColorScheme } from "../../../../../shared/hooks/useColorScheme";
+import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { RadioGroup } from "../../../../../shared/ui/RadioGroup";
+import { SearchInput } from "../../../../../shared/ui/SearchInput";
 import { useBackgroundPlaybackEnabled } from "../../../model/decorativeMotion";
 import {
   LIVE_BACKGROUNDS,
@@ -40,6 +42,11 @@ export function SceneStrip({
   const [playing, setPlaying] = useState<LiveBackground | null>(null);
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
   const [thumbnails, setThumbnails] = useState<Partial<Record<LiveBackground, string>>>({});
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLocaleLowerCase();
+  const scenes = needle
+    ? LIVE_SCENES.filter((scene) => liveBackgroundLabel(scene).toLocaleLowerCase().includes(needle))
+    : LIVE_SCENES;
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Renders cached still thumbnails offscreen one scene per frame once visible.
   useEffect(() => {
@@ -125,6 +132,21 @@ export function SceneStrip({
 
   return (
     <div ref={groupRef} className={styles.wrap}>
+      <SearchInput
+        standalone
+        aria-label={t("Search scenes")}
+        placeholder={t("Search scenes")}
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      {scenes.length === 0 ? (
+        <EmptyState
+          size="inline"
+          kind="filtered"
+          description={t("No scenes match your search.")}
+          onReset={() => setQuery("")}
+        />
+      ) : null}
       <RadioGroup
         variant="tiles"
         label={label}
@@ -134,7 +156,7 @@ export function SceneStrip({
         className={styles.grid}
         tileClassName={styles.tile}
         tile={{ motion: "none", tooltipWhen: "overflow" }}
-        options={LIVE_SCENES.map((scene) => {
+        options={scenes.map((scene) => {
           const name = liveBackgroundLabel(scene);
           return {
             value: scene,

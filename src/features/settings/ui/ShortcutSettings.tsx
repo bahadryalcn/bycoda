@@ -853,7 +853,7 @@ export function KeybindingsPage() {
                   <span>
                     {keybindingCategoryLabel(group)}{" "}
                     <Text size="caption" tone="muted" leading="inherit" className="tabular-nums">
-                      , {entries.length}
+                      {entries.length}
                     </Text>
                   </span>
                 }

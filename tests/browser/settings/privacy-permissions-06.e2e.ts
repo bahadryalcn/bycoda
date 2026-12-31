@@ -2,6 +2,17 @@ import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { themeByWidth } from "../support/uiLayoutAssertions";
 const directory = "temp/verification/settings-ux-20261113/implementation-06";
+test("hidden group search remains clearable after restoring one of six", async ({ page }) => {
+  await page.goto("/tests/browser/settings/privacy-permissions-06.html?surface=privacy&manyHidden");
+  const search = page.getByLabel("Search hidden groups", { exact: true });
+  await search.fill("Example");
+  await page.getByRole("button", { name: "Make visible: Example second" }).click();
+  await expect(search).toHaveValue("Example");
+  await expect(page.getByText("Showing 1 of 5 groups")).toBeVisible();
+  await search.clear();
+  await expect(page.getByRole("button", { name: /^Make visible:/ })).toHaveCount(5);
+  await expect(search).toHaveCount(0);
+});
 for (const { theme, width } of [
   ...themeByWidth([1280, 800]),
   ...themeByWidth([1280, 800], "dark"),

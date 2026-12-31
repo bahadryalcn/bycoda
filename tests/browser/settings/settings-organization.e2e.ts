@@ -154,9 +154,10 @@ for (const { theme, width } of themeByWidth([390, 1280]))
         Object.entries({
           "chat-width": "Chat width",
           "code-word-wrap": "Word wrap",
-          "git-generation-default": "Commit and pull request generation",
+          "git-generation-default": "Commit and pull request model",
           "project-worktrees": "Project worktrees",
           "mask-emails": "Mask account emails",
+          "data-sharing-history": "Data sharing history",
           "file-access": "Files, projects and skills",
         }).map(([id, label]) => [id, messages[label] ?? label]),
       );
@@ -193,6 +194,21 @@ for (const { theme, width } of themeByWidth([390, 1280]))
       await jump("project-worktrees", "worktrees");
       await expect(page.locator("#setting-project-worktrees")).toBeVisible();
       await jump("mask-emails", "groupLock");
+      await jump("data-sharing-history", "groupLock");
+      await expect(page.locator("#setting-data-sharing-history")).toHaveCount(1);
+      expect(
+        await page
+          .locator(
+            "#setting-anonymous-statistics, #setting-anonymous-token-totals, #setting-activity-sharing, #setting-diagnostic-logs, #setting-data-sharing-history",
+          )
+          .evaluateAll((rows) => rows.map((row) => row.id)),
+      ).toEqual([
+        "setting-anonymous-statistics",
+        "setting-anonymous-token-totals",
+        "setting-activity-sharing",
+        "setting-diagnostic-logs",
+        "setting-data-sharing-history",
+      ]);
       await jump("file-access", "permissions");
       await expect(page.locator("#setting-file-access")).toBeVisible();
       const panel = page.locator("[role=tabpanel]");

@@ -60,6 +60,11 @@ const cancelSignIn = (id: string) =>
 
 let lastBrowserProfiles: State | undefined;
 
+/** Only advertise the optional sign-in action after this Host has reported it. */
+export function supportsBrowserProfileSignIn() {
+  return lastBrowserProfiles?.localSignIn === true;
+}
+
 export function BrowserProfileSettings() {
   useLocale();
   const [state, setState] = useState(() => lastBrowserProfiles);
@@ -73,6 +78,11 @@ export function BrowserProfileSettings() {
   const [signInOpen, setSignInOpen] = useState(false);
   const { confirm, dialog } = useConfirm();
   const [problem, setProblem] = useState("");
+  const [saveFailure, setSaveFailure] = useState<{ target: string; title: string }>();
+  const rowFeedback = (target: string) =>
+    saveFailure?.target === target ? (
+      <SettingsFeedback state="error">{saveFailure.title}</SettingsFeedback>
+    ) : undefined;
   const [writing, setWriting] = useState(false);
   const [savingTarget, setSavingTarget] = useState<string | null>(null);
   const busy = !listReady || writing || importing;
@@ -145,7 +155,13 @@ export function BrowserProfileSettings() {
     setSavingTarget(target);
     setProblem("");
     void operation()
-      .catch(() => setProblem(problem))
+      .then(() =>
+        setSaveFailure((previous) => (previous?.target === target ? undefined : previous)),
+      )
+      .catch(() => {
+        if (target) setSaveFailure({ target, title: problem });
+        else setProblem(problem);
+      })
       .finally(() => {
         setWriting(false);
         setSavingTarget(null);
@@ -295,6 +311,7 @@ export function BrowserProfileSettings() {
             </Row>
             <Row
               id="browser-default-profile"
+              feedback={rowFeedback("default")}
               label={t("Default browser profile")}
               descriptionVisible
               description={t("For regular websites.")}
@@ -311,6 +328,7 @@ export function BrowserProfileSettings() {
             </Row>
             <Row
               id="browser-development-profile"
+              feedback={rowFeedback("development")}
               label={t("Development browser profile")}
               descriptionVisible
               description={t("For localhost and loopback addresses.")}
@@ -328,6 +346,7 @@ export function BrowserProfileSettings() {
             {state.profiles.map((profile) => (
               <Row
                 key={profile.id}
+                feedback={rowFeedback(`grant:${profile.id}`)}
                 label={
                   profile.kind === "persistent" ? (
                     <span className="inline-flex items-center gap-2">
@@ -416,7 +435,11 @@ export function BrowserProfileSettings() {
       </Group>
       {state && (
         <Group title={t("Browser behavior")} layout="full">
-          <Row id="browser-agent-access" label={t("Agent browser access")}>
+          <Row
+            id="browser-agent-access"
+            label={t("Agent browser access")}
+            feedback={rowFeedback("agentAccess")}
+          >
             {savingIndicator("agentAccess")}
             <Toggle
               label={t("Agent browser access")}
@@ -427,6 +450,7 @@ export function BrowserProfileSettings() {
           </Row>
           <Row
             id="browser-claude-chrome"
+            feedback={rowFeedback("claudeChrome")}
             label={t("Claude in Chrome")}
             dependsOn={state.agentAccess}
             descriptionVisible
@@ -444,6 +468,7 @@ export function BrowserProfileSettings() {
           </Row>
           <Row
             id="browser-agent-scripts"
+            feedback={rowFeedback("agentScripts")}
             label={t("Agents can run page scripts")}
             dependsOn={state.agentAccess}
             description={
@@ -463,7 +488,11 @@ export function BrowserProfileSettings() {
               onChange={saveAgentScripts}
             />
           </Row>
-          <Row id="browser-downloads" label={t("Allow browser downloads")}>
+          <Row
+            id="browser-downloads"
+            label={t("Allow browser downloads")}
+            feedback={rowFeedback("setBrowserDownloads")}
+          >
             {savingIndicator("setBrowserDownloads")}
             <Toggle
               label={t("Allow browser downloads")}
@@ -474,6 +503,7 @@ export function BrowserProfileSettings() {
           </Row>
           <Row
             id="browser-auto-show"
+            feedback={rowFeedback("autoShow")}
             descriptionVisible
             label={t("Auto-show browser preview")}
             description={t(

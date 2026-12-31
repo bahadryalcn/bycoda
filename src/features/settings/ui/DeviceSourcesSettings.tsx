@@ -203,12 +203,6 @@ export function DeviceSourcesGroup() {
         if (!isLatest()) return;
         const message = errorText(reason);
         publish({ state: "error", message });
-        if (announce)
-          toast.show({
-            title: t("Connection failed"),
-            tone: "danger",
-            detail: message,
-          });
       },
     );
   };
@@ -217,6 +211,7 @@ export function DeviceSourcesGroup() {
   useEffect(() => {
     if (!isTauri()) return;
     let active = true;
+    let unsubscribe: (() => void) | undefined;
     setLoadError("");
     listHostToolMachines().then(
       (values) => {
@@ -230,12 +225,21 @@ export function DeviceSourcesGroup() {
           Object.entries(lastDeviceStatuses).filter(([source]) => sources.includes(source)),
         );
         setMachines(remote);
-        const hiddenNow = toolPreferences.deviceHiddenMachines.load();
+        let hiddenNow = toolPreferences.deviceHiddenMachines.load();
         for (const source of sources) {
           if (source === LOCAL_SOURCE || !hiddenNow.includes(source)) {
             void check(source, false, () => active);
           }
         }
+        // A reset or a change in another window can restore several sources at once.
+        unsubscribe = toolPreferences.deviceHiddenMachines.subscribe(() => {
+          const previous = hiddenNow;
+          hiddenNow = toolPreferences.deviceHiddenMachines.load();
+          for (const { id } of remote) {
+            if (previous.includes(id) && !hiddenNow.includes(id))
+              void check(id, false, () => active);
+          }
+        });
       },
       (reason: unknown) => {
         if (active) setLoadError(errorText(reason));
@@ -243,6 +247,7 @@ export function DeviceSourcesGroup() {
     );
     return () => {
       active = false;
+      unsubscribe?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `check` only writes state; reload drives refreshes.
   }, [reload]);
@@ -321,7 +326,7 @@ export function DeviceSourcesGroup() {
               {t("Edit")}
             </Button>
           ) : null}
-          {source === LOCAL_SOURCE ? (
+          {source === LOCAL_SOURCE && status.state === "error" ? null : source === LOCAL_SOURCE ? (
             // This computer has one action, so the button runs it instead of opening a one-entry menu.
             <Button
               size="sm"

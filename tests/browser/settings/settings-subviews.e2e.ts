@@ -252,13 +252,51 @@ for (const theme of ["light", "dark"])
       `/tests/browser/settings/settings.html?providersFixture&section=providers&theme=${theme}&lang=en`,
     );
     await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Update", exact: true })).toBeVisible();
     const update = page.getByRole("button", { name: "Update all (1)", exact: true });
+    await expect(update).toHaveCount(0);
+    await page
+      .locator(".provider-cli-selector")
+      .getByRole("button", { name: /^Claude Code,/ })
+      .click();
     const icon = update.locator("svg");
     await expect(icon).toBeVisible();
     await update.screenshot({ path: `temp/verification/provider-update-icon/${theme}.png` });
     const textColor = await update.evaluate((button) => getComputedStyle(button).color);
     await expect(icon).toHaveCSS("stroke", textColor);
   });
+
+for (const width of [800, 1280]) {
+  test(`provider picker retries refused writes at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      "/tests/browser/settings/settings.html?providersFixture&section=providers&lang=en",
+    );
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    const toggle = page.getByRole("switch", { name: "Show Codex in the model picker" });
+    await expect(toggle).toBeChecked();
+    await page.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === "bycoda.hiddenPickerProviders") {
+          Storage.prototype.setItem = write;
+          throw new Error("quota");
+        }
+        write.call(this, key, value);
+      };
+    });
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    const error = page.getByRole("alert").filter({ hasText: "Codex: Could not save this change." });
+    await expect(error).toBeVisible();
+    await page.getByRole("tab", { name: "Defaults", exact: true }).click();
+    await expect(error).toHaveCount(0);
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    await error.getByRole("button", { name: "Retry" }).click();
+    await expect(toggle).not.toBeChecked();
+    await expect(error).toHaveCount(0);
+  });
+}
 
 for (const { theme, width } of themeByWidth([1280, 800]))
   test(`provider account quota typography ${theme} ${width}`, async ({ page }) => {
@@ -507,7 +545,7 @@ for (const { theme, width } of accountsMatrix)
       .getByRole("tab", { name: "Limits", exact: true })
       .click();
     await expect(
-      page.getByRole("heading", { name: "Provider account limit", exact: true }),
+      page.getByRole("heading", { name: "Provider account limits", exact: true }),
     ).toBeVisible();
     await capture("usage-limits", "temp/verification/providers-1114");
     await page.locator("[data-settings-scroller]").evaluate((node) => {
@@ -756,7 +794,9 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
     await page.reload();
     await expect(anchor).toBeChecked({ checked: !wasChecked });
     await expect(chat.locator("details, summary")).toHaveCount(0);
-    await expect(chat.getByRole("switch", { name: "Resume at reset", exact: true })).toBeVisible();
+    await expect(
+      chat.getByRole("switch", { name: "Continue when the limit resets", exact: true }),
+    ).toBeVisible();
     const helperModels = chat.locator("#setting-helper-models");
     await expect(helperModels).toContainText("Helper models");
     const suggestions = chat.getByRole("switch", { name: "Message suggestions", exact: true });
@@ -791,6 +831,48 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
   });
 }
 
+for (const [lang, startup, remote, profile, access] of [
+  [
+    "en",
+    "Start MCP servers",
+    "Remote MCP access",
+    "Default browser profile",
+    "Agent browser access",
+  ],
+  [
+    "tr",
+    "MCP sunucularını başlat",
+    "Uzaktan MCP erişimi",
+    "Varsayılan tarayıcı profili",
+    "Ajanların tarayıcı erişimi",
+  ],
+]) {
+  test(`settings search focuses exact MCP and browser controls in ${lang}`, async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 900 });
+    for (const [query, fixture, selector] of [
+      [startup, "mcp=1&mcpRemote", "#setting-mcp-loading button[aria-haspopup=listbox]"],
+      [remote, "mcp=1&mcpRemote", "#setting-remote-mcp-access [role=switch]"],
+      [
+        profile,
+        "browserProfiles",
+        "#setting-browser-default-profile button[aria-haspopup=listbox]",
+      ],
+      [access, "browserProfiles", "#setting-browser-agent-access [role=switch]"],
+    ]) {
+      await page.goto(
+        `/tests/browser/settings/settings.html?section=general&lang=${lang}&${fixture}`,
+      );
+      const search = page.locator(".settings-search");
+      await search.getByRole("button").first().click();
+      const input = search.getByRole("combobox");
+      await input.fill(query);
+      await expect(page.getByRole("option").first()).toContainText(query);
+      await input.press("Enter");
+      await expect(page.locator(selector)).toBeFocused();
+    }
+  });
+}
+
 for (const { theme, width } of themeByWidth([1280, 800])) {
   test(`MCP computer and project credentials: ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -800,11 +882,15 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     );
     const path = `temp/verification/mcp-machine-management/${theme}-${width}`;
     const settings = page.locator("#setting-mcp-servers");
+    const localAccess = page.locator("#setting-external-mcp-access").getByRole("heading", {
+      name: /External MCP access\s*This computer/,
+    });
     await expect(settings.getByRole("button", { name: "Open arc", exact: true })).toBeVisible();
     await settings.getByRole("button", { name: "Computer: This computer" }).click();
     await page.getByRole("option", { name: "Office PC", exact: true }).click();
     await expect(settings.getByRole("button", { name: "Open hostinger" })).toBeVisible();
     await expect(settings.getByRole("button", { name: "Open arc", exact: true })).toHaveCount(0);
+    await expect(localAccess).toBeVisible();
     await page.screenshot({ path: `${path}-global.png` });
 
     await settings.getByRole("button", { name: "Add server", exact: true }).click();
@@ -816,6 +902,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
 
     await settings.getByRole("radio", { name: "Project", exact: true }).click();
     await expect(settings.getByText("Office PC", { exact: true })).toBeVisible();
+    await expect(localAccess).toBeVisible();
     await page.screenshot({ path: `${path}-project.png` });
     await settings.getByRole("button", { name: "Open hostinger" }).click();
     const detail = page.getByRole("dialog", { name: "hostinger", exact: true });
@@ -967,6 +1054,17 @@ for (const lang of ["en", "tr", "ja"]) {
     });
   }
 }
+
+test("an empty import tab distinguishes configured servers from new discoveries", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.goto("/tests/browser/settings/settings.html?section=mcp&mcp=1&lang=en");
+  const servers = page.locator("#setting-mcp-servers");
+  await expect(servers.getByRole("button", { name: "Open arc", exact: true })).toBeVisible();
+  await servers.getByRole("tab", { name: /^Found in your agents/ }).click();
+  await expect(servers.getByText("No additional servers found in your agents")).toBeVisible();
+});
 
 for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
   test(`compact MCP connections: ${theme} ${width}`, async ({ page }) => {

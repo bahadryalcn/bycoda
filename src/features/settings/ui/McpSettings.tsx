@@ -782,7 +782,7 @@ function McpConnections({
           context="list"
           title={
             showDiscovered
-              ? t("No MCP servers found")
+              ? t("No additional servers found in your agents")
               : t("No MCP servers configured. Add a server or choose another project.")
           }
         />

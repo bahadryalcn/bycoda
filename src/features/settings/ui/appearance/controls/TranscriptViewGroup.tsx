@@ -193,7 +193,7 @@ export function TranscriptViewGroup({
         </Row>
         <Row
           id="transcript-surface"
-          label={t("Reading surface")}
+          label={t("Style")}
           info={t("Reply paints one surface per answer, Column one for the whole conversation.")}
           modified={modified("transcriptSurface")}
           onReset={reset("transcriptSurface")}
@@ -234,6 +234,8 @@ export function TranscriptViewGroup({
         <Row
           id="chat-message-color"
           label={t("Surface color")}
+          dependsOn={!surfaceOff}
+          disabledReason={offReason}
           modified={modified("messageColor")}
           onReset={reset("messageColor")}
         >
@@ -244,7 +246,7 @@ export function TranscriptViewGroup({
               { value: "theme", label: t("Theme") },
               { value: "neutral", label: t("Neutral") },
             ]}
-            disabled={preferencesUnavailable}
+            disabled={preferencesUnavailable || surfaceOff}
             onChange={(messageColor) => set({ messageColor })}
           />
         </Row>
@@ -334,7 +336,7 @@ export function TranscriptViewGroup({
       <Group title={t("File references")} {...groupReset(FILE_REFERENCE_FIELDS)}>
         <Row
           id="transcript-file-refs"
-          label={t("File references")}
+          label={t("Style")}
           info={t("File and folder names in replies get an icon. Colored tints them by kind.")}
           modified={modified("transcriptFileRefs")}
           onReset={reset("transcriptFileRefs")}

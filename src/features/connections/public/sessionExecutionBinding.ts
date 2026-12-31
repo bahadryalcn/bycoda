@@ -2,6 +2,7 @@
 export type { HostSessionBinding } from "../model/sessionExecutionBinding";
 export {
   hostSessionBinding,
+  hostSessionBindingSnapshot,
   saveHostSessionBinding,
   sessionRunsHere,
   subscribeHostSessionBindings,

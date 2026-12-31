@@ -9,13 +9,19 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   loadCrewTheme,
+  loadTabAnimationsEnabled,
   saveCrewGrowthEnabled,
   saveCrewSceneEnabled,
   saveCrewTheme,
+  saveTabAnimationsEnabled,
 } from "../../../model/settings";
 import {
+  loadDecorativeMotionEnabled,
+  loadPauseBackgroundsUnfocused,
   noteDisplayRefreshRate,
   saveDecorativeMotionEnabled,
+  saveFollowSystemMotionEnabled,
+  savePauseBackgroundsUnfocused,
   savedMotionChoice,
 } from "../../../model/decorativeMotion";
 import { CrewStageCard } from "./CrewStageCard";
@@ -197,5 +203,50 @@ it("previews classic context color while preserving working seats", async () => 
   } finally {
     await act(async () => root.unmount());
     host.remove();
+  }
+});
+
+it("disables dependent motion switches under OS reduced motion while preserving saved choices", async () => {
+  saveDecorativeMotionEnabled(true);
+  savePauseBackgroundsUnfocused(true);
+  saveTabAnimationsEnabled(true);
+  saveFollowSystemMotionEnabled(true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(createElement(CrewStageCard)));
+    const decorativeRow = host.querySelector("#setting-decorative-motion")!;
+    const pauseRow = host.querySelector("#setting-pause-backgrounds-unfocused")!;
+    const tabRow = host.querySelector("#setting-tab-animations")!;
+    expect(decorativeRow.getAttribute("data-disabled")).toBe("true");
+    expect(decorativeRow.textContent).toContain("Your system requests reduced motion");
+    expect(pauseRow.getAttribute("data-disabled")).toBe("true");
+    expect(tabRow.getAttribute("data-disabled")).toBe("true");
+    expect(decorativeRow.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled).toBe(true);
+    expect(pauseRow.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled).toBe(true);
+    expect(tabRow.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled).toBe(true);
+    // Turning Follow system setting off restores interactive switches with saved values intact.
+    const follow = host.querySelector<HTMLButtonElement>(
+      '[role="switch"][aria-label="Follow system setting"]',
+    )!;
+    await act(async () => follow.click());
+    expect(decorativeRow.getAttribute("data-disabled")).toBeNull();
+    expect(pauseRow.getAttribute("data-disabled")).toBeNull();
+    expect(tabRow.getAttribute("data-disabled")).toBeNull();
+    expect(loadDecorativeMotionEnabled()).toBe(true);
+    expect(loadPauseBackgroundsUnfocused()).toBe(true);
+    expect(loadTabAnimationsEnabled()).toBe(true);
+    // Turning Decorative animations off disables Pause backgrounds when unfocused only.
+    const decorativeToggle = decorativeRow.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    await act(async () => decorativeToggle.click());
+    expect(pauseRow.getAttribute("data-disabled")).toBe("true");
+    expect(tabRow.getAttribute("data-disabled")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    saveFollowSystemMotionEnabled(true);
+    saveDecorativeMotionEnabled(true);
+    saveTabAnimationsEnabled(false);
   }
 });

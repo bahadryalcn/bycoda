@@ -76,8 +76,9 @@ it("shares the Grok cache on mount and exposes the provider error in details", a
     expect(document.body.textContent).toContain("Grok usage request failed (429)");
     await act(() => details.click());
     const retry = [...host.querySelectorAll("button")].find(
-      (button) => button.textContent === "Retry: Default account",
+      (button) => button.getAttribute("aria-label") === "Retry: Default account",
     )!;
+    expect(retry.textContent).toBe("Retry");
     await act(() => retry.click());
     expect(state.loadRateLimits).toHaveBeenCalledWith(
       "grok",

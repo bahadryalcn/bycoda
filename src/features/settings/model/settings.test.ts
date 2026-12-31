@@ -827,6 +827,51 @@ describe("collapsed project rail setting", () => {
 
 describe("settings navigation", () => {
   it.each([
+    ["Stay awake after agents finish", "general", "keep-awake-duration"],
+    ["Show active extras in the message box", "chat", "model-controls"],
+    ["Continue when the limit resets", "chat", "resume-at-reset"],
+    ["Commit and pull request model", "worktrees", "git-generation-default"],
+    ["Provider account limits", "usage", "account-limits"],
+    ["Usage budgets", "usage", "usage-budgets"],
+    ["Default shell by computer", "terminal", "host-shells"],
+    ["Default shell", "terminal", "terminal-default-profile"],
+    ["Hold background updates", "voice", "voice-hold-announcements"],
+    ["Compact indicator", "voice", "voice-visual-style"],
+    ["Call screen", "voice", "voice-call-visual"],
+    ["Workflows", "workspace", "workspace-tasks"],
+    ["Overview", "usage", "cost-overview"],
+    ["Projects", "usage", "provider-usage"],
+    ["Start MCP servers", "mcp", "mcp-loading"],
+    ["Remote MCP access", "mcp", "remote-mcp-access"],
+    ["Files and navigation", "workspace", null],
+    ["Experimental features", "experimental", null],
+  ] as const)("finds the visible label %s at its own destination", (label, section, settingId) => {
+    expect(searchSettings(label)).toContainEqual(
+      expect.objectContaining({ label, section, settingId }),
+    );
+  });
+
+  it("keeps old page names and the Turkish Workflows label searchable", () => {
+    for (const [query, section] of [
+      ["Files and folders", "workspace"],
+      ["Experimentals", "experimental"],
+    ]) {
+      expect(searchSettings(query)).toContainEqual(
+        expect.objectContaining({ section, settingId: null }),
+      );
+    }
+    expect(searchSettings("İş Akışları")[0]?.settingId).toBe("workspace-tasks");
+    expect(settingsSectionForAnchor("general", "terminal-available-shells")).toBe("terminal");
+    expect(searchSettings("Agent browser access")).toEqual([]);
+    expect(searchSettings("Compact indicator", 50, false)).toEqual([]);
+    expect(searchSettings("Hold background updates", 50, true, { silent: true })).toEqual([]);
+    expect(searchSettings("Default shell")[0]?.section).toBe("terminal");
+    expect(
+      searchSettings("terminal").some(({ label }) => label === "Advanced terminal settings"),
+    ).toBe(false);
+  });
+
+  it.each([
     ["phone", "connections-phone"],
     ["pairing", "connections-phone"],
     ["sharing", "connections-sharing"],
@@ -945,7 +990,7 @@ describe("settings navigation", () => {
     }
   });
 
-  it("routes experimental providers to Experimentals while disabled and to Services once enabled", () => {
+  it("routes experimental providers to Experimental features while disabled and to Services once enabled", () => {
     mockLocalStorage();
     expect(settingsSectionForAnchor("integrations", "gitlab")).toBe("experimental");
     expect(settingsSectionForAnchor("integrations", "slack")).toBe("experimental");

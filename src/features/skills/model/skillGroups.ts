@@ -15,6 +15,8 @@ export type SkillGroup = {
 export type SkillGroupInput = Pick<SkillGroup, "name" | "skillNames" | "invocation"> & {
   source?: SkillGroup["source"];
 };
+/** A suggested group; with `groupId` its skills join that existing group instead. */
+export type SkillGroupProposal = SkillGroupInput & { groupId?: string };
 export const SKILL_GROUPS_KEY = "bycoda.skillGroups.v1";
 const event = "bycoda:skill-groups";
 const empty: SkillGroup[] = [];
@@ -169,9 +171,24 @@ export function replaceAllSkillGroups(inputs: SkillGroupInput[]): SkillGroup[] {
   read();
   return write(inputs.map(make));
 }
-/** Append a reviewed proposal atomically while retaining existing identities and collapse state. */
-export function appendSkillGroups(inputs: SkillGroupInput[]): SkillGroup[] {
-  return write([...read(), ...inputs.map(make)]);
+/** Save a reviewed proposal in one write: additions join their group, the rest become new groups. */
+export function addProposedSkillGroups(proposals: readonly SkillGroupProposal[]): SkillGroup[] {
+  const groups = read();
+  const created: SkillGroup[] = [];
+  for (const { groupId, ...input } of proposals) {
+    if (groupId === undefined) {
+      created.push(make(input));
+      continue;
+    }
+    const index = groups.findIndex((group) => group.id === groupId);
+    if (index < 0) throw new Error(t("Could not insert skill group"));
+    groups[index] = {
+      ...groups[index],
+      skillNames: [...groups[index].skillNames, ...input.skillNames],
+      updatedAt: Date.now(),
+    };
+  }
+  return write([...groups, ...created]);
 }
 export function resolveSkillGroup<T extends { name: string }>(
   group: Pick<SkillGroup, "skillNames">,

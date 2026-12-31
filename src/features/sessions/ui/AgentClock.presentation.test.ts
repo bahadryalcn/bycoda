@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { usePresentationNow } from "./AgentClock";
+import { AgentClock, usePresentationNow } from "./AgentClock";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -78,4 +78,12 @@ it("resumes ticking when the document becomes visible again", () => {
   });
   expect(vi.getTimerCount()).toBe(1);
   expect(last).toBe(resumed + 2_000);
+});
+
+it("marks the rendered clock element with data-live-clock", () => {
+  const start = Date.now() - 5_000;
+  act(() => root.render(createElement(AgentClock, { startedAt: start, live: true })));
+  const clock = container.querySelector("[data-live-clock]");
+  expect(clock).not.toBeNull();
+  expect(clock?.textContent).toBe("5s");
 });

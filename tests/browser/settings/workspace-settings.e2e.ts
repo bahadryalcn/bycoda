@@ -133,6 +133,11 @@ for (const theme of ["light", "dark"] as const) {
       );
       const panel = page.locator('[data-settings-section="experimental"]');
       await expect(panel).toBeVisible();
+      await expect(
+        panel.getByText(
+          "Turn a feature on to show it in bycoda, then connect Inbox and messaging accounts under Services. Turning one off keeps saved accounts and data.",
+        ),
+      ).toBeVisible();
       for (const name of [
         "Social Media",
         "GitLab",
@@ -158,7 +163,7 @@ for (const theme of ["light", "dark"] as const) {
       await expect(services.locator('[data-service="gitlab"]')).toHaveCount(0);
       await expect(services.locator('[data-service="email"]')).toHaveCount(0);
 
-      await page.getByRole("tab", { name: "Experimentals", exact: true }).click();
+      await page.getByRole("tab", { name: "Experimental features", exact: true }).click();
       const gitlab = panel.getByRole("switch", { name: "GitLab", exact: true });
       await gitlab.click();
       await expect(gitlab).toBeChecked();

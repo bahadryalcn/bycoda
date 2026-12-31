@@ -92,7 +92,7 @@ export function UsagePage({ limitsOnly = false }: { limitsOnly?: boolean }) {
     return () => window.removeEventListener(WORKSPACE_REFRESH_EVENT, reload);
   }, []);
   return (
-    <div id="setting-account-limits" data-setting-id="account-limits" className="usage-page">
+    <div className="usage-page">
       <UsageOverview
         activeTime={limitsOnly ? null : <UsageActiveTime />}
         activeProviders={active}
@@ -147,47 +147,49 @@ function UsageLimits({
   const identities = useProviderAccountIdentities([...accounts, ...agyAccounts], refresh);
   return (
     <div className="usage-limits-content" data-accounts-version={version}>
-      <div className="usage-toolbar">
-        <Heading size="section" level={2}>
-          {t("Provider account limit")}
-        </Heading>
-        <UsageDisplaySettings />
-      </div>
-      <Surface variant="card" padding="none" dividers="card" className="usage-accounts">
-        {shown.map((account) => (
-          <AccountLimits
-            key={identityKey(account)}
-            provider={account.provider as RateLimitProvider}
-            account={account}
-            accounts={accounts}
-            refresh={refresh}
-            identity={identities[identityKey(account)]}
-          />
-        ))}
-        {showGrok ? <GrokLimits refresh={refresh} /> : null}
-        {agyAccounts.map((account) => (
-          <AccountLimits
-            key={identityKey(account)}
-            provider="antigravity"
-            account={account}
-            accounts={agyAccounts}
-            refresh={refresh}
-            identity={identities[identityKey(account)]}
-          />
-        ))}
-        {additional.map((quota) => (
-          <CliQuota key={quota.source} quota={quota} refresh={refresh} />
-        ))}
-        {!shown.length && !showGrok && !agyAccounts.length && !additional.length ? (
-          <EmptyState
-            size="inline"
-            kind="filtered"
-            inset="row"
-            descriptionText={{ tone: "muted" }}
-            description={t("No accounts match the filters.")}
-          />
-        ) : null}
-      </Surface>
+      <section id="setting-account-limits" data-setting-id="account-limits" className="grid gap-3">
+        <div className="usage-toolbar">
+          <Heading size="section" level={2}>
+            {t("Provider account limits")}
+          </Heading>
+          <UsageDisplaySettings />
+        </div>
+        <Surface variant="card" padding="none" dividers="card" className="usage-accounts">
+          {shown.map((account) => (
+            <AccountLimits
+              key={identityKey(account)}
+              provider={account.provider as RateLimitProvider}
+              account={account}
+              accounts={accounts}
+              refresh={refresh}
+              identity={identities[identityKey(account)]}
+            />
+          ))}
+          {showGrok ? <GrokLimits refresh={refresh} /> : null}
+          {agyAccounts.map((account) => (
+            <AccountLimits
+              key={identityKey(account)}
+              provider="antigravity"
+              account={account}
+              accounts={agyAccounts}
+              refresh={refresh}
+              identity={identities[identityKey(account)]}
+            />
+          ))}
+          {additional.map((quota) => (
+            <CliQuota key={quota.source} quota={quota} refresh={refresh} />
+          ))}
+          {!shown.length && !showGrok && !agyAccounts.length && !additional.length ? (
+            <EmptyState
+              size="inline"
+              kind="filtered"
+              inset="row"
+              descriptionText={{ tone: "muted" }}
+              description={t("No accounts match the filters.")}
+            />
+          ) : null}
+        </Surface>
+      </section>
       <UsageBudgets refresh={refresh} hidden={hidden} extra={extra} />
     </div>
   );

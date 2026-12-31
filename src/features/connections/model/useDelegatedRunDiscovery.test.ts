@@ -8,7 +8,12 @@ import {
   useDelegatedRunDiscovery,
 } from "./useDelegatedRunDiscovery";
 import { remoteRequest } from "./connections";
-import { getSessions, resetSessionsStore, setSessions } from "../../sessions/model/sessionsStore";
+import {
+  getSessions,
+  resetSessionsStore,
+  setSessions,
+  subscribeSessionCommits,
+} from "../../sessions/model/sessionsStore";
 import { registerRemoteSessionActions } from "./remoteSessionActions";
 import { notifyRemoteRecovered, recordRemoteConnection, resetRemoteHealth } from "./remoteHealth";
 import { remotePath } from "./remoteProjects";
@@ -84,7 +89,120 @@ it("hydrates children and resumes background updates after the live sheet owner 
   }
 });
 
-it("shows each child as it is read and does not bring back one removed meanwhile", async () => {
+it("publishes a burst of live children before slow reads and keeps progress on failure", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const parent = { id: "p", cwd: "/p", modelSettings: {} } as Session;
+  const children = Array.from({ length: 269 }, (_, i) => ({
+    ...parent,
+    id: String(i),
+    continuingElsewhere: i < 9,
+  }));
+  resetSessionsStore([parent]);
+  const commits = vi.fn();
+  const stop = subscribeSessionCommits(commits);
+  let offer!: (child: Session) => void;
+  let fail!: (error: Error) => void;
+  discover.mockImplementationOnce((...args: unknown[]) => {
+    offer = args[5] as typeof offer;
+    children.slice(0, 9).forEach(offer);
+    return new Promise((_, reject) => (fail = reject));
+  });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(Probe, { id: "p" })));
+    expect(getSessions()[1]).toBe(children[0]);
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    expect(getSessions()).toEqual([parent, ...children.slice(0, 9)]);
+    expect(commits).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      children.slice(9).forEach(offer);
+      fail(new Error("One read failed"));
+    });
+    expect(getSessions()).toEqual([parent, ...children]);
+    expect(commits).toHaveBeenCalledTimes(3);
+    expect(container.textContent).toBe("One read failed");
+  } finally {
+    stop();
+    await act(async () => root.unmount());
+    resetSessionsStore([]);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("gathers finished children for a second but never holds back a running one", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const parent = { id: "p", cwd: "/p", modelSettings: {} } as Session;
+  const child = (id: string, continuingElsewhere = false) => ({
+    ...parent,
+    id,
+    continuingElsewhere,
+  });
+  resetSessionsStore([parent]);
+  let offer!: (child: Session) => void;
+  discover.mockImplementationOnce((...args: unknown[]) => {
+    offer = args[5] as typeof offer;
+    offer(child("first"));
+    offer(child("done-1"));
+    return new Promise(() => {});
+  });
+  const shown = () => getSessions().map((session) => session.id);
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Probe, { id: "p" })));
+    await act(async () => vi.advanceTimersByTimeAsync(600));
+    await act(async () => offer(child("done-2")));
+    expect(shown()).toEqual(["p", "first"]);
+    await act(async () => vi.advanceTimersByTimeAsync(400));
+    expect(shown()).toEqual(["p", "first", "done-1", "done-2"]);
+    await act(async () => offer(child("done-3")));
+    await act(async () => offer(child("live-1", true)));
+    await act(async () => vi.advanceTimersByTimeAsync(60));
+    await act(async () => offer(child("live-2", true)));
+    await act(async () => vi.advanceTimersByTimeAsync(40));
+    expect(shown().slice(4)).toEqual(["done-3", "live-1", "live-2"]);
+  } finally {
+    await act(async () => root.unmount());
+    resetSessionsStore([]);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("drops a pending batch when the pane moves to another parent", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const parent = { id: "p", cwd: "/p", modelSettings: {} } as Session;
+  const other = { ...parent, id: "other" };
+  const first = { ...parent, id: "first" };
+  const pending = { ...parent, id: "pending" };
+  resetSessionsStore([parent, other]);
+  let finish!: (children: Session[]) => void;
+  discover.mockImplementationOnce((...args: unknown[]) => {
+    const offer = args[5] as (child: Session) => void;
+    offer(first);
+    offer(pending);
+    return new Promise((resolve) => (finish = resolve));
+  });
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Probe, { id: parent.id })));
+    await act(async () => root.render(createElement(Probe, { id: other.id })));
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    await act(async () => finish([first, pending]));
+    expect(getSessions()).toEqual([parent, other, first]);
+  } finally {
+    await act(async () => root.unmount());
+    resetSessionsStore([]);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("shows the first child immediately and does not bring back one removed meanwhile", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const parent = { id: "p", cwd: "/p", modelSettings: {} } as Session;
   const child = (id: string) => ({ id, cwd: "/p", modelSettings: {} }) as Session;
@@ -123,12 +241,19 @@ it("keeps 53 unchanged children stable and publishes only a changed child", asyn
       }) as Session,
   );
   resetSessionsStore([parent]);
-  discover.mockResolvedValueOnce(children).mockResolvedValueOnce(children);
+  const burst = async (...args: unknown[]) => {
+    children.forEach(args[5] as (child: Session) => void);
+    return children;
+  };
+  discover.mockImplementationOnce(burst).mockImplementationOnce(burst);
+  const commits = vi.fn();
+  const stop = subscribeSessionCommits(commits);
   const root = createRoot(document.createElement("div"));
   try {
     await act(async () => root.render(createElement(Probe, { id: "p" })));
     const initial = getSessions();
     expect(initial).toHaveLength(54);
+    expect(commits).toHaveBeenCalledTimes(2);
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
     expect(getSessions()).toBe(initial);
     discover.mockResolvedValueOnce([{ ...children[0], title: "Updated" }, ...children.slice(1)]);
@@ -136,6 +261,7 @@ it("keeps 53 unchanged children stable and publishes only a changed child", asyn
     expect(getSessions()[1].title).toBe("Updated");
     expect(getSessions().filter((row, i) => row !== initial[i])).toHaveLength(1);
   } finally {
+    stop();
     await act(async () => root.unmount());
     resetSessionsStore([]);
     vi.useRealTimers();

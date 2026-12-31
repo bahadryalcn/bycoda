@@ -304,7 +304,11 @@ export type RepeatedActionSummary = {
  * Inspects the tail of transcript blocks to summarize consecutive or repeated tool actions.
  */
 export function detectRepeatedAgentActions(blocks: readonly AssistBlock[]): RepeatedActionSummary {
-  const toolBlocks = blocks.filter((b) => b.role === "tool").slice(-16);
+  const toolBlocks: AssistBlock[] = [];
+  // From the end: a long transcript keeps only its last 16 tool calls here.
+  for (let i = blocks.length - 1; i >= 0 && toolBlocks.length < 16; i -= 1)
+    if (blocks[i].role === "tool") toolBlocks.push(blocks[i]);
+  toolBlocks.reverse();
   if (toolBlocks.length === 0) {
     return { hasLoop: false, repeatedCount: 0, recentTools: [], failedCount: 0 };
   }

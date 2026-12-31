@@ -113,6 +113,35 @@ const confirmRemove = () =>
     .find((node) => node.textContent === "Remove")!
     .click();
 
+it("updates only due expirations while open and after focus without reloading secrets", async () => {
+  vi.useFakeTimers();
+  const start = Date.now();
+  const inventory = client();
+  vi.mocked(inventory.list).mockResolvedValue({
+    secrets: [
+      metadata,
+      ...[1000, 3000].map((delay) => ({
+        ...metadata,
+        secretRef: String(delay),
+        name: String(delay),
+        expiresAt: start + delay,
+      })),
+    ],
+  });
+  mocks.client.mockReturnValue(inventory);
+  await render();
+  expect(container.textContent?.match(/Expires /g)).toHaveLength(2);
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(container.textContent?.match(/Expired/g)).toHaveLength(1);
+  expect(container.textContent?.match(/Expires /g)).toHaveLength(1);
+  vi.setSystemTime(start + 4000);
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(container.textContent?.match(/Expired/g)).toHaveLength(2);
+  expect(inventory.list).toHaveBeenCalledTimes(1);
+});
+
 it("shows the Host failure reason once and retries host discovery when no Host is selected", async () => {
   mocks.machines = [];
   mocks.error = "Host rejected request [RPC_AUTHORIZATION]";

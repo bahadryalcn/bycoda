@@ -20,7 +20,6 @@ export function SkillList({
   renderRow,
   loading,
   children,
-  groupedContent,
 }: {
   cwd: string;
   groups: SkillGroup[];
@@ -28,7 +27,6 @@ export function SkillList({
   renderRow: (entry: SkillEntry) => ReactNode;
   loading: boolean;
   children?: ReactNode;
-  groupedContent?: ReactNode;
 }) {
   useLocale();
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
@@ -44,7 +42,7 @@ export function SkillList({
     return () => setPosition({ top: current.top });
   }, [setPosition]);
   return (
-    <div className={styles.listPane}>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <ScrollArea
         className={`${styles.list} min-h-0`}
         gutter="stable"
@@ -64,10 +62,12 @@ export function SkillList({
           {machineNames.length && groups.length ? (
             <SkillMachineColumns names={machineNames} />
           ) : null}
-          {groupedContent ??
-            groups.map((group) => (
-              <SkillListGroup key={group.scope} group={group} renderRow={renderRow} />
-            ))}
+          {/* One kind of skill needs no heading: the page title already says what is listed. */}
+          {groups.length === 1
+            ? groups[0].entries.map((entry) => <div key={entry.key}>{renderRow(entry)}</div>)
+            : groups.map((group) => (
+                <SkillListGroup key={group.scope} group={group} renderRow={renderRow} />
+              ))}
         </div>
       </ScrollArea>
     </div>
@@ -92,7 +92,7 @@ function SkillListGroup({
   return (
     <section>
       <Surface
-        variant="workspace-panel"
+        variant="canvas"
         padding="none"
         frame="none"
         radius="none"

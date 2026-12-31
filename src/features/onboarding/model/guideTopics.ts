@@ -88,17 +88,17 @@ export function guideMissingHelp(need: GuideNeed, context: GuideContext): GuideM
       label: t("Open the terminal"),
     },
     tasks: {
-      reason: t("Workflows is hidden. Turn it on in Settings → Files and folders."),
+      reason: t("Workflows is hidden. Turn it on in Settings → Files and navigation."),
       action: "workspace-settings",
       label: t("Open Settings"),
     },
     notes: {
-      reason: t("Notes is hidden. Turn it on in Settings → Files and folders."),
+      reason: t("Notes is hidden. Turn it on in Settings → Files and navigation."),
       action: "workspace-settings",
       label: t("Turn on in Settings"),
     },
     inbox: {
-      reason: t("Inbox is hidden. Turn it on in Settings → Files and folders."),
+      reason: t("Inbox is hidden. Turn it on in Settings → Files and navigation."),
       action: "workspace-settings",
       label: t("Open Settings"),
     },
@@ -132,7 +132,7 @@ export function guideBlockerHelp(
   if (!blocker) return null;
   if (blocker === "notes-disabled")
     return {
-      reason: t("Notes is hidden. Turn it on in Settings → Files and folders."),
+      reason: t("Notes is hidden. Turn it on in Settings → Files and navigation."),
       action: "workspace-settings",
       label: t("Turn on in Settings"),
     };
@@ -477,7 +477,7 @@ export function guideTopics(): GuideTopic[] {
           text: t("Ask an agent to read or update your notes."),
         },
       ],
-      tips: [t("Turn Notes on or off in Settings → Files and folders.")],
+      tips: [t("Turn Notes on or off in Settings → Files and navigation.")],
       shortcuts: [
         { command: "App: Open Notes", label: t("Open notes") },
         { command: "Session: Toggle Notes Panel", label: t("Toggle session notes") },
@@ -612,7 +612,7 @@ export function guideTopics(): GuideTopic[] {
           "Manage providers in Settings → Accounts and defaults. MCP and Skills have their own pages.",
         ),
         t(
-          "Hide tools you don't use in Settings → Files and folders. Hiding never stops their work.",
+          "Hide tools you don't use in Settings → Files and navigation. Hiding never stops their work.",
         ),
         t("Run setup again from Settings → Help and About → Open setup…"),
       ],

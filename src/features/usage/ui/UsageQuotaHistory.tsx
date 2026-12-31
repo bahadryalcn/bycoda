@@ -3,13 +3,12 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
-import { useState, type CSSProperties } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { formatDate, formatNumber, t, useLocale } from "../../../shared/i18n";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { FailureState } from "../../../shared/ui/FailureState";
 import { Heading } from "../../../shared/ui/Heading";
 import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
-import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Select } from "../../../shared/ui/Select";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { SortableDataTable } from "../../../shared/ui/SortableDataTable";
@@ -30,7 +29,6 @@ import type { UsageFilters, UsageWindow } from "../model/usageAnalytics";
 import { quotaLineSegments, quotaPlotDomain, quotaPlotPoints } from "../model/quotaPlotPoints";
 import { useUsageChartKind } from "../model/usageChartKinds";
 import { UsageProviderIdentity, usageProviderLabel } from "./UsageProviderIdentity";
-import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
 
 type HistoryAccount = ProviderAccount | import("./UsagePage").ExtraQuota;
 const accountKey = (account: HistoryAccount) => `${account.provider}:${account.id}`;
@@ -58,22 +56,25 @@ export function QuotaHistory({
   window,
   filters,
   accounts,
+  rangeControls,
 }: {
   window: UsageWindow;
   filters: UsageFilters;
   accounts: ProviderAccount[];
   extra?: readonly import("./UsagePage").ExtraQuota[];
+  /** The page's date range controls; this panel is the only thing they scope on Limits. */
+  rangeControls?: ReactNode;
 }) {
   useLocale();
   const { samples: history, state: historyState } = useRateLimitHistory();
   const showRemaining = useShowRemainingUsage();
   const [selectedKind, setKind] = useState<string | null>(null);
-  const [account, setAccount] = useState("");
   const [chartKind, setChartKind] = useUsageChartKind("quotaHistory");
   // The shared Disclosure keeps closed bodies mounted, so the table is only built while open.
   const [tableOpen, setTableOpen] = useState(false);
   // Pi borrows external quotas and the Host deliberately does not record those a second time.
-  const knownAccounts = [...accounts, ...extra.filter((a) => a.source === "opencode")].filter(
+  // The page's Filters own the account choice.
+  const visibleAccounts = [...accounts, ...extra.filter((a) => a.source === "opencode")].filter(
     (a) =>
       (!filters.provider.length || filters.provider.includes(a.provider)) &&
       (!filters.account.length || filters.account.includes(`${a.provider}:${a.id}`)),
@@ -85,8 +86,6 @@ export function QuotaHistory({
   // Samples are used-based; the remaining toggle only changes what is shown.
   const shownValue = (used: number) => (showRemaining ? 100 - used : used);
   const unitLabel = showRemaining ? t("Remaining (%)") : t("Used (%)");
-  const key = knownAccounts.some((a) => accountKey(a) === account) ? account : "";
-  const visibleAccounts = knownAccounts.filter((a) => !key || accountKey(a) === key);
   const accountMap = new Map(visibleAccounts.map((a) => [accountKey(a), a]));
   const samples = history.filter(
     (sample) =>
@@ -139,32 +138,8 @@ export function QuotaHistory({
           </InfoPopover>
         </div>
         <div className="usage-controls">
-          <SegmentedControl
-            size="sm"
-            label={t("Chart type")}
-            value={chartKind}
-            onValueChange={(next) => setChartKind(next === "line" ? "line" : "points")}
-            options={[
-              { value: "points", label: t("Points") },
-              { value: "line", label: t("Line") },
-            ]}
-          />
-          {knownAccounts.length > 1 ? (
-            <SearchableSelect
-              hideLabel
-              label={t("Account")}
-              value={key}
-              onChange={setAccount}
-              options={[
-                { value: "", label: t("All accounts") },
-                ...knownAccounts.map((a) => ({
-                  value: accountKey(a),
-                  label: accountLabel(a),
-                  icon: <HarnessIcon harness={a.provider} />,
-                })),
-              ]}
-            />
-          ) : null}
+          {/* A range without readings keeps its control, or it could not be widened again. */}
+          {history.length ? rangeControls : null}
           {kindOptions.length > 1 ? (
             <Select
               hideLabel
@@ -175,6 +150,18 @@ export function QuotaHistory({
                 value: k,
                 label: rateLimitWindowNameWith(k, t),
               }))}
+            />
+          ) : null}
+          {rows.length ? (
+            <SegmentedControl
+              size="sm"
+              label={t("Chart type")}
+              value={chartKind}
+              onValueChange={(next) => setChartKind(next === "line" ? "line" : "points")}
+              options={[
+                { value: "points", label: t("Points") },
+                { value: "line", label: t("Line") },
+              ]}
             />
           ) : null}
         </div>
@@ -357,20 +344,17 @@ export function QuotaHistory({
             </div>
           }
         />
-      ) : historyState === "unavailable" || historyState === "error" ? (
-        <FailureState
-          size="inline"
-          description={
-            historyState === "unavailable"
-              ? t("This computer's Host does not keep limit history yet")
-              : t("Limit history could not be read")
-          }
-        />
+      ) : historyState === "error" ? (
+        <FailureState size="inline" description={t("Limit history could not be read")} />
       ) : (
         <EmptyState
           size="inline"
           descriptionText={{ tone: "muted" }}
-          description={t("No limit history yet")}
+          description={
+            historyState === "unavailable"
+              ? t("This computer's Host does not keep limit history yet")
+              : t("No limit history yet")
+          }
         />
       )}
     </section>

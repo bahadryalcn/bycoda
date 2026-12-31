@@ -78,8 +78,8 @@ export function WorkingIndicatorGroup() {
       <Row
         id="working-animation-enabled"
         label={t("Working animation")}
-        description={t(
-          "Choose how active project rows move. Steady keeps the tint. Off shows only the working status.",
+        info={t(
+          "Highlight active project rows in the sidebar with the style below. Off shows only the working status.",
         )}
       >
         <Toggle
@@ -113,7 +113,7 @@ export function WorkingIndicatorGroup() {
                   data-project-working="true"
                   data-working-preview={style}
                   {...surfaceAttributes(
-                    { radius: "row", variant: "inset" },
+                    { radius: "row", variant: "inset", frame: "pane" },
                     "relative flex h-(--ui-control-height-compact) w-full items-center px-2",
                   )}
                 >
@@ -132,11 +132,13 @@ export function WorkingIndicatorGroup() {
         id="working-indicator-color"
         controlWidth="fill"
         label={t("Working color")}
-        description={t("Automatic follows the accent color of your theme.")}
+        info={t("Automatic follows the accent color of your theme.")}
+        dependsOn={animated}
       >
         <ColorSourceControl<WorkingIndicatorColor>
           label={t("Working color")}
           value={value.color}
+          disabled={!animated}
           options={[
             { value: "auto", label: t("Automatic") },
             { value: "theme", label: t("Theme") },
@@ -153,7 +155,7 @@ export function WorkingIndicatorGroup() {
           onCustomColorChange={(next) => update({ color: "custom", customColor: next })}
         />
       </Row>
-      <Row id="working-indicator-strength" label={t("Working strength")}>
+      <Row id="working-indicator-strength" label={t("Working strength")} dependsOn={animated}>
         <Slider
           label={t("Working strength")}
           value={value.strength}
@@ -169,8 +171,8 @@ export function WorkingIndicatorGroup() {
         id="working-mascot"
         controlWidth="fill"
         label={t("Working mascot")}
-        description={t(
-          "Choose the walking character in the active session bar. Follow agent crew uses the crew theme while Agent crew is on.",
+        info={t(
+          "Walking character in the active session bar. Follow agent crew uses the crew theme when Agent crew is on, or Classic crew when it is off.",
         )}
       >
         <Select

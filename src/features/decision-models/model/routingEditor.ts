@@ -6,6 +6,8 @@ import type {
 } from "./decisionTypes";
 import { DECISION_TASK_TYPES } from "../../../shared/model/host-contracts/decision-models";
 import { routingChanges } from "./presentation";
+import { formatNumber } from "../../../shared/i18n";
+import { DEFAULT_ROUTE_THRESHOLD } from "./decisionView";
 
 /** A new Host snapshot updates clean routes without replacing the owner's unsaved routes. */
 export function mergeRoutingDraft(
@@ -20,10 +22,12 @@ export function mergeRoutingDraft(
     const draftRoute = draft[task];
     const incomingRoute = incoming[task];
     const sameIds =
-      (prevRoute?.sourceIds.length ?? 0) === (draftRoute?.sourceIds.length ?? 0) &&
-      (prevRoute?.sourceIds ?? []).every((id, index) => id === draftRoute?.sourceIds[index]);
+      prevRoute &&
+      draftRoute &&
+      prevRoute.sourceIds.length === draftRoute.sourceIds.length &&
+      prevRoute.sourceIds.every((id, index) => id === draftRoute.sourceIds[index]);
     if (sameIds && draftRoute) {
-      if (incomingRoute?.sourceIds.length) {
+      if (incomingRoute) {
         next[task] = { ...incomingRoute, threshold: draftRoute.threshold };
       } else {
         delete next[task];
@@ -49,8 +53,7 @@ export function pruneRemovedSourcesFromDraft(
     if (!route || !route.sourceIds.some((id) => removedIds.has(id))) continue;
     changed = true;
     const kept = route.sourceIds.filter((id) => !removedIds.has(id));
-    if (kept.length > 0) next[task] = { ...route, sourceIds: kept };
-    else delete next[task];
+    next[task] = { ...route, sourceIds: kept };
   }
   return changed ? next : draft;
 }
@@ -99,8 +102,21 @@ export function testedSources(
 export function parseThreshold(text: string): number | null {
   if (text.trim() === "") return null;
   const value = Number(text.replace(",", "."));
-  return Number.isFinite(value) && value >= 0 && value <= 1 ? value : null;
+  return Number.isFinite(value) && value > 0 && value <= 1 ? value : null;
 }
+
+/** Mirror planRoute for legacy zeroes. Never round a valid draft on blur. */
+export function thresholdLabel(value = DEFAULT_ROUTE_THRESHOLD): string {
+  const effective = value > 0 && value <= 1 ? value : DEFAULT_ROUTE_THRESHOLD;
+  const label = formatNumber(effective, {
+    numberingSystem: "latn",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 20,
+  });
+  return parseThreshold(label) === effective ? label : String(effective);
+}
+
+export const SEARCH_FROM = 8;
 
 /** Selected sources stay in fallback order; search never changes selection. */
 export function sourceOptions(

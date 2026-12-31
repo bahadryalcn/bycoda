@@ -480,10 +480,10 @@ export const APPEARANCE_SETTINGS_INDEX: SettingsEntry[] = [
     id: "workspace-background",
     section: "appearance",
     get label() {
-      return t("Workspace background");
+      return t("Color");
     },
     keywords:
-      "gradient gradyan geçiş colors presets linear radial mesh soft blend angle strength background",
+      "workspace background gradient gradyan geçiş colors presets linear radial mesh soft blend angle strength",
   },
   {
     id: "workspace-gradient-style",
@@ -530,10 +530,10 @@ export const APPEARANCE_SETTINGS_INDEX: SettingsEntry[] = [
     id: "live-background",
     section: "appearance",
     get label() {
-      return t("Live background");
+      return t("Live");
     },
     keywords:
-      "animated wallpaper ascii ai neural tree latent face thought weaver ascii mask calm motion backdrop sinir ağacı gizil yüz düşünce dokuyucu ascii maske sakin arka plan",
+      "live background animated wallpaper ascii ai neural tree latent face thought weaver ascii mask calm motion backdrop sinir ağacı gizil yüz düşünce dokuyucu ascii maske sakin arka plan",
   },
   {
     id: "crew-scene",

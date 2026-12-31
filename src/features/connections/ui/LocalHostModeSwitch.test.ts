@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { tooltipText } from "../../../shared/ui/testing/tooltipText.test-support";
 
 const native = vi.hoisted(() => ({
   status: null as unknown,
@@ -113,11 +114,10 @@ it("disables the switch when the installed Host cannot switch", async () => {
   native.status = { ...base, mode: "service", registered: true, switchSupported: false };
   await render();
   expect(toggle()?.disabled).toBe(true);
-  const help = document.querySelector<HTMLButtonElement>(
-    '[aria-label="About keeping this computer reachable"]',
-  );
-  await act(async () => help!.click());
-  expect(document.body.textContent).toContain("starts and stops with the app");
+  expect(document.querySelector('[aria-label="About keeping this computer reachable"]')).toBeNull();
+  const help = document.querySelector<HTMLElement>('[role="img"][aria-label="Help"]');
+  expect(help).not.toBeNull();
+  expect(await tooltipText(help!)).toContain("starts and stops with the app");
   expect(
     document.body.textContent?.match(/Update bycoda on this computer to change this/g),
   ).toHaveLength(1);

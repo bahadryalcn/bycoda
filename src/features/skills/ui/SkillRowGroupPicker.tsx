@@ -16,11 +16,14 @@ import styles from "./SkillsPage.module.css";
 export function SkillRowGroupPicker({
   name,
   groups,
+  openGroupId,
   onNewGroup,
   onError,
 }: {
   name: string;
   groups: readonly SkillGroup[];
+  /** The group on screen: every row is in it, so only a skill's other groups are named. */
+  openGroupId?: string;
   onNewGroup: () => void;
   onError: (message: string | null) => void;
 }) {
@@ -28,10 +31,11 @@ export function SkillRowGroupPicker({
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const member = groups.filter((group) => group.skillNames.includes(name));
+  const named = member.filter((group) => group.id !== openGroupId);
   const toggle = () => setOpen((value) => !value);
   return (
     <span data-no-drag="" className={styles.groupSlot}>
-      {member.length ? (
+      {named.length ? (
         // The first group's name ends in an ellipsis; a "+N" count for the rest always shows.
         <Button
           ref={trigger}
@@ -39,18 +43,18 @@ export function SkillRowGroupPicker({
           size="sm"
           inset="text"
           data-action-inline=""
-          aria-label={t("Group: {p0}", { p0: member.map((group) => group.name).join(", ") })}
+          aria-label={t("Group: {p0}", { p0: named.map((group) => group.name).join(", ") })}
           aria-haspopup="menu"
           aria-expanded={open}
           className={styles.groupChip}
           onClick={toggle}
         >
           <Text as="span" size="inherit" tone="inherit" truncate>
-            {member[0].name}
+            {named[0].name}
           </Text>
-          {member.length > 1 ? (
+          {named.length > 1 ? (
             <Text as="span" size="inherit" tone="secondary" className="flex-none">
-              +{member.length - 1}
+              +{named.length - 1}
             </Text>
           ) : null}
         </Button>

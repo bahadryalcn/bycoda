@@ -9,7 +9,7 @@ import {
   type DesktopHelperResponse,
 } from "../../shared/model/host-contracts/desktop-helper";
 import { InlineError } from "../../shared/ui/InlineError";
-import { Badge } from "../../shared/ui/Badge";
+import { StatusText } from "../../shared/ui/StatusText";
 import { LiveText } from "../../shared/ui/LiveText";
 import type { DesktopDriver } from "../../shared/model/host-contracts/desktop-control";
 
@@ -26,6 +26,9 @@ export function DesktopHelperSetup({
   disabled,
   autoPrepare = false,
   compact = false,
+  refreshCount = 0,
+  statusUnavailable = false,
+  onRetryStatus,
   selectedPath = "",
   onUse,
   onPendingChange,
@@ -37,6 +40,9 @@ export function DesktopHelperSetup({
   autoPrepare?: boolean;
   /** Keep the embedded row for preparation, errors and helper selection. */
   compact?: boolean;
+  refreshCount?: number;
+  statusUnavailable?: boolean;
+  onRetryStatus?: () => void;
   /** Currently selected helper path. An empty or stale bundled selection receives the verified helper automatically. */
   selectedPath?: string;
   onUse: (helper: VerifiedHelper) => void;
@@ -151,7 +157,7 @@ export function DesktopHelperSetup({
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [driver, reload]);
+  }, [driver, reload, refreshCount]);
   async function act(op: "prepare" | "cancel") {
     if (pending) return;
     const epoch = driverEpochRef.current;
@@ -194,8 +200,12 @@ export function DesktopHelperSetup({
     applied.current = true;
     onUse(helper);
   }, [autoPrepare, helper, onUse, selectedPath]);
-  const showingReadError = !actionError && !state?.error && !!readError;
-  const message = actionError?.detail || state?.error || readError;
+  const visibleReadError = statusUnavailable ? undefined : readError;
+  const showingReadError = !actionError && !state?.error && !!visibleReadError;
+  const message = actionError?.detail || state?.error || visibleReadError;
+  // The parent owns recovery when the computer status is unavailable. Keep polling,
+  // and keep a running preparation cancellable even during a Host outage.
+  if (statusUnavailable && !preparing && !actionError && !state?.error) return null;
   if (compact && helper && selectedPath === helper.binaryPath && !message && !preparing)
     return null;
   const failed = !helper && !preparing && (!!message || state?.phase === "interrupted");
@@ -225,12 +235,19 @@ export function DesktopHelperSetup({
       {/* The error line already states a failure; a badge would repeat it. */}
       {failed && message ? null : (
         <>
-          <Badge
-            size="sm"
-            tone={preparing ? "info" : helper ? "success" : failed ? "danger" : "neutral"}
+          <StatusText
+            tone={
+              preparing || (!state && !failed)
+                ? "running"
+                : helper
+                  ? "done"
+                  : failed
+                    ? "failed"
+                    : "idle"
+            }
           >
             {label}
-          </Badge>
+          </StatusText>
           <LiveText className="sr-only" text={label} />
         </>
       )}
@@ -258,7 +275,8 @@ export function DesktopHelperSetup({
             onClick={() => {
               if (showingReadError) {
                 setReadError(undefined);
-                setReload((value) => value + 1);
+                if (onRetryStatus) onRetryStatus();
+                else setReload((value) => value + 1);
               } else void act("prepare");
             }}
           >

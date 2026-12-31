@@ -105,7 +105,7 @@ export function TerminalPage() {
           <InfoPopover className="shrink-0" label={t("How it works")} width={360}>
             <p>
               {t(
-                "New terminals on this computer open in this shell, and local `!commands` run in it. A terminal already open keeps the shell it started with.",
+                "New terminals on this computer open in this shell, and local !commands run in it. A terminal already open keeps the shell it started with.",
               )}
             </p>
             <p>
@@ -115,7 +115,7 @@ export function TerminalPage() {
             </p>
             <p>
               {t(
-                "`!commands` in this server's sessions run on the remote server, using the shell selected here, even when you type them on this computer.",
+                "!commands in a remote server's sessions run on that server, using the shell selected for it, even when you type them on this computer.",
               )}
             </p>
           </InfoPopover>
@@ -124,7 +124,6 @@ export function TerminalPage() {
         <div className="settings-collection terminal-host-list">
           <HostShellRow
             settingId="terminal-default-profile"
-            detailId="terminal-available-shells"
             name={t("This computer")}
             kind="local"
             saveState={saving ? "saving" : undefined}
@@ -135,7 +134,7 @@ export function TerminalPage() {
             loading={scanning}
             disabled={saving}
             refreshDisabled={saving}
-            selectLabel={t("Default terminal profile")}
+            selectLabel={t("Default shell")}
             refreshLabel={t("Look again")}
             onChoose={(next) => void chooseProfile(next || undefined)}
             onRefresh={() => scan(true)}
@@ -200,6 +199,9 @@ function CodeBlockSettings() {
       <Row
         id="terminal-code-result"
         label={t("Add result to chat when finished")}
+        description={t(
+          "When you run a chat code block in the terminal, attach its output to the message box.",
+        )}
         modified={report !== CODE_RUN_REPORT_DEFAULT && !pending("terminal-code-result")}
         resetLabel={t("Reset code blocks")}
         onReset={() => onReport(CODE_RUN_REPORT_DEFAULT)}
@@ -340,12 +342,9 @@ function RemoteMachineShellState({ machine }: { machine: RemoteMachine }) {
         }
       });
   };
-  const chosen =
-    listed?.chosenId && listed.profiles.some((profile) => profile.id === listed.chosenId)
-      ? listed.chosenId
-      : "";
   const missing =
     !!listed?.chosenId && !listed.profiles.some((profile) => profile.id === listed.chosenId);
+  const chosen = listed?.chosenId ?? "";
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Auto-clears the transient remote shell save confirmation so it does not linger permanently.
   useEffect(() => {
     if (!saved) return;
@@ -366,7 +365,9 @@ function RemoteMachineShellState({ machine }: { machine: RemoteMachine }) {
       saveState={saving ? "saving" : saved ? "saved" : undefined}
       listed={listed}
       chosen={chosen}
-      effectiveId={listed ? chosen || (listed.defaultId ?? undefined) : undefined}
+      effectiveId={
+        listed ? (!missing && chosen ? chosen : (listed.defaultId ?? undefined)) : undefined
+      }
       missing={missing}
       loading={loading}
       disabled={saving || needsRead}

@@ -21,7 +21,9 @@ vi.mock("../../connections/model/localHost", () => ({
 vi.mock("../../providers/model/providerAccounts", async (original) => ({
   ...(await original<typeof import("../../providers/model/providerAccounts")>()),
   providerAccounts: (provider: string) =>
-    provider === "codex" ? [{ id: "default", provider, label: "Default", color: "pink" }] : [],
+    provider === "codex" || provider === "claude"
+      ? [{ id: "default", provider, label: "Default", color: "pink" }]
+      : [],
   subscribeProviderAccounts: () => () => {},
 }));
 vi.mock("../../providers/model/providerUsage", async (original) => ({
@@ -116,19 +118,23 @@ beforeEach(() => {
   clearUsageLoadCache();
   fetchPrices.mockResolvedValue(null);
   invoke.mockResolvedValue({ turns: [], truncated: false });
-  fetchUsage.mockImplementation(async () => ({
-    rows: [
-      {
-        slot: new Date(2026, 9, 19, 10, 16).getTime() / 1000,
-        model: "gpt-5",
-        project: "/project",
-        input: 10,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite5m: 0,
-        cacheWrite1h: 0,
-      },
-    ],
+  // Only Codex has logs; the second account exists so that the provider filter has a choice.
+  fetchUsage.mockImplementation(async (provider: string) => ({
+    rows:
+      provider !== "codex"
+        ? []
+        : [
+            {
+              slot: new Date(2026, 9, 19, 10, 16).getTime() / 1000,
+              model: "gpt-5",
+              project: "/project",
+              input: 10,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite5m: 0,
+              cacheWrite1h: 0,
+            },
+          ],
   }));
   vi.stubGlobal(
     "URL",
@@ -475,7 +481,7 @@ it("names an empty filtered result and offers a filter reset", async () => {
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Filters"]')!.click());
   await act(async () =>
     [...document.querySelectorAll("button")]
-      .find((b) => b.textContent === "Exclude Model")!
+      .find((b) => b.textContent === "Exclude Provider")!
       .click(),
   );
   expect(host.textContent).toContain("No usage matches these filters.");
@@ -547,4 +553,26 @@ it("keeps By provider share on Overview without duplicating it on Projects", asy
     [...host.querySelectorAll("button")].find((b) => b.textContent === "Projects")!.click(),
   );
   expect(share).not.toHaveBeenCalled();
+});
+
+it("shows a retry, never zero figures, when a log read fails and nothing else was read", async () => {
+  // Codex fails; the other account answers with no rows, so not every account failed.
+  fetchUsage.mockImplementation(async (provider: string) => {
+    if (provider === "codex") throw new Error("unavailable");
+    return { rows: [] };
+  });
+  await render(0);
+  expect(host.textContent).toContain("Usage could not be read");
+  expect(host.querySelector(".usage-metrics")).toBeNull();
+  expect(chart).not.toHaveBeenCalled();
+});
+
+it("does not call an empty partial read zero usage", async () => {
+  fetchUsage.mockResolvedValue({ rows: [] });
+  invoke.mockRejectedValue(new Error("unavailable"));
+  await render(0);
+  expect(host.textContent).toContain("Duration and session totals may be incomplete");
+  expect(host.textContent).toContain("No usage in the data that could be read.");
+  expect(host.textContent).not.toContain("No usage recorded in this period.");
+  expect(host.querySelector(".usage-metrics")).toBeNull();
 });

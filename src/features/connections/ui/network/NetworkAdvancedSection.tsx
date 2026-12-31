@@ -96,7 +96,6 @@ export function NetworkAdvancedSection({
         {localMachine ? <TunnelAccessRow machine={localMachine} active={active} /> : null}
         <AccountRows local={Boolean(localMachine)} />
       </Group>
-      {managedDevices}
       <Group
         title={t("Public internet")}
         description={t(
@@ -121,6 +120,7 @@ export function NetworkAdvancedSection({
           </Button>
         </Row>
       </Group>
+      {managedDevices}
     </div>
   );
 }

@@ -365,6 +365,9 @@ for (const { theme, width } of THEMES.flatMap((theme) =>
 
     await page.goto(`/tests/browser/settings/external-mcp.html?theme=${theme}&visual-rows`);
     const external = page.getByRole("region", { name: "External MCP access" });
+    await expect(
+      external.getByRole("heading", { name: /External MCP access\s*This computer/ }),
+    ).toBeVisible();
     await expect(external.getByRole("button", { name: "Copy address", exact: true })).toBeEnabled();
     await expect(external.getByRole("button", { name: "Create token", exact: true })).toBeEnabled();
     await page.screenshot({

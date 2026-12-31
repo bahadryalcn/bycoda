@@ -58,7 +58,7 @@ export function InterfaceFontGroup({ appearance: a }: { appearance: AppearanceSe
       <Row
         id="interface-text-size"
         label={t("Text size")}
-        description={t("Changes text size only. Use Interface scale to zoom the entire interface.")}
+        info={t("Changes text size only. Use Interface scale to zoom the entire interface.")}
         modified={p.interfaceTextSize !== d.interfaceTextSize}
         onReset={() => a.onPreferences({ ...p, interfaceTextSize: d.interfaceTextSize })}
       >
@@ -75,9 +75,7 @@ export function InterfaceFontGroup({ appearance: a }: { appearance: AppearanceSe
         id="interface-text-color"
         controlWidth="fill"
         label={t("Text color")}
-        description={t(
-          "Applies your chosen hue while preserving readable contrast on every surface.",
-        )}
+        info={t("Applies your chosen hue while preserving readable contrast on every surface.")}
         modified={p.textColor !== TEXT_COLOR_DEFAULT}
         onReset={() => a.onPreferences({ ...p, textColor: TEXT_COLOR_DEFAULT })}
       >

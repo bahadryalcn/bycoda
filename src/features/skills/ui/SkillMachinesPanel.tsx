@@ -53,7 +53,10 @@ export function SkillMachinesPanel({
   const sendable = canTransferSkill(shown.skill);
   const shownOn = shown.machine?.environmentId ?? "local";
   return (
-    <ul {...surfaceAttributes({ dividers: "pane" }, styles.machines)} aria-label={t("Machines")}>
+    <ul
+      {...surfaceAttributes({ dividers: "pane" }, "m-0 list-none p-0")}
+      aria-label={t("Machines")}
+    >
       {lists.map((list) => {
         const id = list.machine?.environmentId ?? "local";
         const name = list.machine?.name ?? t("This computer");
@@ -76,13 +79,13 @@ export function SkillMachinesPanel({
                 ? { tone: "idle", label: t("Policy unknown") }
                 : null;
         return (
-          <li key={id} className={styles.machineRow} data-current={here || undefined}>
+          <li key={id} className="flex items-center gap-3 py-2.5" data-current={here || undefined}>
             <Text
               as="div"
               size="secondary"
               tone="inherit"
               leading="inherit"
-              className={styles.machineText}
+              className="grid min-w-0 flex-1"
             >
               <Text size="inherit" tone="inherit" weight="medium">
                 {name}
@@ -93,7 +96,7 @@ export function SkillMachinesPanel({
                 </StatusText>
               ) : null}
             </Text>
-            <div className={styles.machineActions}>
+            <div className="flex flex-none items-center gap-1.5">
               {saving ? (
                 <LoadingText as="span" size="caption" tone="secondary">
                   {t("Saving…")}

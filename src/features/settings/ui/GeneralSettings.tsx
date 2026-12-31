@@ -223,9 +223,9 @@ export function GeneralPage({ onOpenWhatsNew }: { onOpenWhatsNew: (version: stri
         <Row
           id="keep-awake-duration"
           feedback={powerFeedback("keep-awake-duration")}
-          label={t("After agents finish")}
+          label={t("Stay awake after agents finish")}
           dependsOn={keepAwake}
-          disabledReason={t("Prevent sleep while agents work")}
+          disabledReason={t("Turn on Prevent sleep while agents work first")}
           modified={
             keepAwake &&
             keepAwakeHoldAfter !== KEEP_AWAKE_HOLD_AFTER_DEFAULT &&
@@ -235,7 +235,7 @@ export function GeneralPage({ onOpenWhatsNew }: { onOpenWhatsNew: (version: stri
         >
           <Select
             hideLabel
-            label={t("Stay awake after an agent ends")}
+            label={t("Stay awake after agents finish")}
             value={keepAwakeHoldAfter}
             options={[...KEEP_AWAKE_HOLD_AFTER]}
             onValueChange={onKeepAwakeHoldAfter}
@@ -247,7 +247,7 @@ export function GeneralPage({ onOpenWhatsNew }: { onOpenWhatsNew: (version: stri
           label={t("Keep the screen on")}
           feedback={powerFeedback("keep-awake-screen")}
           dependsOn={keepAwake}
-          disabledReason={t("Prevent sleep while agents work")}
+          disabledReason={t("Turn on Prevent sleep while agents work first")}
           modified={
             keepAwake &&
             keepAwakeScreen !== KEEP_AWAKE_SCREEN_DEFAULT &&
@@ -329,8 +329,8 @@ export function HelpSettings() {
       </Group>
 
       <Group title={t("About")}>
-        <BuildIdentityDetails />
         <ProductDetails />
+        <BuildIdentityDetails />
       </Group>
 
       <DiagnosticsGroup />

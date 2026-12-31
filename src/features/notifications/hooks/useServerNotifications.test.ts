@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -23,7 +24,9 @@ const port: NotificationsServerPort = {
   markRead: vi.fn(async () => undefined),
   reportEvent: vi.fn(async () => undefined),
 };
-const Harness = () => {
+const client = new QueryClient();
+const Harness = () => createElement(QueryClientProvider, { client }, createElement(Sync));
+const Sync = () => {
   useServerNotifications();
   return null;
 };
@@ -31,6 +34,7 @@ const Harness = () => {
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
+  client.clear();
   vi.clearAllMocks();
   lead.mockResolvedValue(true);
   bindNotificationsServer(port);
@@ -62,6 +66,9 @@ it("syncs settings and the feed when signed in, and deactivates on sign-out", as
   expect(port.getSettings).toHaveBeenCalled();
   expect(port.listFeed).toHaveBeenCalled();
   expect(activeServerSync()).not.toBeNull();
+  expect(client.getQueryData(["account", "u1", "notifications"])).toEqual(
+    activeServerSync()?.settings(),
+  );
   account.mockReturnValue(null);
   await act(async () => root.render(createElement(Harness)));
   expect(activeServerSync()).toBeNull();

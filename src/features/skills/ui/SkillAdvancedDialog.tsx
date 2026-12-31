@@ -13,7 +13,6 @@ import { joinPath } from "../../../shared/lib/paths";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import { FolderOpen } from "../../../shared/ui/icons";
 import { homeDir, revealPath } from "../../../platform/tauri/fs";
-import styles from "./SkillsPage.module.css";
 
 type FolderRow = { id: string; label: string; path: string };
 
@@ -36,7 +35,7 @@ export function SkillAdvancedDialog({ cwd, onClose }: { cwd: string; onClose: ()
   return (
     <Modal title={t("Skill folders")} size="md" onClose={onClose}>
       <div
-        className={styles.folders}
+        className="flex flex-col gap-3"
         id="setting-skill-folders"
         data-setting-id="skill-folders"
         tabIndex={-1}
@@ -66,12 +65,12 @@ export function SkillAdvancedDialog({ cwd, onClose }: { cwd: string; onClose: ()
           </InfoPopover>
         </div>
         {rows.map((row) => (
-          <div key={row.id} className={styles.folderRow}>
-            <div className={styles.folderText}>
+          <div key={row.id} className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 flex-col">
               <Text size="secondary" weight="medium" leading="inherit">
                 {row.label}
               </Text>
-              <Text size="caption" tone="secondary" leading="inherit" className={styles.folderPath}>
+              <Text size="caption" tone="secondary" leading="inherit" className="wrap-anywhere">
                 {row.path}
               </Text>
             </div>

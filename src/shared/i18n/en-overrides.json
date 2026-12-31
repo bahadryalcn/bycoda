@@ -710,7 +710,6 @@
   "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "Sessions and their subagents come from the bycoda usage ledger. A parent's totals include its subagents; own agent time excludes them.",
   "Google AI requires the desktop app connected to your local Host.": "Google AI requires the desktop app connected to bycoda on this computer.",
   "Update bycoda Host on this computer to use Google AI.": "Update bycoda on this computer to use Google AI.",
-  "Remote machines": "Remote computers",
   "Hosts": "Computers running bycoda",
   "Update the host on this computer to see its devices.": "Update bycoda on this computer to see its devices.",
   "Update the host on this computer to revoke devices from here.": "Update bycoda on this computer to revoke devices from here.",
