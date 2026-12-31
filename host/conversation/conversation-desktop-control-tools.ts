@@ -1106,7 +1106,7 @@ export class ConversationDesktopControlTools {
         kind: "files.manage" as const,
         requestId: input.requestId,
         action: input.action,
-        details: fileDetails(input),
+        details: fileDetails(input, this.ports.platform),
       });
     } else if (input.op === "open") {
       operation = Object.freeze({

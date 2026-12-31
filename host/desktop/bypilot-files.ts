@@ -3,7 +3,7 @@ import type { Stats } from "node:fs";
 import { chmod, link, lstat, mkdir, open, realpath, unlink, utimes } from "node:fs/promises";
 import { DesktopNotDelivered } from "./desktop-not-delivered";
 import { VoiceToolInputError } from "../voice/voice-tool-error";
-import { basename, dirname, extname, isAbsolute, join, normalize, parse } from "node:path";
+import { basename, dirname, extname, join, posix, win32 } from "node:path";
 import { zipSync, type Zippable } from "fflate";
 import type { DesktopControlRequest } from "../../src/shared/model/host-contracts/desktop-control";
 import { decodeWholeText, extractPdfDocument, MAX_PDF_PAGES } from "../mcp/hub/tool-analysis";
@@ -42,23 +42,27 @@ const maxBytes = 32 * 1024 * 1024;
 const defaultPageChars = 12_000;
 const extension = (path: string) => extname(path).toLowerCase();
 
-function normalizeParentForCompare(path: string): string {
-  const normalized = normalize(path);
-  if (process.platform === "win32" && /^[a-z]:\\/.test(normalized)) {
+/** Path rules of the computer that holds the file, which a test may simulate. */
+const pathRules = (platform: NodeJS.Platform) => (platform === "win32" ? win32 : posix);
+
+function normalizeParentForCompare(path: string, platform = process.platform): string {
+  const normalized = pathRules(platform).normalize(path);
+  if (platform === "win32" && /^[a-z]:\\/.test(normalized)) {
     return normalized[0].toUpperCase() + normalized.slice(1);
   }
   return normalized;
 }
 
-function checkPath(raw: string) {
+function checkPath(raw: string, platform: NodeJS.Platform) {
+  const { isAbsolute, normalize, parse } = pathRules(platform);
   // Accept both native Windows paths and paths returned with forward slashes.
   // Keep dot segments and repeated separators visible to validation.
-  const path = process.platform === "win32" ? raw.replaceAll("/", "\\") : raw;
+  const path = platform === "win32" ? raw.replaceAll("/", "\\") : raw;
   if (
     !isAbsolute(path) ||
     normalize(path) !== path ||
     path.startsWith("\\\\") ||
-    (process.platform === "win32" && !/^[a-z]:\\/i.test(path)) ||
+    (platform === "win32" && !/^[a-z]:\\/i.test(path)) ||
     /[\p{Cc}\p{Cf}]/u.test(path) ||
     path
       .slice(parse(path).root.length)
@@ -79,7 +83,8 @@ function checkPath(raw: string) {
 }
 
 /** The same shape is validated before presenting an approval and before dispatch. */
-export function fileDetails(input: Command) {
+export function fileDetails(input: Command, platform = process.platform) {
+  const { dirname } = pathRules(platform);
   const { action, path, destination, paths, text, rows, sumColumn, offset, maxChars } = input;
   const transfer = ["copy", "move", "rename"].includes(action);
   if (
@@ -94,7 +99,7 @@ export function fileDetails(input: Command) {
       "File arguments do not match this action. Use destination for transfers, paths for archive, rows for spreadsheet, text for create and offset or maxChars for read.",
     );
   for (const name of [path, ...(paths ?? []), ...(destination ? [destination] : [])])
-    checkPath(name);
+    checkPath(name, platform);
   if (action !== "mkdir" && !documentFormats.has(extension(path)))
     throw new VoiceToolInputError("Unsupported document type.");
   if (
@@ -102,8 +107,8 @@ export function fileDetails(input: Command) {
     (destination === path ||
       extension(destination) !== extension(path) ||
       (action === "rename" &&
-        normalizeParentForCompare(dirname(destination)) !==
-          normalizeParentForCompare(dirname(path))))
+        normalizeParentForCompare(dirname(destination), platform) !==
+          normalizeParentForCompare(dirname(path), platform)))
   )
     throw new VoiceToolInputError(
       "Use a different destination with the same extension. Rename stays in one folder.",
