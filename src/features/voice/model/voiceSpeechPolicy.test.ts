@@ -6,6 +6,8 @@ describe("voice speech policy", () => {
     "Dur!",
     "Lütfen dur.",
     "Dur, işi durdur.",
+    // Recognizers often leave Turkish marks out.
+    "Dur, isi durdur.",
     "Tamam, hepsini durdur",
     "Yaptığın işi durdur lütfen",
     "Stop",

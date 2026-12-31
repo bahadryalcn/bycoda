@@ -230,6 +230,13 @@ export function useConversationPanelSend(
         /* A retained receipt remains safe to retry. */
       }
     } catch (cause) {
+      // The Host may already know that no answer will come. Its own words then stand in the
+      // conversation, and nothing is left to confirm.
+      const ended = await settleSend().catch(() => undefined);
+      if (ended === "settled") {
+        await load(threadId);
+        return;
+      }
       setError(actionError(cause));
     } finally {
       setPending(false);

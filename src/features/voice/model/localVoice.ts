@@ -648,7 +648,12 @@ export class LocalVoice {
     // The reply heard back through the microphone is no turn: it must neither answer nor interrupt.
     if (this.overlapped.has(binding) && isEchoOfSpeech(text, this.spoken)) return;
     if (this.speechEpoch === epoch) this.clearPartial();
+    const { sequence } = binding;
     if (this.callbacks.interceptTranscript?.({ ...result, text }, binding)) {
+      // Words that began before this command was recognized are still for the assistant.
+      for (const pending of this.bindings)
+        if (pending !== binding && pending.sequence === sequence)
+          pending.sequence = binding.sequence;
       // A consumed spoken turn still supersedes older recognitions. It does not
       // promote the UI sequence or interrupt the answer being acknowledged.
       this.acceptedSpeechEpoch = epoch;

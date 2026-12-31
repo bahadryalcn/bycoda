@@ -1,6 +1,12 @@
 import { createContext, useContext } from "react";
 import type { ProviderRateLimits } from "../../../shared/model/provider-quota";
-import { findModel, modelsFor, resolveModel, type AgentModel } from "../model/models";
+import {
+  findModel,
+  hasLiveCatalog,
+  modelsFor,
+  resolveModel,
+  type AgentModel,
+} from "../model/models";
 import type { HarnessId } from "../model/session";
 import type { ModelAccountCatalog } from "../model/accountModelChoices";
 import {
@@ -36,6 +42,11 @@ export type ModelSource = {
   find(id: string): AgentModel | undefined;
   available(harness: HarnessId): boolean;
   probed(): boolean;
+  /**
+   * Reads the provider's own list when it is not known yet, and says whether it is known now.
+   * Absent means that this source never shows a bundled stand-in list.
+   */
+  verify?(harness: HarnessId): Promise<boolean>;
   /** Refresh availability and catalogs, when the source supports it. */
   refresh(harnesses: HarnessId[]): void;
   /** Remote Host quota store when this source runs on another computer. */
@@ -52,6 +63,10 @@ export const LOCAL_MODEL_SOURCE: ModelSource = {
   find: findModel,
   available: isHarnessAvailable,
   probed: hasProbedHarnessAvailability,
+  verify: async (harness) => {
+    await refreshHarnessCatalogs([harness]);
+    return hasLiveCatalog(harness);
+  },
   refresh: (harnesses) => {
     void probeHarnessAvailability();
     // Codex service tiers can change with account access while the picker is closed.

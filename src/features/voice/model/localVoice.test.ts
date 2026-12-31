@@ -1343,6 +1343,40 @@ it("consumes recognized backchannels without interrupting playback or accepting 
   expect(speechSynthesis.cancel).not.toHaveBeenCalled();
   voice.close();
 });
+it("keeps words that began before a stop was recognized", async () => {
+  setup();
+  const finish: ((result: any) => void)[] = [];
+  for (let i = 0; i < 2; i++)
+    backend.transcribe.mockImplementationOnce(() => new Promise((resolve) => finish.push(resolve)));
+  let sequence = 0;
+  const events = {
+    ...callbacks(),
+    start: () => ({ sequence }),
+    accept: vi.fn((binding) => (binding.sequence === sequence ? binding : undefined)),
+    // As the voice panel does: a stop ends the turn before it.
+    interceptTranscript: vi.fn((result, binding) => {
+      if (binding.sequence !== sequence) return true;
+      if (result.text !== "dur") return false;
+      binding.sequence = ++sequence;
+      return true;
+    }),
+  };
+  const voice = new LocalVoice(events, "tr");
+  await voice.connect();
+  try {
+    for (let turn = 0; turn < 2; turn++) {
+      for (let i = 0; i < 5; i++) nodes[0].port.onmessage({ data: voicedFrame().buffer });
+      for (let i = 0; i < 20; i++) nodes[0].port.onmessage({ data: new Int16Array(1024).buffer });
+    }
+    finish[0]({ text: "dur", language: "tr", inferenceMs: 1 });
+    await vi.waitFor(() => expect(events.interceptTranscript).toHaveBeenCalledOnce());
+    finish[1]({ text: "saat kaç", language: "tr", inferenceMs: 1 });
+    await vi.waitFor(() => expect(events.transcript).toHaveBeenCalledOnce());
+    expect(vi.mocked(events.transcript).mock.calls[0]![0]).toMatchObject({ text: "saat kaç" });
+  } finally {
+    voice.close();
+  }
+});
 it("does not admit older recognition after a newer acknowledged backchannel", async () => {
   setup();
   const finish: ((result: any) => void)[] = [];

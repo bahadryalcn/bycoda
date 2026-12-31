@@ -37,7 +37,8 @@ export function voiceStopUnconfirmedText(language?: string) {
 const TRANSPORT_PREFIX = /^(?:Error: |Host rejected request: |\[?RPC_[A-Z_]+\]?:? )+/;
 const TRANSPORT_ADVICE = / The operation outcome is unknown; .*$/;
 /** The Host keeps the cause of an unexpected failure in its own log. */
-const UNNAMED_FAILURE = /^The Host operation could not be confirmed\b/;
+const UNNAMED_FAILURE =
+  /^(?:The Host operation could not be confirmed|The original Host instance changed)\b/;
 /** OpenCode names no cause either; it points at the log of its own server. */
 const MODEL_FAILURE = /^Unexpected server error\b/;
 const MODEL_REASON = "the selected model did not answer";

@@ -328,7 +328,7 @@ export function AssistantSettings({
     },
     [setSavedNotice],
   );
-  function chooseAccess(choice: string) {
+  async function chooseAccess(choice: string) {
     if (
       (choice !== "ask" && choice !== "full") ||
       busy ||
@@ -339,11 +339,13 @@ export function AssistantSettings({
       return;
     const next = choice as AssistantAccessChoice;
     const execution =
-      draft.execution ?? defaultWorker(next === "ask" ? "supervised" : "full-access");
+      draft.execution ?? (await defaultWorker(next === "ask" ? "supervised" : "full-access"));
     if (!execution) {
       setProblem({ message: t("Choose a worker model before enabling job execution.") });
       return;
     }
+    // The dialog may have closed while the provider listed its models.
+    if (!computerAccess.current || !foldersAccess.current) return;
     setDraft((current) => ({
       ...current,
       ...assistantAccessPatch({ ...current, execution }, next),

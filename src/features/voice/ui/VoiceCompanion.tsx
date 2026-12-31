@@ -4175,11 +4175,13 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           captureTurn((binding as CapturedSpeechBinding)[speechTarget]);
           return { ...binding, sequence: sequence.current };
         },
-        interceptTranscript: (result, binding) =>
-          generation.current !== epoch ||
-          binding.sequence !== sequence.current ||
-          interceptSpeech(result.text) ||
-          consumeChoice(result.text),
+        interceptTranscript: (result, binding) => {
+          if (generation.current !== epoch || binding.sequence !== sequence.current) return true;
+          const taken = interceptSpeech(result.text) || consumeChoice(result.text);
+          // A stop ends the turn before it, not words that are already being said after it.
+          if (taken) binding.sequence = sequence.current;
+          return taken;
+        },
         transcript: (result, binding) => {
           if (generation.current === epoch) {
             lastSpokenCode.current =

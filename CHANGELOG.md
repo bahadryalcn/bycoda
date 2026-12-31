@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A page in the browser panel stays visible while a menu is open beside it. It is hidden only when a menu or dialog covers it.
+- The tooltip of a day in the activity calendar opens also when the data is refreshed while the pointer rests on that day.
 - The voice assistant works again in the desktop app: the app's own window can now take part in a request, which the Host had refused.
 - An app update that only spells project paths differently no longer holds the privacy protection, which made the assistant refuse every request.
 - An earlier message about a hidden project is left out of a new request instead of refusing it, and a request that never started can be asked again.
@@ -27,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A message to the assistant that got no answer in time no longer blocks its conversation. The conversation says that no answer came, and you can write on.
 - The voice assistant keeps what was said in the call when the computer does not know every project in your list.
 - The assistant can be turned on with any provider that is ready, not only with Codex.
+- Words that you begin to say before the voice assistant has recognized your "stop" are answered. They were lost without a sign.
+- "Stop" in Turkish also works when the speech recognition leaves out marks, as in "isi" for "işi".
 - Words that the assistant says without a model, such as "Stopped.", are in your language in the installed app.
 - Stopping a development server on a Mac no longer fails when one of its processes ends by itself at that moment.
 - Setting up a Host on another Windows computer waits longer while the computer scans the new files.

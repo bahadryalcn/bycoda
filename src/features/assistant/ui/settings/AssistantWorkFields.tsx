@@ -33,9 +33,9 @@ export function AssistantWorkFields({
   const budgetHelp = t(
     "Covers chat and voice replies, supervisor reviews and the jobs the assistant starts. Your own sessions are not counted. At 80% it only reports; at 100% it pauses. Minimum 20,000.",
   );
-  function changeAutonomy(next: string) {
+  async function changeAutonomy(next: string) {
     if ((next === "jobs" || next === "chief") && !value.execution) {
-      const execution = defaultWorker();
+      const execution = await defaultWorker();
       if (!execution) {
         setWorkerModelProblem(t("Choose a worker model before enabling job execution."));
         return;

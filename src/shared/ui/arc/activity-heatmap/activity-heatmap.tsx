@@ -496,8 +496,13 @@ export function ActivityHeatmap({
     window.clearTimeout(hideTimer.current);
     hideTimer.current = window.setTimeout(() => setOpen(false), delay);
   }
-  // Discard pending hover work when the grid's days change or the chart unmounts.
-  useEffect(() => () => window.clearTimeout(hideTimer.current), [model]);
+  // Discard pending hover work when the chart unmounts.
+  useEffect(() => () => window.clearTimeout(hideTimer.current), []);
+  const contentRef = useRef(contentFor);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- the pending hover timer: new days can arrive while the pointer rests on a cell, and it reads them when it ends
+  useLayoutEffect(() => {
+    contentRef.current = contentFor;
+  });
 
   useLayoutEffect(() => {
     const root = rootRef.current,
@@ -550,10 +555,11 @@ export function ActivityHeatmap({
       return;
     }
     window.clearTimeout(hideTimer.current);
-    hideTimer.current = window.setTimeout(
-      () => show(contentFor(hit.index, hit.cell)),
-      TOOLTIP_DELAY_MS,
-    );
+    hideTimer.current = window.setTimeout(() => {
+      // The same element can stand for another day by now, or for none.
+      const now = indexOf(hit.cell);
+      if (now) show(contentRef.current(now.index, now.cell));
+    }, TOOLTIP_DELAY_MS);
   }
   function onGridPointerOut(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerType === "touch") return;

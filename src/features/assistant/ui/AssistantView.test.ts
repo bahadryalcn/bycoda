@@ -1118,6 +1118,21 @@ it.each([
   },
 );
 
+it("shows the Host's own words, not an error to confirm, when a sent message gets no answer", async () => {
+  const base = mock.request.getMockImplementation()!;
+  mock.request.mockImplementation(async (input, environment) => {
+    if (input.op === "threads.send") throw new Error("The request ended.");
+    if (input.op === "threads.sendIdentity") return { sendIdentity: { instanceId: "host-one" } };
+    if (input.op === "threads.sendStatus") return { sendReceipt: { status: "settled" } };
+    return base(input, environment);
+  });
+  const textarea = await renderConversationDraft();
+  await click("Send");
+  await vi.waitFor(() => expect(textarea.value).toBe(""));
+  expect(container.textContent).not.toContain("The request ended.");
+  expect(JSON.parse(localStorage.getItem("bycoda.assistant.send-intents")!)).toEqual({});
+});
+
 it("coalesces conversation draft writes while keeping current input", async () => {
   const base = mock.request.getMockImplementation()!;
   mock.request.mockImplementation((input, environment) =>

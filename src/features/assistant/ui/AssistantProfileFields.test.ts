@@ -11,6 +11,7 @@ const observed = vi.hoisted(() => ({
   sourceSettings: [] as { id: string; value: string }[],
   defaultAvailable: true,
   onlyProvider: "",
+  bundledOnly: "",
   automaticLabel: "Auto",
 }));
 vi.mock("../../../shared/ui/settings", async () => {
@@ -43,6 +44,7 @@ vi.mock("../../sessions/ui/modelSource", () => ({
       id: observed.resolvedOverride || model || observed.resolvedDefault,
       settings: [{ id: "effort", value: "default" }, ...observed.sourceSettings],
     }),
+    verify: async (harness: string) => harness !== observed.bundledOnly,
     available: (harness: string) =>
       observed.defaultAvailable && (!observed.onlyProvider || observed.onlyProvider === harness),
     modelsFor: (harness: string) =>
@@ -87,6 +89,7 @@ async function setup(
   observed.sourceSettings = [];
   observed.defaultAvailable = true;
   observed.onlyProvider = "";
+  observed.bundledOnly = "";
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
@@ -354,6 +357,17 @@ it("offers the provider that is ready when Codex is not", async () => {
     harness: "opencode",
     model: "catalog-default",
   });
+});
+
+it("never saves a model from the bundled list of a provider that did not answer", async () => {
+  await setup({ autonomy: "report", execution: null });
+  observed.onlyProvider = "opencode";
+  observed.bundledOnly = "opencode";
+  await choose("Autonomy", "Run jobs");
+  expect(observed.patches).toEqual([]);
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+    "Choose a worker model before enabling job execution.",
+  );
 });
 
 it("requires an explicit worker choice when the default catalog is unavailable", async () => {
