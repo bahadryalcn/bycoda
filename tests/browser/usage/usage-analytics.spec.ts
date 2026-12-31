@@ -123,6 +123,9 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await select(page, "Date range", "90 days");
     const calendar = page.locator('[data-usage-chart="calendar"]');
     const cells = calendar.getByRole("gridcell");
+    // Days that arrive during the hover restart its dwell, and the pointer does not move again.
+    await expect(cells.first()).toBeVisible();
+    await expect(page.locator(".usage-analytics")).toHaveAttribute("aria-busy", "false");
     await cells.first().scrollIntoViewIfNeeded();
     const first = (await cells.nth(0).boundingBox())!;
     const second = (await cells.nth(1).boundingBox())!;

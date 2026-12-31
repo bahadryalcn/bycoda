@@ -441,7 +441,8 @@ describe("Real local CLI and MCP transport", () => {
       expect(cli.stdout + cli.stderr + mcp.stdout + mcp.stderr).not.toContain(claude.token);
       expect(cli.stdout + cli.stderr + mcp.stdout + mcp.stderr).not.toContain(pi.token);
     },
-    20000,
+    // Starts two real processes; a loaded Windows runner needs more than 20 seconds.
+    60_000,
   );
 
   it("keeps the Social adapter catalog and its authorization classifications complete", async () => {

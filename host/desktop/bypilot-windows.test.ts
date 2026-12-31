@@ -1159,5 +1159,6 @@ it.runIf(process.platform === "win32")(
       worker.close();
     }
   },
-  45_000,
+  // Compiles and starts a real worker; a loaded Windows runner needs more than 45 seconds.
+  120_000,
 );

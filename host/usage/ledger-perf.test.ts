@@ -403,14 +403,14 @@ describe("usage ledger performance & stress benchmark (all 11 providers, 365 day
       expect(deltaScanMs).toBeLessThan(1_000);
       expect(pruneMs).toBeLessThan(2_000);
       expect(maxWriteMs).toBeLessThan(500);
-      // Fifteen batches of 2,000 events; a shared Windows runner needs up to 18 seconds.
-      expect(seedMs).toBeLessThan(45_000);
-      expect(maintenanceMs).toBeLessThan(45_000);
+      // Fifteen batches of 2,000 events; a loaded shared Windows runner has needed 67 seconds.
+      expect(seedMs).toBeLessThan(120_000);
+      expect(maintenanceMs).toBeLessThan(120_000);
       expect(coldScanMs).toBeLessThan(5_000);
       expect(buckets365.series.length).toBeGreaterThan(5);
     } finally {
       await db.close();
       await rm(dir, { recursive: true, force: true });
     }
-  }, 120_000);
+  }, 300_000);
 });

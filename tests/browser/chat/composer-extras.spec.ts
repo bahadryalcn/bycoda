@@ -3234,12 +3234,21 @@ test("the message box lists the commands that do not act on the composer alone",
   await page.goto("/tests/browser/chat/composer-extras.html?chat-layout");
   const editor = page.getByRole("textbox", { name: "Message", exact: true });
   for (const name of ["subagents", "task", "epic", "automation"]) {
-    await editor.fill(`/${name}`);
-    await expect(
-      page
-        .locator("[data-skill-picker]")
-        .getByRole("option", { name: new RegExp(`^/${name}(?![:\\w-])`) }),
-    ).toHaveCount(1);
+    // The plain field turns into the inline editor while the page loads. A `fill` across that
+    // moment appends to the draft instead of replacing it.
+    await expect(async () => {
+      await editor.fill(`/${name}`);
+      expect(
+        await editor.evaluate((node) =>
+          node instanceof HTMLTextAreaElement ? node.value : node.textContent,
+        ),
+      ).toBe(`/${name}`);
+      await expect(
+        page
+          .locator("[data-skill-picker]")
+          .getByRole("option", { name: new RegExp(`^/${name}(?![:\\w-])`) }),
+      ).toHaveCount(1, { timeout: 3_000 });
+    }).toPass({ timeout: 15_000 });
   }
 });
 
