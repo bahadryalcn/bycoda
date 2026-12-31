@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.113]
+
 ### Changed
 
 - The list of changed files also names the files that a shell command wrote, in the folder where the command ran. The path hint appears only when the row does not show the whole path.
