@@ -36,7 +36,9 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
       `/tests/browser/settings/settings.html?section=appearance&theme=${theme}&lang=tr`,
     );
     const appearance = page.locator(".appearance-settings");
-    await expect(appearance.locator("details, summary")).toHaveCount(0);
+    // The sample conversation has folded steps of its own, and it loads later than the settings.
+    await expect(appearance.locator("[data-transcript-preview] details")).not.toHaveCount(0);
+    await expect(appearance.locator("details:not([data-transcript-preview] *)")).toHaveCount(0);
     // One topic per inner tab (Theme, Background, Interface, Chat, Typography, Motion, Community);
     // panels stay mounted.
     await expect(appearance.locator(".appearance-section")).toHaveCount(7);

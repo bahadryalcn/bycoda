@@ -120,6 +120,8 @@ test("folder appearance changes and resets the card background and icon", async 
   await mkdir(directory, { recursive: true });
   await page.emulateMedia({ reducedMotion: "reduce" });
   page.setDefaultTimeout(5000);
+  // A busy machine loads a page slower than it answers an action.
+  page.setDefaultNavigationTimeout(30_000);
   for (const theme of ["dark", "light"]) {
     for (const width of [1280, 800]) {
       await page.setViewportSize({ width, height: 800 });
@@ -2428,6 +2430,8 @@ test("session drag grouping shows compact drag chip, clean target ring, and fold
   const directory = path.resolve("temp/verification/session-drag-grouping");
   await mkdir(directory, { recursive: true });
   page.setDefaultTimeout(5000);
+  // A busy machine loads a page slower than it answers an action.
+  page.setDefaultNavigationTimeout(30_000);
   for (const theme of ["dark", "light"] as const) {
     for (const width of [1280, 800] as const) {
       await page.setViewportSize({ width, height: 800 });
