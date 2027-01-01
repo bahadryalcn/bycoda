@@ -18528,5 +18528,6 @@
   "I stopped because this request reached its limit. The work is not finished, and the last action may already have taken effect.": "मैं रुक गया क्योंकि इस अनुरोध की सीमा पूरी हो गई। काम पूरा नहीं हुआ है, और हो सकता है आखिरी कार्रवाई पहले ही लागू हो चुकी हो।",
   "I did not get to your latest words:": "मैं आपकी आखिरी बात पर काम नहीं कर सका:",
   "I could not verify the result.": "मैं नतीजे की पुष्टि नहीं कर सका।",
+  "I did not carry out any action for this request.": "मैंने इस अनुरोध के लिए कोई कार्रवाई नहीं की।",
   "No answer came back for this request. Check what was already done before asking for it again.": "इस अनुरोध का कोई जवाब नहीं आया। इसे दोबारा माँगने से पहले देख लें कि क्या हो चुका है।"
 }

@@ -43,6 +43,8 @@ const UNNAMED_FAILURE =
 const MODEL_FAILURE = /^Unexpected server error\b/;
 const MODEL_REASON = "the selected model did not answer";
 const UNNAMED_REASON = "something went wrong in bycoda, and it may not have been done";
+/** The Host's words for a request of which it does not know how it ended, with advice for the app. */
+const UNCERTAIN_REASON = /\b(?:uncertain outcome|outcome is uncertain)\b/;
 /** The owner revoked this app on its Host, or the Host could not enroll it. Nothing ran. */
 const UNTRUSTED_APP = /^NATIVE_(?:ADMISSION_UNENROLLED|VISIBILITY_UNQUALIFIED)\b/;
 const UNTRUSTED_REASON = "this app may not use your projects on this computer's Host yet";
@@ -67,7 +69,8 @@ export function voiceErrorReason(error: unknown) {
 }
 
 export function voiceFailureReply(error: unknown, language?: string) {
-  const reason = voiceErrorReason(error);
+  const named = voiceErrorReason(error);
+  const reason = UNCERTAIN_REASON.test(named) ? UNNAMED_REASON : named;
   if (isTurkish(language) && reason === UNNAMED_REASON)
     return "bycoda'da bir sorun çıktı, bu iş yapılmamış olabilir.";
   if (isTurkish(language) && reason === UNTRUSTED_REASON)

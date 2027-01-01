@@ -18528,5 +18528,6 @@
   "I stopped because this request reached its limit. The work is not finished, and the last action may already have taken effect.": "Я остановился, потому что этот запрос достиг лимита. Работа не завершена, а последнее действие могло уже выполниться.",
   "I did not get to your latest words:": "Я не успел обработать ваши последние слова:",
   "I could not verify the result.": "Мне не удалось проверить результат.",
+  "I did not carry out any action for this request.": "По этому запросу никаких действий не выполнено.",
   "No answer came back for this request. Check what was already done before asking for it again.": "На этот запрос не пришёл ответ. Прежде чем повторить его, проверьте, что уже сделано."
 }

@@ -2,6 +2,27 @@
   "version": 1,
   "exceptions": [
     {
+      "file": "src/features/sync/model/syncClient.ts",
+      "owner": "captureLibrary",
+      "writer": "captureLocalProjectChanges",
+      "expression": "captureLocalProjectChanges(machineId)",
+      "count": 1
+    },
+    {
+      "file": "src/features/sync/model/syncClient.ts",
+      "owner": "captureLibrary",
+      "writer": "captureLocalGroupChanges",
+      "expression": "captureLocalGroupChanges(machineId, projectIds, supports(\"workspaceLayout\"), withFilings)",
+      "count": 1
+    },
+    {
+      "file": "src/features/sync/model/syncClient.ts",
+      "owner": "captureLibrary",
+      "writer": "applyRemoteLockRecords",
+      "expression": "applyRemoteLockRecords(machineId, captureLocalLockChanges(machineId))",
+      "count": 1
+    },
+    {
       "file": "src/features/group-lock/model/groupLock.ts",
       "owner": "applyRemoteHiddenGroups",
       "writer": "localStorage.setItem",

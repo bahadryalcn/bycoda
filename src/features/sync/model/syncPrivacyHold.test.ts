@@ -9,6 +9,8 @@ const privacy = vi.hoisted(() => ({
 vi.mock("../../group-lock/public/roomPrivacy", () => ({
   getRoomPrivacyStatus: () => ({ pending: false, error: privacy.held }),
   settleHeldRoomPrivacyProjection: privacy.settle,
+  roomPrivacyScopeReader: async () => () => undefined,
+  whileRoomPrivacyUnchanged: async () => false,
   withRoomPrivacyMutation: async <T>(mutate: () => T | Promise<T>) => {
     if (privacy.held) throw new Error(privacy.held);
     return mutate();

@@ -30,6 +30,7 @@ import {
   type NativeLibraryProof,
 } from "./native/assistant-native-library-proof";
 import { AssistantTextPreflightError } from "./core/assistant-text-budget";
+import { AssistantNotStartedError } from "../work/helper-adapter";
 import { ASSISTANT_QUEUE_FREE_READS, AssistantRequestQueue } from "./core/assistant-queue";
 import type { AssistantTextStep } from "./core/assistant-text";
 import {
@@ -5195,11 +5196,17 @@ export class HostAssistant {
                     admission,
                     async (valid) => {
                       if (!valid()) throw new Error("Room source visibility changed.");
+                      const readBefore = contextRead;
                       contextRead = true;
-                      return await reply(prompt, remaining, modelSignal, {
-                        conversationId: key,
-                        ...step,
-                      });
+                      try {
+                        return await reply(prompt, remaining, modelSignal, {
+                          conversationId: key,
+                          ...step,
+                        });
+                      } catch (error) {
+                        if (error instanceof AssistantNotStartedError) contextRead = readBefore;
+                        throw error;
+                      }
                     },
                     projectProofs,
                     nativeProofs,

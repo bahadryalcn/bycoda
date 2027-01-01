@@ -5,6 +5,19 @@ import type { WorkStorage } from "./storage";
 
 export type WorkHostLimits = Pick<HostLimits, "settings" | "reached">;
 
+/**
+ * One step of the assistant's answer to its owner, who is waiting for it. It is no background work:
+ * it neither waits for a work slot nor takes one, or two sessions that wait for an approval would
+ * silence the assistant that could give it.
+ */
+export function answersOwner(work: WorkRecord): boolean {
+  return (
+    work.payload.executor === "assistant-text" &&
+    work.source.kind === "assistant" &&
+    work.source.id.startsWith("reply:")
+  );
+}
+
 /** Admission holds the SQL owner until its reservation commits, before awaited preparation. */
 export async function reserveWork(
   storage: WorkStorage,
@@ -39,7 +52,8 @@ export async function reserveWork(
         external.map((run) => [JSON.stringify([run.sessionId, run.runId]), run] as const),
       ).values(),
     ];
-    if (active.length + uniqueExternal.length >= maxRunningTasks) {
+    const slots = active.filter((item) => !answersOwner(item)).length + uniqueExternal.length;
+    if (!answersOwner(work) && slots >= maxRunningTasks) {
       return wait({ code: "capacity", message: "Waiting for a free work slot." });
     }
     if (work.projectId && callbacks.projectConcurrency) {

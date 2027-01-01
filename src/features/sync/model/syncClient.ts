@@ -1,6 +1,8 @@
 import {
   getRoomPrivacyStatus,
+  roomPrivacyScopeReader,
   settleHeldRoomPrivacyProjection,
+  whileRoomPrivacyUnchanged,
   withRoomPrivacyMutation,
 } from "../../group-lock/public/roomPrivacy";
 import { readSavedHiddenGroupIds } from "../../group-lock/public/hiddenGroups";
@@ -23,6 +25,7 @@ import {
   applyRemoteProjectRecords,
   captureLocalProjectChanges,
   followArchivedPins,
+  localHostEnvironmentId,
   localProjectIdsByPath,
   syncStorageError,
 } from "./syncProjects";
@@ -33,6 +36,7 @@ import {
 } from "./syncSessionAppearance";
 import { saveSeenKeys } from "./syncSeenKeys";
 import { localValues, settleRecords } from "./syncSettle";
+import { sameValue } from "./syncMerge";
 import { sendableChanges } from "./syncPrivacy";
 import {
   adoptLocalProjects,
@@ -45,6 +49,7 @@ import {
   commitPeerState,
   endFirstContact,
   hasPulled,
+  hasPendingOp,
   hostSupportsTable,
   knownRecordValue,
   markInvalidOps,
@@ -156,9 +161,43 @@ function requireCurrent(current: () => boolean): void {
 }
 
 /**
- * One step inside the privacy fence: queues what changed on this computer (`capture`), writes the
- * `incoming` records it leaves to write, then runs `done`. Before records are written the capture
- * runs once more, so an edit made while the requests were in flight is pending and not overwritten.
+ * Queues what changed on this computer since the last capture. Call it only from `syncLibrary`: it
+ * may also file projects here, so it runs inside the fence or where nothing is left to file.
+ */
+function captureLibrary(machineId: string, withFilings: boolean): void {
+  batchLocalChanges(machineId, () => {
+    const supports = (table: SyncTable) => hostSupportsTable(machineId, table);
+    captureLocalProjectChanges(machineId);
+    const projectIds = localProjectIdsByPath();
+    captureLocalGroupChanges(machineId, projectIds, supports("workspaceLayout"), withFilings);
+    if (supports("hiddenGroup")) captureLocalHiddenGroupChanges(machineId);
+    captureLocalAppearanceChanges(machineId, projectIds);
+    if (supports("projectKind")) captureLocalProjectKindChanges(machineId, projectIds);
+    if (supports("sessionAppearance")) captureLocalSessionAppearanceChanges(machineId);
+    applyRemoteLockRecords(machineId, captureLocalLockChanges(machineId));
+  });
+}
+
+/**
+ * What the last capture inside the fence ended on, by machine. A capture may file projects or place
+ * a workspace, but on the same inputs it has nothing left to write here, so it needs no fence.
+ */
+const settledCaptures = new Map<string, { inputs: string; scope: string }>();
+
+/** What decides, besides the privacy scope, whether a capture writes to this library. */
+function captureInputs(machineId: string): string {
+  return JSON.stringify([
+    localHostEnvironmentId() ?? null,
+    ...SYNC_TABLES.filter((table) => hostSupportsTable(machineId, table)),
+  ]);
+}
+
+/**
+ * One step of a round: queues what changed on this computer (`capture`), writes the `incoming`
+ * records it leaves to write, then runs `done`. Before records are written the capture runs once
+ * more, so an edit made while the requests were in flight is pending and not overwritten. It runs
+ * inside the privacy fence, except when nothing here can change: `known` tells after the capture
+ * that this library already holds every incoming record.
  */
 async function syncLibrary(
   machineId: string,
@@ -166,24 +205,34 @@ async function syncLibrary(
   capture: boolean,
   done: () => void | Promise<void>,
   incoming?: () => readonly SyncRecord[],
+  known?: () => boolean,
 ): Promise<void> {
+  const settled = capture ? settledCaptures.get(machineId) : undefined;
+  if (settled && settled.inputs === captureInputs(machineId)) {
+    let finished = false;
+    await whileRoomPrivacyUnchanged(settled.scope, () =>
+      duringSyncWrite(() => {
+        requireCurrent(current);
+        captureLibrary(machineId, !incoming);
+        if (incoming && !known?.()) return;
+        finished = true;
+        return done();
+      }),
+    );
+    requireCurrent(current);
+    if (finished) return;
+  }
+  const scope = await roomPrivacyScopeReader();
+  requireCurrent(current);
   await withRoomPrivacyMutation(() =>
     duringSyncWrite(() => {
       requireCurrent(current);
-      if (capture)
-        batchLocalChanges(machineId, () => {
-          const supports = (table: SyncTable) => hostSupportsTable(machineId, table);
-          captureLocalProjectChanges(machineId);
-          const projectIds = localProjectIdsByPath();
-          captureLocalGroupChanges(machineId, projectIds, supports("workspaceLayout"), !incoming);
-          if (supports("hiddenGroup")) captureLocalHiddenGroupChanges(machineId);
-          captureLocalAppearanceChanges(machineId, projectIds);
-          if (supports("projectKind")) captureLocalProjectKindChanges(machineId, projectIds);
-          if (supports("sessionAppearance")) captureLocalSessionAppearanceChanges(machineId);
-          applyRemoteLockRecords(machineId, captureLocalLockChanges(machineId));
-        });
+      settledCaptures.delete(machineId);
+      if (capture) captureLibrary(machineId, !incoming);
       const records = incoming?.() ?? [];
       if (records.length > 0) {
+        // They may give any machine's next capture something to file or place.
+        settledCaptures.clear();
         requireReadableStores(records);
         // Privacy first: a group must not show before its hiding or password is known here.
         applyRemoteHiddenGroupRecords(machineId, records);
@@ -193,6 +242,10 @@ async function syncLibrary(
         applyRemoteAppearanceRecords(machineId, records);
         applyRemoteProjectKindRecords(machineId, records);
         applyRemoteSessionAppearanceRecords(machineId, records);
+      } else if (capture && !incoming) {
+        const now = scope();
+        if (now !== undefined)
+          settledCaptures.set(machineId, { inputs: captureInputs(machineId), scope: now });
       }
       return done();
     }),
@@ -595,9 +648,17 @@ async function pullAndApply(
     ({ rebased, lost } = settled);
     return settled.write;
   };
+  // A push comes back in the pull that follows it. Without an unsent change to the same record this
+  // library holds the value already, as the capture just before found no difference.
+  const echoed = () =>
+    refusedOps.length === 0 &&
+    [...received.values()].every(({ table, id, value }) => {
+      const known = knownRecordValue(machineId, table, id);
+      return known !== undefined && !hasPendingOp(machineId, table, id) && sameValue(known, value);
+    });
   if (received.size > 0)
     // On first contact the records decide: a local value is not newer just because it is here.
-    await syncLibrary(machineId, current, hasPulled(machineId), finish, settle);
+    await syncLibrary(machineId, current, hasPulled(machineId), finish, settle, echoed);
   else finish();
   await commitPeerState(machineId);
   requireCurrent(current);

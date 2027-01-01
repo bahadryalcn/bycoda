@@ -16,6 +16,9 @@ it("never shows or says a connection code or its advice", () => {
   // The reply is worded from the reason another part already read.
   expect(voiceFailureReply(voiceErrorReason(unnamed), "tr")).toBe(voiceFailureReply(unnamed, "tr"));
   const server = "Unexpected server error. Check server logs for details.";
+  const held = `RPC_WS_REMOTE: The previous reply has an uncertain outcome. Read History before sending another request. ${advice}`;
+  for (const language of ["en", "tr"])
+    expect(voiceFailureReply(held, language)).toBe(voiceFailureReply(unnamed, language));
   const untrusted =
     "RPC_WS_REMOTE: Host rejected request: NATIVE_ADMISSION_UNENROLLED: this desktop installation is not enrolled on this Host.";
   for (const language of ["en", "tr"])

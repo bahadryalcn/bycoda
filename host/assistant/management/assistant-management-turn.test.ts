@@ -1059,7 +1059,7 @@ it("names accepted words that no step could act on, however the request ends", a
   const last = steer(f);
   f.model.mockImplementationOnce(async () => {
     last.words.push("Send it to Ali too");
-    return { ...final("Written.", "done"), tokens: f.input.tokenCap + 1 };
+    return { ...final("Written.", "answered"), tokens: f.input.tokenCap + 1 };
   });
   expect(await runRoomManagementTurn(last.input, f.ports)).toMatchObject({
     outcome: "budget",
@@ -1195,4 +1195,27 @@ it("settles the owner's stop and says when an interrupted change may have happen
   expect(result.outcome).toBe("stopped");
   // The interrupted step's usage is unknown, so the reservation stays charged.
   expect(result.tokens).toBeUndefined();
+});
+
+it("does not pass off a request in which nothing was done as done work", async () => {
+  const f = fixture();
+  f.model
+    .mockResolvedValueOnce(decision("tools.search", { query: "open an application" }))
+    .mockResolvedValueOnce(final("The application is open.", "done"))
+    .mockResolvedValueOnce(patchTheme())
+    .mockResolvedValueOnce(decision("preferences.status"))
+    .mockResolvedValueOnce(final("The theme is dark.", "done"));
+  // Told that nothing ran, the model does the work.
+  await runRoomManagementTurn(f.input, f.ports);
+  expect(asked(f, 2).prompt).toContain("NO_ACTION");
+  expect(f.tool.mock.calls.map(([call]) => call.action)).toContain("preferences.patch");
+
+  // One that insists does not get its word passed on alone.
+  const g = fixture();
+  g.model.mockResolvedValue(final("The application is open.", "done"));
+  expect(await runRoomManagementTurn(g.input, g.ports)).toMatchObject({
+    outcome: "answered",
+    text: "The application is open.\n\nI did not carry out any action for this request.",
+  });
+  expect(g.model).toHaveBeenCalledTimes(2);
 });

@@ -14,6 +14,7 @@ export const SPOKEN_SENTENCES = [
   "I stopped because this request reached its limit. The work is not finished.",
   "I stopped because this request reached its limit. The work is not finished, and the last action may already have taken effect.",
   "I could not verify the result.",
+  "I did not carry out any action for this request.",
   "No answer came back for this request. Check what was already done before asking for it again.",
   "I did not get to your latest words:",
   "The {p2} {p1} in the {p0} project finished.",

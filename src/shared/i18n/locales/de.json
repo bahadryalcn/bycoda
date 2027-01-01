@@ -18528,5 +18528,6 @@
   "I stopped because this request reached its limit. The work is not finished, and the last action may already have taken effect.": "Ich habe angehalten, weil diese Anfrage ihr Limit erreicht hat. Die Arbeit ist nicht abgeschlossen, und die letzte Aktion wurde möglicherweise bereits ausgeführt.",
   "I did not get to your latest words:": "Zu deinen letzten Worten bin ich nicht mehr gekommen:",
   "I could not verify the result.": "Ich konnte das Ergebnis nicht überprüfen.",
+  "I did not carry out any action for this request.": "Ich habe für diese Anfrage keine Aktion ausgeführt.",
   "No answer came back for this request. Check what was already done before asking for it again.": "Auf diese Anfrage kam keine Antwort. Prüfe, was bereits erledigt wurde, bevor du sie erneut stellst."
 }

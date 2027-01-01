@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanups, setup } from "../engine-support/engine.test-support";
 import { HostLimits } from "../limits";
 import { bindSessionWork } from "./session-adapter";
-import { runAssistantHelper } from "./helper-adapter";
+import { AssistantNotStartedError, runAssistantHelper } from "./helper-adapter";
 import type { ProviderRetirementObserver } from "../../src/integrations/harness/core/providerRetirement";
 import type { WorkTarget } from "../../src/shared/model/host-contracts/work";
 
@@ -212,4 +212,48 @@ it("releases exact proven local no-dispatch failure with zero provider usage", a
   expect(JSON.parse(String(row!.value))).toMatchObject({ tokens: 0, costUsd: 0 });
   await expect(runAssistantHelper(store, input, run)).rejects.toThrow("not connected");
   expect(run).toHaveBeenCalledOnce();
+});
+
+it("answers the owner while every work slot is taken, and takes none itself", async () => {
+  const { store, engine } = await setup();
+  const limits = new HostLimits(store);
+  await limits.save({ maxRunningTasks: 1 });
+  const runtime = bindSessionWork(store, engine, limits);
+  const submit = async (id: string) =>
+    runtime.work.submit({ source: { kind: "automation", id, occurrence: "one" }, payload: {} });
+  const occupied = await submit("other");
+  const save = (reserved: boolean) =>
+    store.db
+      .prepare("UPDATE work_queue SET value=? WHERE id=?")
+      .run(JSON.stringify({ ...occupied, reserved, dispatchStarted: reserved }), occupied.id);
+  await save(true);
+  let observer: ProviderRetirementObserver | undefined;
+  let finish!: (result: { text: string }) => void;
+  const run = vi.fn((_signal?: AbortSignal, retirement?: ProviderRetirementObserver) => {
+    observer = retirement;
+    return new Promise<{ text: string }>((resolve) => (finish = resolve));
+  });
+  const result = runAssistantHelper(store, { ...input, role: "reply:room" }, run);
+  await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+  // The answer is being written; background work still gets the only slot.
+  await save(false);
+  await runtime.work.start((await submit("next")).id).catch(() => undefined);
+  const next = (await runtime.work.list()).find(({ source }) => source.id === "next")!;
+  expect(next.wait?.code).not.toBe("capacity");
+  await observer!.onRetired!({ original: observer!.retirementIdentity!, cleanupSuccess: true });
+  finish({ text: "Here it is" });
+  expect(await result).toMatchObject({ text: "Here it is" });
+});
+
+it("tells the owner at once why an answer may not start, and never starts it later", async () => {
+  const { store, engine } = await setup();
+  const limits = new HostLimits(store);
+  vi.spyOn(limits, "reached").mockResolvedValue(true);
+  const runtime = bindSessionWork(store, engine, limits);
+  const run = vi.fn(async () => ({ text: "Must not run" }));
+  await expect(
+    runAssistantHelper(store, { ...input, role: "reply:room" }, run),
+  ).rejects.toBeInstanceOf(AssistantNotStartedError);
+  await runtime.work.tick();
+  expect(run).not.toHaveBeenCalled();
 });

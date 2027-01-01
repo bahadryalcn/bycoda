@@ -156,6 +156,7 @@ export const HOST_REPLIES = {
   budgetUncertain:
     "I stopped because this request reached its limit. The work is not finished, and the last action may already have taken effect.",
   unverified: "I could not verify the result.",
+  noAction: "I did not carry out any action for this request.",
   unanswered:
     "No answer came back for this request. Check what was already done before asking for it again.",
   unheard: "I did not get to your latest words:",

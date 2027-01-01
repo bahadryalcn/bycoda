@@ -289,6 +289,49 @@ export function withRoomPrivacyMutation<T>(
   );
 }
 
+/** Reads what protection covers now, as one comparable value; `undefined` when it cannot be read. */
+export async function roomPrivacyScopeReader(): Promise<() => string | undefined> {
+  if (!isTauri()) return () => undefined;
+  const { readRoomPrivacyScope } = await import("./roomPrivacyScope");
+  return () => {
+    try {
+      return JSON.stringify(canonicalValue(readRoomPrivacyScope().stableStorageKeys));
+    } catch {
+      return undefined;
+    }
+  };
+}
+
+/**
+ * Runs a step that is known to leave `scope` as it is, in turn with the other changes but without
+ * closing the Host's fence: closing it ends an assistant request that is running. Returns false,
+ * without running it, when protection is not confirmed or no longer covers exactly that scope; the
+ * step then belongs in `withRoomPrivacyMutation`.
+ */
+export function whileRoomPrivacyUnchanged(
+  scope: string,
+  run: () => void | Promise<void>,
+): Promise<boolean> {
+  if (!isTauri()) return Promise.resolve(false);
+  const work = mutationTail.then(async () => {
+    await drainCompletion;
+    const read = await roomPrivacyScopeReader();
+    if (!ready || status.error || dirty || read() !== scope) return false;
+    try {
+      await run();
+    } finally {
+      // The step was wrong about itself: qualify what it changed.
+      if (read() !== scope) queueRoomPrivacyProjection();
+    }
+    return true;
+  });
+  mutationTail = work.then(
+    () => undefined,
+    () => undefined,
+  );
+  return work;
+}
+
 /** Queue one native qualification; failures remain held until explicit retry. */
 export function queueRoomPrivacyProjection(): void {
   if (!isTauri()) return;

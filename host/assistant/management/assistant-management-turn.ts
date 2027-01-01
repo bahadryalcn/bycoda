@@ -529,6 +529,7 @@ export async function runRoomManagementTurn(
   let steeringClosed = !input.steering;
   let changed = false,
     corrected = false,
+    idleAsked = false,
     thinking = false,
     complete = !input.contextUnproven,
     measured = true,
@@ -706,7 +707,18 @@ export async function runRoomManagementTurn(
           });
           continue;
         }
-        const note = unproven ? await say("unverified") : "";
+        // No change was made, so the model reports work that nobody did, or calls an answer work.
+        const idle = outcome === "done" && !changed;
+        if (idle && !idleAsked && !overspent) {
+          idleAsked = true;
+          unsent({
+            code: "NO_ACTION",
+            error:
+              "No action ran for this request, so nothing was done. If the owner asked for something to be done, do it now with a tool. If you only read or answered, return final with outcome answered.",
+          });
+          continue;
+        }
+        const note = unproven ? await say("unverified") : idle ? await say("noAction") : "";
         // Words that arrived meanwhile still belong to this request.
         if (!overspent && !(await closeSteering())) {
           interrupted();
@@ -715,6 +727,7 @@ export async function runRoomManagementTurn(
         }
         if (unproven) outcome = "uncertain";
         else if (overspent && ["failed", "uncertain"].includes(outcome)) outcome = "budget";
+        else if (idle) outcome = "answered";
         const text = await withUnheard(note ? `${decision.text}\n\n${note}` : decision.text);
         if (unheard.length && outcome !== "uncertain") outcome = "budget";
         const result = await settle(outcome, text);

@@ -704,3 +704,32 @@ it("rejects with a bounded timeout when projection never activates or IPC hangs"
     vi.useRealTimers();
   }
 });
+
+it("runs a step that leaves the scope alone without closing the fence, and only then", async () => {
+  vi.resetModules();
+  mocks.invoke.mockReset();
+  mocks.scope.mockReturnValue({ stableStorageKeys: { groups: [] } });
+  mocks.invoke.mockResolvedValue({ revision: 1 });
+  const model = await import("./roomPrivacyProjection");
+  const scope = (await model.roomPrivacyScopeReader())()!;
+  const step = vi.fn();
+  expect(await model.whileRoomPrivacyUnchanged(scope, step)).toBe(false);
+  model.activateRoomPrivacyProjection();
+  await vi.waitFor(() => expect(model.getRoomPrivacyStatus().pending).toBe(false));
+  mocks.invoke.mockClear();
+  expect(await model.whileRoomPrivacyUnchanged(scope, step)).toBe(true);
+  expect(step).toHaveBeenCalledOnce();
+  expect(mocks.invoke).not.toHaveBeenCalled();
+
+  // A step that was wrong about itself is qualified at once.
+  const changed = { stableStorageKeys: { groups: ["new"] } } as never;
+  await model.whileRoomPrivacyUnchanged(scope, () => void mocks.scope.mockReturnValue(changed));
+  await vi.waitFor(() => expect(model.getRoomPrivacyStatus().pending).toBe(false));
+  expect(mocks.invoke).toHaveBeenCalledWith(
+    "control_privacy_projection_transition",
+    expect.objectContaining({ snapshot: { groups: ["new"] } }),
+  );
+  expect(await model.whileRoomPrivacyUnchanged(scope, step)).toBe(false);
+  expect(step).toHaveBeenCalledOnce();
+  model.deactivateRoomPrivacyProjection();
+});

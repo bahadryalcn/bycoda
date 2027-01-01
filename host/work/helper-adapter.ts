@@ -10,6 +10,7 @@ import { monotonicNow, elapsedSince } from "../../src/shared/lib/time/timestamps
 import { registerSessionWorkExecutor } from "./session-adapter";
 import { registerHelperUsage, settleHelperUsage, type HelperUsageReceipt } from "./helper-usage";
 import { HostLimits } from "../limits";
+import { answersOwner } from "./scheduler";
 import { admitRunDuration, finishRunDuration } from "../execution/run-duration";
 
 import type {
@@ -189,6 +190,9 @@ export async function assistantHelperQueuedBeforeSend(
   );
 }
 
+/** The Host may not start this answer now, for the reason it says. No provider was asked. */
+export class AssistantNotStartedError extends Error {}
+
 /** Uses the same durable Host admission queue as tasks; never replays an uncertain invocation. */
 export async function runAssistantHelper(
   store: HostStore,
@@ -263,6 +267,11 @@ export async function runAssistantHelper(
       throw new Error("Assistant helper outcome is unknown; it was not replayed.");
     if (current.state === "completed" && !invocation.started)
       throw new Error("Assistant helper was stopped before dispatch.");
+    // The owner waits for an answer: say why there is none instead of waiting for a limit to reset.
+    if (current.state === "waiting" && !invocation.started && answersOwner(current)) {
+      await runtime.work.stop(record.id);
+      throw new AssistantNotStartedError(current.wait?.message ?? "The answer could not start.");
+    }
     return await completion;
   } finally {
     signal.removeEventListener("abort", cancel);

@@ -18528,5 +18528,6 @@
   "I stopped because this request reached its limit. The work is not finished, and the last action may already have taken effect.": "Bu istek sınırına ulaştığı için durdum. İş tamamlanmadı ve son işlem gerçekleşmiş olabilir.",
   "I did not get to your latest words:": "Son söylediklerine yetişemedim:",
   "I could not verify the result.": "Sonucu doğrulayamadım.",
+  "I did not carry out any action for this request.": "Bu istek için herhangi bir işlem yapmadım.",
   "No answer came back for this request. Check what was already done before asking for it again.": "Bu isteğe yanıt gelmedi. Yeniden istemeden önce nelerin yapıldığını kontrol edin."
 }

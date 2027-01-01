@@ -18528,5 +18528,6 @@
   "I stopped because this request reached its limit. The work is not finished, and the last action may already have taken effect.": "Saya berhenti karena permintaan ini mencapai batasnya. Pekerjaan belum selesai, dan tindakan terakhir mungkin sudah berlaku.",
   "I did not get to your latest words:": "Saya belum sempat menangani kata-kata terakhir Anda:",
   "I could not verify the result.": "Saya tidak dapat memverifikasi hasilnya.",
+  "I did not carry out any action for this request.": "Saya tidak melakukan tindakan apa pun untuk permintaan ini.",
   "No answer came back for this request. Check what was already done before asking for it again.": "Tidak ada jawaban untuk permintaan ini. Periksa apa yang sudah dilakukan sebelum memintanya lagi."
 }

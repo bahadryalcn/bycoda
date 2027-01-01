@@ -18528,5 +18528,6 @@
   "I stopped because this request reached its limit. The work is not finished, and the last action may already have taken effect.": "此请求已达到上限，我已停止。工作尚未完成，最后一项操作可能已经生效。",
   "I did not get to your latest words:": "我没来得及处理您最后说的话：",
   "I could not verify the result.": "我无法核实结果。",
+  "I did not carry out any action for this request.": "我没有为此请求执行任何操作。",
   "No answer came back for this request. Check what was already done before asking for it again.": "此请求没有收到回复。再次提出之前，请先检查已经完成的内容。"
 }
