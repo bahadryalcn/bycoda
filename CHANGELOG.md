@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.115]
+
+### Added
+
+- An agent checks several states of a page in one call, such as light, dark, compact, an open dialog and mobile, and gets a result and a picture for each. In a check it can also hover, click with the real mouse, drag, fill fields, choose options and press keys.
+
+### Changed
+
+- Codex sessions with full access start with about 1,100 fewer tokens where many commands were approved before: the list of approved commands is left out, because nothing is asked there.
+- Agents know all inputs of the page check from the start and no longer search for them.
+- A script that an agent wrote to start its own browser is sent to the built-in page check also when it is in a file. Test suites and the project's own scripts still run, and the agent can name a reason to use its own browser.
+- This check now also covers Codex, Grok, Antigravity, OpenCode 2 and Pi.
+
+### Fixed
+
+- Starting a dev server on a known port answers as soon as the port is open, not after a scan of all processes.
+- Starting a dev server no longer waits behind screen refreshes on a busy computer. A slow start or stop names its slow step in the log.
+
 ## [0.7.114]
 
 ### Changed
