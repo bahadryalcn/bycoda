@@ -21,7 +21,7 @@ import {
 import type { RemoteMachine } from "../../connections/model/protocol";
 import type { VoiceWindowRequest } from "../../../shared/model/host-contracts/voice-window";
 import { captureAssistantHostRead } from "../../assistant/model/assistantHostRead";
-import { withAssistantControlSource } from "../../assistant/model/useAssistantControlSource";
+import { withAssistantControlSource } from "../../assistant/public/controlSource";
 
 /** Also carries what this window does for the assistant during a call of the same conversation. */
 export type VoiceHistoryRequest = (
