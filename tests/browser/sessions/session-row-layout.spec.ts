@@ -365,8 +365,14 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       expect(label).toMatch(/^(Managed session|Managed by .+)$/);
       await expect(mark.locator('[aria-hidden="true"]')).toHaveCSS("mask-image", /^url\(/);
       await row.screenshot({ path: path.join(directory, `${theme}-${surface}.png`) });
-      await mark.hover();
-      await expect(page.getByRole("tooltip", { name: label, exact: true })).toBeVisible();
+      // A row that renders again under the pointer drops the hover, and only a new one opens it.
+      await expect(async () => {
+        await page.mouse.move(0, 0);
+        await mark.hover();
+        await expect(page.getByRole("tooltip", { name: label, exact: true })).toBeVisible({
+          timeout: 2_000,
+        });
+      }).toPass({ timeout: 15_000 });
     }
   });
 }
