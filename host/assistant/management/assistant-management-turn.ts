@@ -172,9 +172,20 @@ const decisionSchema = z.discriminatedUnion("type", [
   }),
 ]);
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+/** Smaller models write `desktop.launch` as family `desktop` and action `launch`. An exact ID of the
+ * catalog has one meaning, so it is read as such; every check of that tool still applies. */
+function withKnownFamily(raw: unknown, conversationTool: (action: string) => boolean): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const { type, family, action } = raw as Record<string, unknown>;
+  if (type !== "tool" || typeof family !== "string" || typeof action !== "string") return raw;
+  if (["conversation", "social", "runtime-logs"].includes(family)) return raw;
+  const known = [action, `${family}.${action}`].find(conversationTool);
+  return known ? { ...raw, family: "conversation", action: known } : raw;
+}
 /** The model's JSON, also when it wrapped it in a code fence or a sentence. */
 function parseDecision(
   answer: string,
+  conversationTool: (action: string) => boolean,
 ): { decision: z.infer<typeof decisionSchema> } | { problem: string } {
   let raw: unknown;
   try {
@@ -186,7 +197,7 @@ function parseDecision(
       return { problem: "Answer with exactly one JSON object of the documented shape." };
     }
   }
-  const parsed = decisionSchema.safeParse(raw);
+  const parsed = decisionSchema.safeParse(withKnownFamily(raw, conversationTool));
   if (parsed.success) return { decision: parsed.data };
   return {
     problem: parsed.error.issues
@@ -529,12 +540,15 @@ export async function runRoomManagementTurn(
   let steeringClosed = !input.steering;
   let changed = false,
     corrected = false,
-    idleAsked = false,
     thinking = false,
     complete = !input.contextUnproven,
     measured = true,
     rereads = false,
     invalid = 0;
+  /** The reply that called a request done in which nothing was changed. */
+  let claimed: string | undefined;
+  /** A changing call was malformed, so it never ran. One that the owner declined is no such call. */
+  let misfired = false;
   const tell = (entry: Record<string, unknown>) => history.tell(entry);
   const hear = (words: string[]) => {
     for (const text of words) {
@@ -661,7 +675,9 @@ export async function runRoomManagementTurn(
       undelivered = [];
       await ports.delivered?.(delivered, accountProofs(), projectProofList(), nativeProofs);
       const overspent = lastStep || state.tokens > input.tokenCap;
-      const parsed = parseDecision(answer.text);
+      const parsed = parseDecision(answer.text, (action) =>
+        catalog.some((tool) => tool.family === "conversation" && tool.action === action),
+      );
       history.answered("decision" in parsed ? parsed.decision : undefined);
       const news = input.steering?.take() ?? [];
       if ("problem" in parsed) {
@@ -708,9 +724,20 @@ export async function runRoomManagementTurn(
           continue;
         }
         // No change was made, so the model reports work that nobody did, or calls an answer work.
-        const idle = outcome === "done" && !changed;
-        if (idle && !idleAsked && !overspent) {
-          idleAsked = true;
+        // It may also give that report another name: an answer needs something that was read.
+        const looked = state.calls.some(
+          ({ call, status }) =>
+            status === "completed" &&
+            callReadOnly(call) &&
+            !DISCOVERY_ACTIONS.includes(call.action),
+        );
+        const idle =
+          !changed &&
+          (outcome === "done" ||
+            (outcome === "answered" &&
+              (misfired || (claimed !== undefined && (!looked || claimed === decision.text)))));
+        if (idle && outcome === "done" && claimed === undefined && !overspent) {
+          claimed = decision.text;
           unsent({
             code: "NO_ACTION",
             error:
@@ -928,6 +955,7 @@ export async function runRoomManagementTurn(
         const happened = details.effect !== "none";
         record.status = happened ? "unknown" : "refused";
         if (happened) changed = true;
+        else if (!readOnly && details.code === "VOICE_TOOL_INVALID_PARAMS") misfired = true;
         if (happened) evidence.failed(call, details.effect === "applied" ? "applied" : "uncertain");
         const schema = JSON.stringify(descriptor.inputSchema);
         describe(

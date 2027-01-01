@@ -8,7 +8,7 @@ import {
 } from "./assistant-management-turn";
 import { roomManagementInput } from "./assistant-management-dispatch";
 import { McpWriteRefused } from "../../mcp/hub/approval-policy";
-import { AddressReviewError } from "../../voice/voice-tool-error";
+import { AddressReviewError, VoiceToolInputError } from "../../voice/voice-tool-error";
 import { voiceToolCatalog } from "../../voice/voice-tools";
 import { roomManagementDiscovery } from "./assistant-management-dispatch";
 
@@ -1218,4 +1218,41 @@ it("does not pass off a request in which nothing was done as done work", async (
     text: "The application is open.\n\nI did not carry out any action for this request.",
   });
   expect(g.model).toHaveBeenCalledTimes(2);
+});
+
+it("says that nothing was done when the model only renames its false report", async () => {
+  const note = "I did not carry out any action for this request.";
+  const launch = (app: string) => decision("desktop.launch", { app });
+  const refuse = async () => {
+    throw new VoiceToolInputError("app: expected string.");
+  };
+  const f = fixture();
+  f.tool.mockImplementation(refuse);
+  f.model
+    .mockResolvedValueOnce(launch("Calculator"))
+    .mockResolvedValueOnce(final("It is open and shows 84.", "done"))
+    .mockResolvedValueOnce(final("It is open, and it shows 84.", "answered"));
+  const result = await runRoomManagementTurn(f.input, f.ports);
+  expect(result).toMatchObject({ outcome: "answered" });
+  expect(result.text).toBe(`It is open, and it shows 84.\n\n${note}`);
+
+  // An answer from something that was read stands on its own.
+  const g = fixture();
+  g.model
+    .mockResolvedValueOnce(decision("tasks.get", { id: "task" }, "project"))
+    .mockResolvedValueOnce(final("It is ready.", "done"))
+    .mockResolvedValueOnce(final("The task is ready.", "answered"));
+  expect((await runRoomManagementTurn(g.input, g.ports)).text).toBe("The task is ready.");
+});
+
+it("reads a tool ID that the model split into family and action", async () => {
+  const f = fixture();
+  f.model.mockResolvedValueOnce({
+    text: JSON.stringify({ type: "tool", family: "desktop", action: "windows.list", input: {} }),
+    tokens: 10,
+  });
+  await runRoomManagementTurn(f.input, f.ports);
+  expect(f.tool.mock.calls.map(([call]) => [call.family, call.action])).toEqual([
+    ["conversation", "desktop.windows.list"],
+  ]);
 });

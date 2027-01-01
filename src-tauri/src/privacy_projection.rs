@@ -975,10 +975,17 @@ fn settle_transition() -> Result<(), String> {
     Ok(())
 }
 
+/// The Host's own words of a refusal that proves nothing was done. The WS path puts a marker in
+/// front of one that may be sent again.
+fn host_refusal(error: &str) -> Option<&str> {
+    let words = error.strip_prefix("Host rejected request: ")?;
+    Some(words.strip_prefix("[RPC_WS_RETRYABLE] ").unwrap_or(words))
+}
+
 /// Only the Host's not-sent refusal for a missing enrollment; any other failure,
 /// including an unknown outcome, keeps the transition held.
 fn room_admission_unenrolled(error: &str) -> bool {
-    error.starts_with("Host rejected request: NATIVE_ADMISSION_UNENROLLED:")
+    host_refusal(error).is_some_and(|words| words.starts_with("NATIVE_ADMISSION_UNENROLLED:"))
 }
 
 const REQUALIFY_EVENT: &str = "bycoda-privacy-requalify";
@@ -990,7 +997,7 @@ pub(crate) fn requalify_when_unknown(app: &AppHandle, window: &str, error: &str)
     }
 }
 fn capture_needs_policy(error: &str) -> bool {
-    error.starts_with("Host rejected request: NATIVE_VISIBILITY_UNQUALIFIED:")
+    host_refusal(error).is_some_and(|words| words.starts_with("NATIVE_VISIBILITY_UNQUALIFIED:"))
         || room_admission_unenrolled(error)
 }
 
@@ -1013,6 +1020,24 @@ mod tests {
         *slot.lock().unwrap() = Some(PendingTransition::new(&issuer, "op-2"));
         open_transition_gate(&slot, || Ok(())).unwrap();
         assert_eq!(slot.lock().unwrap().as_ref().unwrap().operation_id, "op-2");
+    }
+
+    #[test]
+    fn a_capture_refused_after_a_host_restart_asks_for_the_policy_again() {
+        // The marked form is what the app receives: the Host calls this refusal retryable.
+        for refused in [
+            "Host rejected request: [RPC_WS_RETRYABLE] NATIVE_VISIBILITY_UNQUALIFIED: the app has not committed its policy.",
+            "Host rejected request: NATIVE_VISIBILITY_UNQUALIFIED: the app has not committed its policy.",
+            "Host rejected request: NATIVE_ADMISSION_UNENROLLED: this desktop installation is not enrolled on this Host.",
+        ] {
+            assert!(capture_needs_policy(refused), "{refused}");
+        }
+        for other in [
+            "Host rejected request: [RPC_WS_RETRYABLE] Busy",
+            "RPC_WS_REMOTE: NATIVE_VISIBILITY_UNQUALIFIED: The operation outcome is unknown",
+        ] {
+            assert!(!capture_needs_policy(other), "{other}");
+        }
     }
 
     #[test]

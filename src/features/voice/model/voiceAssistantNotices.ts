@@ -46,8 +46,12 @@ const UNNAMED_REASON = "something went wrong in bycoda, and it may not have been
 /** The Host's words for a request of which it does not know how it ended, with advice for the app. */
 const UNCERTAIN_REASON = /\b(?:uncertain outcome|outcome is uncertain)\b/;
 /** The owner revoked this app on its Host, or the Host could not enroll it. Nothing ran. */
-const UNTRUSTED_APP = /^NATIVE_(?:ADMISSION_UNENROLLED|VISIBILITY_UNQUALIFIED)\b/;
+const UNTRUSTED_APP = /^NATIVE_ADMISSION_UNENROLLED\b/;
 const UNTRUSTED_REASON = "this app may not use your projects on this computer's Host yet";
+/** The Host restarted and the app has not told it again which projects it shows. Nothing ran. */
+const UNCONFIRMED_SCOPE = /^NATIVE_VISIBILITY_UNQUALIFIED\b/;
+const UNCONFIRMED_REASON =
+  "access to your projects is still being confirmed, so try again in a moment";
 
 /** One short, plain reason: no error codes, stack frames or line breaks, at most 200 characters. */
 export function voiceErrorReason(error: unknown) {
@@ -64,6 +68,7 @@ export function voiceErrorReason(error: unknown) {
     .replace(/[.\s]+$/, "");
   if (UNNAMED_FAILURE.test(said)) return UNNAMED_REASON;
   if (UNTRUSTED_APP.test(said)) return UNTRUSTED_REASON;
+  if (UNCONFIRMED_SCOPE.test(said)) return UNCONFIRMED_REASON;
   if (MODEL_FAILURE.test(said)) return MODEL_REASON;
   return truncateGraphemes(said, 200) || "an unexpected error occurred";
 }
@@ -75,6 +80,8 @@ export function voiceFailureReply(error: unknown, language?: string) {
     return "bycoda'da bir sorun çıktı, bu iş yapılmamış olabilir.";
   if (isTurkish(language) && reason === UNTRUSTED_REASON)
     return "Bu uygulamanın projelerine erişmesine henüz izin verilmemiş, o yüzden bunu yapamadım.";
+  if (isTurkish(language) && reason === UNCONFIRMED_REASON)
+    return "Projelerine erişim yeniden doğrulanıyor, o yüzden bunu henüz yapamadım. Birazdan yeniden dene.";
   if (isTurkish(language) && reason === MODEL_REASON)
     return "Seçili model cevap vermedi. Yeniden dene ya da başka bir model seç.";
   return isTurkish(language)

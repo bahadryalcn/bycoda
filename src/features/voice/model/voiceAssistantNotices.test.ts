@@ -25,4 +25,12 @@ it("never shows or says a connection code or its advice", () => {
     expect(voiceFailureReply(untrusted, language)).not.toMatch(/NATIVE|enroll|RPC/);
   for (const language of ["en", "tr"])
     expect(voiceFailureReply(server, language)).not.toMatch(/server|logs/i);
+  // After a Host restart the app is still allowed; it only has to confirm again.
+  const unconfirmed = "Host rejected request: [RPC_WS_RETRYABLE] NATIVE_VISIBILITY_UNQUALIFIED: no";
+  for (const language of ["en", "tr"]) {
+    expect(voiceFailureReply(unconfirmed, language)).not.toMatch(/NATIVE|RPC|Host/);
+    expect(voiceFailureReply(unconfirmed, language)).not.toBe(
+      voiceFailureReply(untrusted, language),
+    );
+  }
 });
