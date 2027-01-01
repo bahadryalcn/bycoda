@@ -900,6 +900,26 @@ describe("host dev server management", () => {
     expect(spawnProcess).toHaveBeenCalledOnce();
   });
 
+  it("answers with the address once the free port opens, before the slow scan ends", async () => {
+    const { service, discovery, spawnProcess } = fixture({
+      startScanMs: 60_000,
+      startSettleMs: 5_000,
+    });
+    Object.assign(discovery, {
+      listeningPorts: async () => new Set(spawnProcess.mock.calls.length ? [4173] : []),
+    });
+    discovery.processes.mockImplementation(() => new Promise(() => {}));
+    const started = (await service.handle(
+      "devServers.start",
+      { command: "npm run dev", projectId: "project", expectedPort: 4173 },
+      projects,
+    )) as DevServerStartResult;
+    expect(started.server).toMatchObject({
+      state: "running",
+      endpoints: [{ port: 4173, url: "http://localhost:4173" }],
+    });
+  });
+
   it("does not start on a taken port when the scan cannot name its owner", async () => {
     const { service, discovery, spawnProcess } = fixture();
     Object.assign(discovery, { listeningPorts: async () => new Set([3101]) });

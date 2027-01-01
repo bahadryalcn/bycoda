@@ -8,6 +8,7 @@ import {
   loadBundledWindowsListeners,
 } from "../host-notes-admission.js";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
+import { isAwaitedOperation } from "../execution/awaited-operation";
 import { parseProcessJson } from "../parse-process-json.mjs";
 import {
   parseTreeTermination,
@@ -44,6 +45,8 @@ type CommandOptions = {
   timeout: number;
   maxBuffer: number;
   env: NodeJS.ProcessEnv;
+  /** `control` for a start or stop somebody waits for; a list refresh stays in the default lane. */
+  lane?: "control";
 };
 export type DiscoveryCommand = (
   executable: string,
@@ -445,6 +448,7 @@ export class DevServerDiscovery implements ProcessDiscovery {
     timeoutMs = this.commandTimeoutMs,
   ): Promise<string> {
     const env = { ...process.env, LC_ALL: "C.UTF-8", LANG: "C" };
+    const awaited = isAwaitedOperation();
     return new Promise((resolve, reject) => {
       const start = () => {
         clearTimeout(timer);
@@ -456,6 +460,7 @@ export class DevServerDiscovery implements ProcessDiscovery {
               timeout: timeoutMs,
               maxBuffer: OUTPUT_LIMIT,
               env: this.platform === "win32" ? powershellEnvironment(env) : env,
+              ...(awaited ? { lane: "control" as const } : {}),
             }),
           )
           .then(resolve, reject)

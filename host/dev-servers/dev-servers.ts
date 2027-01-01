@@ -10,6 +10,7 @@ import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import { withTimeout } from "../../src/shared/lib/withTimeout";
 import { prepareDevServerGuardian } from "../dev-server-guardian";
 import { spawnOffMainThread } from "../execution/spawn-worker";
+import { addLaunchStage, awaitedOperation, operationStage } from "../execution/awaited-operation";
 import type { NativeGuardianChild } from "../provider-guardian";
 import type {
   DevProcess,
@@ -503,23 +504,40 @@ export class DevServersService {
     authorize?: () => Promise<void>,
     agent?: DevServerAgent,
   ) {
+    const run = () => this.handleNow(method, params, projects, authorize, agent);
+    return /\.(?:start|stop|kill|restart)$/.test(method)
+      ? await awaitedOperation(method, run)
+      : await run();
+  }
+
+  private async handleNow(
+    method: string,
+    params: Record<string, unknown>,
+    projects: DevServerProject[],
+    authorize?: () => Promise<void>,
+    agent?: DevServerAgent,
+  ) {
     if (this.closing) throw new Error("Development server service is closing.");
     if (this.active >= (this.options.maxConcurrent ?? 4)) {
       if (this.waiting.length >= 16)
         throw new Error("Dev server operations are busy; try again shortly.");
-      await new Promise<void>((resolve, reject) => {
-        const resume = () => {
-          clearTimeout(timer);
-          resolve();
-        };
-        const timer = setTimeout(() => {
-          const index = this.waiting.indexOf(resume);
-          if (index !== -1) this.waiting.splice(index, 1);
-          reject(new Error("Timed out waiting for a dev server operation slot."));
-        }, this.options.queueTimeoutMs ?? 10_000);
-        timer.unref?.();
-        this.waiting.push(resume);
-      });
+      await operationStage(
+        "slot",
+        () =>
+          new Promise<void>((resolve, reject) => {
+            const resume = () => {
+              clearTimeout(timer);
+              resolve();
+            };
+            const timer = setTimeout(() => {
+              const index = this.waiting.indexOf(resume);
+              if (index !== -1) this.waiting.splice(index, 1);
+              reject(new Error("Timed out waiting for a dev server operation slot."));
+            }, this.options.queueTimeoutMs ?? 10_000);
+            timer.unref?.();
+            this.waiting.push(resume);
+          }),
+      );
     } else this.active++;
     try {
       if (this.closing) throw new Error("Development server service is closing.");
@@ -530,11 +548,14 @@ export class DevServersService {
         case "devServers.details":
           return await this.details(params, projects);
         case "devServers.start":
-          if (this.options.workspaceIdForDirectory) {
+          const { workspaceIdForDirectory } = this.options;
+          if (workspaceIdForDirectory) {
             const project = projects.find((entry) => entry.id === params.projectId);
             const cwd =
               typeof params.cwd === "string" && params.cwd.trim() ? params.cwd : project?.path;
-            const workspaceId = cwd ? await this.options.workspaceIdForDirectory(cwd) : undefined;
+            const workspaceId = cwd
+              ? await operationStage("workspaceLookup", () => workspaceIdForDirectory(cwd))
+              : undefined;
             if (workspaceId && cwd) {
               const { result } = await this.startWorkspace(
                 {
@@ -1290,12 +1311,14 @@ export class DevServersService {
     record.server.state = "stopping";
     try {
       await authorize?.();
-      const result = await this.discovery.terminateTree({
-        roots: [...roots.values()].map(({ pid, startedAt }) => ({ pid, startedAt })),
-        tree,
-        force,
-        graceMs: this.options.graceMs ?? DEFAULT_GRACE_MS,
-      });
+      const result = await operationStage("terminate", () =>
+        this.discovery.terminateTree!({
+          roots: [...roots.values()].map(({ pid, startedAt }) => ({ pid, startedAt })),
+          tree,
+          force,
+          graceMs: this.options.graceMs ?? DEFAULT_GRACE_MS,
+        }),
+      );
       await this.settleStop(
         id,
         result.alive,
@@ -1350,7 +1373,9 @@ export class DevServersService {
   ): Promise<DevServerStop> {
     const owned = await this.stopOwned(params, projects, force, authorize, retainUntilExit);
     if (owned) return owned;
-    const selected = await this.selection(params, projects, true);
+    const selected = await operationStage("processScan", () =>
+      this.selection(params, projects, true),
+    );
     this.assertReviewed(params, selected);
     if (selected.targets.some((process) => !process.startedAt || process.pid <= 0))
       throw new Error(
@@ -1395,43 +1420,44 @@ export class DevServersService {
     if (selected.managed) selected.managed.server.state = "stopping";
     this.invalidate();
     let signalError: string | undefined;
-    const signalAll = async (targets: DevProcess[], forced: boolean) => {
-      // Children first. Never ask the OS to kill an unverified process group/tree.
-      for (const process of [...targets].reverse()) {
-        if (Date.now() >= operationDeadline)
-          throw new Error("Process shutdown timed out before every process could be signalled.");
-        const current = await this.discovery.identity(process.pid);
-        if (!current) continue;
-        if (!same(process, current))
-          throw new Error(
-            `PID ${process.pid} belongs to a different process; it was not signalled.`,
-          );
-        if (Date.now() >= operationDeadline)
-          throw new Error("Process shutdown timed out before every process could be signalled.");
-        await authorize?.();
-        try {
-          await this.discovery.signal(process, forced);
-        } catch (error) {
-          // Graceful shutdown may be unavailable to a windowless external console process.
-          if (forced) throw error;
-          signalError = failure(error);
-        }
-      }
-      const until = Date.now() + (this.options.graceMs ?? DEFAULT_GRACE_MS);
-      for (;;) {
-        const alive: DevProcess[] = [];
-        for (const process of targets) {
+    const signalAll = async (targets: DevProcess[], forced: boolean) =>
+      await operationStage("terminate", async () => {
+        // Children first. Never ask the OS to kill an unverified process group/tree.
+        for (const process of [...targets].reverse()) {
           if (Date.now() >= operationDeadline)
-            throw new Error(
-              "Process shutdown verification timed out. Refresh the process details before continuing.",
-            );
+            throw new Error("Process shutdown timed out before every process could be signalled.");
           const current = await this.discovery.identity(process.pid);
-          if (same(process, current)) alive.push(current!);
+          if (!current) continue;
+          if (!same(process, current))
+            throw new Error(
+              `PID ${process.pid} belongs to a different process; it was not signalled.`,
+            );
+          if (Date.now() >= operationDeadline)
+            throw new Error("Process shutdown timed out before every process could be signalled.");
+          await authorize?.();
+          try {
+            await this.discovery.signal(process, forced);
+          } catch (error) {
+            // Graceful shutdown may be unavailable to a windowless external console process.
+            if (forced) throw error;
+            signalError = failure(error);
+          }
         }
-        if (!alive.length || Date.now() >= until) return alive;
-        await sleep(this.options.pollMs ?? 100);
-      }
-    };
+        const until = Date.now() + (this.options.graceMs ?? DEFAULT_GRACE_MS);
+        for (;;) {
+          const alive: DevProcess[] = [];
+          for (const process of targets) {
+            if (Date.now() >= operationDeadline)
+              throw new Error(
+                "Process shutdown verification timed out. Refresh the process details before continuing.",
+              );
+            const current = await this.discovery.identity(process.pid);
+            if (same(process, current)) alive.push(current!);
+          }
+          if (!alive.length || Date.now() >= until) return alive;
+          await sleep(this.options.pollMs ?? 100);
+        }
+      });
     try {
       let alive = await signalAll(selected.targets, force);
       // The Host started these itself, so ending them needs no second approval.
@@ -1488,7 +1514,9 @@ export class DevServersService {
     const project = projects.find((entry) => entry.id === params.projectId);
     const cwd = typeof params.cwd === "string" && params.cwd.trim() ? params.cwd : project?.path;
     const release = cwd
-      ? await this.options.startActivity?.(cwd, `dev-server:${randomUUID()}`)
+      ? await operationStage("activity", () =>
+          this.options.startActivity?.(cwd, `dev-server:${randomUUID()}`),
+        )
       : undefined;
     try {
       const result = await this.startAdmitted(params, projects, environment, authorize, settleMs);
@@ -1667,7 +1695,7 @@ export class DevServersService {
     // A free port needs no process walk, which takes seconds on Windows and can time out under
     // load. Only a taken port, or a platform without the fast answer, waits for the full scan.
     if (expectedPort !== undefined && usedPorts?.has(expectedPort) !== false) {
-      const scan = await this.list(projects, true);
+      const scan = await operationStage("portScan", () => this.list(projects, true));
       if (scan.status === "error")
         throw new Error(
           usedPorts ? `Port ${expectedPort} is already in use. ${scan.error}` : scan.error,
@@ -1755,6 +1783,8 @@ export class DevServersService {
             env,
             windowsVerbatimArguments: invocation.verbatim,
             stdin: "ignore",
+            // The caller waits for this answer; screen refreshes start their commands after it.
+            priority: "urgent",
           })
         : undefined;
     const child: DevServerChild =
@@ -1982,11 +2012,15 @@ export class DevServersService {
       }
     }
     // Attach stream and exit listeners before waiting for the PID used for ownership.
-    if (workerChild) await workerChild.processSpawned;
+    if (workerChild) {
+      await workerChild.processSpawned;
+      addLaunchStage("server", workerChild.launchTiming);
+    }
     this.invalidate();
     const until = Date.now() + 2000;
     while (child.pid && record.exitCode === undefined && record.server.state !== "error") {
-      const identity = await this.discovery.identity(child.pid);
+      const { pid } = child;
+      const identity = await operationStage("identity", () => this.discovery.identity(pid));
       if (
         record.exitCode !== undefined ||
         (child.exitCode !== undefined && child.exitCode !== null) ||
@@ -2010,9 +2044,20 @@ export class DevServersService {
       if (usedPorts && expectedPort !== undefined) {
         // Reading the ports is cheap, a scan is not: wait for the port, then scan once.
         const openUntil = Date.now() + (this.options.startSettleMs ?? 3_000);
-        while (!settled() && Date.now() < openUntil) {
-          if ((await this.discovery.listeningPorts?.())?.has(expectedPort as number)) break;
-          await sleep(this.options.pollMs ?? 100);
+        const opened = await operationStage("portWait", async () => {
+          while (!settled() && Date.now() < openUntil) {
+            if ((await this.discovery.listeningPorts?.())?.has(expectedPort as number)) return true;
+            await sleep(this.options.pollMs ?? 100);
+          }
+          return false;
+        });
+        // The port was free right before this command and is open while it runs, so the caller can
+        // use it. The scan takes seconds under load: it goes on, and the next list has its facts.
+        if (opened && !settled() && record.server.process) {
+          void this.list(projects, true).catch(() => undefined);
+          const port = expectedPort as number;
+          const endpoint = { address: "localhost", port, url: `http://localhost:${port}` };
+          return { server: { ...record.server, state: "running", endpoints: [endpoint] } };
         }
       }
       // Catch bind races between the preflight scan and the command starting.
@@ -2020,11 +2065,13 @@ export class DevServersService {
       for (;;) {
         // The command already runs: a slow scan must not hold back the answer. It goes on and
         // the next list shows its endpoints. A taken port still surfaces from the command's output.
-        const scan = await withTimeout(
-          this.list(projects, true),
-          this.options.startScanMs ?? 4_000,
-          "Dev server start scan",
-        ).catch(() => undefined);
+        const scan = await operationStage("endpointScan", () =>
+          withTimeout(
+            this.list(projects, true),
+            this.options.startScanMs ?? 4_000,
+            "Dev server start scan",
+          ).catch(() => undefined),
+        );
         if (!scan) break;
         const current = scan.servers.find((server) => server.id === record.server.id);
         const conflictPort = record.failedPort ?? record.expectedPort;
