@@ -7,9 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.114]
+
 ### Changed
 
 - A message that another session wrote is a quiet row with the logo and name of its author, the first two lines and **Show more**, not a blue bubble. The top bar marks a started session with one icon that opens the session that started it.
+- The voice says that access to a project is being confirmed again after a Host restart, not that it was never allowed.
+
+### Fixed
+
+- The Host no longer stops for minutes when a command and other work of the same conversation wait for each other.
+- Assistant requests about a visible project work in the desktop app. The app now enrolls itself on the Host of its own computer, unless you revoked that installation.
+- Assistant requests about a project work again after a Host restart, without restarting the app.
+- Opening or switching a project no longer ends an assistant request that is running.
+- An assistant request continues when you leave its conversation.
+- The assistant answers you also when all work slots are taken, for example by sessions that wait for an approval.
+- A request that no model read is refused at once with the reason and can be sent again. A request that never arrived no longer blocks its conversation.
+- When the assistant reports finished work but no action ran, it is asked to do the work, or its reply says that no action was carried out.
+- The assistant says that computer use is off before it asks for approvals.
 
 ## [0.7.113]
 
