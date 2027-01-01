@@ -6,8 +6,29 @@ export const sent: string[] = [];
 export let onLine: ((line: string) => void) | undefined;
 export let onExit: ((code: number | null, reason?: string) => void) | undefined;
 export const killChild = vi.fn(async (): Promise<void> => undefined);
+export const spawnChild = vi.fn(async (..._args: unknown[]): Promise<void> => undefined);
+let hooksCommand: string | undefined;
 export const writeChild = vi.fn(async (_id: string, line: string) => {
   sent.push(line);
+  const request = JSON.parse(line) as { id?: number; method?: string };
+  // Only a launch with the Host's command check asks for the hooks.
+  if (request.method === "hooks/list")
+    queueMicrotask(() =>
+      reply(request.id!, {
+        data: [
+          {
+            hooks: [
+              {
+                source: "sessionFlags",
+                command: hooksCommand,
+                key: "flags:0",
+                currentHash: "sha256:1",
+              },
+            ],
+          },
+        ],
+      }),
+    );
 });
 const saveGeneratedImage = vi.hoisted(() =>
   vi.fn(async () => ({
@@ -30,7 +51,7 @@ beforeEach(() => processConstructions.reset());
 vi.mock("../../core/child", () =>
   processConstructions.mock({
     resolveCodexBinary: async () => ({ path: "/fake/codex" }),
-    spawnChild: async () => undefined,
+    spawnChild,
     killChild,
     unwatchChild: () => undefined,
     watchChild: (_id: string, line: (l: string) => void, exit: typeof onExit) => {
@@ -130,9 +151,11 @@ export async function startTurn(
     installedSkills?: { name: string; path: string; source?: string; scope?: string }[];
     modelSettings?: Record<string, string>;
     mcpConfig?: Record<string, unknown>;
+    hooksCommand?: string;
   } = {},
 ) {
   const events: HarnessEvent[] = [];
+  hooksCommand = options.hooksCommand;
   if (options.resume) {
     bindCodexSession(sessionId, "thr_1", "/repo", options.resumeProviderAccountId);
   }

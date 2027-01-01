@@ -1600,6 +1600,25 @@ describe("mapCodexNotification thread/tokenUsage/updated", () => {
     });
   });
 
+  it("states the access only where Codex's own permissions text is left out", () => {
+    const access = (input: Partial<Parameters<typeof buildTurnStartParams>[0]>) => {
+      const turn = buildTurnStartParams({
+        threadId: "t1",
+        cwd: "/repo/main",
+        runtimeMode: "full-access",
+        model: "gpt-6.2-sol",
+        prompt: "Check status",
+        ...input,
+      });
+      return (turn.additionalContext as Record<string, { value: string }> | undefined)
+        ?.bycoda_access?.value;
+    };
+    expect(access({})).toContain("no approval prompts");
+    expect(access({ intent: "plan" })).toContain("Read-only");
+    expect(access({ readOnly: true })).toBeUndefined();
+    expect(access({ runtimeMode: "supervised" })).toBeUndefined();
+  });
+
   it("builds structured additionalContext, summary auto, and steer owner preferences", () => {
     const turn = buildTurnStartParams({
       threadId: "t1",

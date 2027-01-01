@@ -140,11 +140,14 @@ export function grokSpawnArgs(input: {
   fullAccess?: boolean;
   plan?: boolean;
   noSubagents?: boolean;
+  /** A plugin folder for this process only; Grok trusts one that its launch names. */
+  pluginDir?: string;
 }): string[] {
   const args = ["--no-auto-update"];
   if (input.noSubagents) args.push("--no-subagents");
   if (input.plan) args.push("--permission-mode", "plan");
   args.push("agent", "--no-leader");
+  if (input.pluginDir) args.push("--plugin-dir", input.pluginDir);
   const native = nativeId(input.model);
   if (native) args.push("--model", native);
   const effort = input.effort?.trim();

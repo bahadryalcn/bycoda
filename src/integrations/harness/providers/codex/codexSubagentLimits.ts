@@ -18,6 +18,12 @@ const CODEX_LEAN_CONFIG = {
 };
 
 /**
+ * With full access nothing is asked, yet Codex lists every command prefix the owner ever approved
+ * (about 1,100 tokens). `codexAccessNote` states the access instead. Codex 0.180.
+ */
+const CODEX_PERMISSIONS_TEXT_OFF = { include_permissions_instructions: false };
+
+/**
  * Thread config for thread/start and thread/resume. Codex's native subagents
  * inherit the main model, so they cannot be held to the owner's subagent
  * selection: `nativeSubagents: "off"` removes them and selected models run
@@ -27,6 +33,7 @@ const CODEX_LEAN_CONFIG = {
 export function codexThreadConfig(
   base: Record<string, unknown> | undefined,
   modelSettings: Readonly<Record<string, string>> | undefined,
+  fullAccess = false,
 ): Record<string, unknown> | undefined {
   const policy = modelSettings?.nativeSubagents;
   // A chat-only child needs neither provider memory nor the skill listing.
@@ -36,9 +43,10 @@ export function codexThreadConfig(
   const skillsOff =
     !lean && modelSettings?.codexSkillInstructions === "off" ? CODEX_SKILLS_OFF : undefined;
   const compact = codexAutoCompactConfig(modelSettings);
+  const permissionsOff = fullAccess ? CODEX_PERMISSIONS_TEXT_OFF : undefined;
   const overrides =
-    compact || lean || memoriesOff || skillsOff
-      ? { ...base, ...compact, ...lean, ...memoriesOff, ...skillsOff }
+    compact || lean || memoriesOff || skillsOff || permissionsOff
+      ? { ...base, ...compact, ...lean, ...memoriesOff, ...skillsOff, ...permissionsOff }
       : base;
   if (policy !== "off" && policy !== "on") return overrides;
   return {

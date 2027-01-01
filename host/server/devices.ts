@@ -47,6 +47,7 @@ import { HeadlessPages } from "../headless/headless-pages";
 import { GenericAcpService } from "../providers/generic-acp";
 import { claudeConfigDir, connectClaudeSkills } from "../skills/claude-skill-launch";
 import { connectAntigravitySkills } from "../skills/antigravity-skill-view";
+import { connectHookPlugin } from "../skills/hook-plugin";
 import { configureFeatureSkills } from "../skills/skill-policy";
 import { skillNamesHint } from "../skills/skill-names-hint";
 import { HandoffHistoryStore } from "../tasks/handoff-history";
@@ -190,6 +191,7 @@ export function createDevicesRuntime(
   );
   connectClaudeSkills(featureDirectory);
   connectAntigravitySkills(featureDirectory);
+  connectHookPlugin(featureDirectory);
   dependencies.engine.skillNames = async (session) =>
     leanContext(session.modelSettings) ||
     !crewToolAllowed(crewToolProfileOf(session.modelSettings), "skills.read") ||

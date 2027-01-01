@@ -3,13 +3,16 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
+import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { bundledBykitPath, bundledBykitVersion, withBundledBykit } from "../bykit/bykit-path";
 import { spawnOffMainThread } from "../execution/spawn-worker";
+import { addLaunchStage, awaitedOperation, operationStage } from "../execution/awaited-operation";
 import { resolveOnPath } from "../mcp/hub/launch";
 import {
   DEFAULT_LABEL,
   DEFAULT_TIMEOUT_SECONDS,
   headlessCloseArgs,
+  headlessLooks,
   headlessPageArgs,
   headlessSessionName,
   headlessShotArgs,
@@ -22,6 +25,8 @@ export const MIN_BYKIT_VERSION = "0.2.4";
 export const HEADLESS_TEXT_LIMIT = 40_000;
 /** Largest screenshot returned to the agent. */
 export const HEADLESS_IMAGE_LIMIT_BYTES = 4 * 1024 * 1024;
+/** No further step starts after this, so a call ends inside the 60 s some providers allow. */
+const STEPS_BUDGET_MS = 40_000;
 /** The Host deadline is bykit's own `--timeout` plus this grace. */
 const DEADLINE_GRACE_MS = 15_000;
 /**
@@ -81,8 +86,11 @@ export type HeadlessResult = {
   text: string;
   truncated?: true;
   /** Sent to the agent as image content. */
-  frame?: { mimeType: "image/png"; data: string };
+  frame?: HeadlessFrame;
+  /** The pictures of a call with steps, in the order its text numbers them. */
+  frames?: HeadlessFrame[];
 };
+type HeadlessFrame = { mimeType: "image/png"; data: string };
 export type HeadlessContext = {
   projectId: string;
   sessionId: string;
@@ -124,6 +132,8 @@ function runBykit(
       stdout: "pipe",
       stderr: "pipe",
       killTreeOnKill: true,
+      // An agent or the owner waits for it; screen refreshes start after it.
+      priority: "urgent",
     });
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
@@ -164,6 +174,7 @@ function runBykit(
       if (settled) return;
       settled = true;
       cleanup();
+      addLaunchStage("bykit", child.launchTiming);
       resolve({
         exitCode: code,
         stdout: decodeLines(stdout),
@@ -225,6 +236,8 @@ export class HeadlessPages {
       now?: () => number;
       /** Overrides the 15 s grace past bykit's own timeout (tests). */
       deadlineGraceMs?: number;
+      /** Overrides the time in which steps may start (tests). */
+      stepsBudgetMs?: number;
     } = {},
   ) {}
 
@@ -254,15 +267,83 @@ export class HeadlessPages {
   }
 
   async call(action: string, input: Record<string, unknown>, context: HeadlessContext) {
-    if (action === "headless.page") return await this.page(input as HeadlessPageInput, context);
-    if (action === "headless.close") return await this.close(input as HeadlessCloseInput, context);
-    throw new Error("Unknown headless action.");
+    return await awaitedOperation(action, async () => {
+      if (action === "headless.page") return await this.page(input as HeadlessPageInput, context);
+      if (action === "headless.close")
+        return await this.close(input as HeadlessCloseInput, context);
+      throw new Error("Unknown headless action.");
+    });
   }
 
   async page(input: HeadlessPageInput, context: HeadlessContext): Promise<HeadlessResult> {
+    return input.steps ? await this.pageSteps(input, context) : await this.look(input, context);
+  }
+
+  /** Runs every look on the same page. A failed one is a part of the answer, like the others. */
+  private async pageSteps(
+    input: HeadlessPageInput,
+    context: HeadlessContext,
+  ): Promise<HeadlessResult> {
+    const looks = headlessLooks(input);
+    const started = monotonicNow();
+    const frames: HeadlessFrame[] = [];
+    const parts: string[] = [];
+    let ok = true;
+    let truncated = false;
+    let room = HEADLESS_TEXT_LIMIT;
+    let imageRoom = HEADLESS_IMAGE_LIMIT_BYTES;
+    const opening = looks.length - input.steps!.length;
+    for (const [index, look] of looks.entries()) {
+      const title = index < opening ? "open" : `step ${index - opening + 1}`;
+      if (index && elapsedSince(started) > (this.options.stepsBudgetMs ?? STEPS_BUDGET_MS)) {
+        parts.push(`=== ${title} and later: not run, the call took too long ===`);
+        ok = false;
+        break;
+      }
+      const opens = index === 0 && look.url !== undefined;
+      let page: HeadlessResult;
+      try {
+        page = await this.look(look, context, imageRoom);
+        // Without the page there is nothing to go through.
+        if (opens && !page.ok) return page;
+      } catch (error) {
+        if (this.closed || opens) throw error;
+        // A lost authority ends the call here.
+        await this.admit(context);
+        page = {
+          ok: false,
+          exitCode: 1,
+          text: error instanceof Error ? error.message : String(error),
+        };
+      }
+      if (page.frame) {
+        frames.push(page.frame);
+        imageRoom -= Buffer.byteLength(page.frame.data, "base64");
+      }
+      const text = truncateGraphemes(page.text, Math.max(room, 200), "\n[clipped]");
+      room -= text.length;
+      truncated ||= page.truncated === true || text !== page.text;
+      ok &&= page.ok;
+      const marks = `${page.ok ? "" : ", failed"}${page.frame ? `, picture ${frames.length}` : ""}`;
+      parts.push(`=== ${title}${marks} ===\n${text}`);
+    }
+    return {
+      ok,
+      exitCode: ok ? 0 : 1,
+      text: parts.join("\n"),
+      ...(truncated ? { truncated } : {}),
+      ...(frames.length ? { frames } : {}),
+    };
+  }
+
+  private async look(
+    input: HeadlessPageInput,
+    context: HeadlessContext,
+    imageLimit = HEADLESS_IMAGE_LIMIT_BYTES,
+  ): Promise<HeadlessResult> {
     await this.admit(context);
     if (input.url !== undefined) await assertPageUrl(input.url, context.root);
-    const command = await this.bykit();
+    const command = await operationStage("bykitLookup", () => this.bykit());
     const name = this.track(context, input.label);
     const seconds = input.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS;
     const run = await this.run(command, headlessPageArgs(name, input), context.root, {
@@ -270,7 +351,8 @@ export class HeadlessPages {
       what: "headless.page",
     });
     const page = result(run, "headless.page");
-    if (input.screenshot) await this.addScreenshot(page, command, name, input, context.root);
+    if (input.screenshot)
+      await this.addScreenshot(page, command, name, input, context.root, imageLimit);
     if (!(await context.authorized())) throw new Error("Session authority revoked.");
     return page;
   }
@@ -282,6 +364,7 @@ export class HeadlessPages {
     session: string,
     input: HeadlessPageInput,
     root: string,
+    limit: number,
   ) {
     const folder = await mkdtemp(join(tmpdir(), "bycoda-headless-"));
     try {
@@ -292,8 +375,8 @@ export class HeadlessPages {
         what: "headless.page screenshot",
       });
       if (run.exitCode !== 0) throw new Error(run.stderr || run.stdout || "bykit failed");
-      if ((await stat(out)).size > HEADLESS_IMAGE_LIMIT_BYTES)
-        throw new Error("the picture is over 4 MB; use a smaller size");
+      if ((await stat(out)).size > limit)
+        throw new Error("the pictures of a call are over 4 MB; use a smaller size");
       page.frame = { mimeType: "image/png", data: (await readFile(out)).toString("base64") };
     } catch (error) {
       if (this.closed) throw error;
@@ -333,7 +416,7 @@ export class HeadlessPages {
   }
 
   private async closeOne(name: string, context: HeadlessContext): Promise<HeadlessResult> {
-    const command = await this.bykit();
+    const command = await operationStage("bykitLookup", () => this.bykit());
     const run = await this.run(command, headlessCloseArgs(name), context.root, {
       deadlineMs: CLOSE_DEADLINE_MS,
       what: "headless.close",
@@ -415,12 +498,14 @@ export class HeadlessPages {
     cwd: string,
     options: { deadlineMs: number; what: string },
   ) {
-    const run = await runBykit(command, args, {
-      cwd,
-      env: this.env(),
-      deadlineMs: options.deadlineMs,
-      stop: this.stopping.signal,
-    }).catch((error: NodeJS.ErrnoException) => {
+    const run = await operationStage("bykit", () =>
+      runBykit(command, args, {
+        cwd,
+        env: this.env(),
+        deadlineMs: options.deadlineMs,
+        stop: this.stopping.signal,
+      }),
+    ).catch((error: NodeJS.ErrnoException) => {
       this.cached = undefined;
       throw error.code === "ENOENT" ? unavailable("none (the bykit binary is missing)") : error;
     });

@@ -152,6 +152,8 @@ export function buildPiSpawnArgs(
     plan?: boolean;
     launchInstructions?: string;
     hubMcpOnly?: boolean;
+    /** An extension file for this process only. */
+    extension?: string;
     /** Authoritative enabled native paths; an empty array intentionally disables all skills. */
     skillPaths?: readonly string[];
     /** The same for omp, whose catalog has names and no paths. */
@@ -162,6 +164,8 @@ export function buildPiSpawnArgs(
   if (!input.chatOnlyCwd && !input.isolated && input.launchInstructions)
     args.push("--append-system-prompt", input.launchInstructions);
   if (!input.chatOnlyCwd && !input.isolated && input.hubMcpOnly) args.push("--no-mcp");
+  if (!input.chatOnlyCwd && !input.isolated && input.extension)
+    args.push("--extension", input.extension);
   if (input.chatOnlyCwd) {
     if (flavor.id !== "pi") throw new Error("Chat-only mode requires stock Pi.");
     args.push(...PI_CHAT_ONLY_FLAGS, "--system-prompt", "You are a helpful assistant.");

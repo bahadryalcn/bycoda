@@ -1,6 +1,9 @@
 import type { McpBridge } from "./mcpTransport";
 
-export type PreToolHookBridgeProvider = "claude" | "codex";
+export type PreToolHookBridgeProvider = "claude" | "codex" | "antigravity" | "grok";
+
+/** A hook that does not answer in time lets the command run, so a busy PC gets room. */
+export const HOOK_TIMEOUT_SECONDS = 30;
 
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:[\\/]/;
 
@@ -8,6 +11,19 @@ function formatWindowsArg(token: string): string | undefined {
   if (!token || /[\0\r\n"$`]/.test(token)) return undefined;
   const normalized = token.replace(/\\/g, "/");
   return /[\s/()&|<>^%]/.test(normalized) ? `"${normalized}"` : normalized;
+}
+
+/**
+ * The program in front of a Windows command. Codex runs its hooks in PowerShell, where a command
+ * that starts with a quote is only a text. Quotes inside the path work there, in cmd and in bash.
+ */
+function formatWindowsProgram(path: string): string | undefined {
+  if (!formatWindowsArg(path)) return undefined;
+  return path
+    .replace(/\\/g, "/")
+    .split("/")
+    .map((part) => (/^[\w.:~-]*$/.test(part) ? part : `"${part}"`))
+    .join("/");
 }
 
 function formatPosixArg(token: string): string | undefined {
@@ -39,8 +55,12 @@ export function formatPreToolHookCommand(
     (platform === undefined &&
       rawTokens.some((token) => WINDOWS_DRIVE_RE.test(token) || token.includes("\\")));
   const formatted: string[] = [];
-  for (const token of rawTokens) {
-    const part = isWindows ? formatWindowsArg(token) : formatPosixArg(token);
+  for (const [index, token] of rawTokens.entries()) {
+    const part = !isWindows
+      ? formatPosixArg(token)
+      : index === 0 && provider !== "claude"
+        ? formatWindowsProgram(token)
+        : formatWindowsArg(token);
     if (!part) return undefined;
     formatted.push(part);
   }

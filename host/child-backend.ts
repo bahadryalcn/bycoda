@@ -45,6 +45,7 @@ import { readCursorSubagentRuns, readCursorToolCalls } from "./providers/cursor-
 import { saveHostGeneratedImage, deleteHostGeneratedImages } from "./files/generated-images";
 import type { ChildBackend } from "../src/integrations/harness/core/child";
 import { markAgentStartup } from "../src/integrations/harness/core/agentStartup";
+import { hookPluginDir } from "../src/integrations/harness/core/launchHooks";
 import { elapsedSince, monotonicNow } from "../src/shared/lib/time/timestamps";
 import {
   isHarnessConstructionId,
@@ -1017,14 +1018,14 @@ export class HostChildBackend implements ChildBackend {
           args.binaryProvider === "opencode" &&
           (launchArgs[0] === "acp" || launchArgs[0] === "serve")
         ) {
-          const [published, bykitMcp] = await Promise.all([
+          const version = launchArgs[0] === "acp" ? 2 : 1;
+          const [published, bykitMcp, plugin] = await Promise.all([
             this.mcpHub?.externalMcp(tool.mcpUrl, tool.projectId, id, this.wiredOf),
             this.bykitMcp?.(id).catch(() => undefined),
+            // OpenCode 1 has another plugin format.
+            version === 2 ? hookPluginDir(id) : undefined,
           ]);
-          Object.assign(
-            env,
-            opencodeLaunchEnv(published, launchArgs[0] === "acp" ? 2 : 1, bykitMcp, !bykitMcp),
-          );
+          Object.assign(env, opencodeLaunchEnv(published, version, bykitMcp, !bykitMcp, plugin));
         }
       }
       const prepareToolsMs = Math.round(elapsedSince(prepareToolsStart));

@@ -1,6 +1,8 @@
+import { isAbsolute } from "node:path";
 import type { Readable, Writable } from "node:stream";
+import { runsBrowserScript } from "./own-browser-script";
 
-export type PreToolHookProvider = "claude" | "codex" | "antigravity" | "generic";
+export type PreToolHookProvider = "claude" | "codex" | "antigravity" | "grok" | "generic";
 export type PreToolHookRule =
   | "dev-server"
   | "device-ui"
@@ -15,6 +17,8 @@ export type PreToolUseInput = {
   runInBackground?: boolean;
   /** bykit is on and installed: it replaces the shell's own way to change text in files. */
   bykit?: boolean;
+  /** Where the command runs; without it, scripts on disk are not looked at. */
+  cwd?: string;
 };
 
 export type PreToolUseDecision =
@@ -29,6 +33,7 @@ const SHELL_TOOLS = new Set([
   "shell",
   "exec_command",
   "run_command",
+  "run_terminal_command",
   "terminal",
 ]);
 const IGNORED_BINARIES = new Set([
@@ -775,20 +780,20 @@ function matchesAdhocBrowserCommand(tokens: readonly string[]): boolean {
       );
     });
   }
-  if (bin === "node" || bin === "python" || bin === "python3") {
-    const evalIndex = tokens.findIndex(
-      (token) => token === "-e" || token === "--eval" || token === "-c",
-    );
-    if (evalIndex >= 0) {
-      const code = tokens[evalIndex + 1] ?? "";
-      // Naming the package only looks for it; a launch call starts a browser.
-      return (
-        /\b(playwright|puppeteer)/i.test(code) && /\.launch(?:PersistentContext)?\s*\(/.test(code)
-      );
-    }
-  }
   return false;
 }
+
+/** The way out when the built-in page tool cannot do a check: it asks for what failed there. */
+const OWN_BROWSER_REASON = /(?:#|\/\/)[ \t]*own-browser:[ \t]*\S.{7,}/i;
+
+/** A script that starts a browser, unless the command says why it needs its own. */
+const runsOwnBrowser = (command: string, cwd: string | undefined) =>
+  runsBrowserScript(
+    command,
+    (text) => expandCommand(text).map(({ tokens }) => ({ bin: baseBinary(tokens[0]), tokens })),
+    HERE_DOCUMENT,
+    cwd,
+  );
 
 const SCRIPT_RUNNERS = new Set(["node", "python", "python3", "py"]);
 /** A script that writes a file back with some of its text replaced. */
@@ -880,12 +885,13 @@ export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
         'Bycoda provides managed Devices tools so the owner can watch in the Devices panel. Call conversation_tools_call with id "conversation:devices.open" (starts the hub, boots or selects a simulator/emulator, opens the Devices panel, and claims control), then use conversation:devices.capture, devices.inspect, and devices.action. Use raw emulator/simctl/adb/idb only for builds, installs, port forwards, logs, or test runners. To close a device that you opened, name it: `xcrun simctl shutdown <device id>` or `adb -s <serial> emu kill`.',
     };
   }
-  if (adhocBrowser) {
+  if (!OWN_BROWSER_REASON.test(command) && (adhocBrowser || runsOwnBrowser(command, input.cwd))) {
     return {
       action: "deny",
       rule: "browser-adhoc",
       reason:
-        'Nothing of this command ran: it starts a browser from the shell (Playwright, Puppeteer or a headless flag). Send its other steps again without that. Available Browser options include "conversation:browser.preview" for shared pages and "conversation:headless.page" for private checks. Automated test suites (playwright test, vitest, jest) remain allowed.',
+        // Grok shows its model only about the first 250 characters: what to do comes first.
+        'Nothing ran: this starts its own browser. Call "conversation:headless.page" with conversation_tools_call; its steps click, type, press keys, resize, reload and take pictures in one call. If it failed at this, add a comment # own-browser: <what failed>. Send the other steps of the command again without the browser. "conversation:browser.preview" shows a page to the owner. Test suites (playwright test, vitest, jest) stay allowed.',
     };
   }
   // Everything below runs. One command can earn several reminders; the first names the rule.
@@ -973,7 +979,10 @@ function parseProviderPayload(raw: string): PreToolUseInput | undefined {
     root.runInBackground === true;
 
   if (!toolName || !command) return undefined;
-  return { toolName, command, runInBackground };
+  const cwd = [toolInput?.workdir, toolInput?.Cwd, root.cwd].find(
+    (value): value is string => typeof value === "string" && isAbsolute(value),
+  );
+  return { toolName, command, runInBackground, ...(cwd ? { cwd } : {}) };
 }
 
 /** Formats the policy decision in the calling provider's PreToolUse JSON wire shape. */
@@ -1000,7 +1009,7 @@ export function formatPreToolHookOutput(
     return JSON.stringify({ decision: "deny", reason: decision.reason });
   }
 
-  // Claude Code and Codex both accept the PreToolUse hookSpecificOutput envelope.
+  // Claude Code, Codex and Grok accept the PreToolUse hookSpecificOutput envelope.
   return JSON.stringify({
     hookSpecificOutput:
       decision.action === "deny"
@@ -1019,6 +1028,7 @@ export function formatPreToolHookOutput(
 function normalizeProvider(value: string | undefined): PreToolHookProvider {
   if (value === "codex") return "codex";
   if (value === "antigravity") return "antigravity";
+  if (value === "grok") return "grok";
   if (value === "generic") return "generic";
   return "claude";
 }

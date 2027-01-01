@@ -133,6 +133,16 @@ describe("grok protocol", () => {
       "stdio",
     ]);
     expect(grokTextSpawnArgs()[0]).toBe("--no-auto-update");
+    expect(grokSpawnArgs({ model: "grok:grok-4.6", pluginDir: "/views/hooks" })).toEqual([
+      "--no-auto-update",
+      "agent",
+      "--no-leader",
+      "--plugin-dir",
+      "/views/hooks",
+      "--model",
+      "grok-4.6",
+      "stdio",
+    ]);
     expect(grokTextSpawnArgs().at(-1)).toBe("stdio");
     expect(grokTextSpawnArgs()).toContain("dontAsk");
     expect(grokSpawnArgs({ model: "grok:grok-4.6", plan: true })).toEqual([

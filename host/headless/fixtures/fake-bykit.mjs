@@ -2,6 +2,7 @@
 // FAKE_BYKIT_LOG: file that receives one JSON line per call ({ args, cwd }).
 // FAKE_BYKIT_VERSION: version printed by --version (default 0.2.4).
 // FAKE_BYKIT_MODE: ok (default), page-error, invalid, crash, hang, big, close-incomplete.
+// A `--click=#missing` ends with 1 and a `--press=Nope` with 2 in every mode.
 // `shot` writes FAKE_BYKIT_SHOT_BYTES bytes to --out, or fails in shot-error mode.
 // oxlint-disable-next-line no-restricted-imports -- the picture is a scratch file of one test call.
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -33,6 +34,14 @@ if (args[0] === "shot") {
   const out = args.find((arg) => arg.startsWith("--out=")).slice(6);
   writeFileSync(out, Buffer.alloc(Number(process.env.FAKE_BYKIT_SHOT_BYTES ?? 8), 7));
   process.exit(0);
+}
+if (args.includes("--click=#missing")) {
+  console.error("timed out after 10s while waiting for #missing (raise --timeout)");
+  process.exit(1);
+}
+if (args.includes("--press=Nope")) {
+  console.error("--press expects a character or Enter");
+  process.exit(2);
 }
 if (mode === "page-error") {
   console.log(`Fixture · http://127.0.0.1/ · 1280×900 · session ${session}`);

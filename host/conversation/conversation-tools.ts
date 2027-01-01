@@ -2399,6 +2399,12 @@ export async function runConversationMcp(
               reply(externalResult);
               return;
             }
+            if (action === "headless.page" && result?.frames) {
+              const { frames, ...rest } = result;
+              const images = frames.map((image: object) => ({ type: "image", ...image }));
+              reply({ content: [{ type: "text", text: JSON.stringify(rest) }, ...images] });
+              return;
+            }
             const annotationImage = result?.selection?.screenshot;
             const previewFrame = result?.evidence?.frame;
             const desktopImage = action === "desktop.screenshot" ? result?.screenshot : undefined;

@@ -1,4 +1,5 @@
 import { bykitLaunchChanged } from "../../core/bykitLaunch";
+import { hookPluginDir } from "../../core/launchHooks";
 import { errorText } from "../../../../shared/lib/errors";
 import {
   assertProviderOperation,
@@ -476,6 +477,7 @@ async function ensureStartedLive(input: HarnessSessionInput): Promise<Live> {
     }
 
     const { path } = await resolveGrokBinary();
+    const pluginDir = await hookPluginDir(input.sessionId);
     if (startingByThread.get(input.sessionId) !== startup)
       throw new Error("Provider startup cancelled");
     const handlers: AcpHandlers = {};
@@ -544,6 +546,7 @@ async function ensureStartedLive(input: HarnessSessionInput): Promise<Live> {
         fullAccess: want.fullAccess,
         plan: want.planning,
         noSubagents: want.noSubagents,
+        pluginDir,
       }),
       input.cwd,
       { provider: "grok", id: accountId },

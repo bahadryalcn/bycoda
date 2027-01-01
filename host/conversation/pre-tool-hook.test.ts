@@ -1,5 +1,9 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { evaluatePreToolUse, formatPreToolHookOutput, runPreToolHookCli } from "./pre-tool-hook";
 
 describe("evaluatePreToolUse", () => {
@@ -288,6 +292,100 @@ describe("evaluatePreToolUse", () => {
         runInBackground: true,
       }),
     ).toEqual({ action: "allow" });
+  });
+});
+
+describe("scripts that start their own browser", () => {
+  const PYTHON =
+    "from playwright.sync_api import sync_playwright\nwith sync_playwright() as p:\n    b = p.chromium.launch(channel='chrome')\n    b.new_page().goto('http://localhost:4173')";
+  const NODE =
+    "import { chromium } from 'playwright';\nconst b = await chromium.launch({ headless: true });";
+  const folders: string[] = [];
+  afterEach(() => {
+    for (const folder of folders.splice(0))
+      rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  const project = () => {
+    const cwd = mkdtempSync(join(tmpdir(), "own-browser-"));
+    folders.push(cwd);
+    execFileSync("git", ["init", "-q"], { cwd, windowsHide: true });
+    return cwd;
+  };
+  const decide = (command: string, cwd?: string) =>
+    evaluatePreToolUse({ toolName: "Bash", command, cwd });
+
+  it.each([
+    `@'\n${PYTHON}\n'@ | python -u -`,
+    `@"\n${NODE}\n"@ | node --input-type=module -`,
+    `$code = @'\n${PYTHON}\n'@\n$code | python -`,
+    `$code = @'\n${PYTHON}\n'@; python -c $code`,
+    `python - <<'EOF'\n${PYTHON}\nEOF`,
+    `cd app && python3 <<PY\n${PYTHON}\nPY\necho done`,
+    `node --input-type=module <<'JS'\n${NODE}\nJS`,
+    `cat > /tmp/check.mjs <<'EOF'\n${NODE}\nEOF\nnode /tmp/check.mjs`,
+    `@'\n${NODE}\n'@ | Set-Content -Encoding utf8 check.mjs; node check.mjs`,
+    `cat <<'EOF' | python -\n${PYTHON}\nEOF`,
+    "py -3 -c \"from playwright.sync_api import sync_playwright as s; s().start().firefox.launch_persistent_context('p')\"",
+    "node -p \"require('playwright').chromium.launch()\"",
+    'uv run --with playwright python -c "from playwright.sync_api import *; sync_playwright().start().webkit.launch()"',
+  ])("are denied wherever the code comes from: %s", (command) => {
+    expect(decide(command, tmpdir())).toMatchObject({ action: "deny", rule: "browser-adhoc" });
+  });
+
+  it("are denied as a file the agent wrote, and left alone as a file of the project", () => {
+    const cwd = project();
+    writeFileSync(join(cwd, "verify.py"), PYTHON);
+    mkdirSync(join(cwd, "scripts"));
+    writeFileSync(join(cwd, "scripts", "shots.mjs"), NODE);
+    expect(decide("python verify.py", cwd)).toMatchObject({ rule: "browser-adhoc" });
+    expect(decide("cd scripts && node ./shots.mjs --all", cwd)).toMatchObject({
+      rule: "browser-adhoc",
+    });
+    execFileSync("git", ["add", "scripts/shots.mjs"], { cwd, windowsHide: true });
+    expect(decide("node scripts/shots.mjs", cwd)).toEqual({ action: "allow" });
+    // Nothing runs the script here.
+    expect(decide("python -m py_compile verify.py", cwd)).toEqual({ action: "allow" });
+    expect(decide("node --test verify.mjs; cat verify.py", cwd)).toEqual({ action: "allow" });
+  });
+
+  it.each([
+    `cat > tests/home.spec.ts <<'EOF'\n${NODE}\nEOF`,
+    `@'\n${PYTHON}\n'@ | Set-Content notes.md; python build.py`,
+    `cat > check.mjs <<'EOF'\n${NODE}\nEOF\nnode --check other.mjs`,
+    `node -e "require('fs').writeFileSync('a.spec.js', 'playwright: chromium.launch()')"`,
+    "python - <<'EOF'\nimport playwright  # p.chromium.launch() needs a browser\nprint('ready')\nEOF",
+    "python -c \"from playwright.sync_api import sync_playwright; print('ready')\"",
+    "grep -rn 'chromium.launch(' tests | head",
+    "npx playwright test --project=chromium",
+    "python -m pytest tests/test_playwright.py",
+    "node missing.mjs",
+  ])("does not stop a command that starts no browser: %s", (command) => {
+    expect(decide(command, tmpdir())).toEqual({ action: "allow" });
+  });
+
+  it("run when the command says what failed in headless.page, and only then", () => {
+    const command = `python - <<'EOF'\n${PYTHON}\nEOF`;
+    const refused = decide(command);
+    expect(refused.action === "deny" && refused.reason).toContain("# own-browser: <what failed>");
+    expect(decide(`# own-browser: headless.page cannot grant camera access\n${command}`)).toEqual({
+      action: "allow",
+    });
+    expect(decide(`# own-browser:\n${command}`)).toMatchObject({ action: "deny" });
+  });
+
+  it("reads the folder of the command from each provider's payload", () => {
+    const cwd = project();
+    writeFileSync(join(cwd, "verify.py"), PYTHON);
+    for (const payload of [
+      { cwd, tool_name: "Bash", tool_input: { command: "python verify.py" } },
+      {
+        cwd: tmpdir(),
+        toolCall: { name: "run_command", args: { CommandLine: "python verify.py", Cwd: cwd } },
+      },
+    ])
+      expect(formatPreToolHookOutput("generic", JSON.stringify(payload))).toContain(
+        "browser-adhoc",
+      );
   });
 });
 

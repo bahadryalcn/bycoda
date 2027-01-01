@@ -52,6 +52,15 @@ const published = {
 };
 
 describe("opencode launch env", () => {
+  it("adds the command check as a plugin, with or without MCP servers", () => {
+    const config = (fragment: unknown) =>
+      JSON.parse(
+        opencodeLaunchEnv(fragment, 2, undefined, false, "/views/hooks").OPENCODE_CONFIG_CONTENT,
+      );
+    expect(config(undefined)).toEqual({ plugins: ["/views/hooks"] });
+    expect(config(published)).toMatchObject({ plugins: ["/views/hooks"], mcp: expect.anything() });
+  });
+
   it("turns the published hub fragment into an inline config that disables local copies", () => {
     const env = opencodeLaunchEnv(published, 2);
     const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT);

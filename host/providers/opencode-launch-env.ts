@@ -16,6 +16,8 @@ export function opencodeLaunchEnv(
   version: 1 | 2,
   bykitMcp?: BykitMcpLaunch,
   suppressBykit = false,
+  /** A plugin folder that OpenCode 2 loads beside the owner's plugins. */
+  plugin?: string,
 ): Record<string, string> {
   const fragment =
     published && typeof published === "object" && "externalMcp" in published
@@ -26,7 +28,9 @@ export function opencodeLaunchEnv(
     external || bykitMcp || suppressBykit
       ? opencodeConfigContent(external, version, bykitMcp, suppressBykit)
       : undefined;
-  return content ? { OPENCODE_CONFIG_CONTENT: content } : {};
+  if (!plugin) return content ? { OPENCODE_CONFIG_CONTENT: content } : {};
+  const config = content ? (JSON.parse(content) as Record<string, unknown>) : {};
+  return { OPENCODE_CONFIG_CONTENT: JSON.stringify({ ...config, plugins: [plugin] }) };
 }
 
 /** Only an isolated serve process accepts a renderer's primitive compaction choice. */

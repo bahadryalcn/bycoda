@@ -1,3 +1,4 @@
+import { PassThrough } from "node:stream";
 import {
   existsSync,
   mkdirSync,
@@ -18,6 +19,7 @@ import {
 import { roomManagementToolAllowed } from "../assistant/management/assistant-management-dispatch";
 import {
   conversationAuthorizationScope,
+  runConversationMcp,
   sessionConversationToolCatalog,
   validateSessionConversationTool,
 } from "../conversation/conversation-tools";
@@ -31,7 +33,7 @@ import {
   watcherSessions,
   type BykitCommand,
 } from "./headless-pages";
-import { headlessPageArgs, headlessSessionName } from "./headless-tools";
+import { headlessLooks, headlessPageArgs, headlessSessionName } from "./headless-tools";
 
 const fake = fileURLToPath(new URL("./fixtures/fake-bykit.mjs", import.meta.url));
 const folders: string[] = [];
@@ -80,6 +82,7 @@ function service(
     version?: string;
     command?: BykitCommand | null;
     grace?: number;
+    stepsBudgetMs?: number;
     shotBytes?: number;
   } = {},
 ) {
@@ -98,6 +101,7 @@ function service(
       FAKE_BYKIT_SHOT_BYTES: String(options.shotBytes ?? 8),
     }),
     deadlineGraceMs: options.grace,
+    stepsBudgetMs: options.stepsBudgetMs,
   });
   const calls = () => {
     try {
@@ -128,7 +132,13 @@ describe("headless.page argv mapping", () => {
         html: "header",
         eval: "-1 + document.title.length",
         console: true,
+        hover: ["#menu"],
         click: ["#a", "-b"],
+        realClick: ["#save", "12,12"],
+        drag: ["#card", "#done"],
+        fill: ["#search=a = b"],
+        select: ["#state=open"],
+        press: ["Control+k", "-"],
         waitFor: ".panel",
         waitMs: 250,
         size: "800x600",
@@ -144,8 +154,18 @@ describe("headless.page argv mapping", () => {
       "--html=header",
       "--eval=-1 + document.title.length",
       "--console",
+      "--hover=#menu",
       "--click=#a",
       "--click=-b",
+      "--real-click=#save",
+      "--real-click=12,12",
+      "--drag",
+      "#card",
+      "#done",
+      "--fill=#search=a = b",
+      "--select=#state=open",
+      "--press=Control+k",
+      "--press=-",
       "--wait-for=.panel",
       "--wait=250",
       "--size=800x600",
@@ -168,6 +188,103 @@ describe("headless.page argv mapping", () => {
       "--all",
       "--timeout=30",
     ]);
+  });
+});
+
+describe("headless.page steps", () => {
+  const url = "http://127.0.0.1/";
+
+  it("keeps size and theme until a step changes them and never reloads", () => {
+    const looks = headlessLooks({
+      url,
+      label: "two",
+      theme: "light",
+      screenshot: true,
+      steps: [{ click: ["#theme"] }, { size: "390x844" }, { theme: "dark", eval: "1" }],
+    });
+    expect(looks.map((look) => [look.url, look.size, look.theme, look.screenshot])).toEqual([
+      [url, undefined, "light", true],
+      [undefined, undefined, "light", undefined],
+      [undefined, "390x844", "light", undefined],
+      [undefined, "390x844", "dark", undefined],
+    ]);
+    for (const look of looks) expect(look).toMatchObject({ label: "two", console: true });
+    // Fields that do nothing alone add no look of their own.
+    expect(headlessLooks({ size: "390x844", console: true, steps: [{ text: "h1" }] })).toEqual([
+      expect.objectContaining({ size: "390x844", text: "h1" }),
+    ]);
+  });
+
+  it("returns every picture of one call and continues after a failed step", async () => {
+    const { pages, calls, context } = service();
+    const result = await pages.page(
+      {
+        url,
+        screenshot: true,
+        steps: [{ click: ["#missing"] }, { press: ["Nope"] }, { eval: "1", screenshot: true }],
+      },
+      context(),
+    );
+    expect(result).toMatchObject({ ok: false, exitCode: 1 });
+    expect(result.frames).toHaveLength(2);
+    expect(result.text.match(/^=== .+ ===$/gm)).toEqual([
+      "=== open, picture 1 ===",
+      "=== step 1, failed ===",
+      "=== step 2, failed ===",
+      "=== step 3, picture 2 ===",
+    ]);
+    expect(result.text).toContain("waiting for #missing");
+    expect(result.text).toContain("--press expects a character");
+    expect(calls().filter((call) => call.args.includes(url))).toHaveLength(1);
+  });
+
+  it("runs no step without the page and starts none after the time limit", async () => {
+    const broken = service({ mode: "page-error" });
+    const failed = await broken.pages.page({ url, steps: [{}, {}] }, broken.context());
+    expect(failed.ok).toBe(false);
+    expect(broken.calls()).toHaveLength(1);
+
+    const slow = service({ stepsBudgetMs: 0 });
+    const late = await slow.pages.page({ url, steps: [{}, {}] }, slow.context());
+    expect(late.ok).toBe(false);
+    expect(late.text).toContain("=== step 1 and later: not run");
+    expect(slow.calls()).toHaveLength(1);
+  });
+
+  it("opens a URL again in a step and keeps going when that one is refused", async () => {
+    const { pages, calls, context } = service();
+    const steps = [{ fill: ["#name=Ada"] }, { url }, { url: "file:///C:/other.html" }, {}];
+    const result = await pages.page({ url, steps }, context());
+    expect(result.text.match(/^=== .+ ===$/gm)).toEqual([
+      "=== open ===",
+      "=== step 1 ===",
+      "=== step 2 ===",
+      "=== step 3, failed ===",
+      "=== step 4 ===",
+    ]);
+    expect(calls().filter((call) => call.args.includes(url))).toHaveLength(2);
+    expect(() =>
+      validateSessionConversationTool("headless.page", { steps: [{ fill: ["#name"] }] }),
+    ).toThrow(/fill/);
+  });
+
+  it("limits all pictures of a call together", async () => {
+    const bytes = HEADLESS_IMAGE_LIMIT_BYTES / 2 + 1;
+    const { pages, context } = service({ shotBytes: bytes });
+    const shot = { screenshot: true };
+    const result = await pages.page({ url, ...shot, steps: [shot] }, context());
+    expect(result.frames).toHaveLength(1);
+    expect(result.text).toContain("use a smaller size");
+  });
+
+  it("stops when the authority ends between two steps", async () => {
+    const { pages, calls, context } = service();
+    let checks = 0;
+    const authorized = async () => ++checks < 3;
+    await expect(
+      pages.page({ url, steps: [{}, {}] }, { ...context(), authorized }),
+    ).rejects.toThrow("Session authority revoked.");
+    expect(calls()).toHaveLength(1);
   });
 });
 
@@ -483,5 +600,45 @@ describe("headless tool exposure", () => {
       );
       expect(crewToolAllowed({ preset: "read-only" }, action)).toBe(false);
     }
+  });
+});
+
+it("sends every picture of a stepped call as its own image, after one text", async () => {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  let raw = "";
+  output.on("data", (chunk) => (raw += String(chunk)));
+  const frames = ["one", "two"].map((data) => ({ mimeType: "image/png", data }));
+  const running = runConversationMcp(
+    input,
+    output,
+    async () => ({ ok: true, exitCode: 0, text: "=== step 1, picture 1 ===", frames }),
+    { codingSession: true },
+  );
+  const call = {
+    id: "conversation:headless.page",
+    input: { steps: [{ screenshot: true }, { screenshot: true }] },
+  };
+  input.end(
+    `${JSON.stringify({ id: 1, method: "tools/call", params: { name: "conversation_tools_call", arguments: call } })}\n`,
+  );
+  await running;
+  const { content } = JSON.parse(raw).result;
+  expect(JSON.parse(content[0].text)).toEqual({
+    ok: true,
+    exitCode: 0,
+    text: "=== step 1, picture 1 ===",
+  });
+  expect(content.slice(1)).toEqual(frames.map((frame) => ({ type: "image", ...frame })));
+});
+
+it("takes every look field the start text names in a step too", () => {
+  // Two of five measured runs put `console` in a step and lost a round to the refusal.
+  const step = { click: ["#theme"], press: ["Escape"], eval: "1", console: true };
+  expect(() =>
+    validateSessionConversationTool("headless.page", { console: true, steps: [step] }),
+  ).not.toThrow();
+  expect(headlessLooks({ steps: [{ ...step, console: false }] })[0]).toMatchObject({
+    console: true,
   });
 });

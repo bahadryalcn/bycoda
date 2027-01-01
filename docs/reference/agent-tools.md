@@ -417,7 +417,8 @@ shared-browser routing applies) run the bundled bykit's `page --session`
 (`host/headless/`). The Host derives the bykit session name, `bc` + the first 12 hex of
 sha256(projectId NUL sessionId) + `-` + `label` (default `main`, `^[a-z0-9-]{1,12}$`);
 callers cannot name another conversation's session. Parameters map 1:1 to bykit flags
-(`text`, `html`, `eval` up to 16,000 characters, `console`, up to 10 `click`, `waitFor`,
+(`text`, `html`, `eval` up to 16,000 characters, `console`, up to 10 each of `hover`, `click`,
+`realClick`, `fill` and `select` (`css=text`) and `press`, one `drag` pair, `waitFor`,
 `waitMs` 0-10000, `size`, `theme`, `timeoutSeconds` 1-60, default 30) and are passed as an
 argument list, never through a shell. `screenshot: true` runs `bykit shot --session` on the
 page the call left, with the same `size` and `theme`, and returns the PNG (up to 4 MB) as
@@ -425,6 +426,32 @@ image content; without `text`, `html` or `eval` the text part is the console rep
 capture is a note in `text`, because the page call already ran. `url` is `http(s)://`, or `file://` for an existing
 path inside the conversation's working folder (its worktree when it has one); omitted, the
 call acts on the current page without reload.
+
+`steps` (1-12) checks several states, or one whole user flow, in one call. Each step takes the page
+fields above, runs on the page the previous step left and can add its own picture. A step with `url`
+opens it again, which shows what the page remembers. The
+call's own fields run first when they do anything; a later step keeps the last `size` and `theme`.
+The text has one `=== step N ===` section per state, which names its picture, and always
+includes the console report. Pictures return in step order as separate image blocks and share
+the 4 MB limit; the texts share the 40,000 characters. A failed step is marked and the next one
+still runs; a first `url` that does not open ends the call. New steps stop starting after 40 s, so the
+reply arrives before client deadlines; the text then names the steps that did not run.
+`timeoutSeconds` defaults to 10 per step.
+
+Input runs in this order: `hover`, `click`, `realClick`, `drag`, `fill`, `select`, `press`.
+`click` is a scripted click; `realClick` is the real mouse and also takes a viewport point
+(`12,12`), for example for a dialog's backdrop. Points, shortcuts such as `Control+k`, and page
+focus without a prior key press need a bykit newer than 0.4.39.
+
+An agent's own Playwright or Puppeteer script that starts a browser is stopped before it runs, in
+Claude, Codex, Antigravity, Grok, Pi, Oh My Pi and OpenCode 2
+(`host/conversation/own-browser-script.ts`). The answer names `headless.page`. When that tool cannot
+do the check, the command runs with `# own-browser: <what failed>` in it. Tracked project scripts
+and test runners such as `playwright test` are never stopped. The other providers offer no hook for
+one launch, so they only get the written guidance.
+
+A page call, a dev server start or a stop that takes over 5 s writes one `slow …` warning of the
+`operations` logger to the Host log. It names the time of each stage and the wait for process launches.
 
 The binary is the bundled bykit, else bykit on PATH, at version 0.2.4 or newer; otherwise
 the call fails naming the version found. It runs in the conversation's folder with a

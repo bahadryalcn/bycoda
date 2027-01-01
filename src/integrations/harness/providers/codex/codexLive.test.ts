@@ -246,6 +246,25 @@ describe("codex live turn sequence", () => {
     await stopCodexSession(sessionId);
   });
 
+  it("gives Codex's permissions text back when a full-access thread loses that access", async () => {
+    const sessionId = "codex-access-text";
+    const config = async (runtimeMode: "full-access" | "supervised", resumed: boolean) => {
+      sent.length = 0;
+      const { turn } = await startTurn(sessionId, { runtimeMode, expectResume: resumed });
+      const request = parse().find(
+        (entry) => entry.method === (resumed ? "thread/resume" : "thread/start"),
+      );
+      notify("turn/completed", { threadId: "thr_1", turn: { id: "turn_1", status: "completed" } });
+      await turn;
+      return (request?.params as { config?: Record<string, unknown> } | undefined)?.config ?? {};
+    };
+    expect(await config("full-access", false)).toMatchObject({
+      include_permissions_instructions: false,
+    });
+    expect(await config("supervised", true)).not.toHaveProperty("include_permissions_instructions");
+    await stopCodexSession(sessionId);
+  });
+
   // Real provider + real RPC multiplexer, explicit protocol process/writer
   // fixture. It does not claim Native/Host control receipt or provider ACK proof.
   it("keeps one warm process with distinct A/B writer scopes and refuses stale A control after B closes", async () => {

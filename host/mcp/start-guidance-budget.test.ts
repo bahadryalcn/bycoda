@@ -39,7 +39,9 @@ const cases = ["minimal", "full", "child", "advisor"] as const;
 // Every role also carries the search contract: English queries, three query shapes, search before giving up.
 // Owner and child also carry the inputs of the three everyday coding tools: about 115 characters
 // once per session instead of a search reply of several thousand and an extra model round.
-const hintCeilings = { minimal: 1450, full: 1850, child: 1200, advisor: 450 };
+// The page check names every input an own check needs: its 50 extra characters save a search round.
+// Naming the field and mouse inputs costs 40 more: without them agents wrote Playwright scripts.
+const hintCeilings = { minimal: 1550, full: 1930, child: 1200, advisor: 450 };
 it("bounds direct plan discovery and retains the full JSON contract on describe", () => {
   const tools = createManagedToolCatalog("conversation", mcpCatalog("conversation")).filter(
     (t) => t.id === "conversation:mcp.execute",
@@ -81,7 +83,9 @@ it("names callable inputs of the everyday coding tools for roles that may start 
   for (const text of [bycodaToolGuidance(groups), bycodaToolGuidance(groups, "child")]) {
     expect(text).toContain("conversation_tools_call {id,input} without search");
     expect(text).toContain("conversation:devServers.start {command,expectedPort?}");
-    expect(text).toMatch(/conversation:headless\.page \{url,[^}]*screenshot\?\}/);
+    expect(text).toMatch(/conversation:headless\.page \{url,[^}]*screenshot\?,steps\?:\[same\]\}/);
+    // Without `console` four of six measured runs stopped to search for the schema.
+    expect(text).toMatch(/headless\.page \{[^}]*console\?/);
     // Without the format a model guessed `viewport`, then an object for `size`.
     expect(text).toMatch(/headless\.page \{[^}]*size\?:"390x844"/);
     expect(text).toContain("conversation:browser.preview {requestId,url}");

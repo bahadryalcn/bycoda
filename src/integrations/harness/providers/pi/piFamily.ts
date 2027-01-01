@@ -14,6 +14,7 @@ import {
 } from "../turnWriter";
 
 import { execChild, killChild } from "../../core/child";
+import { hookPluginDir } from "../../core/launchHooks";
 import { leanContext } from "../../core/nativeToolLimits";
 import {
   assertOptionalProviderProbeError,
@@ -1015,6 +1016,7 @@ async function startLive(
       );
       skillNames = await startupWait(attempt, attempt.skillProbe);
     }
+    const hookPlugin = await startupWait(attempt, hookPluginDir(input.sessionId));
     attempt.controller.signal.throwIfAborted();
     const stderrTail: string[] = [];
     watchChild(
@@ -1060,6 +1062,7 @@ async function startLive(
           plan: input.intent === "plan",
           launchInstructions: input.launchInstructions,
           hubMcpOnly: flavor.id === "pi",
+          ...(hookPlugin ? { extension: `${hookPlugin}/pi.js` } : {}),
           ...(skillPaths ? { skillPaths } : {}),
           ...(skillNames ? { skillNames } : {}),
         }),

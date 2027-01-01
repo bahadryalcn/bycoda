@@ -21,6 +21,14 @@ it("reenables native fallback even when the base config disables agents", () => 
   });
 });
 
+it("leaves the approved command list out of a full-access thread only", () => {
+  expect(codexThreadConfig({ "skills.config": [] }, {}, true)).toEqual({
+    "skills.config": [],
+    include_permissions_instructions: false,
+  });
+  expect(codexThreadConfig(undefined, {}, false)).toBeUndefined();
+});
+
 it("turns off provider memory and the skill listing for a chat-only child", () => {
   const lean = {
     "features.memories": false,

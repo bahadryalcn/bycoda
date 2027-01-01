@@ -8,16 +8,18 @@ import {
   skillNameDisabled,
   type SkillPolicy,
 } from "../../src/integrations/harness/core/skillPolicy";
+import { HOOK_TIMEOUT_SECONDS } from "../../src/integrations/harness/core/preToolHookCommand";
 import { configureAntigravitySkills } from "../../src/integrations/harness/providers/antigravity/antigravitySkills";
 import { providerAccountEnvironment } from "../providers/provider-accounts";
 import { writeFileAtomic } from "../storage/atomic-write";
 import { skillNameForPath } from "./skills";
 
 /**
- * The folder one agy launch gets with `--add-dir`, or undefined while no skill is off. agy applies
- * the `exclude` list of an added folder's `.agents/skills.json` to every folder it reads, so the
- * owner's own agy files stay as they are. The folder is named by its content: a changed switch is
- * a different folder, which also starts agy again, and an open conversation keeps its own.
+ * The folder one agy launch gets with `--add-dir`, or undefined while there is nothing to tell
+ * it. agy runs the command check in the folder's `.agents/hooks.json` and applies the `exclude`
+ * list of its `.agents/skills.json` to every folder it reads, so the owner's own agy files stay as
+ * they are. The folder is named by its content: a changed switch is a different folder, which also
+ * starts agy again, and an open conversation keeps its own.
  */
 export async function prepareAntigravitySkills(input: {
   root: string;
@@ -25,8 +27,10 @@ export async function prepareAntigravitySkills(input: {
   home: string;
   policy: SkillPolicy;
   skills: readonly { name: string; path: string }[];
+  /** Checks each shell command before agy runs it. */
+  hookCommand?: string;
 }): Promise<string | undefined> {
-  const { policy, skills } = input;
+  const { policy, skills, hookCommand } = input;
   // agy matches folder names, and a skill's file can declare another name than its folder.
   const hidden = new Set(policy.disabledNames.filter((name) => !name.includes(":")));
   for (const skill of skills) {
@@ -55,11 +59,25 @@ export async function prepareAntigravitySkills(input: {
       if (file && !hidden.has(name)) copies.push([name, join(dir, name), file.mtimeMs]);
     }
   }
-  if (!hidden.size && !plugins.length) return undefined;
+  if (!hidden.size && !plugins.length && !hookCommand) return undefined;
 
   const files = {
     "skills.json": JSON.stringify({ exclude: [...hidden].sort() }),
     ...(plugins.length ? { "plugins.json": JSON.stringify({ exclude: plugins.sort() }) } : {}),
+    ...(hookCommand
+      ? {
+          "hooks.json": JSON.stringify({
+            bycoda: {
+              PreToolUse: [
+                {
+                  matcher: "run_command",
+                  hooks: [{ type: "command", command: hookCommand, timeout: HOOK_TIMEOUT_SECONDS }],
+                },
+              ],
+            },
+          }),
+        }
+      : {}),
   };
   const id = createHash("sha256")
     .update(JSON.stringify(["antigravity", files, copies]))
@@ -90,7 +108,8 @@ export async function prepareAntigravitySkills(input: {
 }
 
 export function connectAntigravitySkills(dataDir: string): void {
-  configureAntigravitySkills(async ({ providerAccountId, skillPolicy, installedSkills }) => {
+  configureAntigravitySkills(async (launch) => {
+    const { providerAccountId, skillPolicy, installedSkills, hookCommand } = launch;
     const account = await providerAccountEnvironment({
       provider: "antigravity",
       id: providerAccountId,
@@ -100,6 +119,7 @@ export function connectAntigravitySkills(dataDir: string): void {
       home: account?.set.HOME ?? homedir(),
       policy: skillPolicy ?? EMPTY_SKILL_POLICY,
       skills: installedSkills ?? [],
+      hookCommand,
     });
   });
 }

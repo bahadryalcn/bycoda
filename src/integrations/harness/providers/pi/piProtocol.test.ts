@@ -55,6 +55,7 @@ describe("buildPiSpawnArgs", () => {
   it("keeps chat-only sessions tool-free and inside scratch across resume", () => {
     const flags = buildPiSpawnArgs(PI_FLAVOR, {
       chatOnlyCwd: "/scratch/run",
+      extension: "/views/hooks/pi.js",
       resume: "abc123",
       plan: true,
       skillPaths: ["/repo/skill"],
@@ -76,6 +77,7 @@ describe("buildPiSpawnArgs", () => {
       ]),
     );
     expect(flags).not.toContain("--tools");
+    expect(flags).not.toContain("--extension");
     expect(flags).not.toContain("--skill");
     expect(() => buildPiSpawnArgs(OMP_FLAVOR, { chatOnlyCwd: "/scratch/run" })).toThrow();
     expect(supportsPiChatOnly(flags.join(" "))).toBe(true);

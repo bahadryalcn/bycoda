@@ -85,6 +85,16 @@ export const codexMode = (input: {
   readOnly: nativeReadOnly(input.modelSettings),
 });
 
+/** A thread whose mode is full access; a read-only crew member never has it. */
+export const codexFullAccess = (mode: RuntimeMode, readOnly?: boolean) =>
+  mode === "full-access" && !readOnly;
+
+/** Replaces Codex's permissions text, which a full-access thread leaves out. */
+export const codexAccessNote = (planning: boolean) =>
+  planning
+    ? "Read-only sandbox while planning. No approval prompts."
+    : "Full access: no filesystem sandbox, network on, no approval prompts.";
+
 export function runtimeModeToCodexConfig(
   mode: RuntimeMode,
   controlsAgents?: boolean,

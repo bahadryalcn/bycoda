@@ -47,6 +47,8 @@ import {
 } from "../../../../features/sessions/model/compactionStatus";
 
 import {
+  codexAccessNote,
+  codexFullAccess,
   codexMode,
   runtimeModeToCodexConfig,
   withNetwork,
@@ -110,6 +112,7 @@ export function buildCodexAdditionalContext(input: {
   effort?: string;
   additionalDirs?: readonly string[];
   guidance?: string;
+  access?: string;
   ownerInstructions?: string;
   messageSource?: string;
   earlierMessageSources?: string;
@@ -126,6 +129,9 @@ export function buildCodexAdditionalContext(input: {
   });
   if (runtimeInfo) {
     entries.bycoda_runtime = { kind: "application", value: runtimeInfo };
+  }
+  if (input.access) {
+    entries.bycoda_access = { kind: "application", value: input.access };
   }
   const workspace = buildCodexWorkspaceInstructions(input.cwd, input.additionalDirs);
   if (workspace) {
@@ -220,6 +226,9 @@ export function buildTurnStartParams(input: {
     effort: input.effort,
     additionalDirs: input.additionalDirs,
     guidance: input.guidance,
+    access: codexFullAccess(input.runtimeMode, input.readOnly)
+      ? codexAccessNote(input.intent === "plan")
+      : undefined,
     ownerInstructions: input.ownerInstructions,
     messageSource: input.messageSource,
     earlierMessageSources: input.earlierMessageSources,

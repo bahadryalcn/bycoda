@@ -39,7 +39,11 @@ permissions. Provider plugins have their own targets and permissions.
 
 `headless.page` keeps an isolated page per conversation between calls. It uses a
 private headless browser with its own cookies and logins. With `screenshot: true` the
-same call also returns a picture of the page. The session closes
+same call also returns a picture of the page. With `steps` one call checks up to 12 states in
+order, such as light, dark, compact, an open dialog and mobile, or goes through a flow with
+the mouse, form fields, shortcuts and a reload. It returns a text section and
+an optional picture for each. An agent's own script that starts a browser is stopped and sent to
+this tool, unless the command says why the tool does not work. The session closes
 after 15 idle minutes or when the Host stops. It needs bundled bykit 0.2.4 or newer.
 
 When a port is taken, an agent's server starts on the next free port in the same call. The

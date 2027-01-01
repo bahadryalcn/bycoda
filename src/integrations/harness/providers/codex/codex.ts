@@ -88,6 +88,7 @@ import {
   type CodexCommandOutputState,
   type CodexTurnUsageState,
 } from "./codexProtocol";
+import { codexFullAccess } from "./codexConfig";
 import { JsonRpcClient, JsonRpcResponseError, type JsonRpcId } from "../../core/jsonRpc";
 import {
   deleteHarnessGeneratedImages as deleteGeneratedImages,
@@ -115,6 +116,8 @@ import { trackAgentRow } from "./codexAgentRows";
 import { codexThreadConfig } from "./codexSubagentLimits";
 import { conversationToolsBridge, hubServerScope } from "../../core/conversationToolsBridge";
 import { codexThreadMcpConfig, codexThreadMcpNeeded } from "../../core/externalMcpLaunch";
+import { formatPreToolHookCommand } from "../../core/preToolHookCommand";
+import { codexHookTrust, codexPreToolHookArgs } from "./codexHooks";
 import { snapshotRemainder } from "../../core/streamText";
 import type {
   ApprovalDecision,
@@ -238,6 +241,7 @@ type Live = {
   /** Skill name to SKILL.md path, so a `$name` can be sent as a skill input. */
   skills: Map<string, string>;
   skillPolicyKey?: string;
+  startedFullAccess: boolean;
   nativeSubagents?: string;
   autoCompactWindow?: string;
   mcpGeneration?: number;
@@ -979,6 +983,8 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     sameProviderAccountId(existing.providerAccountId, input.providerAccountId) &&
     existing.controlsAgents === controlsAgents &&
     existing.privateDelegateHistory === privateDelegateHistory &&
+    // A thread started with full access lacks Codex's sandbox and approval text.
+    !(existing.startedFullAccess && input.runtimeMode !== "full-access") &&
     existing.nativeSubagents === input.modelSettings?.nativeSubagents &&
     existing.autoCompactWindow === input.modelSettings?.autoCompactWindow &&
     existing.skillPolicyKey === JSON.stringify(input.skillPolicy)
@@ -1145,10 +1151,12 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       },
     );
 
+    const bridge = await conversationToolsBridge(input.sessionId);
+    const hookCommand = formatPreToolHookCommand(bridge, "codex");
     await spawnChild(
       handle,
       path,
-      ["app-server"],
+      ["app-server", ...(hookCommand ? codexPreToolHookArgs(hookCommand) : [])],
       input.cwd,
       {
         provider: "codex",
@@ -1178,7 +1186,6 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     await startupRpc.notify("initialized", undefined);
     markAgentStartup(input.sessionId, "initialized");
 
-    const bridge = await conversationToolsBridge(input.sessionId);
     const externalMcp = bridge?.externalMcp;
     const suppressBykit = Boolean(bridge) && !bridge?.bykitMcp;
     let mcpConfig: Record<string, unknown> | undefined;
@@ -1234,9 +1241,20 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
 
     const model = nativeModelId(input.model);
     const serviceTier = input.modelSettings?.serviceTier;
+    // An older Codex without this request starts without the check, like a Host without a bridge.
+    const hookTrust = hookCommand
+      ? codexHookTrust(
+          await startupRpc
+            .request("hooks/list", { cwds: [input.cwd] }, 10_000)
+            .catch(() => undefined),
+          hookCommand,
+        )
+      : undefined;
+    const startedFullAccess = codexFullAccess(input.runtimeMode, codexMode(input).readOnly);
     const threadConfig = codexThreadConfig(
-      mcpConfig ? { ...mcpConfig, ...skillConfig } : skillConfig,
+      mcpConfig || hookTrust ? { ...mcpConfig, ...skillConfig, ...hookTrust } : skillConfig,
       input.modelSettings,
+      startedFullAccess,
     );
 
     let threadId: string | undefined;
@@ -1357,6 +1375,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       skills: new Map(),
       skillPolicy: input.skillPolicy,
       skillPolicyKey: JSON.stringify(input.skillPolicy),
+      startedFullAccess,
       nativeSubagents: input.modelSettings?.nativeSubagents,
       mcpGeneration: externalMcp?.generation,
       autoCompactWindow: input.modelSettings?.autoCompactWindow,

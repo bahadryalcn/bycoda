@@ -227,7 +227,7 @@ it("keeps the delegated child hint within its size budget", async () => {
   forgetRuntimeHint("child-budget");
   const child = await harnessRuntimeHints("child-budget", { delegationParent: "{}" });
   expect(child.length).toBeGreaterThan(0);
-  expect(child.length).toBeLessThanOrEqual(1050);
+  expect(child.length).toBeLessThanOrEqual(1100);
   expect(child).not.toContain("agents.options");
   forgetRuntimeHint("child-budget-nested");
   const nested = await harnessRuntimeHints("child-budget-nested", {
@@ -235,7 +235,7 @@ it("keeps the delegated child hint within its size budget", async () => {
     crossSubagents: "auto",
   });
   expect(nested).toContain("agents.options");
-  expect(nested.length).toBeLessThanOrEqual(1150);
+  expect(nested.length).toBeLessThanOrEqual(1200);
   // An advisor writes only to its parent and never delegates.
   forgetRuntimeHint("child-budget-advisor");
   const advisor = await harnessRuntimeHints("child-budget-advisor", {

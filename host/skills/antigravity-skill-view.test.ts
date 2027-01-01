@@ -48,6 +48,21 @@ it("starts agy without a view while nothing is off", async () => {
   expect(await prepare([])).toBeUndefined();
 });
 
+it("gives agy the command check even while no skill is off", async () => {
+  const hookCommand = "node host.mjs pre-tool-hook antigravity";
+  const input = { root: join(root, "views"), home, skills: [], hookCommand };
+  const dir = (await prepareAntigravitySkills({
+    ...input,
+    policy: { disabledNames: [], disabledPaths: [] },
+  }))!;
+  const { bycoda } = JSON.parse(readFileSync(join(dir, ".agents", "hooks.json"), "utf8"));
+  expect(bycoda.PreToolUse[0]).toMatchObject({
+    matcher: "run_command",
+    hooks: [{ type: "command", command: hookCommand }],
+  });
+  expect(manifest(dir, "skills.json")).toEqual([]);
+});
+
 it("hides a disabled skill in every folder agy reads, by the folder agy knows it by", async () => {
   skill(".agents/skills", "review");
   skill(".gemini/skills", "review-folder", "review");
