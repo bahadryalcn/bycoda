@@ -450,7 +450,11 @@ it("qualifies real Host session create, submit and status over Room HTTP", async
             authorized: false,
           });
           let result: unknown;
-          if (request.action === "organization.read")
+          if (request.action === "organization.read" && request.targetProjectCwd) {
+            // The app refuses every field here; it answers with the whole project.
+            expect(request.input).toEqual({});
+            result = { revision: "r", sessions: [{ id: "one" }, { id: "two" }] };
+          } else if (request.action === "organization.read")
             result = { items: [{ cwd: project.cwd }], nextOffset: null };
           else if (request.action === "management.write.authorize") {
             expect(request.projectId).toBe(project.id);
@@ -618,6 +622,22 @@ it("qualifies real Host session create, submit and status over Room HTTP", async
     );
     expect(voiceTasks.error).toBeUndefined();
     expect(voiceTasks.result).toMatchObject({ items: [], total: 0 });
+    const organization = await run(
+      {
+        type: "tool",
+        family: "conversation",
+        action: "projects.organization.read",
+        projectId: project.id,
+        input: { offset: 0, limit: 1 },
+      },
+      "voice-organization",
+      true,
+    );
+    expect(organization.error).toBeUndefined();
+    expect(organization.result).toMatchObject({
+      sessions: [{ id: "one" }],
+      pagination: { sessions: { total: 2, nextOffset: 1 } },
+    });
     const voiceCrews = await run(
       {
         type: "tool",

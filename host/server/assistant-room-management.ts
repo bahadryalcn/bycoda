@@ -68,6 +68,7 @@ import { isDesktopControlConversationTool } from "../conversation/conversation-d
 import {
   isManagementAction,
   managementPage,
+  pageDesktopManagementSnapshot,
   type GlobalManagementPrincipal,
 } from "../conversation/conversation-management-tools";
 import { type PreviewPresentation } from "../conversation/conversation-preview";
@@ -884,18 +885,22 @@ export function registerRoomManagement(
         }
         if (call.action === "projects.organization.read") {
           const input = validateRoomOrganization(call.action, call.input, call.requestId);
+          // The app answers with the whole project and knows no page fields.
           return dependencies.withRoomProjectScope(call, authorized, async (valid, source) =>
-            dependencies.conversationDesktop.callAssistantThread(
-              "organization.read",
+            pageDesktopManagementSnapshot(
+              await dependencies.conversationDesktop.callAssistantThread(
+                "organization.read",
+                {},
+                {
+                  threadId: call.threadId,
+                  environmentId: dependencies.engine.store.environmentId,
+                  projectId: call.projectId,
+                  targetProjectCwd: source.projectCwd,
+                  targetDeviceHash: source.deviceHash,
+                },
+                async () => valid() && (await authorized()) && valid(),
+              ),
               input,
-              {
-                threadId: call.threadId,
-                environmentId: dependencies.engine.store.environmentId,
-                projectId: call.projectId,
-                targetProjectCwd: source.projectCwd,
-                targetDeviceHash: source.deviceHash,
-              },
-              async () => valid() && (await authorized()) && valid(),
             ),
           );
         }

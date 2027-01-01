@@ -21,6 +21,7 @@ import {
 import type { RemoteMachine } from "../../connections/model/protocol";
 import type { VoiceWindowRequest } from "../../../shared/model/host-contracts/voice-window";
 import { captureAssistantHostRead } from "../../assistant/model/assistantHostRead";
+import { withAssistantControlSource } from "../../assistant/model/useAssistantControlSource";
 
 /** Also carries what this window does for the assistant during a call of the same conversation. */
 export type VoiceHistoryRequest = (
@@ -47,13 +48,15 @@ export function captureLocalVoiceHistory(): VoiceHistoryTransport {
     request: async (input) => {
       const expected = (await owner()).environmentId;
       return AssistantResponseValidationSchema.parse(
-        await hostToolRequest(
-          "",
-          "assistant.v1",
-          "assistant.request",
-          input,
-          { kind: "local" },
-          expected,
+        await withAssistantControlSource(input, expected, () =>
+          hostToolRequest(
+            "",
+            "assistant.v1",
+            "assistant.request",
+            input,
+            { kind: "local" },
+            expected,
+          ),
         ),
       );
     },

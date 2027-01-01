@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { withTimeout } from "../../../shared/lib/withTimeout";
 
 /** Per-(Room, Host) chains: a slow or unreachable Host never delays another Room's registration. */
@@ -137,6 +138,90 @@ function register(
   return work;
 }
 
+/** Adds one user of a Room source. The returned function takes that user away again. */
+function acquire(
+  threadId: string,
+  environmentId: string,
+  role: "interactive" | "background",
+  activeVoice: boolean,
+  listener?: (status: Registration["status"]) => void,
+) {
+  const key = JSON.stringify([threadId, environmentId]);
+  let source = registrations.get(key);
+  if (!source) {
+    source = {
+      threadId,
+      environmentId,
+      users: 0,
+      interactive: 0,
+      activeVoice: 0,
+      background: 0,
+      legacyActive: false,
+      heartbeatQueued: false,
+      status: "pending",
+      listeners: new Set(),
+    };
+    const captured = source;
+    source.timer = setInterval(() => heartbeat(captured), 15_000);
+    // Heartbeats paused while hidden; renew the lease as soon as the window is shown again.
+    source.onVisible = () => {
+      if (document.visibilityState === "visible" || captured.activeVoice) heartbeat(captured);
+    };
+    document.addEventListener("visibilitychange", source.onVisible);
+    registrations.set(key, source);
+  }
+  const previousRole = registrationRole(source);
+  source.users++;
+  source[role]++;
+  if (activeVoice) source.activeVoice++;
+  if (listener) {
+    source.listeners.add(listener);
+    listener(source.status);
+  }
+  const currentRole = registrationRole(source);
+  if (currentRole && previousRole !== currentRole) register(source, true, currentRole);
+  const captured = source;
+  return () => {
+    if (listener) captured.listeners.delete(listener);
+    const previousRole = registrationRole(captured);
+    captured.users--;
+    captured[role]--;
+    if (activeVoice) captured.activeVoice--;
+    if (captured.users > 0) {
+      const nextRole = registrationRole(captured);
+      if (nextRole !== previousRole) register(captured, !!nextRole, nextRole);
+      return;
+    }
+    clearInterval(captured.timer);
+    if (captured.onVisible) document.removeEventListener("visibilitychange", captured.onVisible);
+    registrations.delete(key);
+    notifySource(key);
+    register(captured, false);
+  };
+}
+
+/**
+ * Keeps the Room of a request registered until the request ends. The owner may leave the
+ * conversation meanwhile, and the Host still asks this app about it. Only the main window may own a
+ * Room in the background.
+ */
+export function withAssistantControlSource<T>(
+  request: { op: string; threadId?: string },
+  environmentId: string | undefined,
+  run: () => Promise<T>,
+): Promise<T> {
+  let primary = false;
+  try {
+    primary = getCurrentWindow().label === "main";
+  } catch {
+    /* Native owner window unavailable. */
+  }
+  if (!primary || request.op !== "threads.send" || !request.threadId || !environmentId)
+    return run();
+  const release = acquire(request.threadId, environmentId, "background", false);
+  return run().finally(release);
+}
+
 /** Registers a real Room source; background ownership yields to interactive windows. */
 export function useAssistantControlSource(
   threadId: string | undefined,
@@ -152,56 +237,9 @@ export function useAssistantControlSource(
   useEffect(() => {
     if (!threadId || !environmentId) return;
     const key = JSON.stringify([threadId, environmentId]);
-    let source = registrations.get(key);
-    if (!source) {
-      source = {
-        threadId,
-        environmentId,
-        users: 0,
-        interactive: 0,
-        activeVoice: 0,
-        background: 0,
-        legacyActive: false,
-        heartbeatQueued: false,
-        status: "pending",
-        listeners: new Set(),
-      };
-      const captured = source;
-      source.timer = setInterval(() => heartbeat(captured), 15_000);
-      // Heartbeats paused while hidden; renew the lease as soon as the window is shown again.
-      source.onVisible = () => {
-        if (document.visibilityState === "visible" || captured.activeVoice) heartbeat(captured);
-      };
-      document.addEventListener("visibilitychange", source.onVisible);
-      registrations.set(key, source);
-    }
-    const previousRole = registrationRole(source);
-    source.users++;
-    source[role]++;
-    if (activeVoice) source.activeVoice++;
-    const listener = (status: Registration["status"]) => setState({ key, status });
-    source.listeners.add(listener);
-    listener(source.status);
-    const currentRole = registrationRole(source);
-    if (currentRole && previousRole !== currentRole) register(source, true, currentRole);
-    const captured = source;
-    return () => {
-      captured.listeners.delete(listener);
-      const previousRole = registrationRole(captured);
-      captured.users--;
-      captured[role]--;
-      if (activeVoice) captured.activeVoice--;
-      if (captured.users > 0) {
-        const nextRole = registrationRole(captured);
-        if (nextRole !== previousRole) register(captured, !!nextRole, nextRole);
-        return;
-      }
-      clearInterval(captured.timer);
-      if (captured.onVisible) document.removeEventListener("visibilitychange", captured.onVisible);
-      registrations.delete(key);
-      notifySource(key);
-      register(captured, false);
-    };
+    return acquire(threadId, environmentId, role, activeVoice, (status) =>
+      setState({ key, status }),
+    );
   }, [threadId, environmentId, role, activeVoice]);
   return selectedKey && state.key === selectedKey ? state.status : "pending";
 }

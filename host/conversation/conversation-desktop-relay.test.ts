@@ -532,6 +532,30 @@ const capture = (relay: ConversationDesktopRelay, signal?: AbortSignal) =>
     { signal },
   );
 
+it("waits for the app to come back after a Host start, and only for a short time", async () => {
+  vi.useFakeTimers();
+  try {
+    const relay = new ConversationDesktopRelay("host", undefined, 10_000);
+    const pending = capture(relay);
+    await vi.advanceTimersByTimeAsync(400);
+    await relay.take(device);
+    await vi.advanceTimersByTimeAsync(500);
+    const [request] = (await relay.take(device)) as { id: string }[];
+    await relay.finish(request.id, { ok: true }, undefined, device);
+    await expect(pending).resolves.toMatchObject({ relayId: request.id });
+    relay.close();
+
+    const absent = new ConversationDesktopRelay("host", undefined, 10_000);
+    const refused = expect(capture(absent)).rejects.toThrow("Desktop relay is offline");
+    await vi.advanceTimersByTimeAsync(10_000);
+    await refused;
+    expect(() => capture(absent)).toThrow("Desktop relay is offline");
+    absent.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("gives a privacy capture the lifetime of the proof it asks for, not the relay's four minutes", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-07T10:00:00Z"));

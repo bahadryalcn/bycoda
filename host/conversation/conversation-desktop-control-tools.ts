@@ -675,7 +675,12 @@ export interface ConversationDesktopControlPorts {
   platform?: NodeJS.Platform;
   environmentId: string;
   desktop: Pick<HostDesktopControl, "request" | "actReceipt"> &
-    Partial<Pick<HostDesktopControl, "permission" | "appAllowed" | "allowApp" | "watchOperator">>;
+    Partial<
+      Pick<
+        HostDesktopControl,
+        "permission" | "refusal" | "appAllowed" | "allowApp" | "watchOperator"
+      >
+    >;
   presence(): Promise<{ supported: boolean; locked: boolean; ownerPresent: boolean | undefined }>;
   approveOperation?(
     input: {
@@ -1248,6 +1253,8 @@ export class ConversationDesktopControlTools {
     input: Parameters<NonNullable<ConversationDesktopControlPorts["approveOperation"]>>[0],
     authorized: DesktopToolAuthorization,
   ) {
+    const refusal = await this.ports.desktop.refusal?.();
+    if (refusal) throw refusal;
     try {
       const approve = this.ports.approveOperation;
       if (approve) return await duringOperatorApproval(() => approve(input, authorized));

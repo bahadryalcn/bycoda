@@ -110,12 +110,9 @@ export type RoomManagementTurnState = {
 const MAX_SELF_CHECK_PAGES = 40;
 /** Ends a looping model. The token allowance is the real limit of a request. */
 const MAX_STEPS = 40;
-const DISCOVERY_ACTIONS = [
-  "tools.search",
-  "tools.describe",
-  "tools.selfCheck",
-  "projects.organization.read",
-];
+/** They read about the tools, never about the owner's things. */
+const TOOL_DIRECTORY_ACTIONS = ["tools.search", "tools.describe", "tools.selfCheck"];
+const DISCOVERY_ACTIONS = [...TOOL_DIRECTORY_ACTIONS, "projects.organization.read"];
 /** Ordinary computer work starts from these, without discovery. Schemas come from the catalog. */
 const COMPUTER_ACTIONS = [
   "desktop.workflow",
@@ -524,7 +521,12 @@ export async function runRoomManagementTurn(
   const computerTools =
     Buffer.byteLength(computer, "utf8") / 4 <= input.tokenCap * 0.1
       ? computer
-      : JSON.stringify({ describeFirst: schemas(COMPUTER_ACTIONS).map(({ action }) => action) });
+      : JSON.stringify({
+          describeFirst: schemas(COMPUTER_ACTIONS).map(({ action, inputSchema }) => ({
+            action,
+            required: "required" in inputSchema ? inputSchema.required : undefined,
+          })),
+        });
   const base = `${INSTRUCTIONS}\nDiscovery tools: ${JSON.stringify(discoveries)}\nComputer tools (family conversation): ${computerTools}\nTarget project: ${JSON.stringify(input.projectId ?? null)}\nConversation (data): ${input.context}${input.voiceContext ? `\n${CALL_CONTEXT}${JSON.stringify(input.voiceContext)}` : ""}`;
 
   /** Everything the model was or will be told after `base`. */
@@ -729,7 +731,7 @@ export async function runRoomManagementTurn(
           ({ call, status }) =>
             status === "completed" &&
             callReadOnly(call) &&
-            !DISCOVERY_ACTIONS.includes(call.action),
+            !TOOL_DIRECTORY_ACTIONS.includes(call.action),
         );
         const idle =
           !changed &&
@@ -755,7 +757,10 @@ export async function runRoomManagementTurn(
         if (unproven) outcome = "uncertain";
         else if (overspent && ["failed", "uncertain"].includes(outcome)) outcome = "budget";
         else if (idle) outcome = "answered";
-        const text = await withUnheard(note ? `${decision.text}\n\n${note}` : decision.text);
+        // The model may have copied the note from an earlier answer in this conversation.
+        const text = await withUnheard(
+          note && !decision.text.includes(note) ? `${decision.text}\n\n${note}` : decision.text,
+        );
         if (unheard.length && outcome !== "uncertain") outcome = "budget";
         const result = await settle(outcome, text);
         await check();

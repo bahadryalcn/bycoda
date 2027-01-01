@@ -22,7 +22,43 @@ vi.mock("./assistantClient", () => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: fixture.invoke }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ label: fixture.label }) }));
 import { AssistantBackgroundRoom } from "./AssistantBackgroundRoom";
-import { useAssistantControlSource } from "./useAssistantControlSource";
+import { useAssistantControlSource, withAssistantControlSource } from "./useAssistantControlSource";
+
+it("keeps a Room registered until its request ends, also after the owner leaves it", async () => {
+  fixture.label = "main";
+  fixture.invoke.mockClear();
+  const root = createRoot(document.createElement("div"));
+  const Room = () => {
+    useAssistantControlSource("project-room", "host");
+    return null;
+  };
+  let answer!: (value: string) => void;
+  const send = { op: "threads.send", threadId: "project-room" };
+  await act(async () => root.render(createElement(Room)));
+  const pending = withAssistantControlSource(
+    send,
+    "host",
+    () => new Promise<string>((resolve) => (answer = resolve)),
+  );
+  await act(async () => root.unmount());
+  expect(fixture.invoke).toHaveBeenLastCalledWith(
+    "control_assistant_source_v2",
+    expect.objectContaining({ threadId: "project-room", role: "background", active: true }),
+  );
+  await act(async () => answer("done"));
+  expect(await pending).toBe("done");
+  expect(fixture.invoke).toHaveBeenLastCalledWith(
+    "control_assistant_source_v2",
+    expect.objectContaining({ threadId: "project-room", active: false }),
+  );
+
+  // Only the main window may own a Room in the background.
+  fixture.invoke.mockClear();
+  fixture.label = "tool-window";
+  await withAssistantControlSource(send, "host", async () => "done");
+  expect(fixture.invoke).not.toHaveBeenCalled();
+  fixture.label = "main";
+});
 
 it("registers the real global source while enabled and shares it with a visible Room", async () => {
   fixture.enabled = true;

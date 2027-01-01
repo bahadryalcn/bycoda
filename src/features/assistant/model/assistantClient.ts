@@ -11,6 +11,7 @@ import type {
   AssistantSnapshot,
 } from "../../../shared/model/host-contracts/assistant";
 import { captureAssistantHostRead } from "./assistantHostRead";
+import { withAssistantControlSource } from "./useAssistantControlSource";
 
 type State = {
   snapshot: AssistantSnapshot | null;
@@ -185,13 +186,15 @@ export async function assistantRequest(
   options?: { deferNoteRefresh?: true },
 ): Promise<AssistantResponse> {
   const result = AssistantResponseValidationSchema.parse(
-    await hostToolRequest<AssistantResponse>(
-      "",
-      "assistant.v1",
-      "assistant.request",
-      request,
-      { kind: "local" },
-      expectedEnvironmentId,
+    await withAssistantControlSource(request, expectedEnvironmentId, () =>
+      hostToolRequest<AssistantResponse>(
+        "",
+        "assistant.v1",
+        "assistant.request",
+        request,
+        { kind: "local" },
+        expectedEnvironmentId,
+      ),
     ),
   );
   // The Room's delete batch applies the receipts and reconciles after the last attempt.

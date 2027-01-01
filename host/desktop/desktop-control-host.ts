@@ -653,6 +653,11 @@ export class HostDesktopControl {
     return !this.closing && !this.halted && (await this.configuration()).enabled;
   }
 
+  /** Why no computer work can run now, so the owner is not asked about work that cannot start. */
+  async refusal() {
+    await this.ready;
+    return this.unavailable(await this.configuration());
+  }
   /** Owner-set permission mode for the conversation gate; never writable through this call. */
   async permission() {
     await this.ready;

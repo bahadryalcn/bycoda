@@ -41,6 +41,8 @@ import { askOwner, type ApprovalSource } from "./assistant-approval";
 import type { ServerBindings } from "./bindings";
 /** Leaves time inside the 245 s tool deadline to run the approved operations. */
 const OWNER_CHAT_APPROVAL_MS = 210_000;
+/** A running app finds its restarted Host within this time. */
+const DESKTOP_RECONNECT_MS = 10_000;
 export async function createSocialRuntime(
   dependencies: Pick<
     ServerBindings,
@@ -247,6 +249,7 @@ export async function createSocialRuntime(
     dependencies.engine.store.environmentId,
     async (operation) =>
       assistantCriticalApprovalRequired(await dependencies.assistant.profile(), operation),
+    DESKTOP_RECONNECT_MS,
   );
   // One answer covers one reviewed list of owner operations; standing consent never answers it.
   social.ownerChatApproval = async (source, { requestId, fields }, authorized) => {

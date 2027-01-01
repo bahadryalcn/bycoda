@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { voiceToolErrorDetails } from "../voice/voice-tool-error";
+import { VoiceToolError, voiceToolErrorDetails } from "../voice/voice-tool-error";
 import {
   ConversationDesktopControlTools,
   desktopConversationPrincipal,
@@ -45,6 +45,7 @@ function fixture() {
   const apps = new Set(["Editor", "Notepad"]);
   const appAllowed = vi.fn(async (app: string) => mode === "full" || apps.has(app));
   const allowApp = vi.fn(async (app: string) => void apps.add(app));
+  const refusal = vi.fn(async (): Promise<VoiceToolError | undefined> => undefined);
   const presence = vi
     .fn<ConversationDesktopControlPorts["presence"]>()
     .mockResolvedValue({ supported: true, locked: false, ownerPresent: true });
@@ -106,7 +107,7 @@ function fixture() {
   );
   const tools = new ConversationDesktopControlTools({
     environmentId: "host",
-    desktop: { request, actReceipt, permission, appAllowed, allowApp },
+    desktop: { request, actReceipt, permission, refusal, appAllowed, allowApp },
     presence,
     approveOperation: approved,
     now: () => now,
@@ -130,6 +131,7 @@ function fixture() {
     presence,
     approved,
     permission,
+    refusal,
     allowApp,
     setMode(value: DesktopPermissionMode) {
       mode = value;
@@ -139,6 +141,17 @@ function fixture() {
     },
   };
 }
+
+it("names computer use being off before it asks the owner to approve anything", async () => {
+  const f = fixture();
+  f.refusal.mockResolvedValue(new VoiceToolError("DESKTOP_DISABLED", "Computer use is off.", true));
+  for (const app of ["Editor", "Calculator"])
+    await expect(f.call("desktop.launch", { requestId: "launch", app })).rejects.toMatchObject({
+      code: "DESKTOP_DISABLED",
+    });
+  expect(f.approved).not.toHaveBeenCalled();
+  expect(f.request).not.toHaveBeenCalled();
+});
 
 function invalidInput(action: string, input: unknown) {
   try {

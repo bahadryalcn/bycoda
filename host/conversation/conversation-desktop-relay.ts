@@ -72,6 +72,7 @@ const CAPTURE_RETRY_MS = [250, 500, 1_000, 2_000, 4_000];
 async function captureWhenReady(
   first: Promise<unknown>,
   ask: () => Promise<unknown>,
+  reconnecting: (error: unknown) => boolean,
   signal?: AbortSignal,
 ): Promise<unknown> {
   let answer = first;
@@ -79,11 +80,14 @@ async function captureWhenReady(
     try {
       return await answer;
     } catch (error) {
-      if (!(error instanceof DesktopRelayAnswerError) || !CAPTURE_NOT_READY.test(error.message))
+      if (
+        !reconnecting(error) &&
+        !(error instanceof DesktopRelayAnswerError && CAPTURE_NOT_READY.test(error.message))
+      )
         throw error;
       await new Promise((resolve) => setTimeout(resolve, delay));
       if (signal?.aborted) throw new Error(CANCELLED, { cause: error });
-      answer = ask();
+      answer = Promise.resolve().then(ask);
     }
   return answer;
 }
@@ -113,7 +117,10 @@ export class ConversationDesktopRelay {
   constructor(
     private readonly environmentId?: string,
     private readonly requireAssistantApproval?: (operation: unknown) => Promise<boolean>,
+    /** How long after its own start a Host still expects the app that it has not heard from yet. */
+    private readonly reconnectMs = 0,
   ) {}
+  private readonly startedAt = monotonicNow();
   /** Polls are aged on a clock that skips Host sleep, so waking never reads as a silent desktop. */
   private readonly clock = new AwakeClock();
   private lastSeen = 0;
@@ -337,9 +344,21 @@ export class ConversationDesktopRelay {
           false,
           options.signal,
         );
+      if (!CAPTURE_ACTIONS.has(action)) return ask();
+      // The app that ran before the Host restarted is on its way back.
+      const reconnecting = (error: unknown) =>
+        error instanceof DesktopRelayPreDeliveryError &&
+        elapsedSince(this.startedAt) < this.reconnectMs &&
+        (source.targetDeviceHash ? !this.ownerSeen.has(source.targetDeviceHash) : !this.lastSeen);
       // Asked for here, so an offline or full relay still refuses at once.
-      const first = ask();
-      return CAPTURE_ACTIONS.has(action) ? captureWhenReady(first, ask, options.signal) : first;
+      let first: Promise<unknown>;
+      try {
+        first = ask();
+      } catch (error) {
+        if (!reconnecting(error)) throw error;
+        first = Promise.reject(error);
+      }
+      return captureWhenReady(first, ask, reconnecting, options.signal);
     }
     if (
       source.environmentId !== this.environmentId ||

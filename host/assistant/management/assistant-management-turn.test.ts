@@ -1243,6 +1243,19 @@ it("says that nothing was done when the model only renames its false report", as
     .mockResolvedValueOnce(final("It is ready.", "done"))
     .mockResolvedValueOnce(final("The task is ready.", "answered"));
   expect((await runRoomManagementTurn(g.input, g.ports)).text).toBe("The task is ready.");
+
+  // So does one from the project list, and a note that the model copied is not said twice.
+  const h = fixture();
+  h.model
+    .mockResolvedValueOnce(decision("projects.organization.read"))
+    .mockResolvedValueOnce(final("You have one project.", "done"))
+    .mockResolvedValueOnce(final("You have one project: Bycoda.", "answered"));
+  expect((await runRoomManagementTurn(h.input, h.ports)).text).toBe(
+    "You have one project: Bycoda.",
+  );
+  const i = fixture();
+  i.model.mockResolvedValue(final(`It is open.\n\n${note}`, "done"));
+  expect((await runRoomManagementTurn(i.input, i.ports)).text).toBe(`It is open.\n\n${note}`);
 });
 
 it("reads a tool ID that the model split into family and action", async () => {
