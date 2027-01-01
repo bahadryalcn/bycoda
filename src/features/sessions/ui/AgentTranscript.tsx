@@ -2787,6 +2787,10 @@ function UserMessageBlock({
   );
   // A row waiting to steer reads as sent but quiet; it has no message actions until it lands.
   const waitingSteer = !!block.steerWaiting;
+  // Another session's message reads as a quiet row on the reply edge, never as the owner's bubble.
+  // A draft it left is the owner's to send, so that one keeps the bubble.
+  const fromSession = block.author?.kind === "conversation" && !block.draft;
+  const kickoff = fromSession && !folded;
   const hasActions =
     !waitingSteer &&
     Boolean(
@@ -2856,34 +2860,44 @@ function UserMessageBlock({
     <div
       data-prompt-anchor={folded ? undefined : block.id}
       data-editing-last-turn={editing ? "true" : undefined}
-      className={`user-message-row flex min-w-0 flex-col items-end overflow-visible ${questionAnswer ? "" : "py-1 pe-4 ps-8"}`}
+      className={`user-message-row flex min-w-0 flex-col overflow-visible ${fromSession ? "items-start" : "items-end"} ${questionAnswer ? "" : folded ? "py-1" : fromSession ? "px-4 py-1" : "py-1 pe-4 ps-8"}`}
     >
-      <SessionMessageAuthor
-        author={folded ? undefined : block.author}
-        onOpen={
-          block.author?.kind === "assistant" ||
-          block.author?.kind === "assistant-manual" ||
-          block.author?.kind === "assistant-room"
-            ? () =>
-                window.dispatchEvent(
-                  new CustomEvent("bycoda:open-assistant", {
-                    detail: {
-                      tab: "history",
-                      ...(block.author?.kind === "assistant"
-                        ? { jobId: block.author.jobId }
-                        : block.author?.kind === "assistant-manual"
-                          ? { supervisionId: block.author.supervisionId }
-                          : {}),
-                    },
-                  }),
-                )
-            : undefined
-        }
-      />
+      <div
+        className={kickoff ? "flex w-full min-w-0 items-center justify-between gap-3" : "contents"}
+      >
+        <SessionMessageAuthor
+          author={folded ? undefined : block.author}
+          onOpen={
+            block.author?.kind === "assistant" ||
+            block.author?.kind === "assistant-manual" ||
+            block.author?.kind === "assistant-room"
+              ? () =>
+                  window.dispatchEvent(
+                    new CustomEvent("bycoda:open-assistant", {
+                      detail: {
+                        tab: "history",
+                        ...(block.author?.kind === "assistant"
+                          ? { jobId: block.author.jobId }
+                          : block.author?.kind === "assistant-manual"
+                            ? { supervisionId: block.author.supervisionId }
+                            : {}),
+                      },
+                    }),
+                  )
+              : undefined
+          }
+        />
+        {kickoff && block.startedAt != null ? (
+          <Timestamp
+            value={block.startedAt}
+            className="mbe-1 shrink-0 whitespace-nowrap font-sans text-ui-caption tabular-nums text-(--transcript-ink-faint)"
+          />
+        ) : null}
+      </div>
       {/* Give actions the pane width while the bubble keeps its content width. */}
       <div
         data-steer-waiting={waitingSteer ? "true" : undefined}
-        className={`user-message-hover-zone flex w-full min-w-0 max-w-full flex-col items-end gap-1.5 overflow-visible ${waitingSteer ? "opacity-60" : ""}`}
+        className={`user-message-hover-zone flex w-full min-w-0 max-w-full flex-col gap-1.5 overflow-visible ${fromSession ? "items-start" : "items-end"} ${waitingSteer ? "opacity-60" : ""}`}
       >
         {mediaAttachments.length ? (
           <div className="flex w-[30rem] min-w-0 max-w-full flex-col items-end gap-1.5 font-sans">
@@ -2901,7 +2915,7 @@ function UserMessageBlock({
           <div
             role="group"
             aria-label={t("Attachments")}
-            className="user-message-attachments flex min-w-0 max-w-full flex-col items-end gap-2 font-sans"
+            className={`user-message-attachments flex min-w-0 max-w-full flex-col gap-2 font-sans ${fromSession ? "items-start ps-2" : "items-end"}`}
           >
             <UserAttachmentItems
               files={attachmentFiles}
@@ -2914,10 +2928,10 @@ function UserMessageBlock({
           <div
             data-draft={unsent ? "true" : undefined}
             data-chat-message-surface={unsent ? undefined : "user"}
-            data-agent-message={block.author?.kind === "conversation" ? "true" : undefined}
+            data-agent-message={fromSession ? "true" : undefined}
             data-follow-up-delivery={delivery}
             data-bycoda={bycoda ? "true" : undefined}
-            className={`user-message-bubble relative min-w-0 font-sans text-(--transcript-ink-body) transition-[background-color] duration-200 ${pastedTextOnly ? "" : "px-(--message-bubble-inset-x) py-(--message-bubble-inset-y) [--message-bubble-inset-x:--spacing(3.5)] [--message-bubble-inset-y:--spacing(2.5)]"} ${editing ? "edit-last-turn-bubble" : ""} w-fit ${chat ? "max-w-[min(100%,36rem)]" : "max-w-full"} rounded-(--ui-radius-popup)`}
+            className={`user-message-bubble relative min-w-0 font-sans transition-[background-color] duration-200 ${pastedTextOnly ? "" : `px-(--message-bubble-inset-x) py-(--message-bubble-inset-y) [--message-bubble-inset-x:--spacing(3.5)] ${fromSession ? "[--message-bubble-inset-y:--spacing(0.5)]" : "[--message-bubble-inset-y:--spacing(2.5)]"}`} ${editing ? "edit-last-turn-bubble" : ""} ${fromSession ? "ms-2 max-w-[calc(100%-var(--space-2))] text-(--transcript-ink-chrome)" : `w-fit text-(--transcript-ink-body) ${chat ? "max-w-[min(100%,36rem)]" : "max-w-full"} rounded-(--ui-radius-popup)`}`}
           >
             <ChatCitationList citations={citations} text={text} />
 
@@ -2939,6 +2953,7 @@ function UserMessageBlock({
             {compactText ? (
               <UserTextPreview
                 markdown
+                quiet={kickoff}
                 revealSearchText={revealSearchText}
                 parts={previewParts}
                 messageId={block.id}
@@ -2979,7 +2994,7 @@ function UserMessageBlock({
                   textRef.current = element;
                 }}
                 data-prompt-overflow={overflows && !expanded && !questionAnswer ? "" : undefined}
-                className={`min-w-0 ${expanded || questionAnswer ? "" : "line-clamp-6"}`}
+                className={`min-w-0 ${expanded || questionAnswer ? "" : kickoff ? "line-clamp-2" : "line-clamp-6"}`}
               >
                 <UserMessageMarkdown
                   text={text}
@@ -2991,10 +3006,11 @@ function UserMessageBlock({
               </div>
             ) : null}
             {overflows && !compactText && !revealSearchText ? (
-              <div className="mt-1 flex justify-end">
+              <div className={`mt-1 flex ${fromSession ? "justify-start" : "justify-end"}`}>
                 <Button
                   motion="none"
-                  variant="ghost"
+                  variant={fromSession ? "link" : "ghost"}
+                  className={fromSession ? "-ms-1" : undefined}
                   size="xs"
                   type="button"
                   aria-expanded={expanded}
@@ -3047,7 +3063,9 @@ function UserMessageBlock({
           />
         ) : null}
         {hasActions ? (
-          <div className="user-message-actions -mt-1 flex max-w-full flex-wrap items-center justify-end gap-1">
+          <div
+            className={`user-message-actions -mt-1 flex max-w-full flex-wrap items-center gap-1 ${fromSession ? "ps-3" : "justify-end"}`}
+          >
             {renderMessageActions()}
           </div>
         ) : null}

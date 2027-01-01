@@ -11,13 +11,16 @@ export function SessionLinkChip({
   sessionId,
   label,
   icon,
+  children,
   className = "",
 }: {
   targetId: string;
   /** The session the chip is shown in: the target is looked up on its Host. */
   sessionId: string | undefined;
   label: string;
-  icon: ReactNode;
+  icon?: ReactNode;
+  /** What is shown instead of the label, in the same words. */
+  children?: ReactNode;
   /** Placement only. */
   className?: string;
 }) {
@@ -26,9 +29,11 @@ export function SessionLinkChip({
   // An element child, not a string: that is what lets a long title end in an ellipsis.
   const text = (
     <OverflowTooltip label={label}>
-      <Text size="inherit" tone="inherit" truncate className="min-w-0">
-        {label}
-      </Text>
+      {children ?? (
+        <Text size="inherit" tone="inherit" truncate className="min-w-0">
+          {label}
+        </Text>
+      )}
     </OverflowTooltip>
   );
   return target.open ? (

@@ -83,12 +83,14 @@ function TextCard({
   messageId,
   revealSearchText,
   renderActions,
+  quiet = false,
   ...content
 }: TextContentProps & {
   partIndex: number;
   messageId: string;
   revealSearchText?: boolean;
   renderActions: (dismiss: () => void, showLabels?: boolean) => ReactNode;
+  quiet?: boolean;
 }) {
   const { part, markdown, attachments, citations } = content;
   const t = useT();
@@ -121,7 +123,7 @@ function TextCard({
     <>
       {/* Reaches over the bubble's padding so a press anywhere on the message opens it. */}
       <div className="relative -mx-(--message-bubble-inset-x) -my-(--message-bubble-inset-y) min-w-0">
-        {inlineOpen ? null : (
+        {inlineOpen || quiet ? null : (
           <Button
             motion="none"
             variant="item"
@@ -159,7 +161,7 @@ function TextCard({
               expandable={false}
               ref={preview}
               data-prompt-overflow={clipped ? "" : undefined}
-              lines={json ? 4 : 6}
+              lines={quiet ? 2 : json ? 4 : 6}
               inert
               size={json ? "caption" : "inherit"}
               tone={json ? "secondary" : "inherit"}
@@ -172,14 +174,28 @@ function TextCard({
               ref={preview}
               data-prompt-overflow={clipped ? "" : undefined}
               expandable={false}
-              lines={6}
+              lines={quiet ? 2 : 6}
               inert
             >
               <UserMessageMarkdown text={excerpt} attachments={attachments} citations={citations} />
             </ClampText>
           )}
         </div>
-        {inlineOpen && !revealSearchText ? (
+        {quiet && !revealSearchText ? (
+          <div className="flex ps-(--message-bubble-inset-x)">
+            <Button
+              motion="none"
+              size="sm"
+              variant="link"
+              className="-ms-1"
+              type="button"
+              aria-expanded={inlineOpen}
+              onClick={() => setInlineOpen(!inlineOpen)}
+            >
+              {inlineOpen ? t("Show less") : t("Show more")}
+            </Button>
+          </div>
+        ) : inlineOpen && !revealSearchText ? (
           <div className="flex justify-end pe-1 pb-1">
             <Button
               motion="none"
@@ -222,6 +238,7 @@ export const UserTextPreview = memo(function UserTextPreview({
   renderActions,
   revealSearchText,
   markdown = false,
+  quiet = false,
 }: {
   parts: UserTextPart[];
   messageId: string;
@@ -232,6 +249,8 @@ export const UserTextPreview = memo(function UserTextPreview({
   renderActions: (dismiss: () => void, showLabels?: boolean) => ReactNode;
   revealSearchText?: boolean;
   markdown?: boolean;
+  /** Two lines and a "Show more" below, for instructions the owner did not write. */
+  quiet?: boolean;
 }) {
   useLocale();
   return (
@@ -244,6 +263,7 @@ export const UserTextPreview = memo(function UserTextPreview({
             part={part}
             messageId={messageId}
             revealSearchText={revealSearchText}
+            quiet={quiet}
             cwd={cwd}
             onOpenFile={onOpenFile}
             attachments={attachments}

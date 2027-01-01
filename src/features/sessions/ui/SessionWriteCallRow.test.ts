@@ -62,7 +62,9 @@ const show = (child: ReactElement) =>
     ),
   );
 const button = (text: string) =>
-  [...container.querySelectorAll("button")].find((entry) => entry.textContent === text);
+  [...container.querySelectorAll("button")].find(
+    (entry) => entry.textContent === text || entry.getAttribute("aria-label") === text,
+  );
 
 it.each([
   ["steered", "joined its running turn"],

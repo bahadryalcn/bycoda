@@ -1110,7 +1110,7 @@ export function removeSessionDraft(session: Session, draftBlockId: string): Sess
 }
 
 /** Title without its stored harness prefix, which may predate a provider switch. */
-export function sessionDisplayTitle(title: string, harness: HarnessId): string {
+export function sessionDisplayTitle(title: string, harness?: HarnessId): string {
   const separator = title.indexOf(SESSION_TITLE_SEPARATOR);
   if (separator > 0) {
     const label = title.slice(0, separator);
@@ -1118,7 +1118,7 @@ export function sessionDisplayTitle(title: string, harness: HarnessId): string {
       return title.slice(separator + SESSION_TITLE_SEPARATOR.length);
     }
   }
-  if (title === HARNESS_LABEL[harness] || title === HARNESS_TITLE[harness]) {
+  if (harness && (title === HARNESS_LABEL[harness] || title === HARNESS_TITLE[harness])) {
     return "New session";
   }
   return title;

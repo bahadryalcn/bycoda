@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A message that another session wrote is a quiet row with the logo and name of its author, the first two lines and **Show more**, not a blue bubble. The top bar marks a started session with one icon that opens the session that started it.
+
 ## [0.7.113]
 
 ### Changed

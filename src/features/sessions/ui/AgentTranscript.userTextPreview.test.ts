@@ -152,6 +152,41 @@ it("uses the save-note and edit message actions in the long text dialog", async 
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 
+it("opens another session's long instructions from one Show more, beside no owner actions", () => {
+  const text = "Long content ".repeat(200) + "\nEND OF MESSAGE";
+  act(() =>
+    root.render(
+      createElement(AgentTranscript, {
+        blocks: [
+          {
+            id: "prompt",
+            role: "user",
+            text,
+            author: {
+              kind: "conversation",
+              id: "sender",
+              name: "Benchmark agents",
+              reason: "kickoff",
+              operationId: "request",
+            },
+          },
+        ],
+      }),
+    ),
+  );
+  const toggle = () =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")].filter((entry) =>
+      /^Show (more|less)$/.test(entry.textContent ?? ""),
+    );
+  expect(container.querySelector('[aria-label="Show full long text"]')).toBeNull();
+  expect(container.textContent).not.toContain("END OF MESSAGE");
+  expect(toggle()).toHaveLength(1);
+  act(() => toggle()[0].click());
+  expect(container.textContent).toContain("END OF MESSAGE");
+  act(() => toggle()[0].click());
+  expect(container.textContent).not.toContain("END OF MESSAGE");
+});
+
 it("detects JSON in a message while keeping the surrounding instructions visible", () => {
   const text = 'Review this:\n```json\n{"a":1}\n```\nKeep the key.';
   act(() =>

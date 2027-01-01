@@ -67,6 +67,16 @@ it.each([
   expect(open).toHaveBeenCalledExactlyOnceWith(reference);
 });
 
+it("shows the sender's logo and live title once the Host lists it", async () => {
+  rows.set("sender", {
+    summary: { title: "codex · Benchmark agents", harness: "codex" },
+  } as LocalHostSessionRow);
+  await show(createElement(SessionMessageAuthor, { author: author("kickoff") }));
+  const button = chip("Started by Benchmark agents")!;
+  expect(button.querySelector(GLYPH)).toBeNull();
+  expect(button.querySelector("svg, img")).not.toBeNull();
+});
+
 it("disables the label and says why when the sender is gone", async () => {
   rows.clear();
   rows.set("other", {} as LocalHostSessionRow);

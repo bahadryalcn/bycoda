@@ -14,6 +14,7 @@
 // Add agents=1 to show a live turn with active, completed and exceptional subagent states.
 // scene=follow-up shows replies the Host woke with subagent notices: one hidden behind its card,
 // one with folded work, one visible. They continue the reply above; the next prompt does not.
+// scene=started shows a session another session started, which then wrote to it once more.
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -23,6 +24,7 @@ import { ModelSourceContext } from "../../../src/features/sessions/ui/modelSourc
 import { AgentTranscript } from "../../../src/features/sessions/ui/AgentTranscript";
 import { ChatIntegrationOpenContext } from "../../../src/features/sessions/ui/ChatIntegrationOpenContext";
 import { FilePane } from "../../../src/features/files/ui/FilePane";
+import { LocalSessionReferenceProvider } from "../../../src/features/sessions/ui/LocalSessionReferenceContext";
 import {
   closeLeaf,
   newTab,
@@ -988,24 +990,52 @@ const followUpBlocks: Block[] = [
   { id: "follow-next-reply", role: "assistant", text: "Yes, all of it." },
 ];
 
+const starter = { kind: "conversation" as const, id: "starter", name: "Benchmark Coding Agents" };
+const startedBlocks: Block[] = [
+  {
+    id: "kickoff",
+    role: "user",
+    text: "Read DESIGN_SPEC.md, server.js, and data/telemetry.json, then implement the complete Pulse UI in public/ (HTML, CSS, JS) with zero external npm or CDN dependencies. You are free to use any platform capabilities available to you (subagents, tools, MCP, browser preview, dev servers, etc.) as you see fit. Verify the live UI in Light, Dark, Compact density, Command Palette (Ctrl+K), Detail Drawer (Escape), and 390px mobile width.",
+    author: { ...starter, reason: "kickoff" },
+    startedAt: now - minutes(5),
+  },
+  { id: "kickoff-reply", role: "assistant", text: "I will check the design rules first." },
+  {
+    id: "peer",
+    role: "user",
+    text: "The palette changed.\nUse the new tokens.",
+    author: { ...starter, reason: "message" },
+    startedAt: now - minutes(3),
+  },
+  { id: "peer-reply", role: "assistant", text: "The new tokens are in place." },
+  { id: "owner", role: "user", text: "Show me the result.", startedAt: now - minutes(1) },
+  { id: "owner-reply", role: "assistant", text: "It is ready to review." },
+];
+
 const sceneBlocks = (
-  scene === "interleaved"
-    ? interleavedBlocks
-    : scene === "follow-up"
-      ? followUpBlocks
-      : scene === "attachments"
-        ? attachmentBlocks
-        : scene === "switch"
-          ? switchBlocks
-          : scene === "live-work"
-            ? liveWorkBlocks
-            : setupConversation
-              ? filesScene
-                ? [...linkActionBlocks, ...fileBlocks, ...(showAgentStates ? agentStateBlocks : [])]
-                : linkActionBlocks
-              : scene === "inline-code"
-                ? inlineCodeBlocks
-                : blocks
+  scene === "started"
+    ? startedBlocks
+    : scene === "interleaved"
+      ? interleavedBlocks
+      : scene === "follow-up"
+        ? followUpBlocks
+        : scene === "attachments"
+          ? attachmentBlocks
+          : scene === "switch"
+            ? switchBlocks
+            : scene === "live-work"
+              ? liveWorkBlocks
+              : setupConversation
+                ? filesScene
+                  ? [
+                      ...linkActionBlocks,
+                      ...fileBlocks,
+                      ...(showAgentStates ? agentStateBlocks : []),
+                    ]
+                  : linkActionBlocks
+                : scene === "inline-code"
+                  ? inlineCodeBlocks
+                  : blocks
 ).map((block, index, all) =>
   streaming && index === all.length - 1 ? { ...block, streaming: true } : block,
 );
@@ -1046,6 +1076,7 @@ const initial: Session = {
   ...newSession("claude", "/fixture", modelId),
   id: sessionId,
   title: "Transcript scenario",
+  ...(scene === "started" ? { modelSettings: { startedBy: starter.id } } : {}),
   blocks: scene === "prompt-layout" ? promptLayoutBlocks : sceneBlocks,
   busy: streaming || showAgentStates,
   context: { used: 64000, window: 200000 },
@@ -1076,6 +1107,9 @@ const initial: Session = {
 };
 setSessions([
   initial,
+  ...(scene === "started"
+    ? [{ ...newSession("codex", "/fixture"), id: starter.id, title: starter.name }]
+    : []),
   ...(setupConversation
     ? showAgentStates
       ? [
@@ -1094,6 +1128,8 @@ setSessions([
           : [child(2, "W20: Migration check", { busy: true }, toolBlocks("t2", 7, 0))]),
       ]),
 ]);
+
+const starterNavigation = { open: async () => {}, resolve: async () => ({ title: starter.name }) };
 
 function Fixture() {
   const session = useSessionsSelector((all) => all.find((entry) => entry.id === sessionId)!);
@@ -1144,7 +1180,9 @@ function Fixture() {
   return (
     <main className="relative h-dvh min-h-0 min-w-0 bg-(--ui-surface) text-content">
       <ModelSourceContext.Provider value={modelSource}>
-        <SessionPane {...props} />
+        <LocalSessionReferenceProvider value={starterNavigation}>
+          <SessionPane {...props} />
+        </LocalSessionReferenceProvider>
       </ModelSourceContext.Provider>
       {q.get("announcement") === "1" ? (
         <>

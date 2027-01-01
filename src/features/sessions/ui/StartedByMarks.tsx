@@ -1,8 +1,9 @@
 import { useT } from "../../../shared/i18n";
+import { Button } from "../../../shared/ui/Button";
 import { AgentMessage } from "../../../shared/ui/icons";
 import { Tooltip } from "../../../shared/ui/Tooltip";
+import { useSenderSession } from "../hooks/useSenderSession";
 import { useSessionTitle } from "../hooks/useSessionTitle";
-import { SessionLinkChip } from "./SessionLinkChip";
 
 type Props = {
   /** The session that started this one; absent for a session the user started. */
@@ -36,20 +37,26 @@ export function StartedSessionMark({ startedBy, cwd }: Props) {
 
 function Chip({ startedBy, cwd, sessionId }: Props & { startedBy: string; sessionId: string }) {
   const label = useStartedByLabel(startedBy, cwd);
+  const t = useT();
+  const starter = useSenderSession(startedBy, sessionId);
+  if (!starter.open) return <RowMark startedBy={startedBy} cwd={cwd} />;
   return (
-    // A bounded box: a long starter name ends in an ellipsis instead of pushing the actions out.
-    <span data-no-drag className="inline-flex min-w-0 max-w-56">
-      <SessionLinkChip
-        targetId={startedBy}
-        sessionId={sessionId}
-        label={label}
-        icon={<AgentMessage className="icon-xs shrink-0" aria-hidden />}
-      />
-    </span>
+    <Button
+      data-no-drag
+      variant="ghost"
+      size="sm"
+      iconOnly
+      label={label}
+      disabled={starter.missing}
+      disabledReason={starter.missing ? t("This session is no longer available.") : undefined}
+      onClick={starter.open}
+    >
+      <AgentMessage className="icon-sm" strokeWidth={1.5} aria-hidden />
+    </Button>
   );
 }
 
-/** Header chip of a started session; selecting it opens the starter. */
+/** Header mark of a started session: the first message names the starter, this keeps it in reach. */
 export function StartedByChip({ startedBy, cwd, sessionId }: Props & { sessionId: string }) {
   return startedBy ? <Chip startedBy={startedBy} cwd={cwd} sessionId={sessionId} /> : null;
 }
