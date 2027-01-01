@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 static LOCK: Mutex<()> = Mutex::new(());
 static TRANSITION_LOCK: Mutex<()> = Mutex::new(());
@@ -883,15 +883,25 @@ pub fn control_privacy_projection_transition(
         serde_json::to_string(&operation).map_err(|_| "Invalid privacy projection")?;
     let digest = format!("{:x}", Sha256::digest(operation_json.as_bytes()));
     let host = channel.environment_id();
-    let challenge = match channel.request(
-        "assistant.delegation.nativeChallenge",
-        serde_json::json!({ "input": {
-            "installationId": installation, "hostId": host,
-            "action": "assistant.visibility.reopen", "requestDigest": digest
-        }}),
-    ) {
+    let ask = || {
+        channel.request(
+            "assistant.delegation.nativeChallenge",
+            serde_json::json!({ "input": {
+                "installationId": installation, "hostId": host,
+                "action": "assistant.visibility.reopen", "requestDigest": digest
+            }}),
+        )
+    };
+    let challenge = match ask().or_else(|error| {
+        if room_admission_unenrolled(&error)
+            && crate::local_host::enroll_native_app(&signer.public_key_hex())
+        {
+            return ask();
+        }
+        Err(error)
+    }) {
         Ok(challenge) => challenge,
-        // Trust is empty until the owner enrolls this installation. The projection is
+        // The owner revoked this installation, or its Host could not enroll it. The projection is
         // committed and the Host fence stays closed, so Room keeps disclosing nothing.
         Err(error) if room_admission_unenrolled(&error) => {
             settle_transition()?;
@@ -969,6 +979,19 @@ fn settle_transition() -> Result<(), String> {
 /// including an unknown outcome, keeps the transition held.
 fn room_admission_unenrolled(error: &str) -> bool {
     error.starts_with("Host rejected request: NATIVE_ADMISSION_UNENROLLED:")
+}
+
+const REQUALIFY_EVENT: &str = "bycoda-privacy-requalify";
+/// The Host keeps the committed policy in memory only, so its restart or a registry change drops
+/// it. Asks the window to commit again; the Host repeats the capture it just refused.
+pub(crate) fn requalify_when_unknown(app: &AppHandle, window: &str, error: &str) {
+    if capture_needs_policy(error) {
+        let _ = app.emit_to(window, REQUALIFY_EVENT, ());
+    }
+}
+fn capture_needs_policy(error: &str) -> bool {
+    error.starts_with("Host rejected request: NATIVE_VISIBILITY_UNQUALIFIED:")
+        || room_admission_unenrolled(error)
 }
 
 #[cfg(test)]

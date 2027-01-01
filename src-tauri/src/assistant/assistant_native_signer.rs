@@ -1,5 +1,5 @@
-//! Native-only Ed25519 installation identity. Public identity is exported for
-//! explicit out-of-band Host-owner enrollment; no Host may enroll itself.
+//! Native-only Ed25519 installation identity. The app enrolls its public key on this
+//! computer's own Host through the local launcher; any other Host needs its owner to do it.
 use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
     Engine,
@@ -70,6 +70,10 @@ impl NativeSigner {
         der.extend_from_slice(self.key.public_key().as_ref());
         let fingerprint = format!("{:x}", Sha256::digest(&der));
         json!({"installationId":format!("native-{}",&fingerprint[..32]),"publicKey":format!("-----BEGIN PUBLIC KEY-----\n{}\n-----END PUBLIC KEY-----\n",STANDARD.encode(&der)),"fingerprint":fingerprint})
+    }
+    pub(crate) fn public_key_hex(&self) -> String {
+        let key = self.key.public_key().as_ref();
+        key.iter().map(|byte| format!("{byte:02x}")).collect()
     }
     /** Caller verifies exact local WindowIssuer and reviewed operation digest before signing. */
     pub(crate) fn sign_challenge(

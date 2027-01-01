@@ -7,14 +7,22 @@ transitions therefore use an independently provisioned native signing key.
 
 ## Provisioning
 
-Trust is empty by default. The desktop keeps its Ed25519 private key in its
-private native profile and exports only installation identity, public key and
-fingerprint. Native signing is internal to reviewed operations; there is no
-renderer command for signing arbitrary data. No model/tool output or incoming
-message can enroll a key.
+The desktop keeps its Ed25519 private key in its private native profile and
+exports only installation identity, public key and fingerprint. Native signing is
+internal to reviewed operations; there is no renderer command for signing
+arbitrary data. No RPC, model/tool output or incoming message can enroll a key.
 
-The Host owner independently reviews the installation, exact Host ID and SPKI
-SHA-256 fingerprint. The local Host CLI provides these commands:
+The desktop enrolls itself on the Host of its own computer. When that Host answers
+`NATIVE_ADMISSION_UNENROLLED` to a visibility reopen, native code runs the local
+launcher's `native-admission-enroll-app` once and asks again. Only a process of the
+same OS user can do that, and that user already owns the registry file. The command
+reads the Host ID from the data directory and never enrolls an installation the owner
+revoked: `native-admission-revoke` records it in `native-admission-revoked.json`, and
+only the reviewed `native-admission-enroll` removes it from there.
+
+Any other installation needs the Host owner, who independently reviews the
+installation, exact Host ID and SPKI SHA-256 fingerprint. The local Host CLI provides
+these commands:
 
 - `native-admission-preview-enroll`
 - `native-admission-enroll`
@@ -41,6 +49,12 @@ The native coordinator verifies the current Room/window issuer and exact target,
 shows the required review, and signs the challenge. The Host independently hashes
 the raw operation string and parses only those signed bytes. Reuse, altered
 payload, wrong Host/installation, expired challenge or unknown key is refused.
+
+The committed visibility policy lives only in Host memory. A Host restart or a registry
+change drops it, and the Host then refuses a capture challenge with
+`NATIVE_VISIBILITY_UNQUALIFIED`. Native code asks its window to commit the policy again
+(`bycoda-privacy-requalify`), and the desktop relay repeats the capture for a few seconds.
+A rail change that leaves the same projects and groups protected does not close the fence.
 
 `NativeAdmissionOwner` reloads registry state. Registry generation changes
 invalidate pending proofs, including revoke followed by reenrollment of the same

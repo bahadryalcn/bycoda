@@ -387,6 +387,38 @@ it("does not count the time the Host machine slept as desktop silence, and still
   }
 });
 
+it("asks for a privacy proof again while the app commits its policy, and not after a real refusal", async () => {
+  const relay = new ConversationDesktopRelay("host");
+  await relay.take("native");
+  const capture = () =>
+    relay.callAssistantThread(
+      "privacy.scope.capture",
+      { action: "room.disclosure", requestId: "r", operationHash: "h" },
+      { threadId: "thread", environmentId: "host", projectId: "p", targetProjectCwd: "/project" },
+      () => true,
+    );
+  const answer = async (error?: string) => {
+    let request: { id: string } | undefined;
+    await vi.waitFor(async () => {
+      [request] = (await relay.take("native")) as { id: string }[];
+      expect(request).toBeDefined();
+    });
+    await relay.finish(request!.id, { ok: true }, error, "native");
+  };
+  const proof = capture();
+  await answer("Host rejected request: NATIVE_VISIBILITY_UNQUALIFIED: not confirmed yet.");
+  await answer("Privacy protection is pending");
+  await answer();
+  await expect(proof).resolves.toMatchObject({ relayId: expect.any(String) });
+
+  const hidden = capture();
+  hidden.catch(() => undefined);
+  await answer("Target project is unavailable or private");
+  await expect(hidden).rejects.toThrow("unavailable or private");
+  expect(await relay.take("native")).toEqual([]);
+  relay.close();
+});
+
 it("hands the desktop session and assistant Room requests that match the take contract", async () => {
   const relay = new ConversationDesktopRelay("host");
   await relay.take("native");

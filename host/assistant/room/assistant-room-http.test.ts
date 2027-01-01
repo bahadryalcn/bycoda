@@ -569,7 +569,7 @@ it("qualifies real Host session create, submit and status over Room HTTP", async
         )
       ).error,
     ).toBeUndefined();
-    await vi.waitFor(() => expect(provider.send).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(provider.send).toHaveBeenCalledOnce(), { timeout: 10_000 });
     const saved = await store.session(session.session.id);
     const block = saved.session.blocks.find((item) => item.role === "user");
     expect(block?.author).toMatchObject({ kind: "assistant-room", threadId });

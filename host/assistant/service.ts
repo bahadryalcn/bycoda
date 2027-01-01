@@ -8,7 +8,7 @@ import {
 import { taskNeedsInput } from "../../src/shared/model/host-contracts/task-stop";
 import { pathKey } from "../../src/shared/lib/paths";
 import { hostModelRoutingService } from "../model-routing/runtime";
-import { HostDomainRefusalError } from "../domains/context";
+import { HostDomainOutcomeError, HostDomainRefusalError } from "../domains/context";
 import type { AssistantObservation } from "./observations/assistant-observation-journal";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -4864,8 +4864,9 @@ export class HostAssistant {
             );
           }
           if (existing.status !== "refused")
-            throw new Error(
+            throw new HostDomainOutcomeError(
               "The previous reply has an uncertain outcome. Read History before sending another request.",
+              "unknown",
             );
           if (!existing.userMessageId || !existing.userFingerprint || !existing.attemptFingerprint)
             throw new AssistantTextPreflightError();
@@ -5249,9 +5250,14 @@ export class HostAssistant {
               await this.setRuntime(key, { ...receipt, status: "refused" });
               await this.settleChiefUsage(usage.day, tokenCap, 0, false);
             }, "critical");
-          // No turn was recorded, so no model and no tool ran: say why and let the owner ask again.
-          else if (management && !(await this.runtime<unknown>(`room-turn:${key}`, null))) {
+          // No model read the request and no tool ran: say why and let the owner ask again.
+          else if (management && !contextRead) {
             await this.store.transaction(async () => {
+              const turn = await this.runtime<RoomManagementTurnState | null>(
+                `room-turn:${key}`,
+                null,
+              );
+              if (turn) await this.setRuntime(`room-turn:${key}`, { ...turn, retrySafe: true });
               await this.setRuntime(key, {
                 ...receipt,
                 attemptFingerprint: "not-started",

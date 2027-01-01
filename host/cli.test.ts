@@ -74,7 +74,8 @@ it("drains an app-owned Host when its parent exits", async () => {
   });
   try {
     const record = join(directory, "running.json");
-    await vi.waitFor(() => expect(existsSync(record)).toBe(true), { timeout: 25_000 });
+    // A loaded Windows runner needs more than half a minute to open the new database.
+    await vi.waitFor(() => expect(existsSync(record)).toBe(true), { timeout: 60_000 });
     const { secret } = JSON.parse(readFileSync(record, "utf8"));
     const response = await fetch(`http://127.0.0.1:${port}/lifecycle`, {
       method: "POST",
@@ -98,7 +99,7 @@ it("drains an app-owned Host when its parent exits", async () => {
     await exited.catch(() => undefined);
     rmSync(directory, { recursive: true, force: true });
   }
-}, 45_000);
+}, 90_000);
 
 it(
   "starts detached, authenticates a device, revokes it, and stops independently of the launcher",

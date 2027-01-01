@@ -252,6 +252,25 @@ it("ends a send whose reply failed when its receipt is read, and never while it 
   expect(next.messages?.at(-1)?.text).toBe("Read back Exact current task.");
 });
 
+it("says why a follow-up about a project could not start, and lets the same request work later", async () => {
+  const f = await fixture();
+  await f.request();
+  const asked = f.reply.mock.calls.length;
+  const disclose = f.ports.withRoomProjectDisclosure!;
+  const reason = "NATIVE_ADMISSION_UNENROLLED: this desktop installation is not enrolled.";
+  f.ports.withRoomProjectDisclosure = async () => {
+    throw new Error(reason);
+  };
+  const followUp = () =>
+    f.service.request({ ...f.input, idempotencyKey: "follow-up" }, "owner", f.admission);
+  // A plain error reaches the client as an unknown outcome, so it would ask for half a minute.
+  for (let attempt = 0; attempt < 2; attempt++)
+    await expect(followUp()).rejects.toMatchObject({ delivery: "not-sent", message: reason });
+  expect(f.reply).toHaveBeenCalledTimes(asked);
+  f.ports.withRoomProjectDisclosure = disclose;
+  expect((await followUp()).messages?.at(-1)?.text).toBe("Read back Exact current task.");
+});
+
 it("emergency Stop releases the serialized Room request while native observation remains unknown", async () => {
   const f = await fixture();
   let began!: () => void;

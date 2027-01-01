@@ -37,3 +37,24 @@ it("does not evict a recent project before native privacy drain", async () => {
   expect(loadRecents()[0].path).toBe("/new");
   expect(loadRecents().some((item) => item.path === "/project-199")).toBe(false);
 });
+
+it("keeps the privacy fence open when a listed project is only opened again", async () => {
+  const policy = await import("../../group-lock/model/roomPrivacyProjection");
+  const { getGroupPrivacyRevision } = await import("../../group-lock/model/groupLock");
+  const { rememberProject, loadRecents } = await import("./recents");
+  mock.invoke.mockImplementation(() => Promise.resolve({ revision: 3 }));
+  await rememberProject("/first");
+  await rememberProject("/second");
+  await vi.waitFor(() => expect(policy.getRoomPrivacyStatus().pending).toBe(false));
+  mock.invoke.mockClear();
+  const revision = getGroupPrivacyRevision();
+  await rememberProject("/first");
+  expect(loadRecents()[0].path).toBe("/first");
+  // Each of these would end an assistant request that is running.
+  expect(getGroupPrivacyRevision()).toBe(revision);
+  expect(mock.invoke).not.toHaveBeenCalled();
+
+  await rememberProject("/third");
+  expect(getGroupPrivacyRevision()).toBeGreaterThan(revision);
+  expect(mock.invoke).toHaveBeenCalledWith("control_privacy_projection_begin", expect.anything());
+});

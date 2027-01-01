@@ -157,6 +157,39 @@ fn pair_local(program: &str, base_args: &[String]) -> Option<(String, PairingKey
     Some((token, PairingKey::new(seed, environment_id)))
 }
 
+/// Enrolls this app's signing key on this computer's own Host through its launcher, the same
+/// same-user path that pairs the two. The Host refuses an installation its owner revoked.
+/// A failure waits a minute: every privacy change asks, and each try starts a process.
+pub(crate) fn enroll_native_app(public_key_hex: &str) -> bool {
+    static LAST_FAILURE: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+    let mut last_failure = LAST_FAILURE.lock().unwrap_or_else(|e| e.into_inner());
+    if last_failure.is_some_and(|at| at.elapsed() < Duration::from_secs(60)) {
+        return false;
+    }
+    let status = host_data_dir()
+        .and_then(|dir| launcher_command(&dir))
+        .and_then(|(program, base_args)| {
+            run_launcher(
+                &program,
+                &base_args,
+                &[
+                    "native-admission-enroll-app",
+                    "--public-key-hex",
+                    public_key_hex,
+                ],
+                Duration::from_secs(10),
+            )
+        })
+        .and_then(|reply| reply.get("status")?.as_str().map(str::to_owned));
+    log::info!(
+        "local host: enroll this app result={}",
+        status.as_deref().unwrap_or("failed")
+    );
+    let enrolled = matches!(status.as_deref(), Some("enrolled" | "unchanged"));
+    *last_failure = (!enrolled).then(Instant::now);
+    enrolled
+}
+
 /// One reconnect at a time, so a double click cannot issue two pairings.
 static REPAIR_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

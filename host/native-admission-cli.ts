@@ -11,6 +11,10 @@ import { acquireNativeAdmissionLock } from "./native-admission-lock";
 
 export const nativeAdmissionRegistryPath = (directory: string) =>
   join(resolve(directory), "native-admission-registry.json");
+/** Installations the owner revoked. Only the reviewed enroll command may bring one back. */
+const revokedPath = (directory: string) =>
+  join(resolve(directory), "native-admission-revoked.json");
+const ED25519_SPKI_PREFIX = "302a300506032b6570032100";
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 type Change =
   | { action: "enroll"; hostId: string; installationId: string; publicKeyPath: string }
@@ -84,6 +88,74 @@ export async function previewNativeAdmission(directory: string, change: Change):
   return { ...proposal, proposalHash: hash(JSON.stringify(proposal)) };
 }
 
+async function revokedInstallations(directory: string): Promise<string[]> {
+  let bytes: string;
+  try {
+    bytes = await readFile(revokedPath(directory), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  const value = JSON.parse(bytes) as { version?: unknown; installationIds?: unknown } | null;
+  if (
+    value?.version !== 1 ||
+    !Array.isArray(value.installationIds) ||
+    value.installationIds.some((id) => typeof id !== "string")
+  )
+    throw new Error("Invalid native admission revocation list.");
+  return value.installationIds as string[];
+}
+const writeRevoked = (directory: string, installationIds: string[]) =>
+  writeFileAtomic(
+    revokedPath(directory),
+    `${JSON.stringify({ version: 1, installationIds }, null, 2)}\n`,
+    { mode: 0o600 },
+  );
+const writeRegistry = (path: string, entries: NativeAdmissionKey[]) =>
+  writeFileAtomic(
+    path,
+    `${JSON.stringify({ version: 1, generation: randomBytes(32).toString("hex"), entries }, null, 2)}\n`,
+    { mode: 0o600 },
+  );
+
+/**
+ * Enrolls the desktop app of this computer on its own Host. Only a process of the same OS user
+ * can run it, and that user already owns the registry file; no RPC reaches it. An installation
+ * the owner revoked stays revoked.
+ */
+export async function enrollLocalApp(
+  directory: string,
+  hostId: string,
+  publicKeyHex: string,
+): Promise<{ status: "enrolled" | "unchanged" | "revoked"; installationId: string }> {
+  if (!/^[a-f0-9]{64}$/.test(publicKeyHex))
+    throw new Error("Supply the app's raw Ed25519 public key as 64 hex digits.");
+  const key = createPublicKey({
+    key: Buffer.from(ED25519_SPKI_PREFIX + publicKeyHex, "hex"),
+    format: "der",
+    type: "spki",
+  });
+  const fingerprint = nativeAdmissionFingerprint(key);
+  const installationId = `native-${fingerprint.slice(0, 32)}`;
+  const path = nativeAdmissionRegistryPath(directory);
+  const release = await acquireNativeAdmissionLock(path);
+  try {
+    if ((await revokedInstallations(directory)).includes(installationId))
+      return { status: "revoked", installationId };
+    const { entries } = await current(path, hostId);
+    const known = entries.find((entry) => entry.installationId === installationId);
+    if (known) {
+      if (known.fingerprint !== fingerprint) throw new Error("Installation key changed.");
+      return { status: "unchanged", installationId };
+    }
+    const publicKey = key.export({ type: "spki", format: "pem" }).toString();
+    await writeRegistry(path, [...entries, { installationId, hostId, publicKey, fingerprint }]);
+    return { status: "enrolled", installationId };
+  } finally {
+    await release();
+  }
+}
+
 /** Explicit local owner action. Lock serializes concurrent CLI writers; no RPC can invoke it. */
 export async function applyNativeAdmission(
   directory: string,
@@ -114,11 +186,14 @@ export async function applyNativeAdmission(
             },
           ]
         : entries.filter((entry) => entry.installationId !== change.installationId);
-    await writeFileAtomic(
-      path,
-      `${JSON.stringify({ version: 1, generation: randomBytes(32).toString("hex"), entries: updated }, null, 2)}\n`,
-      { mode: 0o600 },
+    const revoked = (await revokedInstallations(directory)).filter(
+      (id) => id !== change.installationId,
     );
+    // Recorded first: a crash in between must not let the app enroll itself again.
+    if (change.action === "revoke")
+      await writeRevoked(directory, [...revoked, change.installationId]);
+    await writeRegistry(path, updated);
+    if (change.action === "enroll") await writeRevoked(directory, revoked);
     return proposal;
   } finally {
     await release();

@@ -176,6 +176,17 @@ export class AssistantVisibilityAdmission {
     return { epoch };
   }
 
+  /** Whether this installation's committed privacy policy is the one in force right now. */
+  async qualified(installationId: string): Promise<boolean> {
+    const policy = this.policy;
+    return (
+      !!policy &&
+      policy.installationId === installationId &&
+      this.currentPolicyOf(policy) &&
+      (await this.native.current(installationId, policy.registryRevision))
+    );
+  }
+
   /** Body must retain the canonical effect promise, never an observer timeout. */
   currentIdentity(identity: VisibilityIdentity): boolean {
     const policy = this.policy;

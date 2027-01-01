@@ -208,6 +208,7 @@ async function main() {
   native-admission-enroll           Apply reviewed enrollment
   native-admission-preview-revoke   Review native installation key revocation
   native-admission-revoke           Apply reviewed revocation
+  native-admission-enroll-app       Enroll this computer's desktop app, unless it was revoked
 Options: --data-dir <directory> --port <port> (default 3776) --parent-pid <pid> (serve only)
 Connect another computer using an SSH forward to the loopback port.`);
     return;
@@ -596,6 +597,20 @@ Connect another computer using an SSH forward to the loopback port.`);
       ),
     );
     await store.close();
+    return;
+  }
+  if (command === "native-admission-enroll-app") {
+    try {
+      // The Host identity comes from this data directory, never from the caller.
+      const { enrollLocalApp } = await import("./native-admission-cli");
+      console.log(
+        JSON.stringify(
+          await enrollLocalApp(directory, store.environmentId, option("public-key-hex", "")),
+        ),
+      );
+    } finally {
+      await store.close();
+    }
     return;
   }
   if (command === "devices") {

@@ -43,6 +43,9 @@ const UNNAMED_FAILURE =
 const MODEL_FAILURE = /^Unexpected server error\b/;
 const MODEL_REASON = "the selected model did not answer";
 const UNNAMED_REASON = "something went wrong in bycoda, and it may not have been done";
+/** The owner revoked this app on its Host, or the Host could not enroll it. Nothing ran. */
+const UNTRUSTED_APP = /^NATIVE_(?:ADMISSION_UNENROLLED|VISIBILITY_UNQUALIFIED)\b/;
+const UNTRUSTED_REASON = "this app may not use your projects on this computer's Host yet";
 
 /** One short, plain reason: no error codes, stack frames or line breaks, at most 200 characters. */
 export function voiceErrorReason(error: unknown) {
@@ -58,6 +61,7 @@ export function voiceErrorReason(error: unknown) {
     .replace(TRANSPORT_ADVICE, "")
     .replace(/[.\s]+$/, "");
   if (UNNAMED_FAILURE.test(said)) return UNNAMED_REASON;
+  if (UNTRUSTED_APP.test(said)) return UNTRUSTED_REASON;
   if (MODEL_FAILURE.test(said)) return MODEL_REASON;
   return truncateGraphemes(said, 200) || "an unexpected error occurred";
 }
@@ -66,6 +70,8 @@ export function voiceFailureReply(error: unknown, language?: string) {
   const reason = voiceErrorReason(error);
   if (isTurkish(language) && reason === UNNAMED_REASON)
     return "bycoda'da bir sorun çıktı, bu iş yapılmamış olabilir.";
+  if (isTurkish(language) && reason === UNTRUSTED_REASON)
+    return "Bu uygulamanın projelerine erişmesine henüz izin verilmemiş, o yüzden bunu yapamadım.";
   if (isTurkish(language) && reason === MODEL_REASON)
     return "Seçili model cevap vermedi. Yeniden dene ya da başka bir model seç.";
   return isTurkish(language)

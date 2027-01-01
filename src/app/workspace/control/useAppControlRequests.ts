@@ -2,7 +2,7 @@ import { errorText } from "../../../shared/lib/errors";
 import { handleOwnerApprovalControl, type AppControlRequest } from "./ownerApprovalControl";
 import { useEffect, useRef, type MutableRefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listenWindowAsync } from "../../../platform/tauri/listenWindow";
+import { listenWindow, listenWindowAsync } from "../../../platform/tauri/listenWindow";
 import {
   handleAgentApp,
   type AppSessionListing,
@@ -14,6 +14,7 @@ import {
   deactivateRoomPrivacyProjection,
   failRoomPrivacyProjection,
   getRoomPrivacyStatus,
+  queueRoomPrivacyProjection,
   requireRoomPrivacyAdmission,
 } from "../../../features/group-lock/model/roomPrivacyProjection";
 import { localReferenceForSession } from "../../../features/sessions/model/localSessionNavigation";
@@ -131,6 +132,8 @@ export function useAppControlRequests({
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
+    // The Host lost the committed policy (it restarted) and a request waits for it.
+    const stopRequalify = listenWindow("bycoda-privacy-requalify", queueRoomPrivacyProjection);
     void listenWindowAsync<AppControlRequest>("bycoda-control-request", ({ payload }) => {
       if (disposed) return;
       const receivedAt = Date.now();
@@ -1224,6 +1227,7 @@ export function useAppControlRequests({
     );
     return () => {
       disposed = true;
+      stopRequalify();
       deactivateRoomPrivacyProjection();
       unlisten?.();
     };

@@ -13,7 +13,11 @@ import {
   updateProjectGroup,
   type ProjectGroup,
 } from "../../projects/model/projectGroups";
-import { subscribeProjectPathsChanged } from "../../projects/model/recents";
+import {
+  loadArchivedProjects,
+  loadRecents,
+  subscribeProjectPathsChanged,
+} from "../../projects/model/recents";
 import { autoLockDue, type AutoLockMinutes } from "./autoLock";
 import {
   blockedForMs,
@@ -58,6 +62,12 @@ const ATTEMPTS_KEY = "bycoda.groupLock.attempts";
 const CHANNEL_NAME = "bycoda.groupLock";
 const GROUPS_KEY = "bycoda.projectGroups";
 const ASSIGNMENTS_KEY = "bycoda.projectGroupAssignments";
+const RAIL_KEYS = [
+  GROUPS_KEY,
+  ASSIGNMENTS_KEY,
+  "bycoda.recentProjects",
+  "bycoda.archivedProjects",
+] as const;
 const ACTIVITY_BROADCAST_MS = 5_000;
 const AUTO_LOCK_CHECK_MS = 10_000;
 
@@ -217,7 +227,52 @@ function currentView(): GroupLockView {
 
 function invalidate(qualify = true) {
   privacyRevision += 1;
+  qualifiedRail = railProtection();
   if (qualify) queueRoomPrivacyProjection();
+  view = null;
+  listeners.notify();
+}
+
+/** What the rail storage contributes to protection: which projects and groups, never their order. */
+let qualifiedRail: string | undefined;
+let railRead: { raw: string; protection: string | undefined } | undefined;
+function railProtection(): string | undefined {
+  // Every path event asks, and most change none of these keys: parse only what was written.
+  let raw: string;
+  try {
+    raw = JSON.stringify(RAIL_KEYS.map((key) => localStorage.getItem(key)));
+  } catch {
+    return undefined;
+  }
+  if (railRead?.raw !== raw) railRead = { raw, protection: readRailProtection() };
+  return railRead.protection;
+}
+function readRailProtection(): string | undefined {
+  try {
+    const groups = loadProjectGroups();
+    return JSON.stringify([
+      groups
+        .map(({ name: _name, collapsed: _collapsed, ...group }) => JSON.stringify(group))
+        .sort(),
+      Object.entries(loadProjectGroupAssignments(groups)).sort(([a], [b]) => a.localeCompare(b)),
+      loadRecents(true)
+        .map(({ path }) => path)
+        .sort(),
+      loadArchivedProjects()
+        .map(({ path }) => path)
+        .sort(),
+    ]);
+  } catch {
+    return undefined; // Unreadable storage is never "unchanged".
+  }
+}
+/**
+ * A rail write that only reorders, renames or folds changes nothing that is private. Qualifying
+ * it again would close the Host's visibility fence and end an assistant request that is running.
+ */
+function railChanged() {
+  const next = railProtection();
+  if (next === undefined || next !== qualifiedRail) return invalidate();
   view = null;
   listeners.notify();
 }
@@ -864,13 +919,8 @@ function onStorage(event: StorageEvent) {
       groupIds: parseUnlockedIds(event.newValue),
     });
     invalidate();
-  } else if (
-    key === GROUPS_KEY ||
-    key === ASSIGNMENTS_KEY ||
-    key === "bycoda.recentProjects" ||
-    key === "bycoda.archivedProjects"
-  ) {
-    invalidate();
+  } else if ((RAIL_KEYS as readonly string[]).includes(key)) {
+    railChanged();
   }
 }
 
@@ -931,7 +981,7 @@ function onChannelMessage(event: MessageEvent) {
 
 if (typeof window !== "undefined") {
   window.addEventListener("storage", onStorage);
-  subscribeProjectPathsChanged(invalidate);
+  subscribeProjectPathsChanged(railChanged);
   if (typeof BroadcastChannel !== "undefined") {
     channel = new BroadcastChannel(CHANNEL_NAME);
     channel.onmessage = onChannelMessage;

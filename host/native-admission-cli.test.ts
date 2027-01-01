@@ -1,10 +1,11 @@
-import { generateKeyPairSync, sign } from "node:crypto";
+import { createPublicKey, generateKeyPairSync, sign } from "node:crypto";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import {
   applyNativeAdmission,
+  enrollLocalApp,
   nativeAdmissionRegistryPath,
   previewNativeAdmission,
 } from "./native-admission-cli";
@@ -49,6 +50,43 @@ it("requires the exact reviewed proposal and current revision for local enrollme
   );
   await writeFile(nativeAdmissionRegistryPath(directory), "not json");
   await expect(previewNativeAdmission(directory, change)).rejects.toThrow();
+});
+
+it("enrolls this computer's app once and never brings back one the owner revoked", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "native-app-"));
+  const der = generateKeyPairSync("ed25519").publicKey.export({ format: "der", type: "spki" });
+  const raw = der.subarray(-32).toString("hex");
+  const entries = () => loadNativeAdmissionRegistry(nativeAdmissionRegistryPath(directory), "host");
+
+  const first = await enrollLocalApp(directory, "host", raw);
+  expect(first.status).toBe("enrolled");
+  expect(await entries()).toMatchObject([{ installationId: first.installationId }]);
+  // The id the app itself signs with: src-tauri/src/assistant/assistant_native_signer.rs.
+  const [entry] = await entries();
+  expect(first.installationId).toBe(`native-${entry.fingerprint.slice(0, 32)}`);
+  expect(createPublicKey(entry.publicKey).export({ format: "der", type: "spki" })).toEqual(der);
+  expect((await enrollLocalApp(directory, "host", raw)).status).toBe("unchanged");
+
+  const revoke = { action: "revoke" as const, hostId: "host", ...first };
+  const removal = await previewNativeAdmission(directory, revoke);
+  await applyNativeAdmission(directory, revoke, removal.proposalHash, removal.revision);
+  expect((await enrollLocalApp(directory, "host", raw)).status).toBe("revoked");
+  expect(await entries()).toEqual([]);
+
+  const publicKeyPath = join(directory, "reviewed.pem");
+  await writeFile(publicKeyPath, entry.publicKey);
+  const enroll = {
+    action: "enroll" as const,
+    hostId: "host",
+    installationId: first.installationId,
+    publicKeyPath,
+  };
+  const proposal = await previewNativeAdmission(directory, enroll);
+  await applyNativeAdmission(directory, enroll, proposal.proposalHash, proposal.revision);
+  expect((await enrollLocalApp(directory, "host", raw)).status).toBe("unchanged");
+
+  await expect(enrollLocalApp(directory, "host", "not a key")).rejects.toThrow("64 hex digits");
+  await expect(enrollLocalApp(directory, "other-host", raw)).rejects.toThrow("registry entry");
 });
 
 it("serializes revocation behind actual effect settlement and rejects stale authority", async () => {

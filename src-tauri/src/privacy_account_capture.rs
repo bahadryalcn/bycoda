@@ -120,7 +120,8 @@ pub(super) fn capture(
     let signer = crate::remote::assistant_room_delegation::native_signer(app)?;
     let installation = field(&signer.identity(), "installationId", 200)?.to_owned();
     check()?;
-    let challenge = channel.request("assistant.delegation.nativeChallenge", json!({"input":{"installationId":installation,"hostId":environment,"action":"assistant.account.capture","requestDigest":operation_digest}}))?;
+    let challenge = channel.request("assistant.delegation.nativeChallenge", json!({"input":{"installationId":installation,"hostId":environment,"action":"assistant.account.capture","requestDigest":operation_digest}}))
+        .inspect_err(|error| crate::privacy_projection::requalify_when_unknown(app, &label, error))?;
     let value = challenge.project(|v| Ok(v.clone()))?;
     check()?;
     challenge.check()?;

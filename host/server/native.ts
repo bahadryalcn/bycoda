@@ -10,7 +10,7 @@ import { validateConversationTool } from "../conversation/conversation-tools";
 import { createHostAutomationsService } from "../domains/automations/service";
 import { createAutomationProposer } from "../automations/proposal";
 import { ownerSaves, withOwnerWords } from "./owner-words";
-import { type HostDomainContext } from "../domains/context";
+import { HostDomainRefusalError, type HostDomainContext } from "../domains/context";
 import { createHostCrewsService } from "../domains/crews/service";
 import { withWorkFiles, validateWorkFiles } from "../attachments/work-attachments";
 import { createHostPersistenceService } from "../domains/environment/persistence-service";
@@ -210,18 +210,36 @@ export function createNativeRuntime(
     bindNativeServicesOwner(
       {
         store: dependencies.engine.store,
-        delegation: (action, input, authorized) =>
-          action === "publicKey" ||
-          action === "nativeChallenge" ||
-          action === "origin" ||
-          action === "attest"
-            ? createRoomNativeSourceAdapter({
-                environmentId: dependencies.engine.store.environmentId,
-                admission: dependencies.nativeAdmissionOwner,
-                signer: dependencies.roomAttestationSigner,
-                thread: (id) => dependencies.assistant.threadBinding(id),
-              })(action, input, authorized)
-            : dependencies.roomDelegationTarget(action, input, authorized),
+        delegation: async (action, input, authorized) => {
+          if (
+            action !== "publicKey" &&
+            action !== "nativeChallenge" &&
+            action !== "origin" &&
+            action !== "attest"
+          )
+            return dependencies.roomDelegationTarget(action, input, authorized);
+          const reply = await createRoomNativeSourceAdapter({
+            environmentId: dependencies.engine.store.environmentId,
+            admission: dependencies.nativeAdmissionOwner,
+            signer: dependencies.roomAttestationSigner,
+            thread: (id) => dependencies.assistant.threadBinding(id),
+          })(action, input, authorized);
+          // The policy lives in memory: a Host restart or a registry change drops it, and only the
+          // app can commit it again. Say so here, where the app can still answer by doing that.
+          if (
+            action === "nativeChallenge" &&
+            (input.action === "assistant.visibility.capture" ||
+              input.action === "assistant.account.capture") &&
+            !(await dependencies.visibilityAdmission.qualified(String(input.installationId)))
+          )
+            throw new HostDomainRefusalError(
+              "CONTEXT_CHANGED",
+              "conflict",
+              true,
+              "NATIVE_VISIBILITY_UNQUALIFIED: this app has not confirmed its visible projects on this Host yet.",
+            );
+          return reply;
+        },
         social: dependencies.social,
         peers: dependencies.socialPeers,
         conversation: dependencies.conversationAccess,

@@ -62,6 +62,32 @@ const BUSY_PREFIX = "[DESKTOP_RELAY_BUSY]";
 const CANCELLED = "Desktop relay request was cancelled by its caller.";
 const CAPTURE_ACTIONS = new Set(["privacy.scope.capture", "privacy.account.capture"]);
 /**
+ * The app is committing its privacy policy, or has just been told to: after a Host restart, an
+ * enrollment or a changed project list. A capture has no effect, so it is asked for again until
+ * the policy is in force instead of failing the owner's request.
+ */
+const CAPTURE_NOT_READY =
+  /NATIVE_(?:ADMISSION_UNENROLLED|VISIBILITY_UNQUALIFIED)|^Privacy (?:transition|protection is) pending|^Privacy scope changed|^Room (?:privacy protection is not confirmed|account privacy changed)/;
+const CAPTURE_RETRY_MS = [250, 500, 1_000, 2_000, 4_000];
+async function captureWhenReady(
+  first: Promise<unknown>,
+  ask: () => Promise<unknown>,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  let answer = first;
+  for (const delay of CAPTURE_RETRY_MS)
+    try {
+      return await answer;
+    } catch (error) {
+      if (!(error instanceof DesktopRelayAnswerError) || !CAPTURE_NOT_READY.test(error.message))
+        throw error;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      if (signal?.aborted) throw new Error(CANCELLED, { cause: error });
+      answer = ask();
+    }
+  return answer;
+}
+/**
  * Requests whose native prompt a Full access coding session skips. Native asks the Host with
  * `<action>.permission`; the answer comes from the caller-supplied `fullAccess`, never from input.
  */
@@ -296,20 +322,24 @@ export class ConversationDesktopRelay {
             !/^[a-f0-9]{64}$/.test(source.targetDeviceHash)))
       )
         throw new Error("Invalid native Room source or target.");
-      return this.enqueue(
-        action,
-        input,
-        {
-          threadId: source.threadId,
-          ...(source.projectId ? { projectId: source.projectId } : {}),
-          ...(source.targetProjectCwd ? { targetProjectCwd: source.targetProjectCwd } : {}),
-        },
-        authorized,
-        source.targetDeviceHash,
-        undefined,
-        false,
-        options.signal,
-      );
+      const ask = () =>
+        this.enqueue(
+          action,
+          input,
+          {
+            threadId: source.threadId,
+            ...(source.projectId ? { projectId: source.projectId } : {}),
+            ...(source.targetProjectCwd ? { targetProjectCwd: source.targetProjectCwd } : {}),
+          },
+          authorized,
+          source.targetDeviceHash,
+          undefined,
+          false,
+          options.signal,
+        );
+      // Asked for here, so an offline or full relay still refuses at once.
+      const first = ask();
+      return CAPTURE_ACTIONS.has(action) ? captureWhenReady(first, ask, options.signal) : first;
     }
     if (
       source.environmentId !== this.environmentId ||

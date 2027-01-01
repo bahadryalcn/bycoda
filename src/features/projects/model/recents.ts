@@ -124,7 +124,18 @@ export function rememberProjectInMutation(
 }
 
 export function rememberProject(path: string): Promise<RecentProject[]> {
+  // Opening a listed project only moves it up. Nothing becomes visible or private, so the
+  // privacy fence stays open: closing it would end an assistant request that is running.
+  if (isListed(path)) return Promise.resolve(rememberProjectNow(path));
   return withRoomPrivacyMutation((token) => rememberProjectInMutation(path, token));
+}
+
+function isListed(path: string): boolean {
+  const normalized = normalize(path);
+  return (
+    loadRecents().some((project) => project.path === normalized) &&
+    !loadArchivedProjects().some((project) => sameProjectPath(project.path, normalized))
+  );
 }
 
 function rememberProjectNow(path: string): RecentProject[] {
