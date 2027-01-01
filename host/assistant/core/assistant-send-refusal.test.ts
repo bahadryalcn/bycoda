@@ -40,9 +40,11 @@ it("settles the receipt of a message refused because the assistant is not set up
   );
   const status = await request({ op: "threads.sendStatus", ...send });
   expect(status.sendReceipt).toEqual({ status: "refused" });
-  // A key that never reached the Host still reads as unknown: absence never permits a resend.
-  const unseen = await request({ op: "threads.sendStatus", ...send, idempotencyKey: "never-sent" });
-  expect(unseen.sendReceipt).toEqual({ status: "unknown" });
+  // A request that never reached the Host, which froze at that moment, kept the conversation
+  // blocked for ever. Asking about it closes its key: a late copy can start nothing any more.
+  const lost = { ...send, idempotencyKey: "never-arrived" };
+  const unseen = await request({ op: "threads.sendStatus", ...lost });
+  expect(unseen.sendReceipt).toEqual({ status: "refused" });
   // After a Host restart the phone's check read "connection interrupted, check the result": the
   // instance mismatch is a refusal with nothing applied, so the client keeps its real message.
   const restarted = request({

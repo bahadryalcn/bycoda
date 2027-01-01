@@ -95,6 +95,20 @@ it.each(["updateSession", "sessionStoreWrite"] as const)(
   },
 );
 
+it("refuses work that owns the writer instead of waiting for ever for a busy conversation", async () => {
+  const operations = new EngineOperations(() => true, 20);
+  let release!: () => void;
+  const holder = operations.run("a", () => new Promise<void>((resolve) => (release = resolve)));
+  const nested = <R>(work: () => R | Promise<R>) => Promise.resolve().then(work);
+  await expect(operations.admit("a", nested, () => "written")).rejects.toMatchObject({
+    code: "COMMAND_BUSY",
+    retryable: true,
+  });
+  release();
+  await holder;
+  await expect(operations.admit("a", nested, () => "written")).resolves.toBe("written");
+});
+
 it("keeps the writer free and the call order while queued work waits for a busy key", async () => {
   const operations = new EngineOperations();
   // A one-owner writer like the store's scope, without reentrancy.

@@ -862,6 +862,9 @@ export function createManagementRuntime(
           const matches = known.filter((project) => project.cwd === record.cwd);
           return matches.length === 1 ? { ...record, projectId: matches[0].id } : record;
         });
+        // Without this, a model made up how many conversations a project has.
+        directory.contains =
+          "Project names only. Call this again with a projectId for its folders and conversations.";
         if (!(await authorized())) throw new Error("Assistant thread authority revoked.");
       }
       return pageDesktopManagementSnapshot(value, args);

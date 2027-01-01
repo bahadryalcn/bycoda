@@ -208,6 +208,25 @@ it("holds uncertain typed effects after restart and retains the exact accepted o
   });
 });
 
+it("starts nothing for a request that arrives after its conversation gave it up", async () => {
+  const f = await fixture();
+  const { sendIdentity } = await f.service.request({ op: "threads.sendIdentity" }, "owner");
+  const { sendReceipt } = await f.service.request(
+    {
+      op: "threads.sendStatus",
+      threadId: f.thread.id,
+      text: f.input.text,
+      idempotencyKey: f.input.idempotencyKey,
+      expectedHostInstance: sendIdentity!.instanceId,
+    },
+    "owner",
+    f.admission,
+  );
+  expect(sendReceipt).toEqual({ status: "refused" });
+  await expect(f.request()).rejects.toMatchObject({ code: "CONTEXT_CHANGED" });
+  expect(f.reply).not.toHaveBeenCalled();
+});
+
 it("ends a send whose reply failed when its receipt is read, and never while it still works", async () => {
   const f = await fixture();
   let fail!: (error: Error) => void;

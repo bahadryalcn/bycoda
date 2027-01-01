@@ -16,6 +16,46 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
+it("sends while other work of the conversation still has to write, without stopping the Host", async () => {
+  const t = await setup();
+  const { commandService } = createCommandsRuntime({
+    engine: t.engine,
+    readSessionView: (id: string) => t.store.session(id),
+    featureMeta: async (id: string) => ({ session: (await t.store.session(id)).session }),
+    touchSessionWorkspace: async () => {},
+    questionBinding: async () => undefined,
+    attachmentOwnership: {},
+    sessionQueues: t.queues,
+    queueDrainer: { kick: () => {} },
+    crews: { ownerDirective: async () => {} },
+  } as never);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let entered!: () => void;
+  const holding = new Promise<void>((resolve) => (entered = resolve));
+  // Like a rename or a new title: it has the conversation first and the database only later.
+  const other = t.engine.withRetiredProviderWriter(
+    t.id,
+    () => t.store.db.scope(async () => "written"),
+    async () => {
+      entered();
+      await gate;
+    },
+  );
+  await holding;
+  const sent = commandService.dispatch(
+    { type: "send", commandId: "behind-other-work", sessionId: t.id, text: "Go on" },
+    { authorized: async () => true, principalId: "owner" },
+  );
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  release();
+  const late = new Promise((resolve) => setTimeout(resolve, 3_000, "blocked"));
+  expect(await Promise.race([other, late])).toBe("written");
+  expect(await Promise.race([sent, late])).toMatchObject({ sessionId: t.id });
+  await t.waitForTurnStart();
+  t.turns[0].finish();
+});
+
 it("lets only a steer sent through the command service run next from the queue", async () => {
   const t = await setup();
   t.provider.steer = vi.fn(async () => {});

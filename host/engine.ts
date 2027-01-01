@@ -1002,7 +1002,7 @@ export class HostEngine {
       throw error;
     }
   }
-  private readonly operations = new EngineOperations();
+  private readonly operations = new EngineOperations(() => this.store.db.ownsScope);
   /** Provider events not yet applied; one queued drain applies them as a batch. */
   private readonly pendingEvents = new PendingEvents();
   private readonly sessionApprovalGrants = new SessionApprovalGrants();
@@ -7190,6 +7190,15 @@ export class HostEngine {
   /** The writer scope for one session's work, never held while that session is busy. */
   private sessionScope<T>(id: string, work: () => T | Promise<T>, queued = false): Promise<T> {
     return this.operations.admit(id, (scoped) => this.store.db.scope(scoped), work, queued);
+  }
+
+  /**
+   * One transaction around a command of this conversation and what belongs to it. It waits for the
+   * conversation before it takes the writer: work that has the conversation may still have to write.
+   */
+  async commandTransaction<T>(id: string, work: () => Promise<T>): Promise<T> {
+    await this.ready;
+    return this.sessionScope(id, () => this.store.transaction(work, "critical"));
   }
 
   private queueEvent(id: string, work: () => Promise<void>, original: ActiveHostTurn): void {

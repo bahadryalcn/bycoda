@@ -1,4 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { HostDomainRefusalError } from "./domains/context";
+
+/** How long work that already owns the writer waits for a busy conversation. */
+const OWNED_WRITER_WAIT_MS = 10_000;
 
 /** Orders events and command persistence without holding unrelated sessions. */
 export class EngineOperations {
@@ -8,6 +12,40 @@ export class EngineOperations {
     string,
     { state: { entered: boolean }; done: Promise<void> }
   >();
+
+  /** `ownsWriter` tells whether the caller is already inside a writer scope of its own. */
+  constructor(
+    private readonly ownsWriter: () => boolean = () => false,
+    private readonly ownedWaitMs = OWNED_WRITER_WAIT_MS,
+  ) {}
+
+  /**
+   * A caller that owns the writer cannot give it back here. The work it waits for may need that
+   * writer to end, so the wait is bounded: a refusal instead of a Host that stands still.
+   */
+  private async wait(work: Promise<void> | undefined): Promise<void> {
+    if (!work || !this.ownsWriter()) return work;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new HostDomainRefusalError(
+              "COMMAND_BUSY",
+              "conflict",
+              true,
+              "Other work of this conversation has not finished. Try again.",
+            ),
+          ),
+        this.ownedWaitMs,
+      );
+    });
+    try {
+      await Promise.race([work, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   run<T>(key: string, work: () => T | Promise<T>): Promise<T> {
     const owner = this.owners.getStore();
@@ -86,8 +124,8 @@ export class EngineOperations {
         });
         if (admitted) return admitted.value;
         // Wait for predecessors only outside the writer. `drain` also sees this admission.
-        if (previous && !previous.state.entered) await previous.done;
-        await this.tails.get(key);
+        if (previous && !previous.state.entered) await this.wait(previous.done);
+        await this.wait(this.tails.get(key));
       }
     };
     // Register with the writer now so a subsequent read sees the writes when the key is free.

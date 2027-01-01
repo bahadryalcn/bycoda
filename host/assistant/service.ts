@@ -534,6 +534,8 @@ const refuseJob = (message: string) =>
  * dispatch intent and a stable epic id. Ambiguous effects are read, never replayed. */
 export class HostAssistant {
   private readonly nativeSendInstance = randomUUID();
+  /** Requests that have arrived and wait for their conversation. They have no receipt yet. */
+  private readonly arrived = new Set<string>();
   private readonly pendingJobStops = new Set<string>();
   /** Owner pause, stop and delete requests per job that set the early hold and have not settled. */
   private readonly jobHolds = new Map<string, number>();
@@ -4549,8 +4551,23 @@ export class HostAssistant {
           userFingerprint?: string;
           messageId?: string;
         } | null>(key, null);
-        // Absence can mean admission is still in progress. It never permits a resend.
-        if (!receipt) return { sendReceipt: { status: "unknown" } };
+        if (!receipt) {
+          // Admission can still be in progress.
+          if (running || this.arrived.has(key)) return { sendReceipt: { status: "unknown" } };
+          // It never arrived, for example because the Host stopped first. Close its key, so that
+          // the same request cannot start any more, and the client may send again.
+          const closed = await this.store.transaction(async () => {
+            if (await this.runtime<unknown>(key, null)) return false;
+            await this.setRuntime(key, {
+              status: "refused",
+              text: input.text,
+              via: "text",
+              closed: true,
+            });
+            return true;
+          }, "critical");
+          return { sendReceipt: { status: closed ? "refused" : "unknown" } };
+        }
         if (receipt.text !== input.text || (receipt.via && receipt.via !== "text"))
           throw new Error("Conversation receipt identity changed.");
         // Refused before admission: no owner message exists, so the send definitely did not happen.
@@ -4612,12 +4629,20 @@ export class HostAssistant {
         this.owner(principal);
         if (!operator) {
           // One request at a time per conversation; other requests go on meanwhile.
-          for (;;) {
-            const running = this.operators.finished(input.threadId);
-            if (!running) break;
-            await this.queue.released(() => running);
+          const key = `reply:${input.threadId}:${input.idempotencyKey}`;
+          this.arrived.add(key);
+          try {
+            for (;;) {
+              const running = this.operators.finished(input.threadId);
+              if (!running) break;
+              await this.queue.released(() => running);
+            }
+            return await this.operate(input, (own) =>
+              this.dispatch(input, principal, admission, own),
+            );
+          } finally {
+            this.arrived.delete(key);
           }
-          return this.operate(input, (own) => this.dispatch(input, principal, admission, own));
         }
         if (input.expectedHostInstance && input.expectedHostInstance !== this.nativeSendInstance)
           throw new HostDomainRefusalError(
@@ -4665,7 +4690,15 @@ export class HostAssistant {
           attemptFingerprint?: string;
           tokenCap?: number;
           day?: string;
+          closed?: true;
         } | null>(key, null);
+        if (stored?.closed)
+          throw new HostDomainRefusalError(
+            "CONTEXT_CHANGED",
+            "conflict",
+            false,
+            "This request was closed before it arrived. Send it again.",
+          );
         // A refusal before admission (setup incomplete) saved no owner message, so the same key
         // may start a fresh attempt once the Assistant is configured.
         const existing = stored?.status === "refused" && !stored.userMessageId ? null : stored;

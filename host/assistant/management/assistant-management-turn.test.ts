@@ -127,7 +127,7 @@ it("reads a result that is too long for one step to its end", async () => {
     ...(await original(call, admission)),
     value,
   }));
-  type Shown = { requestId: string; value: { preview: string; nextOffset: number | null } };
+  type Shown = { value: { preview: string; readOn?: object } };
   const parts: string[] = [];
   let refused = "";
   const model = vi.fn(async (...args: unknown[]) => {
@@ -135,18 +135,18 @@ it("reads a result that is too long for one step to its end", async () => {
     if (!continuation) return decision("host.limits.status");
     const [, news] = continuation.split("\n");
     if (news.includes("UNKNOWN_RESULT")) refused = news;
-    const { requestId, value: page } = JSON.parse(news) as Shown;
+    const { value: page } = JSON.parse(news) as Shown;
     if (page) parts.push(page.preview);
     const next =
       parts.length === 1 && !refused
         ? { type: "more", requestId: "of-another-request", offset: 0 }
-        : page && page.nextOffset === null
+        : page && !page.readOn
           ? { type: "final", text: "Read all" }
-          : { type: "more", requestId: requestId ?? first, offset: parts.join("").length };
-    first ||= requestId;
+          : (page?.readOn ?? first);
+    first ??= page?.readOn;
     return { text: JSON.stringify(next), tokens: 10 };
   });
-  let first = "";
+  let first: object | undefined;
   const result = await runRoomManagementTurn(f.input, { ...f.ports, model });
   expect(result.text).toBe("Read all");
   expect(refused).toContain('"effect":"none"');
@@ -1249,10 +1249,8 @@ it("says that nothing was done when the model only renames its false report", as
   h.model
     .mockResolvedValueOnce(decision("projects.organization.read"))
     .mockResolvedValueOnce(final("You have one project.", "done"))
-    .mockResolvedValueOnce(final("You have one project: Bycoda.", "answered"));
-  expect((await runRoomManagementTurn(h.input, h.ports)).text).toBe(
-    "You have one project: Bycoda.",
-  );
+    .mockResolvedValueOnce(final("You have one project.", "answered"));
+  expect((await runRoomManagementTurn(h.input, h.ports)).text).toBe("You have one project.");
   const i = fixture();
   i.model.mockResolvedValue(final(`It is open.\n\n${note}`, "done"));
   expect((await runRoomManagementTurn(i.input, i.ports)).text).toBe(`It is open.\n\n${note}`);

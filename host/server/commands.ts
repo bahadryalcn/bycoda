@@ -72,7 +72,10 @@ export function createCommandsRuntime(
     cards: { note: readNoteContext, handoff: readHandoffCard, inbox: readInboxCard },
     repository: {
       receiptStatus: (id, options) => dependencies.engine.store.receiptStatus(id, options),
-      transaction: (operation) => dependencies.engine.store.transaction(operation, "critical"),
+      transaction: (operation, sessionId) =>
+        sessionId
+          ? dependencies.engine.commandTransaction(sessionId, operation)
+          : dependencies.engine.store.transaction(operation, "critical"),
       readView: dependencies.readSessionView,
       modelTarget: async (id) => (await dependencies.featureMeta(id)).session,
       touchWorkspace: dependencies.touchSessionWorkspace,

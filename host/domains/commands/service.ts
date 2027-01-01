@@ -94,7 +94,8 @@ export interface CommandServicePorts<View, Author = unknown, Early = unknown> {
       commandId: string,
       options?: { admit?: boolean },
     ): Promise<CommandReceipt | null | undefined>;
-    transaction<T>(operation: () => Promise<T>): Promise<T>;
+    /** Waits for a busy `sessionId` before it takes the writer. */
+    transaction<T>(operation: () => Promise<T>, sessionId?: string): Promise<T>;
     readView(sessionId: string): Promise<View>;
     modelTarget(sessionId: string): Promise<ModelTarget>;
     touchWorkspace(sessionId: string): Promise<unknown>;
@@ -533,7 +534,12 @@ export function createCommandService<View, Author = unknown, Early = unknown>(
       // Git prepares a contextual conversation's folder before the writer is taken, so no outer
       // transaction may hold it. The engine commits the conversation and its receipt atomically.
       const transaction = <T>(work: () => Promise<T>) =>
-        command.type === "contextual" ? work() : ports.repository.transaction(work);
+        command.type === "contextual"
+          ? work()
+          : ports.repository.transaction(
+              work,
+              command.type === "create" ? undefined : command.sessionId,
+            );
       let early: Early | undefined;
       const dispatch = () =>
         transaction(async () => {
