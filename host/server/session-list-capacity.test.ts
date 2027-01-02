@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -109,21 +110,15 @@ it("reads an unchanged session source epoch without opening a write transaction"
   expect(transaction).toHaveBeenCalledTimes(1);
   const readScope = store.db.readScope.bind(store.db);
   let admitted = 0;
-  let active = false;
+  // Follows the calls of this test only: the store also reads in the background.
+  const call = new AsyncLocalStorage<{ nested: boolean }>();
   const read = vi.spyOn(store.db, "readScope").mockImplementation((work, signal) => {
-    if (!active) admitted++;
-    return readScope(async () => {
-      const nested = active;
-      active = true;
-      try {
-        return await work();
-      } finally {
-        active = nested;
-      }
-    }, signal);
+    const own = call.getStore();
+    if (own && !own.nested) admitted++;
+    return readScope(async () => (own ? call.run({ nested: true }, work) : work()), signal);
   });
-  expect(await runtime.sessionSourceEpoch("s1")).toBe(first);
-  expect(await runtime.sessionSourceEpoch("s1")).toBe(first);
+  for (let i = 0; i < 2; i++)
+    expect(await call.run({ nested: false }, () => runtime.sessionSourceEpoch("s1"))).toBe(first);
   read.mockRestore();
   expect(admitted).toBe(2);
   expect(transaction).toHaveBeenCalledTimes(1);

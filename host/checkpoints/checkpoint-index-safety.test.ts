@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import type { FSWatcher } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -50,32 +50,26 @@ it.each([
 ])(
   "waits for a quiet moment to verify overlap ($writes writes)",
   async ({ writes, refused }) => {
-    const root = await mkdtemp(join(tmpdir(), "bycoda-checkpoint-busy-"));
-    const target = new HostCheckpoints(root) as unknown as {
+    const target = new HostCheckpoints("unused-checkpoint-test-root") as unknown as {
       refreshActiveIndex(verify: boolean): Promise<void>;
       runFullActiveIndexScan(): Promise<void>;
+      watchReady: boolean;
+      watchNeedsFullScan: boolean;
       watchDirtySessions: Set<string>;
-      close(): void;
     };
+    // Stands in for the scan and its watcher, which not every system offers.
     let passes = 0;
-    await mkdir(join(root, "peer"));
-    const scan = target.runFullActiveIndexScan.bind(target);
-    const pass = async () => {
+    target.runFullActiveIndexScan = async () => {
       passes++;
-      await scan();
+      target.watchReady = true;
+      target.watchNeedsFullScan = false;
+      target.watchDirtySessions.clear();
       if (passes <= writes) target.watchDirtySessions.add("peer");
     };
-    vi.spyOn(target, "runFullActiveIndexScan").mockImplementation(pass);
-    vi.spyOn(target as never, "runIncrementalActiveIndexPass").mockResolvedValue(false as never);
-    try {
-      const verified = target.refreshActiveIndex(true);
-      if (refused) await expect(verified).rejects.toThrow("changed during overlap verification");
-      else await expect(verified).resolves.toBeUndefined();
-      expect(passes).toBeGreaterThan(Math.min(writes, 6));
-    } finally {
-      target.close();
-      await rm(root, { recursive: true, force: true, maxRetries: 5 });
-    }
+    const verified = target.refreshActiveIndex(true);
+    if (refused) await expect(verified).rejects.toThrow("changed during overlap verification");
+    else await expect(verified).resolves.toBeUndefined();
+    expect(passes).toBeGreaterThan(Math.min(writes, 6));
   },
   30_000,
 );

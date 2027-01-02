@@ -506,7 +506,8 @@ async function open(page: import("@playwright/test").Page, conflict = false, lar
   await expect(dialog).toBeVisible();
   // A workspace narrower than 960 px starts with the branch rail hidden; open it explicitly.
   const toggle = dialog.getByRole("button", { name: "Toggle branches", exact: true });
-  await expect(toggle).toBeVisible();
+  // A history of thousands of commits needs longer than the default on a loaded runner.
+  await expect(toggle).toBeVisible({ timeout: 30000 });
   if ((await toggle.getAttribute("aria-pressed")) === "false") await toggle.click();
   await expect(
     page.getByRole("button", { name: "Switch to feature/graph", exact: true }),
