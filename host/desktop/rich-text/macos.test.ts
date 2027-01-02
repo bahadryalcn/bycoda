@@ -9,7 +9,7 @@ function run(scenario: string, writeMode = "insert-at-caret") {
       : scenario === "docs"
         ? "Example - Google Docs"
         : "Draft";
-  const win = { AXTitle: title };
+  const win = { AXTitle: title, number: 13 };
   const parent = {
     AXRole: scenario === "address" ? "AXToolbar" : "AXWebArea",
     AXParent: win,
@@ -28,6 +28,7 @@ function run(scenario: string, writeMode = "insert-at-caret") {
     { "word-mark": "\r", "word-two-marks": "\r\r", "word-text": "x\r", "plain-newline": "\n" }[
       scenario
     ] ?? "";
+  if (scenario === "paragraphs") field.AXValue = "one\ntwo";
   field.AXValue += tail;
   const app = scenario === "canvas" ? {} : { AXFocusedWindow: win, AXFocusedUIElement: field };
   // Where the caret is; "unreadable" hides it from accessibility.
@@ -48,7 +49,7 @@ function run(scenario: string, writeMode = "insert-at-caret") {
     windowId: "13",
     expectedTitle: title,
     target: "window",
-    text: "123456789012345🍀new",
+    text: scenario === "lines" ? "bir\n\niki" : "123456789012345🍀new",
     writeMode,
     focusedOnly: scenario === "selected",
     visualBody: scenario === "canvas" ? { x: 0.5, y: 0.6 } : undefined,
@@ -56,11 +57,12 @@ function run(scenario: string, writeMode = "insert-at-caret") {
   const chunks: string[] = [];
   const $ = Object.assign((key: string) => key, {
     AXUIElementCreateApplication: () => app,
-    IsSecureEventInputEnabled: () => false,
+    IsSecureEventInputEnabled: () => scenario === "secure-input",
     AXUIElementSetMessagingTimeout() {},
     AXUIElementCopyAttributeValue(node: Record<string, unknown>, key: string, ref: unknown[]) {
+      if (scenario === "unreadable-secret" && key === "AXSubrole") return -25204;
       ref[0] = node[key];
-      return key in node ? 0 : 1;
+      return key in node ? 0 : -25205;
     },
     CFEqual: Object.is,
     NSMutableData: {
@@ -85,6 +87,7 @@ function run(scenario: string, writeMode = "insert-at-caret") {
     CGEventPostToPid(pid: number, event: { down: boolean; text: string }) {
       if (!event.down || pid !== input.pid) return;
       chunks.push(event.text);
+      const typed = event.text.replace("\r", "\n");
       if (scenario === "edited-title") win.AXTitle = "*" + title;
       if (scenario === "opaque") return;
       if (field.AXSelectedText) {
@@ -92,8 +95,8 @@ function run(scenario: string, writeMode = "insert-at-caret") {
         caret = 0;
       }
       field.AXSelectedText = "";
-      field.AXValue = field.AXValue.slice(0, caret) + event.text + field.AXValue.slice(caret);
-      caret += event.text.length;
+      field.AXValue = field.AXValue.slice(0, caret) + typed + field.AXValue.slice(caret);
+      caret += typed.length;
       if (scenario === "rewrites") field.AXValue = field.AXValue.replace("orig", "");
     },
   });
@@ -111,21 +114,20 @@ function run(scenario: string, writeMode = "insert-at-caret") {
       },
       isScreenLocked: () => false,
       getFrontmostPid: () => 4,
+      exactFront: () => scenario !== "other-window",
+      axWindowNumber: (node: { number: number }) => String(node.number),
+      keyCodeFor: (_char: string, code: number) => ({ code }),
+      eventSource: () => ({}),
+      setModifiers() {},
       delay() {},
       inputStopped: () => scenario === "takeover" && chunks.length > 0,
       verifyCgWindow: () => ({ ok: true, onscreen: true, title: win.AXTitle, bounds: {} }),
       mapNormalizedPoint: () => ({ x: 100, y: 200 }),
       hitsWindow: () => true,
       postMouseEvent: () => {},
-      getWindowList: () => [
-        {
-          kCGWindowNumber: scenario === "other-window" ? 12 : 13,
-          kCGWindowOwnerPID: 4,
-          kCGWindowLayer: 0,
-        },
-      ],
       postKeyCode(code: number) {
         if (code === 0) field.AXSelectedText = scenario === "partial" ? "ori" : field.AXValue;
+        if (scenario === "paragraphs") field.AXSelectedText = field.AXValue.replace("\n", "");
         if (scenario === "changed") field.AXValue += "!";
         return true;
       },
@@ -157,7 +159,7 @@ it("sends Unicode to the exact window on an AX-less canvas and waits for visual 
   });
 });
 
-it.each(["address", "password", "other-window", "partial", "changed"])(
+it.each(["address", "password", "unreadable-secret", "other-window", "partial", "changed"])(
   "refuses unsafe AX replacement (%s)",
   (scenario) => {
     expect(simulate(scenario, "replace-all")).toEqual({ delivery: "not_delivered", chunks: [] });
@@ -167,6 +169,25 @@ it.each(["insert-at-caret", "append", "replace-all"])("checks AX readback for %s
   expect(simulate("docs", mode)).toEqual({
     delivery: "delivered_verified",
     chunks: ["123456789012345🍀", "new"],
+  });
+});
+it("names secure input as the reason when it refuses", () => {
+  expect(run("secure-input", "append")).toMatchObject({
+    result: { code: "protected_field", delivery: "not_delivered" },
+    chunks: [],
+  });
+});
+it("sends each line break alone, as a browser understands it", () => {
+  expect(run("lines", "replace-all")).toMatchObject({
+    result: { delivery: "delivered_verified" },
+    chunks: ["bir", "\r", "\r", "iki"],
+    text: "bir\n\niki",
+  });
+});
+it("replaces paragraphs although Chrome leaves their break out of the selected text", () => {
+  expect(run("paragraphs", "replace-all")).toMatchObject({
+    result: { delivery: "delivered_verified" },
+    text: "123456789012345🍀new",
   });
 });
 it("stops after a partial Unicode write and never treats opaque input as verified", () => {

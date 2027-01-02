@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On a Mac, the assistant types text and punctuation again, also with a keyboard layout such as Turkish Q, and replaces or adds to the text of a document.
+- On a Mac, pasting works again and the clipboard gets its old content back, also pictures and files.
+- On a Mac, no modifier key stays down after a shortcut, and a key that you hold yourself stays as it is.
+- On a Mac, a suggestion list, a menu or a sheet of the target window no longer stops an action as a changed target.
+- On a Mac, move, resize, snap, minimize and close act on exactly the chosen window, also when another one has the same title and place.
+- On a Mac, files can be dragged in Finder, and a drag no longer stops by mistake because the mouse seemed to be taken over.
+- On a Mac, a new volume level keeps the sound muted when it was muted.
+- On a Mac, windows without a title are listed under the name of their app.
+- The first text recognition after a macOS update says that it is being prepared, and prepares it in the background.
+
 ## [0.7.117]
 
 ### Added

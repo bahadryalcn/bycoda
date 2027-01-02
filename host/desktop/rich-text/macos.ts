@@ -1,23 +1,67 @@
 // Included in the existing JXA worker. Use process-directed Unicode events.
 // The pasteboard is never opened, including for multiline text.
 export const MACOS_DOCUMENT_WRITE = String.raw`
+ObjC.import("ApplicationServices");
+// Without these types the bridge returns references that it then refuses as arguments.
+[
+  ["AXUIElementCreateApplication", ["id", ["int"]]],
+  ["AXUIElementSetMessagingTimeout", ["int", ["id", "float"]]],
+  ["AXUIElementCopyAttributeValue", ["int", ["id", "id", "id *"]]],
+  ["AXUIElementSetAttributeValue", ["int", ["id", "id", "id"]]],
+  ["AXUIElementPerformAction", ["int", ["id", "id"]]],
+  ["AXValueGetValue", ["bool", ["id", "int", "void *"]]],
+  ["AXValueCreate", ["id", ["int", "void *"]]],
+  ["CFEqual", ["bool", ["id", "id"]]],
+  ["CGEventKeyboardSetUnicodeString", ["void", ["void *", "unsigned long", "void *"]]],
+].forEach(function (f) { ObjC.bindFunction(f[0], f[1]); });
+
+function axApp(pid) {
+  var app = $.AXUIElementCreateApplication(pid);
+  $.AXUIElementSetMessagingTimeout(app, 0.25);
+  return app;
+}
+function axAttr(node, key) {
+  if (!node) return null;
+  var ref = Ref();
+  return $.AXUIElementCopyAttributeValue(node, $(key), ref) === 0 ? ref[0] : null;
+}
+function axValue(node, key) {
+  var v = axAttr(node, key);
+  return v ? ObjC.unwrap(v) : null;
+}
+/** Reads what decides about a secret field: only "no value" and "no such attribute" mean no. */
+function axChecked(node, key) {
+  var ref = Ref();
+  var error = $.AXUIElementCopyAttributeValue(node, $(key), ref);
+  if (error === 0) return ref[0];
+  if (error === -25205 || error === -25212) return null;
+  throw Error("Accessibility check failed: " + error);
+}
+function axSecret(node) {
+  var subrole = axChecked(node, "AXSubrole"), hidden = axChecked(node, "AXProtectedContent");
+  return (!!subrole && ObjC.unwrap(subrole) === "AXSecureTextField") || (!!hidden && Boolean(ObjC.unwrap(hidden)));
+}
 function protectedFocus(pid) {
   try {
-    ObjC.import("ApplicationServices");
     if (typeof $.IsSecureEventInputEnabled !== "function") {
       ObjC.import("Carbon");
       ObjC.bindFunction("IsSecureEventInputEnabled", ["bool", []]);
     }
     if ($.IsSecureEventInputEnabled()) return true;
-    var app = $.AXUIElementCreateApplication(pid), field = Ref();
-    $.AXUIElementSetMessagingTimeout(app, 0.25);
-    if ($.AXUIElementCopyAttributeValue(app, $("AXFocusedUIElement"), field) !== 0) return false;
-    var attr = Ref();
-    return ($.AXUIElementCopyAttributeValue(field[0], $("AXSubrole"), attr) === 0 &&
-      ObjC.unwrap(attr[0]) === "AXSecureTextField") ||
-      ($.AXUIElementCopyAttributeValue(field[0], $("AXProtectedContent"), attr) === 0 &&
-      Boolean(ObjC.unwrap(attr[0])));
+    var field = axChecked(axApp(pid), "AXFocusedUIElement");
+    return !!field && axSecret(field);
   } catch (_e) { return true; }
+}
+/** Key down and up that carry text instead of a key, so the keyboard layout does not matter. */
+function unicodeKey(text) {
+  var ns = $.NSString.stringWithString(text);
+  var data = ns.dataUsingEncoding($.NSUTF16LittleEndianStringEncoding);
+  return [true, false].map(function (down) {
+    var ev = $.CGEventCreateKeyboardEvent(eventSource(), 0, down);
+    $.CGEventKeyboardSetUnicodeString(ev, ns.length, data.bytes);
+    setModifiers(ev, 0);
+    return ev;
+  });
 }
 function writeDocument(input) {
   var attempted = false;
@@ -26,37 +70,19 @@ function writeDocument(input) {
       delivery: attempted ? "delivered_unverified" : "not_delivered" };
   }
   try {
-    ObjC.import("ApplicationServices");
     var pid = input.pid, title = input.expectedTitle, mode = input.writeMode;
     if (input.target !== "window" || !pid || !title || !input.app || !input.text ||
         input.text.length > 10000 || input.text.indexOf("\0") >= 0 ||
         ["insert-at-caret", "append", "replace-all"].indexOf(mode) < 0) return stop("invalid_write");
-    var app = $.AXUIElementCreateApplication(pid);
-    $.AXUIElementSetMessagingTimeout(app, 0.25);
-    function attr(node, key) {
-      if (!node) return null;
-      var ref = Ref();
-      return $.AXUIElementCopyAttributeValue(node, $(key), ref) === 0 ? ref[0] : null;
-    }
-    function value(node, key) {
-      var v = attr(node, key);
-      return v ? ObjC.unwrap(v) : null;
-    }
+    var app = axApp(pid), attr = axAttr, value = axValue;
     function same(a, b) { return !!a && !!b && Boolean($.CFEqual(a, b)); }
     var win = attr(app, "AXFocusedWindow"), writing = false;
     function current() {
       if (inputStopped() || isScreenLocked() || getFrontmostPid() !== pid ||
-          (win ? !same(win, attr(app, "AXFocusedWindow")) || (!writing && value(win, "AXTitle") !== null && value(win,"AXTitle")!==title)
-               : !!attr(app,"AXFocusedWindow"))) return false;
+          (win ? !same(win, attr(app, "AXFocusedWindow")) : !!attr(app,"AXFocusedWindow"))) return false;
       var cg = verifyCgWindow(input.windowId, pid, input.app, true);
       if (!cg.ok || !cg.onscreen || (!writing && cg.title !== title)) return false;
-      var windows = getWindowList(true);
-      for (var i = 0; i < windows.length; i++) {
-        var w = windows[i];
-        if (Number(w.kCGWindowOwnerPID) === pid && Number(w.kCGWindowLayer) === 0)
-          return String(w.kCGWindowNumber) === input.windowId;
-      }
-      return false;
+      return exactFront(pid, input.windowId);
     }
     var visual = !!input.visualBody && mode === "insert-at-caret";
     function protectedInput() {
@@ -74,8 +100,7 @@ function writeDocument(input) {
       var parent = node;
       for (var i = 0; parent && i < 48 && !same(parent, win); i++) {
         var kind = value(parent, "AXRole");
-        if (kind === "AXToolbar" || value(parent, "AXSubrole") === "AXSecureTextField" ||
-            value(parent, "AXProtectedContent")) return false;
+        if (kind === "AXToolbar" || axSecret(parent)) return false;
         parent = attr(parent, "AXParent");
       }
       if (win ? !same(parent, win) : !visual) return false;
@@ -84,10 +109,9 @@ function writeDocument(input) {
       return role === "AXTextArea" || role === "AXTextField" || Boolean(value(node, "AXEditable")) ||
         (visual && ["AXGroup","AXDocument","AXWebArea","AXWindow","AXUnknown"].indexOf(role)>=0);
     }
-    if (!current()) return stop("target_changed");
+    if (!current() || (win && axWindowNumber(win) !== input.windowId)) return stop("target_changed");
     var field = attr(app, "AXFocusedUIElement");
-    if (value(field,"AXSubrole")==="AXSecureTextField" || value(field,"AXProtectedContent"))
-      return stop("protected_field");
+    if ((field && axSecret(field)) || (!visual && protectedInput())) return stop("protected_field");
     if (visual) {
       var cg = verifyCgWindow(input.windowId,pid,input.app,true);
       if (!cg.ok || !cg.bounds || !current()) return stop("target_changed");
@@ -117,7 +141,7 @@ function writeDocument(input) {
         if (queue.length + Number(children.count) > 160) return stop("no_editor");
         for (var k = 0; k < Number(children.count); k++) queue.push(children.objectAtIndex(k));
       }
-      if (!body || !current() || $.AXUIElementSetAttributeValue(body, $("AXFocused"), $.kCFBooleanTrue) !== 0)
+      if (!body || !current() || $.AXUIElementSetAttributeValue(body, $("AXFocused"), $(true)) !== 0)
         return stop("no_editor");
       delay(0.06);
       field = attr(app, "AXFocusedUIElement");
@@ -128,6 +152,7 @@ function writeDocument(input) {
       return (field ? same(field,live) && editor(field) : visual && !live) && !protectedInput() && current();
     }
     function plain(v) { return v.replace(/\r\n?/g, "\n"); }
+    function unbroken(v) { return v.replace(/[\r\n]/g, ""); }
     function raw() {
       var v = value(field, "AXValue");
       return typeof v === "string" && v.length <= 100000 ? v : null;
@@ -141,7 +166,6 @@ function writeDocument(input) {
       var range = attr(field, "AXSelectedTextRange");
       if (!range) return null;
       try {
-        ObjC.bindFunction("AXValueGetValue", ["bool", ["id", "int", "void *"]]);
         var bytes = $.NSMutableData.dataWithLength(16).mutableBytes;
         if (!$.AXValueGetValue(range, 4, bytes)) return null;
         var found = $.NSValue.valueWithBytesObjCType(bytes, "{_NSRange=QQ}").rangeValue;
@@ -169,13 +193,14 @@ function writeDocument(input) {
     if (!safe()) return stop("target_changed");
     if (mode !== "insert-at-caret") {
       if (mode === "replace-all" && before === null) return stop("unreadable_selection");
-      if (!postKeyCode(mode === "append" ? 125 : 0, 0x00100000)) return stop("selection_failed");
+      if (!postKeyCode(mode === "append" ? 125 : keyCodeFor("a", 0, 0x00100000).code, 0x00100000)) return stop("selection_failed");
       delay(0.08);
       if (!safe()) return stop("target_changed");
       if (mode === "append" && value(field, "AXSelectedText")) return stop("selection_active");
       if (mode === "replace-all") {
+        // Chrome leaves the breaks between paragraphs out of the selected text.
         var selected = value(field, "AXSelectedText");
-        if (read() !== before || typeof selected !== "string" || selected.replace(/\r\n?/g, "\n") !== before)
+        if (read() !== before || typeof selected !== "string" || unbroken(selected) !== unbroken(before))
           return stop("selection_changed");
       }
     }
@@ -201,18 +226,17 @@ function writeDocument(input) {
     }
     if (mode === "append" && (mark = endMark()) === false) return stop("caret_not_at_end");
     for (var start = 0; start < expected.length;) {
-      var end = Math.min(start + 16, expected.length);
+      // A line break goes alone: an editor takes it as a command and drops what follows it.
+      // It goes as "\r" without the Return key: browsers ignore "\n", and chats send on Return.
+      var line = expected.indexOf("\n", start), end = Math.min(start + 16, expected.length);
+      if (line === start) end = start + 1;
+      else if (line > 0 && line < end) end = line;
       if (end < expected.length && /[\uD800-\uDBFF]/.test(expected.charAt(end - 1))) end++;
-      var ns = $.NSString.stringWithString(expected.substring(start, end));
-      var data = ns.dataUsingEncoding($.NSUTF16LittleEndianStringEncoding);
-      var down = $.CGEventCreateKeyboardEvent(null, 0, true), up = $.CGEventCreateKeyboardEvent(null, 0, false);
-      if (!down || !up) return stop("keyboard_event_failed");
-      $.CGEventKeyboardSetUnicodeString(down, ns.length, data.bytes);
-      $.CGEventKeyboardSetUnicodeString(up, ns.length, data.bytes);
+      var keys = unicodeKey(expected.substring(start, end).replace("\n", "\r"));
       if (!safe()) return stop("target_changed");
       attempted = true;
-      $.CGEventPostToPid(pid, down);
-      $.CGEventPostToPid(pid, up);
+      $.CGEventPostToPid(pid, keys[0]);
+      $.CGEventPostToPid(pid, keys[1]);
       writing = true;
       start = end;
       delay(0.005);

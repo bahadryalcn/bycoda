@@ -1555,6 +1555,12 @@ checks, Stop control and operation receipts:
   is not sent. Volume and media keys do not wait. This works on Windows and macOS. On
   macOS it may need the Accessibility or Input Monitoring permission; bycoda does not
   open a permission prompt for it.
+- **Password fields on macOS.** While any app has a password field active, macOS protects
+  the whole keyboard. The assistant then refuses to type or write in other apps too.
+  Leave the password field and ask again.
+- **First text recognition on macOS.** After a macOS update, the system prepares text
+  recognition once. This takes about a minute. The assistant says so and continues after
+  you ask again.
 - **Privacy masking.** bycoda covers card numbers, keys,
   tokens and passwords it recognizes before a picture, on-screen text or window content
   reaches the assistant. Covered text appears as `[redacted:…]`, and a routine does not

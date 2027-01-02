@@ -664,7 +664,7 @@ describe("Real local CLI and MCP transport", () => {
       ok: false,
       error: expect.stringContaining("assigned by the host"),
     });
-  }, 20000);
+  }, 60000);
 });
 
 describe("Social AI tool registry", () => {

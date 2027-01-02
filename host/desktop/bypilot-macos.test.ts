@@ -171,10 +171,10 @@ function jxa(options: { frontPid?: number; windows?: unknown[] } = {}) {
       castRefToObject: (value: unknown) => value,
     },
     $: new Proxy(
-      {
+      Object.assign((value: unknown) => value, {
         CGEventSourceKeyState: () => false,
         CGPointMake: (x: number, y: number) => ({ x, y }),
-      } as Record<string | symbol, unknown>,
+      }) as unknown as Record<string | symbol, unknown>,
       { get: (target, key) => target[key] ?? (() => ({})) },
     ),
     Application: () => ({}),
@@ -193,13 +193,14 @@ function jxa(options: { frontPid?: number; windows?: unknown[] } = {}) {
         kCGWindowBounds: { X: 0, Y: 0, Width: 801, Height: 601 },
       },
     ];
+  const verifyCgWindow = context.verifyCgWindow;
   context.verifyCgWindow = () => ({ ok: true, pid: 100, bounds });
   context.getFrontmostPid = () => options.frontPid ?? 100;
   context.activatePid = () => {};
   context.currentCursorLocation = () => ({ x: 400, y: 300 });
   context.postMouseEvent = (...args: unknown[]) => events.push(args);
   context.postKeyCode = (...args: unknown[]) => events.push(args);
-  return { context, events };
+  return { context, events, verifyCgWindow };
 }
 const clickInput = { target: "window", windowId: "5", app: "Notes", x: 0.5, y: 0.5 };
 
@@ -240,19 +241,215 @@ describe("macOS JXA delivery", () => {
     ];
     const input = { ...clickInput, action: "drag", toX: 0.75, toY: 1, button: "middle", route };
     expect(context.handlePointerAction({ input })).toMatchObject({ ok: true });
-    expect(events.map(([type, , button]) => [type, button])).toEqual([
+    const points = events.map(([, point]) => point as { x: number; y: number });
+    expect(events.slice(0, 2).map(([type, , button]) => [type, button])).toEqual([
       [5, 0],
       [25, 2],
-      [27, 2],
-      [27, 2],
-      [26, 2],
     ]);
-    expect(events.at(-1)![1]).toEqual({ x: 600, y: 600 });
+    expect(new Set(events.slice(2, -1).map(([type]) => type))).toEqual(new Set([27]));
+    expect(events.at(-1)).toEqual([26, { x: 600, y: 600 }, 2, 1]);
+    expect(points).toContainEqual({ x: 200, y: 300 });
+    // Finder takes a long jump for a selection instead of a drag.
+    for (const [i, { x, y }] of points.slice(2).entries())
+      expect(Math.hypot(x - points[i + 1].x, y - points[i + 1].y)).toBeLessThanOrEqual(32);
     events.length = 0;
     context.inputStopped = () => events.length > 2;
     expect(context.handlePointerAction({ input })).toMatchObject({ code: "owner_takeover" });
     expect(events.map(([type]) => type)).toEqual([5, 25, 27, 26]);
   });
+  it("bounds the steps of the longest drag", () => {
+    const { context } = jxa();
+    const corner = (i: number) => ({ x: i % 2 ? 1920 : 0, y: i % 2 ? 1200 : 0 });
+    const points = Array.from({ length: 150 }, (_, i) => corner(i + 1));
+    const steps = context.pixelRoute(corner(0), points);
+    expect(steps.length).toBeLessThanOrEqual(350);
+    expect(steps.at(-1)).toEqual(points.at(-1));
+  });
+  it("waits for a late cursor, and stops for moves that it did not post", () => {
+    const { context } = jxa();
+    const expected = { x: 400, y: 300 };
+    let looks = 0;
+    context.currentCursorLocation = () => (++looks < 3 ? { x: 372, y: 300 } : expected);
+    context.mouseMoves = () => 5;
+    expect(context.cursorTaken(expected, 5)).toBeNull();
+    const away = { x: 430, y: 300 };
+    context.currentCursorLocation = () => away;
+    expect(context.cursorTaken(expected, 5)).toBe(away);
+    context.currentCursorLocation = () => expected;
+    context.mouseMoves = () => 7;
+    expect(context.cursorTaken(expected, 5)).toBeNull();
+    context.mouseMoves = () => 8;
+    expect(context.cursorTaken(expected, 5)).toBe(expected);
+  });
+  it("puts back the modifier keys that the owner holds", () => {
+    const shift = 0x20020;
+    for (const [before, during, after] of [
+      [0, null, 0],
+      [shift, null, shift],
+      [0, shift, shift],
+      [shift, 0, 0],
+    ]) {
+      const { context } = jxa();
+      let state = before;
+      let changes = 1;
+      Object.assign(context.$, {
+        CGEventSourceFlagsState: () => state,
+        CGEventSourceCounterForEventType: () => changes,
+        CGEventGetFlags: () => 0,
+        CGEventSetFlags: (_event: unknown, flags: number) => (state = flags!),
+      });
+      context.setModifiers({}, 0x00100000);
+      expect(state).toBe(0x00100000);
+      if (during !== null) {
+        state = 0x00100000 | during!;
+        changes++;
+      }
+      context.restoreModifiers();
+      expect(state).toBe(after);
+    }
+  });
+  it("restores modifier keys after a failed input too", () => {
+    const { context } = jxa();
+    context.$.NSProcessInfo = {
+      processInfo: {
+        environment: { objectForKey: () => JSON.stringify({ op: "pointerAction", input: {} }) },
+      },
+    };
+    context.handlePointerAction = () => {
+      throw new Error("lost");
+    };
+    context.restoreModifiers = vi.fn();
+    expect(JSON.parse(context.run())).toMatchObject({ ok: false, message: "lost" });
+    expect(context.restoreModifiers).toHaveBeenCalledOnce();
+  });
+  it("finds the key for a character in the active layout", () => {
+    const { context } = jxa();
+    // Turkish Q: "i" is where a US keyboard has the quote, and "/" is Shift+7.
+    const keys: Record<number, [string, string]> = {
+      34: ["ı", "I"],
+      39: ["i", "İ"],
+      26: ["7", "/"],
+    };
+    context.$.CGEventCreateKeyboardEvent = (_source: unknown, code: number) => code;
+    context.$.NSEvent = {
+      eventWithCGEvent: (code: number) => ({
+        charactersByApplyingModifiers: (flags: number) => keys[code]?.[flags & 0x00020000 ? 1 : 0],
+      }),
+    };
+    const command = 0x00100000;
+    expect(context.keyCodeFor("i", 34, command)).toEqual({ code: 39, flags: command });
+    expect(context.keyCodeFor("/", 44, 0)).toEqual({ code: 26, flags: 0x00020000 });
+    expect(context.keyCodeFor("7", 26, 0)).toEqual({ code: 26, flags: 0 });
+    expect(context.keyCodeFor(undefined, 36, 0)).toEqual({ code: 36, flags: 0 });
+  });
+  it("accepts a list or sheet that hangs on the target and no other window of the app", () => {
+    const { context } = jxa();
+    const [target] = context.getWindowList();
+    const list = { ...target, kCGWindowNumber: 6, kCGWindowLayer: 101 };
+    const press = { ...clickInput, action: "press", pressSpec: { kind: "key", keyCode: 36 } };
+    const click = { ...clickInput, action: "click" };
+    context.getWindowList = () => [list, target];
+    for (const [parents, ok] of [
+      [{ 6: 5 }, true],
+      [{ 6: 8, 8: 5 }, true],
+      [{ 6: 7 }, false],
+      [{ 6: 0 }, false],
+      [{}, false],
+    ]) {
+      context.windowParents = () => parents;
+      for (const input of [press, click])
+        expect(Boolean(context.handlePointerAction({ input }).ok)).toBe(ok);
+    }
+    list.kCGWindowOwnerPID = 7;
+    context.windowParents = () => ({ 6: 5 });
+    expect(context.handlePointerAction({ input: click })).toMatchObject({ code: "target_changed" });
+  });
+  it("acts on the window with the exact number, not on one with the same title and place", () => {
+    const { context } = jxa();
+    const windows = [{ number: 8 }, { number: 5 }];
+    context.axApp = () => "app";
+    context.axAttr = (_node: unknown, key: string) =>
+      key === "AXWindows"
+        ? { count: windows.length, objectAtIndex: (i: number) => windows[i] }
+        : windows[0];
+    context.axWindowNumber = (win: { number: number }) => String(win.number);
+    expect(context.axWindow(100, "5")).toBe(windows[1]);
+    expect(context.axWindow(100, "6")).toBeNull();
+    expect(context.handleWindowAction({ input: { windowId: "6", action: "close" } })).toMatchObject(
+      { ok: false, delivery: "not_delivered" },
+    );
+  });
+  it("turns assistive mode off while it sets the bounds, also when that fails", () => {
+    const { context } = jxa();
+    const calls: unknown[] = [];
+    context.axApp = () => "app";
+    context.axValue = () => true;
+    context.axSet = (...args: unknown[]) => calls.push(args[2]);
+    context.setAxPair = (_win: unknown, key: string) => {
+      calls.push(key);
+      if (key === "AXSize") throw new Error("gone");
+    };
+    expect(() => context.setWindowRect(100, {}, { x: 1, y: 2, width: 3, height: 4 })).toThrow(
+      "gone",
+    );
+    expect(calls).toEqual([false, "AXPosition", "AXSize", true]);
+  });
+  it("lists an untitled window under the name of its app, but not each popover", () => {
+    const { context, verifyCgWindow } = jxa();
+    const [window] = context.getWindowList();
+    const entry = { ...window, kCGWindowOwnerName: "System Settings", kCGWindowAlpha: 1 };
+    context.getWindowList = () => [{ ...entry, kCGWindowNumber: 6 }, entry];
+    context.windowParents = () => ({ 6: 5, 5: 0 });
+    context.axApp = () => null;
+    context.axAttr = () => null;
+    expect(context.handleListWindows({}).windows).toMatchObject([
+      { id: "5", title: "System Settings" },
+    ]);
+    context.getWindowList = () => [{ ...entry, kCGWindowNumber: 6, kCGWindowLayer: 101 }, entry];
+    expect(context.handleListWindows({}).windows[0]).toMatchObject({
+      id: "6",
+      title: "System Settings",
+      transientFor: "5",
+    });
+    // The check before an input compares against the listed title.
+    expect(verifyCgWindow("5")).toMatchObject({ ok: true, title: "System Settings" });
+  });
+  it.each(["pasted", "failed", "copied"])(
+    "restores the clipboard after a paste (%s)",
+    (outcome) => {
+      const { context } = jxa();
+      let changes = 1;
+      let content: unknown = "old";
+      context.$.NSPasteboard = {
+        generalPasteboard: {
+          get changeCount() {
+            return changes;
+          },
+          get clearContents() {
+            content = null;
+            return ++changes;
+          },
+          setStringForType: (text: unknown) => (content = text),
+          writeObjects: (items: { text: unknown }) => (content = items.text),
+        },
+      };
+      context.copyPasteboard = () => ({ count: 1, text: content });
+      context.keyCodeFor = () => ({ code: 9, flags: 0 });
+      context.postKeyCode = () => {
+        expect(content).toBe("new");
+        if (outcome === "failed") throw new Error("lost");
+        if (outcome === "copied") [content, changes] = ["newer", changes + 1];
+        return true;
+      };
+      const paste = () =>
+        context.handlePointerAction({
+          input: { target: "window", windowId: "5", app: "Notes", action: "paste", text: "new" },
+        });
+      if (outcome === "failed") expect(paste).toThrow("lost");
+      else expect(paste()).toMatchObject({ ok: true });
+      expect(content).toBe(outcome === "copied" ? "newer" : "old");
+    },
+  );
   it("holds modifier keys only for their own action and always releases a held button", () => {
     const { context, events } = jxa();
     const flags: number[] = [];
@@ -359,30 +556,19 @@ describe("macOS JXA delivery", () => {
     { action: "move-to-monitor", monitor: 0 },
   ])("verifies $action only from the bounds it reads back", (input) => {
     const { context } = jxa();
-    const stubborn = { position: () => [5, 5], size: () => [100, 100] };
     for (const obeys of [true, false]) {
-      let position = [5, 5];
-      let size = [801, 601];
-      const win = obeys
-        ? Object.defineProperties(
-            { attributes: { byName: () => ({}) } },
-            {
-              position: {
-                get: () => () => position,
-                set: (value) => {
-                  position = value;
-                },
-              },
-              size: {
-                get: () => () => size,
-                set: (value) => {
-                  size = value;
-                },
-              },
-            },
-          )
-        : new Proxy(stubborn, { set: () => true });
-      context.findSystemEventsWindow = () => ({ win });
+      let rect = {
+        x: 5,
+        y: 5,
+        ...(obeys ? { width: 801, height: 601 } : { width: 100, height: 100 }),
+      };
+      context.axWindow = () => ({});
+      context.axSet = () => true;
+      context.axValue = () => false;
+      context.windowRect = () => rect;
+      context.setWindowRect = (_pid: number, _win: unknown, next: object) => {
+        if (obeys) rect = { ...rect, ...next };
+      };
       const result = context.handleWindowAction({
         input: { windowId: "5", ...input },
       });
@@ -581,6 +767,7 @@ describe("ByPilotMacosWorker", () => {
       expect(file).toBe("/usr/bin/osascript");
       expect(args[3]).toBe(MACOS_BYPILOT_OCR_JXA);
       const payload = parsePayloadFromCall(options);
+      if (options?.timeoutMs === 180_000) return { stdout: "" };
       if (payload.helper) {
         expect(options?.input).toEqual(png);
         expect(JSON.stringify(payload)).not.toContain(png.toString("base64"));
@@ -622,7 +809,35 @@ describe("ByPilotMacosWorker", () => {
     const pixels = await decodePng(Buffer.from(data, "base64"));
     expect(pixels?.data[(108 * 960 + 288) * 3]).toBe(0);
     expect(pixels?.data[(432 * 960 + 288) * 3]).toBe(255);
-    expect(exec).toHaveBeenCalledTimes(2);
+    // The first call is the one that prepares text recognition.
+    expect(exec).toHaveBeenCalledTimes(3);
+  });
+
+  it("prepares text recognition once in the background and answers other calls meanwhile", async () => {
+    vi.useFakeTimers();
+    try {
+      let prepared = (_value: { stdout: string }) => {};
+      const exec = vi.fn<ByPilotMacosExec>(async (_file, _args, options) => {
+        const payload = parsePayloadFromCall(options);
+        if (payload.op === "listWindows")
+          return { stdout: JSON.stringify({ ok: true, windows: [] }) };
+        if (options?.timeoutMs === 180_000)
+          return new Promise<{ stdout: string }>((resolve) => (prepared = resolve));
+        return { stdout: JSON.stringify({ ok: false }) };
+      });
+      const pilot = createByPilotMacos({ exec });
+      for (let i = 0; i < 2; i++) {
+        const capture = expect(pilot.captureScreen()).rejects.toThrow(/preparing text recognition/);
+        await expect(pilot.listWindows()).resolves.toEqual([]);
+        await vi.advanceTimersByTimeAsync(3_000);
+        await capture;
+      }
+      expect(exec.mock.calls.filter(([, , o]) => o?.timeoutMs === 180_000)).toHaveLength(1);
+      prepared({ stdout: "" });
+      await expect(pilot.captureScreen()).rejects.toThrow(/masking failed/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("rejects a capture without Vision evidence", async () => {
@@ -725,7 +940,12 @@ describe("ByPilotMacosWorker", () => {
     const pressInput = payloads[4].input as {
       pressSpec: { kind: string; keyCode: number; modifiers: string[] };
     };
-    expect(pressInput.pressSpec).toEqual({ kind: "key", keyCode: 1, modifiers: ["win", "shift"] });
+    expect(pressInput.pressSpec).toEqual({
+      kind: "key",
+      keyCode: 1,
+      char: "s",
+      modifiers: ["win", "shift"],
+    });
 
     const mediaInput = payloads[5].input as {
       pressSpec: { kind: string; mediaKeyType: number };
@@ -851,6 +1071,7 @@ describe("ByPilotMacosWorker extended capabilities", () => {
   it("ranks query matches after Vision OCR in one process", async () => {
     const exec = vi.fn<ByPilotMacosExec>(async (file, args, options) => {
       if (file === "/usr/bin/osascript" && args[3] === MACOS_BYPILOT_OCR_JXA) {
+        if (options?.timeoutMs === 180_000) return { stdout: "" };
         expect(parsePayloadFromCall(options).input).toMatchObject({ windowId: "2048" });
         return {
           stdout: JSON.stringify({
@@ -879,7 +1100,7 @@ describe("ByPilotMacosWorker extended capabilities", () => {
     const pilot = createByPilotMacos({ exec });
     const result = await pilot.ocrScreen({ scope: "window", windowId: "2048", query: "save" });
 
-    expect(exec).toHaveBeenCalledTimes(1);
+    expect(exec).toHaveBeenCalledTimes(2);
     expect(result.engine).toBe("native");
     expect(result.scope).toBe("window");
     expect(result.width).toBe(1000);
@@ -1291,14 +1512,38 @@ describe("ByPilotMacosWorker extended capabilities", () => {
 
     expect(payloads[0].input).toMatchObject({ action: "paste", text: "Merhaba dünya 🚀" });
     expect(payloads[1].input).toMatchObject({ action: "paste", text: "Hello", x: 0.25, y: 0.75 });
-    expect(MACOS_BYPILOT_JXA).toContain("NSPasteboard.generalPasteboard");
-    expect(MACOS_BYPILOT_JXA).toContain("postKeyCode(9");
   });
 
-  it("handles systemAction status, set-volume, set-mute, and set-brightness cleanly", async () => {
-    const commands: { file: string; args: string[] }[] = [];
+  it("keeps mute when it sets the volume and reports what the system says", async () => {
+    let volume = { level: 80, muted: true };
+    let obeys = true;
+    const exec = vi.fn<ByPilotMacosExec>(async (_file, args) => {
+      const script = args.join("\n");
+      const level = /set volume output volume (\d+) output muted wasMuted/.exec(script)?.[1];
+      if (obeys && level) volume = { ...volume, level: Number(level) };
+      if (obeys && script.includes("without output muted")) volume = { ...volume, muted: false };
+      return {
+        stdout: `output volume:${volume.level}, input volume:50, alert volume:100, output muted:${volume.muted}\n`,
+      };
+    });
+    const pilot = createByPilotMacos({ exec });
+    await expect(pilot.systemAction({ action: "set-volume", level: 42 })).resolves.toMatchObject({
+      verified: true,
+      system: { volumePercent: 42, muted: true },
+    });
+    await expect(pilot.systemAction({ action: "set-mute", muted: false })).resolves.toMatchObject({
+      verified: true,
+      system: { volumePercent: 42, muted: false },
+    });
+    obeys = false;
+    await expect(pilot.systemAction({ action: "set-volume", level: 10 })).resolves.toMatchObject({
+      verified: false,
+      system: { volumePercent: 42, muted: false },
+    });
+  });
+
+  it("handles systemAction status and validates volume, mute, and brightness", async () => {
     const exec = vi.fn<ByPilotMacosExec>(async (file, args, options) => {
-      commands.push({ file, args });
       if (file === "/usr/bin/osascript" && args[1] === "get volume settings") {
         return {
           stdout: "output volume:65, input volume:50, alert volume:100, output muted:false\n",
@@ -1364,43 +1609,5 @@ describe("ByPilotMacosWorker extended capabilities", () => {
     expect(statusRes.system?.memoryUsedPercent).toBeGreaterThanOrEqual(0);
     expect(statusRes.system?.cpuLoadPercent).toBeGreaterThanOrEqual(0);
     expect(() => DesktopControlResponseSchema.parse({ system: statusRes.system })).not.toThrow();
-
-    // set-volume
-    const volRes = await pilot.systemAction({ action: "set-volume", level: 42 });
-    expect(volRes).toEqual({
-      ok: true,
-      verified: true,
-      delivery: "delivered_verified",
-      system: { volumePercent: 42 },
-    });
-    expect(commands).toContainEqual({
-      file: "/usr/bin/osascript",
-      args: ["-e", "set volume output volume 42"],
-    });
-
-    // set-mute true & false
-    const muteOn = await pilot.systemAction({ action: "set-mute", muted: true });
-    expect(muteOn).toEqual({
-      ok: true,
-      verified: true,
-      delivery: "delivered_verified",
-      system: { muted: true },
-    });
-    expect(commands).toContainEqual({
-      file: "/usr/bin/osascript",
-      args: ["-e", "set volume with output muted"],
-    });
-
-    const muteOff = await pilot.systemAction({ action: "set-mute", muted: false });
-    expect(muteOff).toEqual({
-      ok: true,
-      verified: true,
-      delivery: "delivered_verified",
-      system: { muted: false },
-    });
-    expect(commands).toContainEqual({
-      file: "/usr/bin/osascript",
-      args: ["-e", "set volume without output muted"],
-    });
   });
 });

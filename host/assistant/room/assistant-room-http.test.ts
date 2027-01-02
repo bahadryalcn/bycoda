@@ -94,7 +94,9 @@ it("executes a Room text turn through native review and retains its result witho
     });
     for (const action of ["servers.list", "management.write.authorize", "servers.ssh.remove"]) {
       let requests: any[] = [];
-      for (let attempt = 0; attempt < 200 && !requests.length; attempt++) {
+      // Time, not attempts: a loaded runner needs seconds before the request is there.
+      const deadline = Date.now() + 20_000;
+      while (!requests.length && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 10));
         requests = (await call("conversation.desktop.take", {})).result ?? [];
       }

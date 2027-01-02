@@ -1,6 +1,7 @@
 import { readdir, realpath, stat } from "node:fs/promises";
 import { cpus, freemem, homedir, loadavg, totalmem } from "node:os";
 import { posix } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import { voiceDesktopSignal, withInputPermit } from "./desktop-voice-interruption";
 import { beforeDispatch, confirmAuthority } from "./desktop-not-delivered";
@@ -157,6 +158,12 @@ const POINTER_ACTION_SET = new Set<string>(DESKTOP_POINTER_ACTIONS);
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const MDFIND_TIMEOUT_MS = 2_500;
+// macOS compiles its text models on the first use after an update. That takes about 40 seconds.
+const TEXT_MODEL_TIMEOUT_MS = 180_000;
+const TEXT_MODEL_WAIT_MS = 3_000;
+// The word "Text", 60 x 24 pixels: enough to load every model that recognition needs.
+const TEXT_SAMPLE_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAADwAAAAYCAAAAACDqsGOAAAAOGVYSWZNTQAqAAAACAABh2kABAAAAAEAAAAaAAAAAAACoAIABAAAAAEAAAA8oAMABAAAAAEAAAAYAAAAAJxWQqIAAAFSSURBVDgRY/zPQD5gIl8rA8MI1rycBQqa0QPwzAZ0EQSfERJVN7YyMMx6U8XAYG2BkAOz4ld/QxNB4v6HAzclCPMfXATEiONE4aJwMKJqoye3aTcDQ47GdQaGpeobjDf8UA9GsguViTAKbPM+Fq1SJ4b2/3e57f+/E7X+26LHUjcdoQaVxYDggjVrqH/8/8+f+ev/KQwL0jlv4nc2C6o7Pt+MAzrXeONFy6y1+Z+71VBlMXioNp+Ays////88g/gfoCQJASbHUPUMBCIYGCazvlyAYRWqAFpoS0oeFpOU/LTlPcP2eX2uxU+AOefnF1QdyDxUZ/+fyOC3fJq02OcP0iZ/b7F7/v8/myF+D0INKgsptN2VQVJtygwMVpf+pzKf/f+/gWHJ/zd+vIaoWhA8aPJEdssrLh5kLsPfv2wofAQHi2aEJCEWWoARUo4qP0Q1AwDSOlcB/DTO2AAAAABJRU5ErkJggg==";
 const MAX_EXEC_BUFFER_BYTES = 16 * 1024 * 1024;
 const DEFAULT_APP_LIMIT = 50;
 const MAX_APP_LIMIT = 200;
@@ -403,7 +410,7 @@ export async function validateMacOpenTarget(
 
 type MacPressSpec =
   | { kind: "media"; mediaKeyType: number }
-  | { kind: "key"; keyCode: number; modifiers: string[] };
+  | { kind: "key"; keyCode: number; char?: string; modifiers: string[] };
 
 function resolveMacPressSpec(parsedKeys: string[]): MacPressSpec {
   const modifiers: string[] = [];
@@ -421,7 +428,8 @@ function resolveMacPressSpec(parsedKeys: string[]): MacPressSpec {
     if (keyCode === undefined) {
       throw new Error(`Unsupported macOS key: ${mainKey}`);
     }
-    return { kind: "key", keyCode, modifiers };
+    const char = /^[a-z0-9]$/.test(mainKey) ? mainKey : byPilotPunctuation(mainKey);
+    return { kind: "key", keyCode, ...(char ? { char } : {}), modifiers };
   }
   const standalone = modifiers[modifiers.length - 1];
   const keyCode = standalone ? macKeyCode(standalone) : undefined;
@@ -742,44 +750,88 @@ function verifyCgWindow(windowIdStr, expectedPid, expectedApp, onScreenOnly) {
     return { ok: false, code: "app_mismatch", message: "Target window application no longer matches." };
   }
   var bounds = parseCgBounds(found.kCGWindowBounds);
-  var title = typeof found.kCGWindowName === "string" ? found.kCGWindowName.trim() : "";
+  // Named as handleListWindows names it, so that the title of an untitled window compares equal.
+  var title = (typeof found.kCGWindowName === "string" && found.kCGWindowName.trim()) || owner;
   var onscreen = Boolean(found.kCGWindowIsOnscreen);
   return { ok: true, id: String(targetNum), pid: pid, app: owner, title: title, bounds: bounds, onscreen: onscreen };
 }
 
-function findSystemEventsWindow(pid, expectedTitle, expectedBounds) {
-  var se = Application("System Events");
-  var procs = se.applicationProcesses.whose({ unixId: pid })();
-  if (!procs || procs.length === 0) return null;
-  var proc = procs[0];
-  var wins = proc.windows();
-  if (!wins || wins.length === 0) return null;
-  if (expectedBounds) {
-    for (var i = 0; i < wins.length; i++) {
-      try {
-        var pos = wins[i].position();
-        var sz = wins[i].size();
-        if (
-          Math.abs(pos[0] - expectedBounds.x) <= 6 &&
-          Math.abs(pos[1] - expectedBounds.y) <= 6 &&
-          Math.abs(sz[0] - expectedBounds.width) <= 6 &&
-          Math.abs(sz[1] - expectedBounds.height) <= 6
-        ) {
-          return { proc: proc, win: wins[i] };
-        }
-      } catch (_e) {}
-    }
+// Private, but the only calls that tie an accessibility window to its window number and a
+// sheet, popover, menu or suggestion list to the window it hangs on. Without them: refused.
+try {
+  [
+    ["_AXUIElementGetWindow", ["int", ["id", "unsigned int *"]]],
+    ["SLSMainConnectionID", ["int", []]],
+    ["SLSWindowQueryWindows", ["id", ["int", "id", "int"]]],
+    ["SLSWindowQueryResultCopyWindows", ["id", ["id"]]],
+    ["SLSWindowIteratorAdvance", ["bool", ["id"]]],
+    ["SLSWindowIteratorGetWindowID", ["unsigned int", ["id"]]],
+    ["SLSWindowIteratorGetParentID", ["unsigned int", ["id"]]],
+  ].forEach(function (f) { ObjC.bindFunction(f[0], f[1]); });
+} catch (_e) {}
+
+/** Parent window number of each listed window; 0 for a window of its own. */
+function windowParents(list) {
+  var parents = {};
+  try {
+    var ids = $.NSMutableArray.array;
+    for (var i = 0; i < list.length; i++) ids.addObject($.NSNumber.numberWithInt(Number(list[i].kCGWindowNumber)));
+    var found = $.SLSWindowQueryResultCopyWindows($.SLSWindowQueryWindows($.SLSMainConnectionID(), ids, list.length));
+    while ($.SLSWindowIteratorAdvance(found))
+      parents[Number($.SLSWindowIteratorGetWindowID(found))] = Number($.SLSWindowIteratorGetParentID(found));
+  } catch (_e) {}
+  return parents;
+}
+function hangsOn(parents, id, target) {
+  for (var hops = 0; id && hops < 8; hops++) {
+    id = parents[id];
+    if (String(id) === target) return true;
   }
-  if (expectedTitle) {
-    for (var j = 0; j < wins.length; j++) {
-      try {
-        if (String(wins[j].name() || "") === expectedTitle) {
-          return { proc: proc, win: wins[j] };
-        }
-      } catch (_e) {}
-    }
+  return false;
+}
+
+function axWindowNumber(win) {
+  var number = Ref();
+  return $._AXUIElementGetWindow(win, number) === 0 ? String(number[0]) : null;
+}
+/** The accessibility element of exactly this window, or null. */
+function axWindow(pid, windowId) {
+  var app = axApp(pid);
+  var all = axAttr(app, "AXWindows");
+  var candidates = [axAttr(app, "AXFocusedWindow")];
+  for (var i = 0; all && i < Number(all.count); i++) candidates.push(all.objectAtIndex(i));
+  return candidates.find(function (win) { return win && axWindowNumber(win) === String(windowId); }) || null;
+}
+function axSet(node, key, value) {
+  return $.AXUIElementSetAttributeValue(node, $(key), $(value)) === 0;
+}
+// AXValue types: 1 is a CGPoint, 2 a CGSize. Both are two doubles.
+function axPair(node, key, type) {
+  var value = axAttr(node, key);
+  var bytes = $.NSMutableData.dataWithLength(16).mutableBytes;
+  if (!value || !$.AXValueGetValue(value, type, bytes)) return null;
+  return $.NSValue.valueWithBytesObjCType(bytes, "{CGPoint=dd}").pointValue;
+}
+function setAxPair(node, key, type, a, b) {
+  var bytes = $.NSMutableData.dataWithLength(16).mutableBytes;
+  $.NSValue.valueWithPoint($.NSMakePoint(a, b)).getValue(bytes);
+  $.AXUIElementSetAttributeValue(node, $(key), $.AXValueCreate(type, bytes));
+}
+function windowRect(win) {
+  var at = axPair(win, "AXPosition", 1), size = axPair(win, "AXSize", 2);
+  return at && size ? { x: at.x, y: at.y, width: size.x, height: size.y } : null;
+}
+/** Sets the fields given. An app in assistive mode animates a move, and the new size cancels it. */
+function setWindowRect(pid, win, rect) {
+  var app = axApp(pid);
+  var assistive = axValue(app, "AXEnhancedUserInterface") === true;
+  if (assistive) axSet(app, "AXEnhancedUserInterface", false);
+  try {
+    if (rect.x !== undefined) setAxPair(win, "AXPosition", 1, rect.x, rect.y);
+    if (rect.width !== undefined) setAxPair(win, "AXSize", 2, rect.width, rect.height);
+  } finally {
+    if (assistive) axSet(app, "AXEnhancedUserInterface", true);
   }
-  return { proc: proc, win: wins[0] };
 }
 
 function activatePid(pid) {
@@ -793,11 +845,13 @@ function activatePid(pid) {
 // menu bar and overlay layers (20 and up) keep transparent full-screen windows, so skip them.
 function exactFront(pid, id) {
   if (getFrontmostPid() !== pid) return false;
-  var list = getWindowList(true);
+  var list = getWindowList(true), parents;
   for (var i = 0; i < list.length; i++) {
     var w = list[i];
-    if (Number(w.kCGWindowOwnerPID) === pid && [0,101].indexOf(Number(w.kCGWindowLayer))>=0)
-      return String(w.kCGWindowNumber) === id;
+    if (Number(w.kCGWindowOwnerPID) !== pid || [0,101].indexOf(Number(w.kCGWindowLayer)) < 0) continue;
+    if (String(w.kCGWindowNumber) === id) return true;
+    parents = parents || windowParents(list);
+    if (!hangsOn(parents, w.kCGWindowNumber, id)) return false;
   }
   return false;
 }
@@ -809,7 +863,8 @@ function hitsWindow(pid, point, id) {
     if (layer < 0 || (layer >= 20 && layer!==101) || !bounds || list[i].kCGWindowAlpha === 0) continue;
     if (point.x >= bounds.x && point.x < bounds.x + bounds.width &&
         point.y >= bounds.y && point.y < bounds.y + bounds.height) {
-      return Number(list[i].kCGWindowOwnerPID) === pid && String(list[i].kCGWindowNumber) === id;
+      return Number(list[i].kCGWindowOwnerPID) === pid && (String(list[i].kCGWindowNumber) === id ||
+        hangsOn(windowParents(list), list[i].kCGWindowNumber, id));
     }
   }
   return false;
@@ -818,12 +873,8 @@ function hitsWindow(pid, point, id) {
 /** Compares the fields given in expected: a move names no size, a resize no position. */
 function boundsReadBack(win, expected) {
   for (var i = 0; i < 10; i++) {
-    try {
-      var p = win.position();
-      var s = win.size();
-      var read = { x: p[0], y: p[1], width: s[0], height: s[1] };
-      if (rectsApproxEqual(read, Object.assign({}, read, expected), 8)) return true;
-    } catch (_e) {}
+    var read = windowRect(win);
+    if (read && rectsApproxEqual(read, Object.assign({}, read, expected), 8)) return true;
     delay(0.025);
   }
   return false;
@@ -872,6 +923,7 @@ function handleListWindows(payload) {
   var frontPid = getFrontmostPid();
   var screens = getScreens();
   var list = getWindowList(true);
+  var parents = windowParents(list);
   var rows = [];
   var frontMarked = false;
   for (var i = 0; i < list.length && rows.length < 200; i++) {
@@ -885,39 +937,29 @@ function handleListWindows(payload) {
     if (!winId || !pid || !owner || !bounds || bounds.width <= 0 || bounds.height <= 0) continue;
     if (!matchesApp(owner, appFilter, pid)) continue;
     var rawTitle = typeof entry.kCGWindowName === "string" ? entry.kCGWindowName.trim() : "";
-    var title = rawTitle || (appFilter ? owner : "");
-    if (!title && !menu) continue;
+    var parent = parents[winId];
+    // A popover or suggestion list without a title is a part of its window, not one more window.
+    if (!rawTitle && !menu && !appFilter && (parent || entry.kCGWindowAlpha === 0)) continue;
     var isFront = !frontMarked && pid === frontPid;
     if (isFront) frontMarked = true;
-    var transientFor;
-    transientFor=undefined;
-    if(isFront){
-      var dialog=false;
-      if(!menu)try {
-        ObjC.import("ApplicationServices");
-        var focused=Ref(),subrole=Ref();
-        if($.AXUIElementCopyAttributeValue($.AXUIElementCreateApplication(pid),$("AXFocusedWindow"),focused)===0 &&
-           $.AXUIElementCopyAttributeValue(focused[0],$("AXSubrole"),subrole)===0)
-          dialog=["AXDialog","AXSystemDialog","AXSheet"].indexOf(ObjC.unwrap(subrole[0]))>=0;
-      }catch(_e){}
-      if(menu||dialog)for(var j=i+1;j<list.length;j++){
-        if(Number(list[j].kCGWindowOwnerPID)===pid&&Number(list[j].kCGWindowLayer)===0){
-          transientFor=String(list[j].kCGWindowNumber);
-          break;
-        }
-      }
+    var transientFor = undefined;
+    if (isFront && parent) {
+      var dialog = ["AXDialog", "AXSystemDialog", "AXSheet"];
+      var focused = menu ? null : axAttr(axApp(pid), "AXFocusedWindow");
+      if (menu || dialog.indexOf(axValue(focused, "AXSubrole")) >= 0 || axValue(focused, "AXRole") === "AXSheet")
+        transientFor = String(parent);
     }
     var scrIdx = findScreenIndexForBounds(screens, bounds);
     var maximized = screens.length > 0 && rectsApproxEqual(bounds, screens[scrIdx].visibleFrame, 6);
     rows.push({
       id: String(winId),
-      title: title,
+      title: rawTitle || owner,
       app: owner,
       pid: pid,
       minimized: false,
       maximized: maximized,
       foreground: isFront,
-      transientFor:transientFor,
+      transientFor: transientFor,
       bounds: bounds,
     });
   }
@@ -940,11 +982,11 @@ function handleWindowAction(payload) {
 
   if (action === "focus") {
     activatePid(check.pid);
-    var target = findSystemEventsWindow(check.pid, check.title, check.bounds);
+    var target = axWindow(check.pid, input.windowId);
     if (target) {
-      try { target.win.attributes.byName("AXMinimized").value = false; } catch (_e) {}
-      try { target.win.actions.byName("AXRaise").perform(); } catch (_e) {}
-      try { target.proc.frontmost = true; } catch (_e) {}
+      axSet(target, "AXMinimized", false);
+      $.AXUIElementPerformAction(target, $("AXRaise"));
+      axSet(axApp(check.pid), "AXFrontmost", true);
     }
     var focused = false;
     for (var i = 0; i < 8; i++) {
@@ -960,8 +1002,8 @@ function handleWindowAction(payload) {
     };
   }
 
-  var seTarget = findSystemEventsWindow(check.pid, check.title, check.bounds);
-  if (!seTarget) {
+  var win = axWindow(check.pid, input.windowId);
+  if (!win) {
     return {
       ok: false,
       verified: false,
@@ -970,26 +1012,14 @@ function handleWindowAction(payload) {
       message: "Could not access target window via Accessibility.",
     };
   }
-  var win = seTarget.win;
-
   if (action === "minimize") {
-    var minDone = false;
-    try {
-      win.attributes.byName("AXMinimized").value = true;
-      minDone = true;
-    } catch (_e) {
-      try {
-        var minBtns = win.buttons.whose({ subrole: "AXMinimizeButton" })();
-        if (minBtns && minBtns.length > 0) { minBtns[0].click(); minDone = true; }
-      } catch (_e2) {}
-    }
-    if (!minDone) {
+    if (!axSet(win, "AXMinimized", true)) {
       return { ok: false, verified: false, delivery: "not_delivered", code: "minimize_failed", message: "Could not minimize window." };
     }
     var isMin = false;
-    for (var m = 0; m < 10; m++) {
-      try { if (Boolean(win.attributes.byName("AXMinimized").value())) { isMin = true; break; } } catch (_e3) {}
-      delay(0.025);
+    for (var m = 0; m < 10 && !isMin; m++) {
+      isMin = axValue(win, "AXMinimized") === true;
+      if (!isMin) delay(0.025);
     }
     return {
       ok: isMin,
@@ -1004,11 +1034,10 @@ function handleWindowAction(payload) {
     if (!screens.length) {
       return { ok: false, verified: false, delivery: "not_delivered", code: "no_monitors", message: "No display monitors detected." };
     }
-    try { win.attributes.byName("AXMinimized").value = false; } catch (_e) {}
+    axSet(win, "AXMinimized", false);
     var maxScrIdx = check.bounds ? findScreenIndexForBounds(screens, check.bounds) : 0;
     var vf = screens[maxScrIdx].visibleFrame;
-    win.position = [vf.x, vf.y];
-    win.size = [vf.width, vf.height];
+    setWindowRect(check.pid, win, vf);
     var maximized = boundsReadBack(win, vf);
     return {
       ok: maximized,
@@ -1020,15 +1049,13 @@ function handleWindowAction(payload) {
   }
 
   if (action === "restore") {
-    var wasMin = false;
-    try { wasMin = Boolean(win.attributes.byName("AXMinimized").value()); } catch (_e) {}
-    if (wasMin) {
-      try { win.attributes.byName("AXMinimized").value = false; } catch (_e2) {}
-      try { win.actions.byName("AXRaise").perform(); } catch (_e3) {}
+    if (axValue(win, "AXMinimized") === true) {
+      axSet(win, "AXMinimized", false);
+      $.AXUIElementPerformAction(win, $("AXRaise"));
       var restored = false;
-      for (var r = 0; r < 10; r++) {
-        try { if (!Boolean(win.attributes.byName("AXMinimized").value())) { restored = true; break; } } catch (_e4) {}
-        delay(0.025);
+      for (var r = 0; r < 10 && !restored; r++) {
+        restored = axValue(win, "AXMinimized") === false;
+        if (!restored) delay(0.025);
       }
       return {
         ok: restored,
@@ -1043,30 +1070,22 @@ function handleWindowAction(payload) {
       var resVf = screens[resScrIdx].visibleFrame;
       if (rectsApproxEqual(check.bounds, resVf, 8)) {
         var centered = computeSnap(resVf, "center");
-        win.position = [centered.x, centered.y];
-        win.size = [centered.width, centered.height];
-        try { win.actions.byName("AXRaise").perform(); } catch (_e5) {}
+        setWindowRect(check.pid, win, centered);
+        $.AXUIElementPerformAction(win, $("AXRaise"));
         return boundsResult(win, centered);
       }
     }
-    try { win.actions.byName("AXRaise").perform(); } catch (_e6) {}
+    $.AXUIElementPerformAction(win, $("AXRaise"));
     return { ok: true, verified: true, delivery: "delivered_verified" };
   }
 
   if (action === "close") {
-    var closeClicked = false;
-    try {
-      var closeBtns = win.buttons.whose({ subrole: "AXCloseButton" })();
-      if (closeBtns && closeBtns.length > 0) {
-        closeBtns[0].click();
-        closeClicked = true;
-      }
-    } catch (_e) {}
-    if (!closeClicked) {
+    var closeButton = axAttr(win, "AXCloseButton");
+    if (!closeButton || $.AXUIElementPerformAction(closeButton, $("AXPress")) !== 0) {
       return { ok: false, verified: false, delivery: "not_delivered", code: "close_failed", message: "Could not click window close button." };
     }
     var gone = false;
-    for (var c = 0; c < 10; c++) {
+    for (var c = 0; c < 24; c++) {
       if (!verifyCgWindow(input.windowId, undefined, undefined, false).ok) { gone = true; break; }
       delay(0.025);
     }
@@ -1080,7 +1099,7 @@ function handleWindowAction(payload) {
   }
 
   if (action === "move" || action === "resize") {
-    try { win.attributes.byName("AXMinimized").value = false; } catch (_e) {}
+    axSet(win, "AXMinimized", false);
     var curScrIdx = check.bounds ? findScreenIndexForBounds(screens, check.bounds) : 0;
     var work = screens.length ? screens[curScrIdx].visibleFrame : { x: 0, y: 0, width: 1920, height: 1080 };
     if (action === "move") {
@@ -1097,12 +1116,12 @@ function handleWindowAction(payload) {
       }
       var tx = Math.max(minX, Math.min(maxX, input.x));
       var ty = Math.max(minY, Math.min(maxY, input.y));
-      win.position = [tx, ty];
+      setWindowRect(check.pid, win, { x: tx, y: ty });
       return boundsResult(win, { x: tx, y: ty });
     }
     var tw = Math.max(64, Math.min(work.width, input.width));
     var th = Math.max(64, Math.min(work.height, input.height));
-    win.size = [tw, th];
+    setWindowRect(check.pid, win, { width: tw, height: th });
     return boundsResult(win, { width: tw, height: th });
   }
 
@@ -1110,11 +1129,10 @@ function handleWindowAction(payload) {
     if (!screens.length) {
       return { ok: false, verified: false, delivery: "not_delivered", code: "no_monitors", message: "No display monitors detected." };
     }
-    try { win.attributes.byName("AXMinimized").value = false; } catch (_e) {}
+    axSet(win, "AXMinimized", false);
     var snapScrIdx = check.bounds ? findScreenIndexForBounds(screens, check.bounds) : 0;
     var snapRect = computeSnap(screens[snapScrIdx].visibleFrame, input.position);
-    win.position = [snapRect.x, snapRect.y];
-    win.size = [snapRect.width, snapRect.height];
+    setWindowRect(check.pid, win, snapRect);
     return boundsResult(win, snapRect);
   }
 
@@ -1126,12 +1144,11 @@ function handleWindowAction(payload) {
     if (!Number.isInteger(targetMonIdx) || targetMonIdx < 0 || targetMonIdx >= screens.length) {
       return { ok: false, verified: false, delivery: "not_delivered", code: "monitor_not_found", message: "Requested monitor index does not exist." };
     }
-    try { win.attributes.byName("AXMinimized").value = false; } catch (_e) {}
+    axSet(win, "AXMinimized", false);
     var targetVf = screens[targetMonIdx].visibleFrame;
     if (input.position) {
       var monSnap = computeSnap(targetVf, input.position);
-      win.position = [monSnap.x, monSnap.y];
-      win.size = [monSnap.width, monSnap.height];
+      setWindowRect(check.pid, win, monSnap);
       return boundsResult(win, monSnap);
     } else {
       var curW = check.bounds && check.bounds.width > 0 ? check.bounds.width : Math.round(targetVf.width * 0.75);
@@ -1140,10 +1157,8 @@ function handleWindowAction(payload) {
       var fitH = Math.max(64, Math.min(targetVf.height, curH));
       var monCx = targetVf.x + Math.floor((targetVf.width - fitW) / 2);
       var monCy = targetVf.y + Math.floor((targetVf.height - fitH) / 2);
-      win.position = [monCx, monCy];
-      if (fitW !== curW || fitH !== curH) {
-        win.size = [fitW, fitH];
-      }
+      setWindowRect(check.pid, win, fitW !== curW || fitH !== curH
+        ? { x: monCx, y: monCy, width: fitW, height: fitH } : { x: monCx, y: monCy });
       return boundsResult(win, { x: monCx, y: monCy, width: fitW, height: fitH });
     }
   }
@@ -1260,11 +1275,39 @@ function interruptedInput(partial) {
   };
 }
 
+var ownerFlags, ownerChanges, usedFlags;
+/** A new source for each event: otherwise it takes over the flags of the event before it. */
+function eventSource() { return $.CGEventSourceCreate(-1); }
+/** A posted event changes the state of the whole desktop: its flags stay until an event sets
+ * others. So what the owner holds is noted here and put back at the end. */
+function setModifiers(ev, flags) {
+  noteOwnerModifiers();
+  // An arrow or function key has flags of its own.
+  usedFlags = Number($.CGEventGetFlags(ev)) | flags;
+  $.CGEventSetFlags(ev, usedFlags);
+}
+function noteOwnerModifiers() {
+  var state = Number($.CGEventSourceFlagsState(1));
+  var changes = Number($.CGEventSourceCounterForEventType(1, 12));
+  if (ownerFlags === undefined) ownerFlags = state;
+  // This counts modifier keys, not flags on other events: the owner pressed or let go of one.
+  else if (changes !== ownerChanges) ownerFlags = state & ~usedFlags;
+  ownerChanges = changes;
+}
+function restoreModifiers() {
+  if (ownerFlags === undefined) return;
+  noteOwnerModifiers();
+  var ev = $.CGEventCreateKeyboardEvent(eventSource(), 255, false);
+  $.CGEventSetType(ev, 12);
+  $.CGEventSetFlags(ev, ownerFlags);
+  $.CGEventPost(0, ev);
+}
+
 var heldFlags = 0;
 function postMouseEvent(eventType, pt, button, clickState) {
-  var ev = $.CGEventCreateMouseEvent(null, eventType, pt, button);
+  var ev = $.CGEventCreateMouseEvent(eventSource(), eventType, pt, button);
   if (!ev) return false;
-  if (heldFlags) $.CGEventSetFlags(ev, heldFlags);
+  setModifiers(ev, heldFlags);
   if (clickState && clickState > 0) {
     $.CGEventSetIntegerValueField(ev, 1, clickState);
   }
@@ -1272,10 +1315,43 @@ function postMouseEvent(eventType, pt, button, clickState) {
   return true;
 }
 
+function mouseMoves() {
+  return [5, 6, 7, 27].reduce(function (sum, type) { return sum + Number($.CGEventSourceCounterForEventType(1, type)); }, 0);
+}
+/** Where the cursor is when the owner moved it. More mouse moves than were posted are the owner's,
+ * but a slight bump is none. A cursor that does not follow is not enough at the first look: under
+ * load a posted move shows up some milliseconds late. */
+function cursorTaken(expected, expectedMoves) {
+  if (mouseMoves() > expectedMoves + 2) return currentCursorLocation();
+  for (var look = 0; ; look++) {
+    var at = currentCursorLocation();
+    if (Math.hypot(at.x - expected.x, at.y - expected.y) <= 16) return null;
+    if (look === 12) return at;
+    delay(0.01);
+  }
+}
+
 function mapNormalizedPoint(rect, nx, ny) {
   var px = rect.x + Math.round(nx * Math.max(0, rect.width - 1));
   var py = rect.y + Math.round(ny * Math.max(0, rect.height - 1));
   return $.CGPointMake(px, py);
+}
+
+/** The same route in small steps: Finder takes a jump of 100 pixels for a selection, not for a drag
+ * of the file. The number of steps is bounded, so that the drag ends before the deadline. */
+function pixelRoute(from, points) {
+  var total = 0, at = from, steps = [];
+  function length(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+  points.forEach(function (p) { total += length(at, p); at = p; });
+  var step = Math.max(32, total / 200);
+  at = from;
+  points.forEach(function (p) {
+    var count = Math.max(1, Math.ceil(length(at, p) / step));
+    for (var i = 1; i <= count; i++)
+      steps.push($.CGPointMake(at.x + ((p.x - at.x) * i) / count, at.y + ((p.y - at.y) * i) / count));
+    at = p;
+  });
+  return steps;
 }
 
 // Waits while an input is down and ends early when the owner stops.
@@ -1288,20 +1364,33 @@ function holdInput(holdMs, repeat) {
   return true;
 }
 
-function postKeyCode(keyCode, flags, holdMs) {
-  var down = $.CGEventCreateKeyboardEvent(null, keyCode, true);
-  var up = $.CGEventCreateKeyboardEvent(null, keyCode, false);
-  if (!down || !up) return false;
-  if (flags) {
-    $.CGEventSetFlags(down, flags);
-    $.CGEventSetFlags(up, flags);
+/** The key that gives this character in the active layout, with Shift where the layout needs it. */
+function keyCodeFor(char, keyCode, flags) {
+  function gives(code, shift) {
+    var ev = $.NSEvent.eventWithCGEvent($.CGEventCreateKeyboardEvent(null, code, true));
+    return ObjC.unwrap(ev.charactersByApplyingModifiers((flags & 0x00100000) | shift)) === char;
   }
+  if (!char || gives(keyCode, 0)) return { code: keyCode, flags: flags };
+  for (var code = 0; code <= 50; code++) if (gives(code, 0)) return { code: code, flags: flags };
+  // A shortcut with a digit means the number row, also where its digits need Shift.
+  if (!flags || !/[0-9]/.test(char))
+    for (code = 0; code <= 50; code++)
+      if (gives(code, 0x00020000)) return { code: code, flags: flags | 0x00020000 };
+  return { code: keyCode, flags: flags };
+}
+
+function postKeyCode(keyCode, flags, holdMs) {
+  var down = $.CGEventCreateKeyboardEvent(eventSource(), keyCode, true);
+  var up = $.CGEventCreateKeyboardEvent(eventSource(), keyCode, false);
+  if (!down || !up) return false;
+  setModifiers(down, flags);
+  setModifiers(up, flags);
   try {
     $.CGEventPost(0, down);
     if (holdMs) {
       // A held key repeats as it does on a keyboard: macOS does not repeat posted keys.
-      var repeat = $.CGEventCreateKeyboardEvent(null, keyCode, true);
-      if (flags) $.CGEventSetFlags(repeat, flags);
+      var repeat = $.CGEventCreateKeyboardEvent(eventSource(), keyCode, true);
+      setModifiers(repeat, flags);
       $.CGEventSetIntegerValueField(repeat, 8, 1);
       holdInput(holdMs, repeat);
     } else delay(0.01);
@@ -1344,23 +1433,30 @@ function postUnicodeText(text, pid, id) {
       var lastCode = text.charCodeAt(end - 1);
       if (lastCode >= 0xd800 && lastCode <= 0xdbff) end++;
     }
-    var chunk = text.substring(i, end);
-    var ns = $.NSString.stringWithString(chunk);
-    var data = ns.dataUsingEncoding($.NSUTF16LittleEndianStringEncoding);
-    var down = $.CGEventCreateKeyboardEvent(null, 0, true);
-    var up = $.CGEventCreateKeyboardEvent(null, 0, false);
-    if (!down || !up) return "keyboard_event_failed";
-    $.CGEventKeyboardSetUnicodeString(down, ns.length, data.bytes);
-    $.CGEventKeyboardSetUnicodeString(up, ns.length, data.bytes);
+    var keys = unicodeKey(text.substring(i, end));
     try {
-      $.CGEventPost(0, down);
+      $.CGEventPost(0, keys[0]);
     } finally {
-      $.CGEventPost(0, up);
+      $.CGEventPost(0, keys[1]);
     }
     delay(0.005);
     i = end;
   }
   return "ok";
+}
+
+/** Every item in every format, so that a copied picture or file comes back too. */
+function copyPasteboard(pb) {
+  var copies = $.NSMutableArray.array, items = pb.pasteboardItems;
+  for (var i = 0; i < Number(items.count); i++) {
+    var item = items.objectAtIndex(i), copy = $.NSPasteboardItem.alloc.init;
+    for (var t = 0; t < Number(item.types.count); t++) {
+      var type = item.types.objectAtIndex(t), data = item.dataForType(type);
+      if (!data.isNil()) copy.setDataForType(data, type);
+    }
+    copies.addObject(copy);
+  }
+  return copies;
 }
 
 function postMediaKey(mediaKeyType) {
@@ -1508,7 +1604,8 @@ function handlePointerAction(payload) {
     var startPt = mapNormalizedPoint(rect, input.x, input.y);
     // Button number, then its down, up and dragged event types.
     var drag = { right: [1, 3, 4, 7], middle: [2, 25, 26, 27] }[input.button] || [0, 1, 2, 6];
-    var route = input.route;
+    var route = pixelRoute(startPt, input.route.map(function (p) { return mapNormalizedPoint(rect, p.x, p.y); }));
+    var moves = mouseMoves() + 1;
     postMouseEvent(5, startPt, 0, 0);
     delay(0.015);
     var release = startPt;
@@ -1516,16 +1613,14 @@ function handlePointerAction(payload) {
       postMouseEvent(drag[1], startPt, drag[0], 1);
       delay(0.02);
       for (var s = 0; s < route.length; s++) {
-        var cur = currentCursorLocation();
-        var dx = cur.x - release.x;
-        var dy = cur.y - release.y;
-        if (inputStopped() || Math.sqrt(dx * dx + dy * dy) > 16) {
-          release = cur;
+        var taken = cursorTaken(release, moves + s);
+        if (taken || inputStopped()) {
+          release = taken || currentCursorLocation();
           return interruptedInput(true);
         }
-        release = mapNormalizedPoint(rect, route[s].x, route[s].y);
+        release = route[s];
         postMouseEvent(drag[3], release, drag[0], 1);
-        delay(route.length > 12 ? 0.01 : 0.015);
+        delay(0.01);
       }
       if (input.holdMs && !holdInput(input.holdMs)) return interruptedInput(true);
     } finally {
@@ -1546,16 +1641,16 @@ function handlePointerAction(payload) {
     else if (input.direction === "down") wheel1 = -amount;
     else if (input.direction === "left") wheel2 = amount;
     else if (input.direction === "right") wheel2 = -amount;
-    var scrollEv = $.CGEventCreateScrollWheelEvent(null, 1, 2, wheel1, wheel2);
+    var scrollEv = $.CGEventCreateScrollWheelEvent(eventSource(), 1, 2, wheel1, wheel2);
     if (!scrollEv) {
       return { ok: false, verified: false, delivery: "not_delivered", code: "scroll_failed", message: "Could not create scroll event." };
     }
-    if (heldFlags) $.CGEventSetFlags(scrollEv, heldFlags);
+    setModifiers(scrollEv, heldFlags);
     $.CGEventPost(0, scrollEv);
     return sentUnverified();
   }
   if (action === "type") {
-    if (input.focusedOnly && protectedFocus(targetPid))
+    if (input.focusedOnly && protectedFocus(targetPid || getFrontmostPid()))
       return { ok: false, verified: false, delivery: "not_delivered", code: "protected_field", message: "Protected input." };
     var typed = postUnicodeText(String(input.text), targetPid,input.windowId);
     if (typed === "owner_takeover") return interruptedInput(true);
@@ -1567,10 +1662,8 @@ function handlePointerAction(payload) {
   if (action === "paste") {
     var pb = $.NSPasteboard.generalPasteboard;
     var pbType = $.NSPasteboardTypeString || $("public.utf8-plain-text");
-    var prevObj = pb.stringForType(pbType);
-    var hadPrev = Boolean(prevObj && !prevObj.isNil());
-    var prevStr = hadPrev ? String(ObjC.unwrap(prevObj)) : null;
-    var pasteChanged = false;
+    var previous = copyPasteboard(pb);
+    var pasteChange = null;
     try {
       if (typeof input.x === "number" && typeof input.y === "number") {
         var pastePt = mapNormalizedPoint(rect, input.x, input.y);
@@ -1581,12 +1674,14 @@ function handlePointerAction(payload) {
         delay(0.025);
       }
       if (inputStopped() || (targetPid && !exactFront(targetPid,input.windowId))) return interruptedInput(typeof input.x === "number");
-      pb.clearContents();
-      pasteChanged = true;
-      pb.setStringForType(String(input.text), pbType);
-      var cmdMask = typeof $.kCGEventFlagMaskCommand === "number" ? $.kCGEventFlagMaskCommand : 0x00100000;
-      var pasted = postKeyCode(9, cmdMask);
-      delay(0.08);
+      // Without arguments, naming the method calls it.
+      pb.clearContents;
+      pb.setStringForType($(String(input.text)), pbType);
+      pasteChange = Number(pb.changeCount);
+      var paste = keyCodeFor("v", 9, 0x00100000);
+      var pasted = postKeyCode(paste.code, paste.flags);
+      // The app reads the clipboard only when it handles the key.
+      delay(0.4);
       return {
         ok: pasted,
         verified: false,
@@ -1595,12 +1690,11 @@ function handlePointerAction(payload) {
         message: pasted ? null : "Could not post Cmd+V paste shortcut.",
       };
     } finally {
-      if (pasteChanged) try {
-        pb.clearContents();
-        if (hadPrev && typeof prevStr === "string") {
-          pb.setStringForType(prevStr, pbType);
-        }
-      } catch (_e) {}
+      // A copy that somebody made in the meantime is newer than the one to put back.
+      if (pasteChange !== null && Number(pb.changeCount) === pasteChange) {
+        pb.clearContents;
+        if (previous.count) pb.writeObjects(previous);
+      }
     }
   }
   if (action === "press") {
@@ -1612,8 +1706,8 @@ function handlePointerAction(payload) {
       postMediaKey(spec.mediaKeyType);
       return sentUnverified();
     }
-    var flags = modifierFlagsFromList(spec.modifiers);
-    var sent = postKeyCode(spec.keyCode, flags, input.holdMs);
+    var key = keyCodeFor(spec.char, spec.keyCode, modifierFlagsFromList(spec.modifiers));
+    var sent = postKeyCode(key.code, key.flags, input.holdMs);
     return {
       ok: sent,
       verified: false,
@@ -1639,7 +1733,9 @@ function run() {
     else if (payload.op === "appNames") result = handleAppNames(payload);
     else if (payload.op === "windowAction") result = handleWindowAction(payload);
     else if (payload.op === "readFrame") result = readFrame(payload);
-    else if (payload.op === "pointerAction") result = handlePointerAction(payload);
+    else if (payload.op === "pointerAction") {
+      try { result = handlePointerAction(payload); } finally { restoreModifiers(); }
+    }
     else result = { ok: false, code: "unknown_op", message: "Unsupported ByPilot macOS operation." };
     return JSON.stringify(result);
   } catch (err) {
@@ -1962,6 +2058,8 @@ export class ByPilotMacosWorker {
   private readonly readDir: ByPilotMacosReadDirFn;
   private readonly homeDir: string;
   private readonly timeoutMs: number;
+  private readonly closed = new AbortController();
+  private textReady?: Promise<boolean>;
 
   constructor(options: ByPilotMacosOptions = {}) {
     this.customExec = options.exec;
@@ -2025,22 +2123,51 @@ export class ByPilotMacosWorker {
     return paintMasks(image, shieldFrame(boxes));
   }
 
-  private async vision(options: object, input?: Buffer) {
-    this.assertSupportedPlatform();
-    voiceDesktopSignal()?.throwIfAborted();
-    const { stdout } = await (this.customExec ?? defaultExec)(
+  /** Recognizes one word on its own, outside the queue and deadline of the desktop calls: an
+   * attempt that is stopped early starts from the beginning the next time. */
+  private prepareText(): Promise<boolean> {
+    this.textReady ??= this.recognize(
+      { helper: true },
+      Buffer.from(TEXT_SAMPLE_PNG, "base64"),
+      TEXT_MODEL_TIMEOUT_MS,
+      this.closed.signal,
+    ).then(
+      () => true,
+      () => {
+        this.textReady = undefined;
+        return true;
+      },
+    );
+    return this.textReady;
+  }
+
+  private recognize(options: object, input?: Buffer, timeoutMs?: number, signal?: AbortSignal) {
+    return (this.customExec ?? defaultExec)(
       "/usr/bin/osascript",
       ["-l", "JavaScript", "-e", MACOS_BYPILOT_OCR_JXA],
       {
         input,
-        timeoutMs: this.timeoutMs,
-        signal: voiceDesktopSignal(),
+        timeoutMs: timeoutMs ?? this.timeoutMs,
+        signal,
         env: {
           ...process.env,
           BYPILOT_PAYLOAD: serializeAsciiJson({ op: "readFrame", ...options }),
         },
       },
     );
+  }
+
+  private async vision(options: object, input?: Buffer) {
+    this.assertSupportedPlatform();
+    voiceDesktopSignal()?.throwIfAborted();
+    const waited = new AbortController();
+    const ready = await Promise.race([
+      this.prepareText(),
+      sleep(TEXT_MODEL_WAIT_MS, false, { signal: waited.signal }),
+    ]).finally(() => waited.abort());
+    if (!ready)
+      throw new Error("macOS is preparing text recognition. Try again in about a minute.");
+    const { stdout } = await this.recognize(options, input, undefined, voiceDesktopSignal());
     const result = OcrResponseSchema.parse(JSON.parse(stdout));
     if (!result.ok || !result.observations || !result.width || !result.height)
       throw maskingFailed();
@@ -2351,16 +2478,35 @@ export class ByPilotMacosWorker {
       jxa: (payload, script) => this.runJxa(payload, script),
       confirm: () => confirmAuthority(authority),
     };
-    if (validated.action === "set-volume") {
-      const level = validated.level as number;
+    if (validated.action === "set-volume" || validated.action === "set-mute") {
+      const { level, muted } = validated;
+      const script =
+        validated.action === "set-volume"
+          ? [
+              // Without naming it, a new level also unmutes.
+              "set wasMuted to output muted of (get volume settings)",
+              `set volume output volume ${level} output muted wasMuted`,
+            ]
+          : [`set volume ${muted ? "with" : "without"} output muted`];
+      script.push("get volume settings");
+      const name = validated.action.replace("-", "_");
       await confirmAuthority(authority);
       try {
-        await run("/usr/bin/osascript", ["-e", `set volume output volume ${level}`]);
+        const { stdout } = await run(
+          "/usr/bin/osascript",
+          script.flatMap((line) => ["-e", line]),
+        );
+        const system = parseVolumeSettings(stdout);
+        const verified =
+          validated.action === "set-volume"
+            ? system.volumePercent === level
+            : system.muted === muted;
         return {
-          ok: true,
-          verified: true,
-          delivery: "delivered_verified",
-          system: { volumePercent: level },
+          ok: verified,
+          verified,
+          delivery: verified ? "delivered_verified" : "delivered_unverified",
+          ...(verified ? {} : { code: `${name}_unverified` }),
+          system,
         };
       } catch (error) {
         if (!commandRefused(error)) throw error;
@@ -2368,31 +2514,7 @@ export class ByPilotMacosWorker {
           ok: false,
           verified: false,
           delivery: "not_delivered",
-          code: "set_volume_failed",
-          message: error instanceof Error ? error.message : String(error),
-        };
-      }
-    }
-
-    if (validated.action === "set-mute") {
-      const muted = Boolean(validated.muted);
-      const script = muted ? "set volume with output muted" : "set volume without output muted";
-      await confirmAuthority(authority);
-      try {
-        await run("/usr/bin/osascript", ["-e", script]);
-        return {
-          ok: true,
-          verified: true,
-          delivery: "delivered_verified",
-          system: { muted },
-        };
-      } catch (error) {
-        if (!commandRefused(error)) throw error;
-        return {
-          ok: false,
-          verified: false,
-          delivery: "not_delivered",
-          code: "set_mute_failed",
+          code: `${name}_failed`,
           message: error instanceof Error ? error.message : String(error),
         };
       }
@@ -2464,6 +2586,7 @@ export class ByPilotMacosWorker {
   }
 
   close(): void {
+    this.closed.abort();
     this.appsCache.clear();
   }
 
