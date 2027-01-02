@@ -108,21 +108,13 @@ export function RemoteLoadError({
     });
   };
   const openConnections = () => window.dispatchEvent(new Event(OPEN_CONNECTIONS_EVENT));
+  const retryConnection: NoticeAction = {
+    label: reconnecting ? t("Reconnecting…") : t("Reconnect"),
+    onClick: startReconnect,
+    pending: reconnecting,
+  };
   /** `after` closes the details popover before another surface opens. */
   const secondaryActions = (after?: () => void): NoticeAction[] => [
-    // Settings fix a blocked connection; the owner still needs one direct retry after the repair.
-    ...(blocked && machine
-      ? [
-          {
-            label: reconnecting ? t("Reconnecting…") : t("Reconnect"),
-            onClick: () => {
-              after?.();
-              startReconnect();
-            },
-            pending: reconnecting,
-          },
-        ]
-      : []),
     ...(failure.kind === "unreachable" && !blocked && machine?.ssh
       ? [
           {
@@ -167,12 +159,14 @@ export function RemoteLoadError({
           ? { label: t("Retry"), onClick: onRetry }
           : undefined;
   const reconnectFailed = reconnectError && reconnectError !== failure.message;
+  // Settings fix a blocked connection; the owner still needs one direct retry after the repair.
+  const repaired = blocked && machine ? retryConnection : undefined;
   if (compact) {
     // One stable row: the raw transport text stays behind Details, never in the bar.
     const dismiss: NoticeAction | undefined = onDismiss
       ? { label: t("Dismiss"), onClick: onDismiss }
       : undefined;
-    const [first, second] = [primary, dismiss].filter((item) => item !== undefined);
+    const [first, second] = [primary, repaired ?? dismiss].filter((item) => item !== undefined);
     return (
       <InlineMessage
         tone="warning"
@@ -210,7 +204,7 @@ export function RemoteLoadError({
     );
   }
   // Up to three follow-ups: two structured slots plus the third as a small button in `extra`.
-  const [first, second, third] = [primary, ...secondaryActions()].filter(
+  const [first, second, third] = [primary, repaired, ...secondaryActions()].filter(
     (item) => item !== undefined,
   );
   return (

@@ -8,6 +8,7 @@ import { HostAssistant, type AssistantPorts } from "../service";
 import { HostAssistantThreadSummaries } from "./assistant-thread-summary";
 import { assistantDomain } from "../../domains/assistant/service";
 import { AssistantTextPreflightError } from "../core/assistant-text-budget";
+import { monotonicNow } from "../../../src/shared/lib/time/timestamps";
 import {
   AssistantResponseValidationSchema,
   type AssistantMessage,
@@ -621,23 +622,20 @@ it("wakes on a queued message and retries a blocked thread at its saved deadline
       },
       { timeout: 30_000, interval: 1 },
     );
-    // Let the pass that made the second call finish (it rescans once to save the next deadline);
-    // a slow runner may need more than one turn of the timers before the count settles.
-    // The database answers on real time, so each turn also waits for it, and the count must hold
-    // for several turns in a row.
-    let scans = candidateScans(prepare);
-    let quiet = 0;
+    // The pass that made the second call rescans once. The worker rests when no pass runs and the
+    // next wake is the saved deadline a minute away, however long the database takes.
+    const worker = f.summary() as unknown as { loop?: unknown; timer?: unknown; timerAt: number };
     await vi.waitFor(
       async () => {
         await vi.advanceTimersByTimeAsync(500);
         await realDelay(20);
-        const next = candidateScans(prepare);
-        quiet = next === scans ? quiet + 1 : 0;
-        scans = next;
-        expect(quiet).toBeGreaterThanOrEqual(5);
+        expect(worker.loop).toBeUndefined();
+        expect(worker.timer).toBeDefined();
+        expect(worker.timerAt - monotonicNow()).toBeGreaterThan(40_000);
       },
       { timeout: 30_000, interval: 1 },
     );
+    const scans = candidateScans(prepare);
     // Between deadlines the worker stays quiet.
     await vi.advanceTimersByTimeAsync(30000);
     expect(candidateScans(prepare)).toBe(scans);
