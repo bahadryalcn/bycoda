@@ -10,7 +10,7 @@ members = [
 exclude = ["vendor/portable-pty"]
 
 [workspace.package]
-version = "0.7.117"
+version = "0.7.118"
 edition = "2021"
 license = "MIT"
 

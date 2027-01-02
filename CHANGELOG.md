@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.118]
+
+### Added
+
+- The Host can suggest the next message to a connected device. It uses the model chosen for message suggestions, or else a light model of the conversation's provider.
+
 ### Fixed
 
 - On a Mac, the assistant types text and punctuation again, also with a keyboard layout such as Turkish Q, and replaces or adds to the text of a document.
