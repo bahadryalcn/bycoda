@@ -349,6 +349,8 @@ function matching(view: View, target: z.infer<typeof element> | z.infer<typeof v
   return { box, hits, occurrence };
 }
 type ReadTarget = z.infer<typeof target>;
+/** A ref is `@<snapshot>:<element>`, and every new look at the window is a new snapshot. */
+const elementOf = (ref: string) => ref.slice(ref.indexOf(":") + 1);
 function targetText(view: View, target: ReadTarget) {
   const value = (node: View["nodes"][number]) => maskText(String(node.value ?? node.name ?? ""));
   if ("focus" in target) {
@@ -611,7 +613,7 @@ export async function runOperator(
                     b = locate(fresh, target);
                   if (
                     "ref" in a
-                      ? !("ref" in b) || a.ref !== b.ref
+                      ? !("ref" in b) || elementOf(a.ref) !== elementOf(b.ref)
                       : !("x" in b) || a.x !== b.x || a.y !== b.y
                   )
                     stop("target_changed");

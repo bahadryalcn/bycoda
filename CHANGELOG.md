@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The assistant reads the folders and sessions of a project first. Before, a long list of icons came first and could use up the request.
+- In a routine, a click on a control by its accessible name is no longer refused as a changed target.
 - The assistant no longer skips a part of a long result when it reads on.
 - A finished answer of the assistant is no longer lost when the Host checks its work queue at the same moment.
 

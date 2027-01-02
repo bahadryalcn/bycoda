@@ -410,6 +410,24 @@ it("refuses a different document in the same window immediately before dispatch"
   expect(result.report.reason).toBe("target_changed");
   expect(state.effects).toHaveLength(0);
 });
+it.each([false, true])(
+  "clicks an element by its accessible name although each look gives it a new ref (moved=%s)",
+  async (moved) => {
+    const { state, run } = await fixture();
+    Object.defineProperty(state, "tree", {
+      get: () => {
+        const look = state.calls.filter((op) => op === "snapshot").length;
+        const ref_id = `@look-${look}:${moved && look > 1 ? "e9" : "e4"}`;
+        return JSON.stringify({ role: "button", name: "Save", ref_id });
+      },
+    });
+    const result = await run([{ kind: "click", target: { role: "button", name: "Save" } }]);
+    if (moved) {
+      expect(result.report.reason).toBe("target_changed");
+      expect(state.effects).toHaveLength(0);
+    } else expect(state.effects).toMatchObject([{ op: "act", ref: "@look-1:e4" }]);
+  },
+);
 it("checks a read expectation only against the requested field", async () => {
   const { state, run } = await fixture();
   state.tree = JSON.stringify({
