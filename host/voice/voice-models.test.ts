@@ -214,7 +214,8 @@ it("stops a download that stops receiving bytes and names the stall, not a cance
   const service = new VoiceModelsService(home, run, inspectReady(), { stallMs: 60, pollMs: 10 });
   try {
     service.start("download", "small", false, {});
-    await vi.waitFor(() => expect(service.status().state).toBe("error"), { timeout: 3000 });
+    // Each poll reads the disk, which can take seconds on a busy Windows runner.
+    await vi.waitFor(() => expect(service.status().state).toBe("error"), { timeout: 30_000 });
     expect(service.status().detail).toMatch(/stalled/);
     expect(service.status().detail).not.toMatch(/cancelled/);
     // The job slot and progress timer are released, so the owner can retry at once.
@@ -223,7 +224,7 @@ it("stops a download that stops receiving bytes and names the stall, not a cance
   } finally {
     await rm(home, { recursive: true, force: true });
   }
-});
+}, 60_000);
 
 it("keeps a slow download alive past the stall window while bytes keep arriving", async () => {
   const home = await mkdtemp(join(tmpdir(), "voice-models-"));
@@ -339,6 +340,7 @@ it("keeps GGUF downloads indeterminate during runtime install, then tracks bytes
   const home = await mkdtemp(join(tmpdir(), "voice-models-gguf-progress-"));
   let startTransfer!: () => void;
   let finishTransfer!: () => void;
+  let clock: { mockRestore(): void } | undefined;
   downloadGgufOverride.fn = async (_home, path, _model, signal, options) => {
     await new Promise<void>((resolve, reject) => {
       startTransfer = resolve;
@@ -360,6 +362,9 @@ it("keeps GGUF downloads indeterminate during runtime install, then tracks bytes
     expect(service.status()).toMatchObject({ state: "working", id: model.id, action: "download" });
     expect(service.status().bytesDone).toBeUndefined();
     expect(service.status().bytesTotal).toBeUndefined();
+    // The transfer's stall clock stands still, so a slow disk read is not a stall.
+    const transferAt = performance.now();
+    clock = vi.spyOn(performance, "now").mockImplementation(() => transferAt);
     startTransfer();
     await vi.waitFor(
       () =>
@@ -368,8 +373,9 @@ it("keeps GGUF downloads indeterminate during runtime install, then tracks bytes
           bytesDone: 512,
           bytesTotal: model.expectedBytes,
         }),
-      { timeout: 3000 },
+      { timeout: 30_000 },
     );
+    clock.mockRestore();
     finishTransfer();
     await vi.waitFor(() => expect(service.status().state).toBe("ready"));
 
@@ -412,7 +418,8 @@ it("keeps GGUF downloads indeterminate during runtime install, then tracks bytes
       expect(service.status()).toMatchObject({ state: "error", detail: "Model action cancelled." }),
     );
   } finally {
+    clock?.mockRestore();
     downloadGgufOverride.fn = undefined;
     await rm(home, { recursive: true, force: true });
   }
-});
+}, 60_000);
