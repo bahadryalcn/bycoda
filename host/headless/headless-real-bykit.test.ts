@@ -35,11 +35,17 @@ beforeAll(async () => {
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
   pages = new HeadlessPages({
     locate: async () => ({ file }),
-    env: () => ({ BYKIT_BROWSER: chromium.executablePath(), ...process.env }),
+    // bykit keeps the browser sandbox. Ubuntu lets only an installed Chrome create one, so on
+    // Linux bykit finds that one itself.
+    env: () => ({
+      ...(process.platform === "linux" ? {} : { BYKIT_BROWSER: chromium.executablePath() }),
+      ...process.env,
+    }),
   });
   context = { projectId: "p", sessionId: folder, root: folder, authorized: async () => true };
   // The first start of a browser can take long on a busy computer; the steps then reuse it.
-  expect(await pages.page({ url, timeoutSeconds: 60 }, context)).toMatchObject({ ok: true });
+  const first = await pages.page({ url, timeoutSeconds: 60 }, context);
+  expect(first.ok, first.text).toBe(true);
 }, 150_000);
 
 afterAll(async () => {

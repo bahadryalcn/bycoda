@@ -637,7 +637,11 @@ it("keeps ordinary new assistant planners functional while persisting their sour
 
 it("does not restart an assistant planner while its original preparation is still in flight", async () => {
   const f = await fixture(),
-    epic = (await f.epics.list())[0],
+    internal = f.epics as unknown as {
+      plan(epic: HostEpic): Promise<HostEpic>;
+      write(epic: HostEpic): Promise<HostEpic>;
+    },
+    epic = await internal.write({ ...(await f.epics.list())[0], status: "planning" }),
     entered = Promise.withResolvers<void>(),
     release = Promise.withResolvers<void>(),
     evaluate = f.tasks.budgets.evaluate.bind(f.tasks.budgets);
@@ -646,7 +650,6 @@ it("does not restart an assistant planner while its original preparation is stil
     await release.promise;
     return evaluate(...args);
   });
-  const internal = f.epics as unknown as { plan(epic: HostEpic): Promise<HostEpic> };
   const first = internal.plan(epic);
   await entered.promise;
   const duplicate = await internal.plan(epic);
