@@ -318,6 +318,61 @@ it("fails an occurrence whose step task cannot be created instead of leaving it 
   await automations.close();
 });
 
+it("rejects both old answers and unscoped retries at a second decision", async () => {
+  const f = await setup();
+  const { tasks, automations } = boot(f);
+  await automations.save(
+    recipeInput(f, {
+      recipe: { version: 1, steps: [steps[1], { ...steps[1], id: "second" }, steps[2]] },
+    }),
+  );
+  const run = await automations.runNow("recipe");
+  await automations.decide("recipe", run.id, true, "ok");
+  for (const approve of [true, false]) {
+    await expect(automations.decide("recipe", run.id, approve, "ok")).rejects.toThrow(
+      "decision has changed",
+    );
+    await expect(automations.decide("recipe", run.id, approve)).rejects.toThrow(
+      "decision has changed",
+    );
+  }
+  expect(await tasks.list()).toEqual([]);
+  vi.spyOn(tasks, "save").mockRejectedValueOnce(new Error("Task write interrupted"));
+  const failed = await automations.decide("recipe", run.id, true, "second");
+  expect(failed).toMatchObject({
+    status: "failed",
+    recipe: {
+      stop: { code: "step_not_created", stepIndex: 2 },
+      results: [{ status: "succeeded" }, { status: "succeeded" }],
+    },
+  });
+  await automations.tick();
+  expect(await tasks.list()).toEqual([]);
+  await automations.close();
+});
+
+it("a stop fences the next step before reading the finished task and survives restart", async () => {
+  const f = await setup();
+  const { tasks, automations } = boot(f);
+  await automations.save(recipeInput(f, { recipe: { version: 1, steps: [steps[0], steps[2]] } }));
+  const run = await automations.runNow("recipe");
+  await markDone(f, run.recipe!.results[0]!.taskId!);
+  vi.spyOn(tasks, "get").mockImplementationOnce(async () => {
+    await automations.tick();
+    throw new Error("Interrupted during stop");
+  });
+  await expect(automations.stopRun("recipe", run.id)).rejects.toThrow("Interrupted during stop");
+  await automations.close();
+  const restarted = boot(f);
+  await restarted.automations.tick();
+  expect(await instance(restarted.automations)).toMatchObject({
+    status: "cancelled",
+    recipe: { stop: { code: "owner_stopped", stepIndex: 0 } },
+  });
+  expect((await restarted.tasks.list()).map((task) => task.title)).toEqual(["Plan"]);
+  await restarted.automations.close();
+});
+
 it("starts one instance per scheduled occurrence", async () => {
   const f = await setup();
   let clock = Date.parse("2026-11-25T08:00:00");

@@ -15,9 +15,10 @@ export type GroupableTask = {
 };
 
 /**
- * One grouping predicate for list sections and count chips. Review, and running or verifying work
- * that waits for input, need the owner. Queued sits with To do but keeps its own status label and
- * actions; Blocked stays its own section. Board columns keep the raw statuses.
+ * One grouping predicate for list sections and count chips. Review, and queued, running or
+ * verifying work that waits for input, need the owner. Queued otherwise sits with To do and keeps
+ * its own status label and actions; Blocked stays its own section. Board columns keep the raw
+ * statuses.
  */
 export function taskGroup(task: GroupableTask): TaskGroup {
   switch (task.status) {
@@ -26,8 +27,9 @@ export function taskGroup(task: GroupableTask): TaskGroup {
     case "running":
     case "verifying":
       return task.needsInput || taskNeedsInput(task) ? "needsYou" : "running";
-    case "todo":
     case "queued":
+      return task.needsInput || taskNeedsInput(task) ? "needsYou" : "todo";
+    case "todo":
       return "todo";
     case "blocked":
       return "blocked";

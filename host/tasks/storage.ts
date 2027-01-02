@@ -461,6 +461,18 @@ export async function hydrateDependencies(
   }
 }
 
+/** The admission generation survives DELETE and history pruning. Only a
+ * previously persisted task can leave one behind for an absent ID. */
+export async function deletedDependency(context: TaskContext, id: string): Promise<boolean> {
+  return Boolean(
+    await context.store.db
+      .prepare(
+        "SELECT 1 FROM task_admission_generation WHERE id=? AND NOT EXISTS (SELECT 1 FROM tasks WHERE id=?)",
+      )
+      .get(id, id),
+  );
+}
+
 export async function scheduledTask(
   context: TaskContext,
   id: string,
@@ -679,16 +691,31 @@ export async function write(
       });
     }
     task = { ...task, budgetUsage: await context.budgets.read({ taskId: task.id }) };
-    const value = JSON.stringify(task);
     await context.store.db.checkAuthorization();
-    await context.store.db
-      .prepare("INSERT INTO tasks VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value=excluded.value")
-      .run(task.id, value);
-    persisted?.set(task.id, value);
+    // updatedAt doubles as the owner's revision. Advance it in the upsert even
+    // on a frozen or backwards clock, without changing run accounting times.
+    // Backfilling legacy notes and refreshing a measurement are not owner edits.
+    const row = await context.store.db
+      .prepare(`INSERT INTO tasks VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value=CASE
+        WHEN json_extract(excluded.value,'$.updatedAt') > coalesce(json_extract(tasks.value,'$.updatedAt'),-1)
+          THEN excluded.value
+        WHEN json_type(tasks.value,'$.reviewNotes') IS NULL AND
+          json_remove(tasks.value,'$.budgetUsage','$.workspaceGenerationId') IS
+          json_remove(excluded.value,'$.budgetUsage','$.workspaceGenerationId','$.reviewNotes')
+          THEN excluded.value
+        WHEN json_remove(tasks.value,'$.budgetUsage.measuredAt') IS json_remove(excluded.value,'$.budgetUsage.measuredAt')
+          THEN excluded.value
+        ELSE json_set(excluded.value,'$.updatedAt',json_extract(tasks.value,'$.updatedAt')+1)
+        END RETURNING json_extract(value,'$.updatedAt') AS revision`)
+      .get(task.id, JSON.stringify(task));
+    if (row!.revision !== task.updatedAt) task = { ...task, updatedAt: Number(row!.revision) };
+    if (persisted) persisted.set(task.id, JSON.stringify(task));
     context.store.afterCommit(() => context.onChange?.());
     context.listCache = undefined;
     context.projectListCache.clear();
-    context.schedulerTasks?.set(task.id, task);
+    context.store.afterCommit(() => {
+      context.schedulerTasks?.set(task.id, task);
+    });
     if (context.schedulerTasks) await context.hydrateDependencies(context.schedulerTasks, [task]);
     return task;
   };

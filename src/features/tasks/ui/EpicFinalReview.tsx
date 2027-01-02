@@ -11,11 +11,13 @@ import "./task-epics.css";
 export function EpicFinalReview({
   epic,
   busy,
+  displayedReason,
   onRecheckFinal,
   onOpenFinal,
 }: {
   epic: BoardEpic;
   busy: boolean;
+  displayedReason?: string;
   onRecheckFinal?: () => void;
   onOpenFinal?: () => void;
 }) {
@@ -55,7 +57,7 @@ export function EpicFinalReview({
                 : t("Queued")}
         </StatusText>
       </div>
-      {epic.finalAcceptance?.note ? (
+      {epic.finalAcceptance?.note && epic.finalAcceptance.note !== displayedReason ? (
         <Text as="p" tone="secondary" size="inherit" className="break-words">
           {epic.finalAcceptance.note}
         </Text>
@@ -68,6 +70,7 @@ export function EpicFinalReview({
         ) : null}
         {epic.status !== "cancelled" &&
         epic.finalAcceptance?.status === "failed" &&
+        !epic.finalAcceptance.missingTask &&
         onRecheckFinal ? (
           <Button
             variant="secondary"

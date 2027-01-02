@@ -39,6 +39,26 @@ it("shows a queued Work admission reason without calling the task running", () =
   );
 });
 
+it("shows a usage_limit wait on a running task while keeping non-usage waits quiet", () => {
+  expect(
+    pick({
+      status: "running",
+      wait: { code: "usage_limit", message: "Provider usage limit reached." },
+    }),
+  ).toMatchObject({
+    kind: "waiting",
+    tone: "neutral",
+    label: "Waiting for usage limit",
+    detail: "Provider usage limit reached.",
+  });
+  expect(
+    pick({
+      status: "running",
+      wait: { code: "dependency", message: "Stale wait" },
+    }).kind,
+  ).toBe("running");
+});
+
 describe("firstSentence", () => {
   it("keeps the first sentence on one line and clamps long text at a word", () => {
     expect(firstSentence("Not signed in. Run login first.")).toBe("Not signed in.");

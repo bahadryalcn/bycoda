@@ -45,9 +45,9 @@ export function TasksEmptyState({
       data-kind="empty"
       className="m-auto flex w-full max-w-3xl shrink-0 flex-col gap-5 py-6"
     >
-      <div className="text-center">
-        <Heading size="heading">{t("What should get done?")}</Heading>
-      </div>
+      <Heading size="heading" className="text-center">
+        {t("What should get done?")}
+      </Heading>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-3">
         {options.map(({ kind, description, label, action, disabled: blocked }) =>
           action ? (

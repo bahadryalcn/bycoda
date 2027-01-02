@@ -22,7 +22,7 @@ import {
   type AutomationRun,
 } from "../model/automations";
 import { decideHostAutomationRun } from "../model/hostAutomationClient";
-import { automationDraftKey } from "../model/automationKey";
+import { automationDraftKey, automationKey } from "../model/automationKey";
 import { AutomationRuns } from "./AutomationRuns";
 
 /**
@@ -44,9 +44,16 @@ export function HostRepeatDetail({
   onRefreshHistory,
   saving,
   running,
+  deleting = false,
   deleteDisabled,
+  saveError = null,
+  canStopRun = false,
+  decisionGuarded = false,
+  stoppingRunId = null,
   onSave,
   onRun,
+  onStopRun,
+  onDecide,
   onDelete,
   onOpenTask,
   onOpenEpic,
@@ -66,10 +73,18 @@ export function HostRepeatDetail({
   onRefreshHistory: () => void;
   saving: boolean;
   running: boolean;
+  deleting?: boolean;
   deleteDisabled: boolean;
+  /** The Host error from the last refused save attempt, shown inside the modal. */
+  saveError?: string | null;
+  canStopRun?: boolean;
+  decisionGuarded?: boolean;
+  stoppingRunId?: string | null;
   /** Resolves true once the Host accepted the save; a refusal keeps the composer and its edits. */
   onSave: (draft: AutomationDraft) => Promise<boolean>;
   onRun?: () => void;
+  onStopRun?: (runId: string) => void | Promise<void>;
+  onDecide?: (runId: string, approve: boolean, stepId?: string) => Promise<void>;
   onDelete?: () => void;
   onOpenTask?: (taskId: string) => void | Promise<void>;
   onOpenEpic?: (epicId: string) => void | Promise<void>;
@@ -78,19 +93,25 @@ export function HostRepeatDetail({
   useLocale();
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   // A dismissed edit is kept until the Host record it opened changes.
+  const revisionKey = `${automation ? automationKey(automation) : (draft.id ?? "")}:${automation?.updatedAt ?? ""}`;
   const [seed, setSeed] = useState(() => composerDraftFromAutomation(draft));
-  const [seenDraft, setSeenDraft] = useState(draft);
-  if (seenDraft !== draft && !editing) {
-    setSeenDraft(draft);
+  const [seenRevision, setSeenRevision] = useState(revisionKey);
+  if (seenRevision !== revisionKey && !editing) {
+    setSeenRevision(revisionKey);
     setSeed(composerDraftFromAutomation(draft));
   }
   const [notice, setNotice] = useState<string>();
+  const [saveFailed, setSaveFailed] = useState(false);
   const openEditor = () => {
     setNotice(undefined);
+    setSaveFailed(false);
     setEditing(true);
   };
   const host = automation?.host;
+  const stale = Boolean(host?.stale);
   const nextRunAt = automation?.nextRunAt ?? 0;
+  const dialogNotice =
+    notice ?? (saveFailed ? (saveError ?? t("Could not save the automation.")) : undefined);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div
@@ -124,7 +145,7 @@ export function HostRepeatDetail({
               <DescriptionItem term={t("Trigger")}>
                 {automationScheduleLabel(draft)}
               </DescriptionItem>
-              {draft.enabled && !host?.stale && nextRunAt > 0 ? (
+              {draft.enabled && !stale && draft.hostTrigger?.kind !== "event" && nextRunAt > 0 ? (
                 <DescriptionItem term={t("Next run")}>
                   {formatDate(nextRunAt, {
                     weekday: "short",
@@ -144,14 +165,25 @@ export function HostRepeatDetail({
             loading={historyLoading}
             error={historyError}
             draft={draft}
+            canStopRun={canStopRun && !stale}
+            decisionGuarded={decisionGuarded}
+            stoppingRunId={stoppingRunId}
             onRefresh={onRefreshHistory}
+            onStopRun={onStopRun}
             onDecide={
-              draft.id && draft.hostMachineId
-                ? async (runId, approve) => {
-                    await decideHostAutomationRun(draft.hostMachineId!, draft.id!, runId, approve);
+              onDecide ??
+              (draft.id && draft.hostMachineId
+                ? async (runId, approve, stepId) => {
+                    await decideHostAutomationRun(
+                      draft.hostMachineId!,
+                      draft.id!,
+                      runId,
+                      approve,
+                      stepId,
+                    );
                     onRefreshHistory();
                   }
-                : undefined
+                : undefined)
             }
             onOpenTask={onOpenTask}
             onOpenEpic={onOpenEpic}
@@ -188,7 +220,8 @@ export function HostRepeatDetail({
               type="button"
               variant="secondary"
               loading={running}
-              disabled={saving}
+              disabled={saving || deleting || stale}
+              disabledReason={stale ? t("Unavailable while this machine is offline.") : undefined}
               startIcon={<Play className="icon-sm" />}
               onClick={onRun}
             >
@@ -198,7 +231,8 @@ export function HostRepeatDetail({
           <Button
             type="button"
             variant="primary"
-            disabled={saving}
+            disabled={saving || deleting || stale}
+            disabledReason={stale ? t("Unavailable while this machine is offline.") : undefined}
             startIcon={<Pencil className="icon-sm" />}
             onClick={openEditor}
           >
@@ -213,16 +247,35 @@ export function HostRepeatDetail({
           recents={recents}
           machines={machines}
           saving={saving}
-          notice={notice}
+          notice={dialogNotice}
           onClose={() => setEditing(false)}
-          onDraftChange={setSeed}
+          onDraftChange={(next) => {
+            setNotice(undefined);
+            setSaveFailed(false);
+            setSeed(next);
+          }}
           onSaveTask={(_mode, next) => {
-            const failed = () => setNotice(t("Could not save the automation."));
-            void onSave(automationDraftFromComposer(next)).then((saved) => {
-              if (!saved) return failed();
-              setEditing(false);
-              setSeed(composerDraftFromAutomation(automationDraftFromComposer(next)));
-            }, failed);
+            setNotice(undefined);
+            setSaveFailed(false);
+            void onSave(automationDraftFromComposer(next)).then(
+              (saved) => {
+                if (!saved) {
+                  setSaveFailed(true);
+                  return;
+                }
+                setSaveFailed(false);
+                setEditing(false);
+                setSeed(composerDraftFromAutomation(automationDraftFromComposer(next)));
+              },
+              (reason: unknown) => {
+                setSaveFailed(true);
+                setNotice(
+                  reason instanceof Error && reason.message
+                    ? reason.message
+                    : t("Could not save the automation."),
+                );
+              },
+            );
           }}
           onComposed={() => setEditing(false)}
         />

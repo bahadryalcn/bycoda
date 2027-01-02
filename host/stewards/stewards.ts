@@ -3,7 +3,11 @@ import {
   resolveCanonicalProject,
   resolveProjectFolderIds,
 } from "../domains/projects/work-visibility";
-import { AutomationSkipError, type HostAutomations } from "../automations/automations";
+import {
+  AutomationSkipError,
+  InvalidScanReply,
+  type HostAutomations,
+} from "../automations/automations";
 import {
   migrateSteward,
   type StoredSteward as StoredDefinition,
@@ -181,6 +185,7 @@ export class HostStewards {
     private readonly store: HostStore,
     engine: SessionRunEngine & Pick<HostEngine, "waitForRun">,
     private readonly tasks: HostTasks,
+    // oxlint-disable-next-line no-restricted-properties -- persisted revisions and calendar schedule
     private readonly now: () => number = Date.now,
   ) {
     if (engine.withCommandAdmission) bindSessionWork(store, engine, tasks.limits, now);
@@ -375,23 +380,29 @@ export class HostStewards {
    * propose it again. */
   async decline(taskId: string): Promise<void> {
     await this.ready;
-
-    const task = await this.tasks.get(taskId);
-    if (!task) throw new Error("Task not found.");
-    if (task.source !== "steward" || task.status !== "todo")
-      throw new Error("Only a to-do suggestion from a steward can be declined.");
-    // A dependency/branch guard may reject deletion. Do not suppress a proposal
-    // title until its task has actually been removed.
-    await this.tasks.delete(taskId);
-    const steward = task.stewardId ? await this.find(task.stewardId) : undefined;
-    if (steward) {
-      const title = normalizeStewardTitle(task.title);
-      const declined = [
-        ...steward.declined.filter((entry) => entry !== title),
-        ...(title ? [title] : []),
-      ].slice(-MAX_DECLINED);
-      await this.write({ ...steward, declined, updatedAt: this.now() });
-    }
+    await this.store.transaction(async () => {
+      const task = await this.tasks.get(taskId);
+      if (!task) throw new Error("Task not found.");
+      if (task.source !== "steward" || task.status !== "todo")
+        throw new Error("Only a to-do suggestion from a steward can be declined.");
+      // A dependency/branch guard may reject deletion. Do not suppress a proposal
+      // title until its task has actually been removed.
+      await this.tasks.delete(taskId, false, task.updatedAt);
+      const steward = task.stewardId ? await this.find(task.stewardId) : undefined;
+      if (steward) {
+        const title = normalizeStewardTitle(task.title);
+        const declined = [
+          ...steward.declined.filter((entry) => entry !== title),
+          ...(title ? [title] : []),
+        ].slice(-MAX_DECLINED);
+        await this.store.db.checkAuthorization();
+        await this.store.db
+          .prepare(
+            `UPDATE stewards SET value=json_set(value,'$.declined',json(?),'$.updatedAt',max(?,json_extract(value,'$.updatedAt')+1)) WHERE id=?`,
+          )
+          .run(JSON.stringify(declined), this.now(), steward.id);
+      }
+    });
   }
 
   private async find(id: string): Promise<StoredSteward | undefined> {
@@ -430,7 +441,12 @@ export class HostStewards {
     runId: string = randomUUID(),
   ): Promise<number> {
     const latest = (await this.find(steward.id)) ?? steward;
-    const proposals = parseStewardProposals(reply, latest.maxProposals);
+    let proposals;
+    try {
+      proposals = parseStewardProposals(reply, latest.maxProposals);
+    } catch (cause) {
+      throw new InvalidScanReply(cause instanceof Error ? cause.message : String(cause));
+    }
     const folderProjectIds = new Set(await resolveProjectFolderIds(this.store, latest.projectId));
     const canonicalProjectId = (await resolveCanonicalProject(this.store, latest.projectId)).id;
     const known = new Set(latest.declined);

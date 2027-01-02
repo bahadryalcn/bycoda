@@ -281,3 +281,114 @@ it("keeps a first-read-failed source error and its pending retry visible while r
   expect(container.textContent).toContain("Release 1");
   expect(retryButtons()).toHaveLength(0);
 });
+
+it("shows the shared connection notice with a switch-server action when the remembered coordinator is unreachable (2-4)", async () => {
+  const setCoordinator = vi.fn();
+  mocks.request.mockResolvedValue({ sprints: [] });
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(SprintCatalog, {
+          board: boardStub({
+            supported: false,
+            coordinator: undefined,
+            coordinatorEnvironmentId: "env-remote",
+            machines: [local],
+            setCoordinatorEnvironmentId: setCoordinator,
+          }),
+          projects: [],
+          unavailableMachines: [
+            {
+              machineName: "MacBook Pro",
+              environmentId: "env-remote",
+              failure: new Error("Host rejected request [RPC_AUTHORIZATION]: device token revoked"),
+            },
+          ],
+          onSelect: vi.fn(),
+          create: { onClick: vi.fn(), disabled: true, disabledReason: "Unavailable" },
+        }),
+      ),
+    ),
+  );
+  await vi.waitFor(() =>
+    expect(container.querySelector('[data-work-connection-notice="panel"]')).toBeTruthy(),
+  );
+  expect(container.textContent).toContain("MacBook Pro");
+  expect(container.textContent).not.toContain("No sprints match these filters.");
+  const usePcBtn = Array.from(container.querySelectorAll("button")).find(
+    (entry) => entry.textContent?.trim() === "Use PC",
+  )!;
+  expect(usePcBtn).toBeTruthy();
+  await act(async () => usePcBtn.click());
+  expect(setCoordinator).toHaveBeenCalledWith("env-local");
+});
+
+it("surfaces a transient catalog timeout after grace expires when no central connection notice owns the header (2-4)", async () => {
+  vi.useFakeTimers();
+  let attempt = 0;
+  mocks.request.mockImplementation(async () => {
+    attempt++;
+    if (attempt === 1) return { sprints: [retainedSprint] };
+    throw new Error("[RPC_TIMEOUT] The Host did not answer.");
+  });
+  await renderCatalog(boardStub());
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  await act(async () => vi.advanceTimersByTimeAsync(15_000));
+  // Immediately on timeout (within 3s grace): stays quiet.
+  expect(container.querySelector('[data-work-connection-notice="inline"]')).toBeNull();
+  // After 3s grace expires: shows the shared notice with Retry.
+  await act(async () => vi.advanceTimersByTimeAsync(3_500));
+  expect(container.querySelector('[data-work-connection-notice="inline"]')).toBeTruthy();
+  expect(container.textContent).toContain("Mac");
+  expect(retryButtons().length).toBeGreaterThan(0);
+});
+
+it("keeps this computer's empty sprints free of another machine's outage, and explains it once that server is chosen (2-5)", async () => {
+  mocks.request.mockResolvedValue({ sprints: [] });
+  const macUnavailable = {
+    machineName: "MacBook Pro",
+    environmentId: "env-remote",
+    failure: new Error("SSH timed out"),
+  };
+  // PC healthy with 0 sprints + MacBook unavailable -> New sprint only; the toolbar chip has the outage.
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(SprintCatalog, {
+          board: boardStub({ machines: [local], sprints: [] }),
+          projects: [],
+          unavailableMachines: [macUnavailable],
+          onSelect: vi.fn(),
+          create: { onClick: vi.fn(), disabled: false, disabledReason: "" },
+        }),
+      ),
+    ),
+  );
+  expect(container.querySelector('[data-work-start="sprint"]')).toBeTruthy();
+  expect(container.querySelector("[data-work-connection-notice]")).toBeNull();
+  expect(container.textContent).not.toContain("MacBook Pro");
+
+  // Filtered to the unreachable server -> panel FailureState, never "No sprints match these filters."
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(SprintCatalog, {
+          board: boardStub({ machines: [local], sprints: [] }),
+          projects: [],
+          environmentId: "env-remote",
+          unavailableMachines: [macUnavailable],
+          onSelect: vi.fn(),
+          create: { onClick: vi.fn(), disabled: false, disabledReason: "" },
+        }),
+      ),
+    ),
+  );
+  expect(container.querySelector('[data-work-connection-notice="panel"]')).toBeTruthy();
+  expect(container.textContent).not.toContain("No sprints match these filters.");
+});

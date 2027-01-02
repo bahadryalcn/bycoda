@@ -28,7 +28,11 @@ describe("conversation task queue", () => {
   it("pauses only a never-started queued task with a current revision", async () => {
     const f = setup();
     await f.call("tasks.queue.pause", { taskId: "first", expectedUpdatedAt: 1 });
-    expect(f.tasks.move).toHaveBeenCalledWith("first", "todo");
+    expect(f.tasks.move).toHaveBeenCalledWith(
+      "first",
+      "todo",
+      expect.objectContaining({ id: "first", updatedAt: 1 }),
+    );
     f.tasks.move.mockClear();
     for (const patch of [
       { status: "running" },
@@ -54,7 +58,7 @@ describe("conversation task queue", () => {
       { taskId: "first", expectedUpdatedAt: 1 },
     ];
     await f.call("tasks.reorder", { order });
-    expect(f.tasks.reorder).toHaveBeenCalledWith(["second", "first"]);
+    expect(f.tasks.reorder).toHaveBeenCalledWith(["second", "first"], { second: 1, first: 1 });
     f.tasks.reorder.mockClear();
     for (const bad of [
       [],

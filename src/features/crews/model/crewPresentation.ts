@@ -1,4 +1,5 @@
 import { formatDate, t } from "../../../shared/i18n";
+import { foldSearchText } from "../../../shared/lib/searchFold";
 import type { HostTask } from "../../tasks/model/hostTasks";
 import {
   CREW_LIST_MESSAGE_LIMIT,
@@ -325,23 +326,22 @@ export function crewReviewLabel(state: CrewReviewState) {
 
 /** Loaded-list search: title, request text, crew, status, tasks, members and open decisions. */
 export function crewRunMatchesQuery(run: CrewRunView, query: string): boolean {
-  const q = query.trim().toLocaleLowerCase();
+  const q = foldSearchText(query.trim());
   if (!q) return true;
   const attention = crewOpenAttention(run);
-  return [
-    crewRunTitle(run),
-    run.launch?.prompt ?? "",
-    run.definition.name,
-    crewExecutionLabel(crewExecutionState(run)),
-    attention ? crewAttentionLabel(attention) : "",
-    ...run.tasks.map((task) => task.title),
-    ...run.assignments.map((assignment) => assignment.title),
-    ...run.definition.agents.map((agent) => agent.name),
-    ...crewOpenOwnerRequests(run).map((message) => message.text),
-  ]
-    .join("\n")
-    .toLocaleLowerCase()
-    .includes(q);
+  return foldSearchText(
+    [
+      crewRunTitle(run),
+      run.launch?.prompt ?? "",
+      run.definition.name,
+      crewExecutionLabel(crewExecutionState(run)),
+      attention ? crewAttentionLabel(attention) : "",
+      ...run.tasks.map((task) => task.title),
+      ...run.assignments.map((assignment) => assignment.title),
+      ...run.definition.agents.map((agent) => agent.name),
+      ...crewOpenOwnerRequests(run).map((message) => message.text),
+    ].join("\n"),
+  ).includes(q);
 }
 
 export type CrewManagedSessions = { cwd: string; ids: Set<string> };

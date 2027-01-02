@@ -98,6 +98,26 @@ async function setup() {
 }
 
 describe("a task stopped by a provider usage limit", () => {
+  it("frees the idle slot and waits for capacity to resume the exact limited session", async () => {
+    const s = await setup();
+    await s.tasks.limits.save({ maxRunningTasks: 1 });
+    await s.start({ epicId: "assistant-job" });
+    const reset = s.clock.now + 3600000;
+    const sessionId = await s.hitLimit(reset);
+    await s.tick();
+    await s.tasks.save(s.input({ id: "ready", model: "claude:other" }));
+    await s.tick();
+    await vi.waitFor(() => expect(s.turns).toHaveLength(2), { timeout: 10000 });
+    s.clock.now = reset + USAGE_LIMIT_RESUME_GRACE_MS;
+    await s.tick();
+    expect(await s.task("ready")).toMatchObject({ status: "running" });
+    expect(await s.task()).toMatchObject({ status: "queued", sessionId });
+    expect(s.turns).toHaveLength(2);
+    s.turns[1].finish();
+    await vi.waitFor(() => expect(s.turns).toHaveLength(3), { timeout: 10000 });
+    expect(s.turns[2].input.sessionId).toBe(sessionId);
+  });
+
   it("is not blocked and continues once on its own session after the reset", async () => {
     const s = await setup();
     const started = await s.start({ epicId: "assistant-job" });

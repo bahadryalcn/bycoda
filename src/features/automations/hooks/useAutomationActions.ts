@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type FormEvent,
-  type SetStateAction,
-} from "react";
+import { useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { t } from "../../../shared/i18n";
 import type { ConfirmRequest } from "../../../shared/ui/ConfirmDialog";
 import type { RemoteMachine } from "../../connections/model/protocol";
@@ -14,10 +7,12 @@ import { presentRemoteError } from "../../connections/public/remoteFailure";
 import { automationKey } from "../model/automationKey";
 import { type Automation, type AutomationDraft, type AutomationRun } from "../model/automations";
 import {
+  decideHostAutomationRun,
   deleteHostAutomation,
   runHostAutomationNow,
   saveHostAutomation,
   setHostAutomationEnabled,
+  stopHostAutomationRun,
 } from "../model/hostAutomationClient";
 
 type Params = {
@@ -26,6 +21,10 @@ type Params = {
   confirmSaved: (saved: Automation) => void;
   confirmDeleted: (deleted: Automation) => void;
   refreshHost: () => Promise<void>;
+  /** Refreshes cached run history queries after manual runs, stops or recipe decisions. */
+  onRefreshRuns?: () => void;
+  /** Refreshes steward board queries when a linked project-scan automation mutates. */
+  onInvalidateStewards?: () => void;
   selected: Automation | null;
   selectedId: string | null;
   /** Run history of the selected automation. */
@@ -46,18 +45,28 @@ type Params = {
  * list/editor interaction while a save is in flight.
  */
 /** One full sentence per count, so each language keeps its own grammar. */
-export function unreachableNotice(names: string[]): string {
+export function unreachableNotice(names: string[], staleNames?: readonly string[]): string {
   const p0 = names.join(", ");
+  const hasCached = staleNames === undefined || staleNames.length > 0;
+  if (!hasCached) {
+    return names.length === 1
+      ? t("{p0} isn’t reachable right now, so its automations aren’t shown.", { p0 })
+      : t("{p0} aren’t reachable right now, so their automations aren’t shown.", { p0 });
+  }
   return names.length === 1
     ? t("{p0} isn’t reachable right now, so its automations may be out of date.", { p0 })
     : t("{p0} aren’t reachable right now, so their automations may be out of date.", { p0 });
 }
+
+const PENDING_ERROR_STAMP = Symbol("pending-error-stamp");
 
 export function useAutomationActions({
   machines,
   confirmSaved,
   confirmDeleted,
   refreshHost,
+  onRefreshRuns,
+  onInvalidateStewards,
   selected,
   selectedId,
   runs,
@@ -70,6 +79,8 @@ export function useAutomationActions({
   const savingRef = useRef(false);
   const [running, setRunning] = useState<string | null>(null);
   const runningRef = useRef(new Set<string>());
+  const [stoppingRunId, setStoppingRunId] = useState<string | null>(null);
+  const stoppingRef = useRef(new Set<string>());
   const [deleting, setDeleting] = useState<string | null>(null);
   const togglingRef = useRef(new Set<string>());
   const [toggling, setToggling] = useState<Set<string>>(() => new Set());
@@ -78,20 +89,33 @@ export function useAutomationActions({
     title: string | null;
     stamp: unknown;
   } | null>(null);
-  const stampRef = useRef(errorStamp);
-  useEffect(() => {
-    stampRef.current = errorStamp;
-  }, [errorStamp]);
-  const actionError = failure && Object.is(failure.stamp, errorStamp) ? failure.message : null;
+  const [seenStamp, setSeenStamp] = useState(errorStamp);
+  if (!Object.is(seenStamp, errorStamp)) {
+    setSeenStamp(errorStamp);
+    if (failure && !Object.is(failure.stamp, PENDING_ERROR_STAMP)) {
+      setFailure(null);
+    }
+  }
+  if (failure && Object.is(failure.stamp, PENDING_ERROR_STAMP)) {
+    setFailure({ ...failure, stamp: errorStamp });
+  }
+  const actionError =
+    failure &&
+    (Object.is(failure.stamp, PENDING_ERROR_STAMP) || Object.is(failure.stamp, errorStamp))
+      ? failure.message
+      : null;
   const actionErrorTitle = actionError ? (failure?.title ?? null) : null;
   /** `title` names the failed operation; without it the view shows its generic headline. */
   const setActionError = (message: string | null, title?: string) =>
     setFailure(
-      message === null ? null : { message, title: title ?? null, stamp: stampRef.current },
+      message === null ? null : { message, title: title ?? null, stamp: PENDING_ERROR_STAMP },
     );
   const failWith = (reason: unknown, title: string) =>
     setActionError(presentRemoteError(reason, { explicit: true }), title);
   const refreshAccepted = () => refreshHost().catch(() => undefined);
+  const syncStewardsIfScan = (template?: Automation["hostTemplate"]) => {
+    if (template?.kind === "project-scan") onInvalidateStewards?.();
+  };
 
   /** Resolves true once the save was accepted; a failure is shown and resolves false. */
   const onSave = async (event: FormEvent | undefined, nextDraft: AutomationDraft) => {
@@ -113,6 +137,7 @@ export function useAutomationActions({
       setDraft(null);
       setSelectedId(automationKey(saved));
       setActionError(null);
+      syncStewardsIfScan(nextDraft.hostTemplate ?? saved.hostTemplate);
       await refreshAccepted();
       return true;
     } catch (reason: unknown) {
@@ -131,6 +156,8 @@ export function useAutomationActions({
     setRunning(key);
     try {
       await runHostAutomationNow(automation);
+      onRefreshRuns?.();
+      syncStewardsIfScan(automation.hostTemplate);
       await refreshAccepted();
     } catch (reason: unknown) {
       failWith(reason, t("Could not run the automation."));
@@ -139,6 +166,44 @@ export function useAutomationActions({
       const remaining = [...runningRef.current].pop() ?? null;
       setRunning((current) => (current === key ? remaining : current));
     }
+  };
+
+  const onStopRun = async (automation: Automation, runId: string) => {
+    if (!automation.host || stoppingRef.current.has(runId)) return;
+    if (
+      !(await confirm({
+        title: t("Stop run"),
+        message: t("Stop the active run of “{p0}”?", { p0: automation.name }),
+        confirmLabel: t("Stop run"),
+      }))
+    )
+      return;
+    stoppingRef.current.add(runId);
+    setStoppingRunId(runId);
+    try {
+      await stopHostAutomationRun(automation.host.machineId, automation.id, runId);
+      onRefreshRuns?.();
+      syncStewardsIfScan(automation.hostTemplate);
+      await refreshAccepted();
+    } catch (reason: unknown) {
+      failWith(reason, t("Could not stop the run."));
+    } finally {
+      stoppingRef.current.delete(runId);
+      const remaining = [...stoppingRef.current].pop() ?? null;
+      setStoppingRunId((current) => (current === runId ? remaining : current));
+    }
+  };
+
+  const onDecide = async (
+    automation: Automation,
+    runId: string,
+    approve: boolean,
+    stepId?: string,
+  ) => {
+    if (!automation.host) return;
+    await decideHostAutomationRun(automation.host.machineId, automation.id, runId, approve, stepId);
+    onRefreshRuns?.();
+    await refreshAccepted();
   };
 
   const confirmDiscard = () =>
@@ -170,6 +235,7 @@ export function useAutomationActions({
     try {
       await deleteHostAutomation(automation);
       confirmDeleted(automation);
+      syncStewardsIfScan(automation.hostTemplate);
       setDraft((current) => (current?.id === automation.id ? null : current));
       setSelectedId((current) => (current === automationKey(automation) ? null : current));
     } catch (reason: unknown) {
@@ -192,6 +258,7 @@ export function useAutomationActions({
         await refreshHost().catch(() => undefined);
         throw reason;
       }
+      syncStewardsIfScan(automation.hostTemplate);
       await refreshHost();
     } catch (reason: unknown) {
       failWith(reason, t("Could not update the automation."));
@@ -205,6 +272,7 @@ export function useAutomationActions({
     saving,
     savingRef,
     running,
+    stoppingRunId,
     deleting,
     toggling,
     actionError,
@@ -212,6 +280,8 @@ export function useAutomationActions({
     setActionError,
     onSave,
     onRun,
+    onStopRun,
+    onDecide,
     onDelete,
     onToggle,
     confirmDiscard,

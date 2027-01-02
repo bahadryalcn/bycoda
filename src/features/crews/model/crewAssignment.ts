@@ -65,7 +65,9 @@ export function planAdd(definition: CrewDefinition, profile: SavedCrewAgent): As
         p1: profile.handle,
       }),
     };
-  return checked({ ...definition, agents: [...definition.agents, memberFromLibrary(profile)] });
+  const member = memberFromLibrary(profile);
+  if (profile.projectId && profile.projectId !== definition.projectId) delete member.source;
+  return checked({ ...definition, agents: [...definition.agents, member] });
 }
 
 /** Removes every team copy linked to a library profile, unless that would leave an invalid team. */

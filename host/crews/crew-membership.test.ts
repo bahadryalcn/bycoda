@@ -110,6 +110,24 @@ async function linkedCrews(f: Fixture) {
 }
 
 describe("crew membership links", () => {
+  it("detaches project profiles from global teams on save and upgrade without losing the copy", async () => {
+    const f = await fixture();
+    await f.list();
+    const local = await f.saveAgent(profile("lib", "specialist", "Ada"), undefined, f.project.id);
+    await f.service.save(f.crew("one", [f.linked(local, "copy")]));
+    expect.soft((await f.member("one")).source).toBeUndefined();
+    const state = await readCrewState(f.store);
+    state.definitions.find((d) => d.id === "one")!.agents[1]!.source = {
+      id: "lib",
+      updatedAt: local.updatedAt,
+    };
+    Reflect.deleteProperty(state, "membershipScoped");
+    await f.store.transaction(() => writeCrewState(f.store, state));
+    await f.list(f.restart());
+    expect((await f.member("one")).source).toBeUndefined();
+    await f.saveAgent(profile("lib", "specialist", "Other"), local.updatedAt, f.project.id);
+    expect((await f.member("one")).name).toBe("Ada");
+  });
   it("syncs a library edit to every crew that follows the profile", async () => {
     const f = await fixture();
     const lib = await linkedCrews(f);

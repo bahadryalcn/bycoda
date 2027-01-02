@@ -213,3 +213,29 @@ it("lists an epic's tasks as rows only when their epic is not a listed row", () 
   // A listed epic opens its tasks under its own row.
   expect(scope(tasks, {}, "", { epicKeys: new Set([epicKey("m", "g")]) })).toEqual([]);
 });
+
+it("includes an awaiting-approval epic matching pending sprintIntent until overridden", () => {
+  const pending = {
+    id: "pending",
+    machineId: "m",
+    sprintIntent: { environmentId: "pc", sprintId: "active" },
+  } as BoardEpic;
+  const wrongEnv = {
+    id: "wrong-env",
+    machineId: "m",
+    sprintIntent: { environmentId: "mac", sprintId: "active" },
+  } as BoardEpic;
+  const overridden = {
+    id: "overridden",
+    machineId: "m",
+    sprintIntent: { environmentId: "pc", sprintId: "active" },
+  } as BoardEpic;
+  const shown = epicsInSprint([pending, wrongEnv, overridden], {
+    sprintId: "active",
+    contexts: [{ environmentId: "pc", epicId: "overridden", sprintId: "other", revision: 2 }],
+    tasks: [],
+    sprintBoard: { ...board({}), coordinatorEnvironmentId: "pc" },
+    machines: [{ id: "m", environmentId: "pc" } as RemoteMachine],
+  });
+  expect(shown.map((epic) => epic.id)).toEqual(["pending"]);
+});

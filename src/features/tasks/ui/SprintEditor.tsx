@@ -19,7 +19,7 @@ import {
   type SprintFields,
   type SprintProjectRef,
 } from "../model/hostSprints";
-import { dateNumber, dateValue } from "../model/sprintDates";
+import { dateNumber, dateValue, nextCalendarDay } from "../model/sprintDates";
 import "./sprints.css";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 
@@ -30,6 +30,13 @@ export type SprintServerField = {
   onChange: (value: string) => void;
 };
 
+/** Concurrent-edit conflict reported by the parent while this dialog stays open. */
+export type SprintEditorConflict = {
+  message: string;
+  locked?: boolean;
+  onReload?: () => void;
+};
+
 /** Create or edit one sprint. The caller owns persistence and revisions; this only collects fields. */
 export function SprintEditor({
   sprint,
@@ -37,6 +44,7 @@ export function SprintEditor({
   defaultProjectKey,
   machines = [],
   server,
+  conflict,
   onClose,
   onSave,
 }: {
@@ -46,6 +54,7 @@ export function SprintEditor({
   machines?: readonly RemoteMachine[];
   /** "Save on" for a new sprint; an existing sprint stays on the server that holds it. */
   server?: SprintServerField;
+  conflict?: SprintEditorConflict;
   onClose: () => void;
   onSave: (fields: SprintFields) => Promise<void>;
 }) {
@@ -63,6 +72,9 @@ export function SprintEditor({
       Object.entries(sprint?.projectCapacities ?? {}).map(([key, value]) => [key, String(value)]),
     ),
   );
+  const [capacityOpen, setCapacityOpen] = useState(
+    Boolean(sprint?.capacityPoints != null || Object.keys(sprint?.projectCapacities ?? {}).length),
+  );
   const [busy, setBusy] = useState(false);
   // Missing fields are named at the field only after the first save attempt.
   const [attempted, setAttempted] = useState(false);
@@ -79,12 +91,27 @@ export function SprintEditor({
   };
   const projectLabel = (project: SprintProjectRef) =>
     `${project.name} / ${machines.find((machine) => machine.environmentId === project.environmentId)?.name ?? t("Unavailable server")}`;
+  const capacityValidationError = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    const value = Number(trimmed);
+    if (!Number.isFinite(value) || value < 0 || value > 100_000 || !Number.isInteger(value * 2))
+      return t("Enter a whole or half point value up to 100,000.");
+    return undefined;
+  };
   const nameError = !name.trim() ? t("Enter a sprint name.") : undefined;
   const projectError = !selected.length ? t("Choose at least one project.") : undefined;
   const dateError =
     startsAt && endsAt && endsAt <= startsAt
       ? t("The end date must follow the start date.")
       : undefined;
+  const capacityError = capacityValidationError(capacity);
+  const budgetErrors = Object.fromEntries(
+    selected.map((key) => [key, capacityValidationError(budgets[key] ?? "")]),
+  );
+  const hasCapacityError =
+    Boolean(capacityError) || selected.some((key) => Boolean(budgetErrors[key]));
+  const locked = Boolean(conflict?.locked);
   return (
     <Modal
       title={sprint ? t("Edit sprint") : t("New sprint")}
@@ -98,7 +125,14 @@ export function SprintEditor({
           <Button variant="ghost" type="button" disabled={busy} onClick={close}>
             {t("Cancel")}
           </Button>
-          <Button variant="primary" type="submit" form={formId} loading={busy}>
+          <Button
+            variant="primary"
+            type="submit"
+            form={formId}
+            loading={busy}
+            disabled={locked}
+            disabledReason={conflict?.message}
+          >
             {sprint ? t("Save") : t("Create sprint")}
           </Button>
         </ModalActions>
@@ -110,24 +144,26 @@ export function SprintEditor({
         noValidate
         onSubmit={async (event) => {
           event.preventDefault();
-          if (pending.current) return;
+          if (pending.current || locked) return;
           setAttempted(true);
-          if (nameError || projectError || dateError) return;
+          if (hasCapacityError) setCapacityOpen(true);
+          if (nameError || projectError || dateError || hasCapacityError) return;
           pending.current = true;
           setBusy(true);
           setError(null);
           try {
+            const trimmedCapacity = capacity.trim();
             await onSave({
               name: name.trim(),
               goal: goal.trim() || undefined,
               projects: projects.filter((project) => selected.includes(sprintProjectKey(project))),
               startsAt: dateNumber(startsAt),
               endsAt: dateNumber(endsAt),
-              capacityPoints: capacity ? Number(capacity) : null,
+              capacityPoints: trimmedCapacity ? Number(trimmedCapacity) : null,
               projectCapacities: Object.fromEntries(
                 selected
                   .filter((key) => budgets[key]?.trim())
-                  .map((key) => [key, Number(budgets[key])]),
+                  .map((key) => [key, Number(budgets[key]!.trim())]),
               ),
             });
           } catch (reason) {
@@ -143,7 +179,8 @@ export function SprintEditor({
           placeholder={t("Focus (optional)")}
           value={goal}
           onChange={setGoal}
-          disabled={busy}
+          maxLength={10_000}
+          disabled={busy || locked}
           header={
             <TextField
               hideLabel
@@ -157,7 +194,7 @@ export function SprintEditor({
               error={attempted ? nameError : undefined}
               required
               maxLength={160}
-              disabled={busy}
+              disabled={busy || locked}
               autoFocus
             />
           }
@@ -178,15 +215,15 @@ export function SprintEditor({
                     description: project.cwd,
                     keywords: `${project.environmentId} ${project.cwd}`,
                   }))}
-                  disabled={busy}
+                  disabled={busy || locked}
                 />
               </FieldGroup>
               <FieldGroup
                 legend={t("Dates (optional)")}
                 layout="row"
                 gap="sm"
-                disabled={busy}
-                className="flex-[1_1_17rem]"
+                disabled={busy || locked}
+                className="flex-[1_1_17rem] [&>div]:items-start"
               >
                 <DatePicker
                   label={t("Start date")}
@@ -201,7 +238,7 @@ export function SprintEditor({
                   hideLabel
                   placeholder={t("End")}
                   value={endsAt}
-                  min={startsAt || undefined}
+                  min={nextCalendarDay(startsAt)}
                   onChange={setEndsAt}
                   error={dateError}
                   clearable
@@ -230,18 +267,19 @@ export function SprintEditor({
               </Text>
             </>
           }
-          defaultOpen={Boolean(
-            sprint?.capacityPoints != null || Object.keys(sprint?.projectCapacities ?? {}).length,
-          )}
+          open={capacityOpen}
+          onOpenChange={setCapacityOpen}
         >
           <NumberField
             label={t("Sprint capacity (points)")}
             description={t("Points are not hours and do not limit running tasks.")}
             value={capacity}
             min={0}
-            step={1}
+            max={100_000}
+            step={0.5}
+            error={attempted ? capacityError : undefined}
             onChange={(event) => setCapacity(event.currentTarget.value)}
-            disabled={busy}
+            disabled={busy || locked}
           />
           {projects
             .filter((project) => selected.includes(sprintProjectKey(project)))
@@ -256,17 +294,29 @@ export function SprintEditor({
                     label={t("Capacity for {p0}", { p0: project.name })}
                     hideLabel
                     min={0}
-                    step={1}
+                    max={100_000}
+                    step={0.5}
+                    error={attempted ? budgetErrors[key] : undefined}
                     value={budgets[key] ?? ""}
                     onChange={(event) =>
                       setBudgets((value) => ({ ...value, [key]: event.currentTarget.value }))
                     }
-                    disabled={busy}
+                    disabled={busy || locked}
                   />
                 </div>
               );
             })}
         </Disclosure>
+        {conflict ? (
+          <InlineError
+            details={conflict.message}
+            action={
+              conflict.onReload
+                ? { label: t("Reload latest"), onClick: conflict.onReload }
+                : undefined
+            }
+          />
+        ) : null}
         {error ? <InlineError details={error} /> : null}
       </form>
     </Modal>

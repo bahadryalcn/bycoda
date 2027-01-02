@@ -7,6 +7,7 @@
  * catalog dependency.
  */
 
+import { foldSearchText } from "../../../shared/lib/searchFold";
 export type MemberSearchSubject = {
   name: string;
   instructions: string;
@@ -27,21 +28,21 @@ export function memberSearchHaystack(
   agent: MemberSearchSubject,
   labels: MemberSearchLabels,
 ): string {
-  return [
-    agent.name,
-    labels.role,
-    labels.model,
-    ...labels.candidates,
-    ...(agent.groups ?? []),
-    agent.instructions,
-  ]
-    .join("\n")
-    .toLocaleLowerCase();
+  return foldSearchText(
+    [
+      agent.name,
+      labels.role,
+      labels.model,
+      ...labels.candidates,
+      ...(agent.groups ?? []),
+      agent.instructions,
+    ].join("\n"),
+  );
 }
 
 /** Every whitespace-separated term must appear somewhere in the haystack. */
 export function matchesMemberQuery(haystack: string, query: string): boolean {
-  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const terms = foldSearchText(query.trim()).split(/\s+/).filter(Boolean);
   return terms.every((term) => haystack.includes(term));
 }
 

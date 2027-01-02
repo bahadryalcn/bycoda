@@ -121,3 +121,61 @@ it("puts the planning server back when a new sprint dialog is cancelled", async 
   expect(onChange).toHaveBeenCalledWith("mac");
   expect(onClose).toHaveBeenCalledTimes(1);
 });
+
+it("validates capacity client-side, trims whitespace capacity to null, and allows half-point values (7-18, 4-17)", async () => {
+  const onSave = vi.fn(async () => {});
+  render({ defaultProjectKey: '["local","project"]', onSave });
+  const nameInput = host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+  const focusArea = host.querySelector<HTMLTextAreaElement>(
+    'textarea[aria-label="Focus (optional)"]',
+  )!;
+  expect(focusArea.maxLength).toBe(10_000);
+  const setInput = (el: HTMLInputElement, value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  await setInput(nameInput, "Capacity sprint");
+  const details = host.querySelector("details")!;
+  await act(() => {
+    details.open = true;
+    details.dispatchEvent(new Event("toggle"));
+  });
+  const capInput = host.querySelector<HTMLInputElement>('input[type="number"]')!;
+  // Invalid values (-5, 1.3, 100001) fail at the field without calling onSave.
+  for (const invalid of ["-5", "1.3", "100001"]) {
+    await setInput(capInput, invalid);
+    await submit();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(capInput.getAttribute("aria-invalid")).toBe("true");
+  }
+  // Whitespace-only capacity trims to null (not 0).
+  await setInput(capInput, "   ");
+  await submit();
+  expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ capacityPoints: null }));
+  // Half-point capacity succeeds.
+  await setInput(capInput, "12.5");
+  await submit();
+  expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ capacityPoints: 12.5 }));
+});
+
+it("disables the start day itself in the End date calendar (7-18)", async () => {
+  render({
+    sprint: {
+      id: "s",
+      name: "Dated",
+      state: "planned",
+      projects: [project],
+      startsAt: Date.UTC(2026, 9, 26),
+      endsAt: Date.UTC(2026, 9, 28),
+      capacityPoints: null,
+      projectCapacities: {},
+    },
+  });
+  const endBtn = host.querySelector<HTMLButtonElement>('button[aria-label="End date"]')!;
+  await act(async () => endBtn.click());
+  const sameDay = document.querySelector<HTMLButtonElement>('[data-date="2026-10-26"]')!;
+  const nextDay = document.querySelector<HTMLButtonElement>('[data-date="2026-10-27"]')!;
+  expect(sameDay.disabled).toBe(true);
+  expect(nextDay.disabled).toBe(false);
+});

@@ -36,7 +36,10 @@ import { RelatedTaskList } from "./RelatedTaskList";
 import { TaskHelperList } from "./TaskHelperList";
 import { useTaskHelpers } from "../model/taskHelpers";
 import { Tooltip } from "../../../shared/ui/Tooltip";
-import { InlineMessage } from "../../../shared/ui/InlineError";
+import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
+import { presentRemoteError } from "../../connections/public/remoteFailure";
+import { canReturnToTodo } from "../model/taskRules";
+import { TASK_TITLE_LIMIT } from "../model/taskTitle";
 import { taskStateText } from "../model/taskTextLabels";
 import { runtimeModeLabel } from "../model/runtimeModeLabel";
 import { formatDate, t, useLocale } from "../../../shared/i18n";
@@ -85,6 +88,8 @@ function DetailRow({ label, children }: { label: string; children: ReactNode }) 
   return <DescriptionItem term={label}>{children}</DescriptionItem>;
 }
 
+export type TaskDetailSaveResult = boolean | { ok: true } | { ok: false; error: string };
+
 /** A task in full, beside the board: its state and next action, the instructions, what came out
  * of the runs, the attempts, and the technical facts behind one "Details" disclosure. The title
  * and description can be edited in place while the task may be edited at all. */
@@ -109,8 +114,8 @@ export function TaskDetail({
   epic?: string;
   waitingFor: readonly string[];
   onClose: () => void;
-  /** Resolves true once the new title and description are saved. */
-  onSaveDetails: (title: string, prompt: string) => Promise<boolean>;
+  /** Resolves true / `{ ok: true }` once saved, or false / `{ ok: false, error }` on failure. */
+  onSaveDetails: (title: string, prompt: string) => Promise<TaskDetailSaveResult>;
   planning?: ReactNode;
   /** The assignments of this task's crew run; each opens its own detail. */
   assignments?: readonly BoardTask[];
@@ -126,6 +131,8 @@ export function TaskDetail({
   const [title, setTitle] = useState(task.title);
   const [prompt, setPrompt] = useState(task.prompt);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const savingRef = useRef(false);
   const [narrowPane, setNarrowPane] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Expands the container Sheet to fill narrow task panes (<= 640px) via the shared ResizeObserver.
@@ -140,33 +147,54 @@ export function TaskDetail({
   const status = taskDisplayStatus(task);
   const resolvedLine = taskResolvedLine(task.resolved);
   const editable = canEditTask(task.status);
+  const trimmedTitle = title.trim();
+  const titleTooLong = trimmedTitle.length > TASK_TITLE_LIMIT;
   const canSave =
-    title.trim().length > 0 && (task.status === "todo" || prompt.trim().length > 0) && !saving;
+    trimmedTitle.length > 0 &&
+    !titleTooLong &&
+    (task.status === "todo" || prompt.trim().length > 0) &&
+    !saving;
 
   // The task may stop being editable while its panel is open. The form closes
   // at once, and the flag is cleared so it cannot reopen if the task becomes
   // editable again.
   const isEditing = editing && editable;
-  if (editing && !editable) setEditing(false);
+  if (editing && !editable) {
+    setEditing(false);
+    setSaveError(null);
+  }
 
   const closeDetail = () => {
-    if (saving) return;
-    if (isEditing) setEditing(false);
-    else onClose();
+    if (saving || savingRef.current) return;
+    if (isEditing) {
+      setEditing(false);
+      setSaveError(null);
+    } else onClose();
   };
 
   const beginEdit = () => {
     setTitle(task.title);
     setPrompt(task.prompt);
+    setSaveError(null);
     setEditing(true);
   };
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (!canSave) return;
+    if (savingRef.current || !canSave) return;
+    savingRef.current = true;
     setSaving(true);
+    setSaveError(null);
     try {
-      if (await onSaveDetails(title.trim(), prompt)) setEditing(false);
+      const result = await onSaveDetails(trimmedTitle, prompt);
+      if (result === true || (typeof result === "object" && result.ok)) {
+        setEditing(false);
+      } else {
+        setSaveError(typeof result === "object" ? result.error : t("Could not save changes."));
+      }
+    } catch (cause) {
+      setSaveError(presentRemoteError(cause, { explicit: true }));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -174,7 +202,7 @@ export function TaskDetail({
   const elapsed = taskTimeLabel(task, now);
   const crewId = task.crewRunId ?? workCrewId(task);
   const canMoveDone = canMoveTask(task.status, "done", crewId);
-  const canMoveTodo = canMoveTask(task.status, "todo", crewId);
+  const canMoveTodo = canMoveTask(task.status, "todo", crewId) && canReturnToTodo(task);
   const canMoveQueued =
     canMoveTask(task.status, "queued", crewId) &&
     !taskRequiresInstructions(task) &&
@@ -251,8 +279,16 @@ export function TaskDetail({
               aria-label={t("Title")}
               value={title}
               disabled={saving}
+              error={
+                titleTooLong
+                  ? t("The title must be at most 200 characters. Shorten it before saving.")
+                  : undefined
+              }
               onChange={(event) => {
-                if (!saving) setTitle(event.target.value);
+                if (!saving) {
+                  setTitle(event.target.value);
+                  setSaveError(null);
+                }
               }}
               fieldClassName="w-full"
             />
@@ -262,13 +298,17 @@ export function TaskDetail({
               value={prompt}
               disabled={saving}
               onChange={(event) => {
-                if (!saving) setPrompt(event.target.value);
+                if (!saving) {
+                  setPrompt(event.target.value);
+                  setSaveError(null);
+                }
               }}
               placeholder={t("Details, acceptance criteria, links…")}
               rows={8}
               fieldClassName="block w-full"
               className="resize-y"
             />
+            {saveError ? <InlineError details={saveError} /> : null}
             <div className="flex items-center gap-2">
               <Button
                 variant="primary"
@@ -276,9 +316,9 @@ export function TaskDetail({
                 loading={saving}
                 disabled={!canSave}
                 disabledReason={
-                  saving || canSave
+                  saving || canSave || titleTooLong
                     ? undefined
-                    : title.trim()
+                    : trimmedTitle
                       ? t("Add a description first.")
                       : t("Enter a title first.")
                 }
@@ -289,7 +329,10 @@ export function TaskDetail({
                 variant="secondary"
                 type="button"
                 disabled={saving}
-                onClick={() => setEditing(false)}
+                onClick={() => {
+                  setEditing(false);
+                  setSaveError(null);
+                }}
               >
                 {t("Cancel")}
               </Button>
@@ -306,6 +349,10 @@ export function TaskDetail({
                   iconOnly
                   variant="ghost"
                   type="button"
+                  disabled={Boolean(task.stale)}
+                  disabledReason={
+                    task.stale ? t("Unavailable while this machine is offline.") : undefined
+                  }
                   onClick={beginEdit}
                   label={t("Edit title and description")}
                 >
@@ -332,8 +379,7 @@ export function TaskDetail({
               >
                 <GitBranch className="icon-xs shrink-0" />
                 <Text truncate size="inherit" tone="inherit" className="min-w-0">
-                  {t("Part of the epic “")}
-                  {epic}”
+                  {t("Part of the epic “{p0}”", { p0: epic })}
                 </Text>
               </Text>
             ) : null}

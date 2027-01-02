@@ -109,7 +109,14 @@ export function CrewMemberTeamMenu({
               kind: "group",
               id: "add",
               label: t("Add to team"),
-              items: addable.map((team) => teamItem("add", team, reason(planAdd(team, agent)))),
+              items: addable.map((team) => {
+                const item = teamItem("add", team, reason(planAdd(team, agent)));
+                if (!item.disabled && agent.projectId && !team.projectId)
+                  item.description = t(
+                    "Project members are copied without a library link. Later profile changes won’t sync.",
+                  );
+                return item;
+              }),
             },
             {
               kind: "group",

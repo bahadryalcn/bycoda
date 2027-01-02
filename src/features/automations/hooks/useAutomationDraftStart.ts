@@ -1,5 +1,6 @@
 import { useAutomationRoutingHost } from "./useAutomationRoutingHost";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
+import { parseRemotePath } from "../../connections/public/remoteProjects";
 import { looksLikeProject, type RecentProject } from "../../projects/model/recents";
 import {
   defaultSessionChoice,
@@ -22,7 +23,10 @@ type Params = {
 export function useAutomationDraftStart({ cwd, recents, selected, savingRef, setDraft }: Params) {
   const routingHost = useAutomationRoutingHost();
   const defaultDraftTarget = () => {
-    const project = cwd && looksLikeProject(cwd) ? cwd : (recents[0]?.path ?? "~");
+    // A new automation starts on this computer; the Machine choice moves it elsewhere.
+    const local = (path: string) => looksLikeProject(path) && !parseRemotePath(path);
+    const project =
+      cwd && local(cwd) ? cwd : (recents.find((entry) => local(entry.path))?.path ?? "~");
     const preferred = defaultSessionChoice(project);
     const harness = firstEnabledHarness(project, selected?.harness ?? preferred.harness);
     const model =

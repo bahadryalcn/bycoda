@@ -3211,7 +3211,7 @@ describe("task verification", () => {
       (await s.task()).attemptHistory?.[1].workspaceFingerprint,
     );
   });
-  it("retains unknown output identity while respecting the acceptance repair limit", async () => {
+  it("keeps oversized acceptance output without dispatching an unbound review or repair", async () => {
     const s = await setup();
     const prompt = JSON.stringify({
       ...JSON.parse(acceptancePrompt),
@@ -3220,23 +3220,18 @@ describe("task verification", () => {
     const output = join(s.directory, "first", "temp", "local", "report.txt");
     mkdirSync(join(s.directory, "first", "temp", "local"), { recursive: true });
     writeFileSync(output, Buffer.alloc(16 * 1024 * 1024 + 1));
-    await s.reviewing({ prompt, continueUntilDone: true });
-    const reply = acceptanceReply().replace(
-      "VERDICT: PASS",
-      "VERDICT: FAIL - Report still needs corrections.",
-    );
-    await s.finish((await s.task()).reviewer!.sessionId!, reply);
-    await s.finish((await s.task()).sessionId!);
-    await s.finish((await s.task()).reviewer!.sessionId!, reply);
-    expect(await s.task()).toMatchObject({
-      status: "done",
-      completedWithFindings: true,
-      repairAttempts: 1,
-      verification: { review: { verdict: "fail" } },
+    const worker = await s.run({ prompt, review: true, continueUntilDone: true });
+    await s.finish(worker.sessionId!);
+    const task = await s.task();
+    expect(task).toMatchObject({
+      status: "blocked",
+      stop: { code: "preparation_failed", phase: "review" },
     });
-    expect(
-      (await s.task()).attemptHistory?.every((entry) => entry.workspaceFingerprint === undefined),
-    ).toBe(true);
+    expect(task.reviewer).toBeUndefined();
+    expect(task.repairAttempts).toBeUndefined();
+    expect(task.verification?.review).toBeUndefined();
+    expect(s.turns).toHaveLength(1);
+    expect(existsSync(output)).toBe(true);
   });
   it("repairs missing evidence format in the same reviewer conversation", async () => {
     const s = await setup();

@@ -8,6 +8,7 @@ import { CrewsPage } from "./CrewsPage";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const crews = vi.hoisted(() => ({
+  issue: undefined as undefined | "turned-off" | "offline",
   definitions: [{ id: "d1", name: "Crew One" }] as unknown[],
   agents: [{ id: "a1" }] as unknown[],
   runs: [] as unknown[],
@@ -23,20 +24,40 @@ vi.mock("../../model/crewClient", () => ({
     if (enabled) readCrews(cwd);
     return {
       isSuccess: true,
-      data: {
-        modelPoolsSupported: true,
-        taskExecutionSupported: true,
-        machine: { id: "host" },
-        project: { id: cwd },
-        definitions: crews.definitions,
-        agents: crews.agents,
-        runs: crews.runs,
+      connectionIssue: crews.issue && {
+        machineName: "Harbor",
+        issue: { reason: crews.issue, retrying: false },
       },
+      data:
+        crews.issue === "turned-off"
+          ? undefined
+          : {
+              modelPoolsSupported: true,
+              taskExecutionSupported: true,
+              machine: { id: "host", name: "Fixture computer" },
+              project: { id: cwd, name: "Fixture project" },
+              definitions: crews.definitions,
+              agents: crews.agents,
+              runs: crews.runs,
+            },
     };
   },
 }));
 vi.mock("../../../group-lock/public/useGroupLock", () => ({
   useLockSnapshot: () => ({ lockedProjectKeys: lockedProjects }),
+}));
+vi.mock("./useCrewsPageScope", () => ({
+  useCrewsPageScope: (cwd: string) => ({
+    cwd,
+    machines: [
+      { id: "host", name: "Fixture computer", endpoint: "http://host" },
+      { id: "other", name: "Other computer", endpoint: "http://other" },
+    ],
+    machineId: "host",
+    pending: false,
+    failure: null,
+    choose: vi.fn(),
+  }),
 }));
 vi.mock("../../../tasks/public/workBoard", () => ({ openWorkBoardAt: board }));
 vi.mock("../CrewDialogHost", () => ({ CrewDialogHost: () => null }));
@@ -84,8 +105,26 @@ afterEach(() => {
   crews.definitions = [{ id: "d1", name: "Crew One" }];
   crews.agents = [{ id: "a1" }];
   crews.runs = [];
+  crews.issue = undefined;
   lockedProjects.clear();
   vi.clearAllMocks();
+});
+
+it.each(["turned-off", "offline"] as const)(
+  "explains %s instead of an infinite crew skeleton or unmarked cached rows",
+  (issue) => {
+    crews.issue = issue;
+    const page = mount(true);
+    expect(page.querySelector('[aria-label="Loading crews…"]')).toBeNull();
+    expect(page.textContent).toContain("Harbor");
+    expect(page.textContent?.includes("teams-body")).toBe(issue === "offline");
+  },
+);
+
+it("identifies the scoped project and machine inside Workflows", () => {
+  const page = mount(true);
+  expect(page.textContent).toContain("Fixture project");
+  expect(page.textContent).toContain("Fixture computer");
 });
 
 it("shows Teams and Members tabs with counts and no overview strip", () => {
@@ -163,7 +202,7 @@ it("opens work in its owning project while keeping the current Teams page", () =
       definitionId: "d1",
       initialRunId: "r1",
       state: expect.objectContaining({
-        data: expect.objectContaining({ project: { id: "/other" } }),
+        data: expect.objectContaining({ project: expect.objectContaining({ id: "/other" }) }),
       }),
     }),
   );

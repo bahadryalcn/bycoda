@@ -325,6 +325,8 @@ export const AutomationsDecideParamsSchema = z.strictObject({
   automationId: z.string(),
   runId: z.string(),
   approve: z.boolean(),
+  /** The decision step being answered; only for a Host with `automations.decision-guard`. */
+  stepId: z.string().min(1).optional(),
 });
 export const AutomationsPreviewResultSchema = z.strictObject({
   timeZone: z.string(),

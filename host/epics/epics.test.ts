@@ -23,6 +23,7 @@ import type { SendTurnInput } from "../../src/integrations/harness/core/types";
 import type { HostProvider } from "../providers/providers";
 import { HostEngine } from "../engine";
 import { HostEpics } from "./epics";
+import { hostModelRoutingService } from "../model-routing/runtime";
 import { HostStore } from "../store";
 import { HostTasks } from "../tasks/tasks";
 import { WorkStorage } from "../work/storage";
@@ -1619,6 +1620,169 @@ describe("epic planning", () => {
     expect(await epic()).toMatchObject({ status: "awaiting-approval", taskIds: [] });
     expect(await tasks.list()).toEqual([]);
     expect((await epics.approve("goal", waiting.updatedAt)).status).toBe("running");
+  });
+  it.each(["settings", "replacement", "duplicate"])(
+    "checks the approval snapshot after a concurrent %s",
+    async (change) => {
+      const f = await setup();
+      const waiting = await f.plan(planReply([{ key: "one", project: f.lead.cwd }]), {
+        approvePlan: true,
+        manualStart: true,
+        isolate: false,
+      });
+      const hooked = f.epics as unknown as { start(...args: unknown[]): Promise<unknown> };
+      const start = hooked.start.bind(f.epics);
+      vi.spyOn(hooked, "start").mockImplementationOnce(async (...args) => {
+        if (change === "settings") {
+          await f.epics.update(
+            "goal",
+            { autoMerge: false, continueUntilDone: true, maxRunningTasks: 1, maxRunMinutes: 17 },
+            waiting.updatedAt,
+          );
+        } else if (change === "replacement") {
+          const planning = await f.epics.replan("goal", "change it", undefined, waiting.updatedAt);
+          await f.providersStarted();
+          await f.finish(
+            planning.plannerSessionId!,
+            planReply([{ key: "replacement", project: f.lead.cwd }]),
+          );
+        } else await f.epics.approve("goal", waiting.updatedAt);
+        return start(...args);
+      });
+      const result = f.epics.approve("goal", waiting.updatedAt);
+      if (change === "duplicate") {
+        await expect(result).resolves.toMatchObject({ status: "running" });
+        expect(await f.tasks.list()).toHaveLength(1);
+      } else {
+        await expect(result).rejects.toThrow("This epic changed.");
+        const latest = await f.epic();
+        expect(latest.status).toBe("awaiting-approval");
+        if (change === "settings") expect(latest.maxRunMinutes).toBe(17);
+        else expect(latest.plan!.tasks[0].key).toBe("replacement");
+        expect(await f.tasks.list()).toEqual([]);
+      }
+      expect((await f.epic()).updatedAt).toBeGreaterThan(waiting.updatedAt);
+    },
+  );
+  it.each([false, true])(
+    "keeps an epic deleted during planner settlement (cancel first: %s)",
+    async (cancel) => {
+      const f = await setup();
+      const created = await f.create({ isolate: false, approvePlan: true });
+      const hooked = f.epics as unknown as {
+        write(next: { status: string }, ...args: unknown[]): Promise<unknown>;
+      };
+      const write = hooked.write.bind(f.epics);
+      let deleted = false;
+      vi.spyOn(hooked, "write").mockImplementation(async (next, ...args) => {
+        if (!deleted && next.status === "awaiting-approval") {
+          if (cancel) await f.epics.cancel("goal");
+          await f.epics.delete("goal");
+          deleted = true;
+        }
+        return write(next, ...args);
+      });
+      await f.finish(created.plannerSessionId!, planReply([{ key: "one", project: f.lead.cwd }]));
+      await f.advance();
+      expect(deleted).toBe(true);
+      expect(await f.epic()).toBeUndefined();
+      expect(await f.tasks.list()).toEqual([]);
+    },
+  );
+  it.each([0, 13])(
+    "keeps an edited epic limit on first launch with Host default %i",
+    async (defaultMaxRunMinutes) => {
+      const f = await setup();
+      const routing = hostModelRoutingService(f.store);
+      vi.spyOn(routing, "get").mockResolvedValue({
+        ...(await routing.get()),
+        defaultMaxRunMinutes,
+      });
+      const created = await f.plan(
+        planReply([
+          { key: "one", project: f.lead.cwd },
+          { key: "two", project: f.lead.cwd, dependsOn: ["one"] },
+        ]),
+        { isolate: false, manualStart: true },
+      );
+      const [one, two] = created.taskIds;
+      await f.tasks.startTask(two);
+      const settings = {
+        autoMerge: false,
+        continueUntilDone: true,
+        maxRunningTasks: 1,
+        maxRunMinutes: 17,
+      };
+      await f.epics.update("goal", settings, (await f.epic()).updatedAt);
+      await f.tasks.startTask(one);
+      await f.advance();
+      expect(await f.task(one)).toMatchObject({ status: "running", maxRunMinutes: 17 });
+      expect(await f.task(two)).toMatchObject({ status: "queued", maxRunMinutes: 17 });
+      await f.epics.update("goal", { ...settings, maxRunMinutes: 0 }, (await f.epic()).updatedAt);
+      expect((await f.task(one)).maxRunMinutes).toBe(17);
+      await f.finish((await f.task(one)).sessionId!);
+      await f.advance();
+      expect(await f.task(two)).toMatchObject({ status: "running", maxRunMinutes: 0 });
+      expect((await f.task(two)).inheritMaxRunMinutes).toBeFalsy();
+      await f.finish((await f.task(two)).sessionId!);
+    },
+  );
+  it("loads an existing plan without a limit marker and keeps an explicit zero across reopening", async () => {
+    const f = await setup();
+    const waiting = await f.plan(planReply([{ key: "one", project: f.lead.cwd }]), {
+      approvePlan: true,
+      manualStart: true,
+      maxRunMinutes: 17,
+      isolate: false,
+    });
+    expect(await f.epics.read("goal")).not.toHaveProperty("runLimitExplicit");
+    const saved = await f.epics.update(
+      "goal",
+      { autoMerge: false, continueUntilDone: true, maxRunningTasks: 1, maxRunMinutes: 0 },
+      waiting.updatedAt,
+    );
+    const reopened = new HostEpics(f.store, f.engine, f.tasks, () => f.clock.now);
+    const started = await reopened.approve("goal", saved.updatedAt);
+    expect((await f.task(started.taskIds[0])).inheritMaxRunMinutes).toBeFalsy();
+  });
+  it("requires a replacement plan for deleted final review children", async () => {
+    const f = await setup();
+    const created = await f.plan(
+      planReply([
+        { key: "one", project: f.lead.cwd },
+        { key: "two", project: f.lead.cwd },
+      ]),
+      { isolate: false, manualStart: true, finalReview: true },
+    );
+    await f.tasks.delete(created.taskIds[0]);
+    await f.tasks.move(created.taskIds[1], "done");
+    await f.advance();
+    await f.advance();
+    const blocked = await f.epic();
+    expect(blocked).toMatchObject({
+      status: "blocked",
+      finalAcceptance: { status: "failed", missingTask: true },
+    });
+    expect(blocked.error).toContain("new epic");
+    await expect(f.epics.recheckFinalReview("goal", blocked.updatedAt)).rejects.toThrow("new epic");
+  });
+  it("retries automatic planning against settings saved while the planner settled", async () => {
+    const f = await setup();
+    const created = await f.create({ isolate: false, manualStart: true });
+    const hooked = f.epics as unknown as { start(...args: unknown[]): Promise<unknown> };
+    const start = hooked.start.bind(f.epics);
+    vi.spyOn(hooked, "start").mockImplementationOnce(async (...args) => {
+      await f.epics.update(
+        "goal",
+        { autoMerge: false, continueUntilDone: true, maxRunningTasks: 2, maxRunMinutes: 0 },
+        created.updatedAt,
+      );
+      return start(...args);
+    });
+    await f.finish(created.plannerSessionId!, planReply([{ key: "one", project: f.lead.cwd }]));
+    await f.advance();
+    expect(await f.epic()).toMatchObject({ status: "running", maxRunningTasks: 2 });
+    expect(await f.tasks.list()).toMatchObject([{ continueUntilDone: true }]);
   });
   /** Lets an owner cancellation land after the caller read the epic and before `start` runs. */
   const cancelBeforeStart = (epics: HostEpics) => {

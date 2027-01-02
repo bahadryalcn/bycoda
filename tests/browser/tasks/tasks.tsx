@@ -512,12 +512,29 @@ if (query.has("boardControls")) {
     const epic = epics["machine-local"][0];
     epic.finalReview = true;
     epic.status = query.has("finalFailure") ? "blocked" : "running";
+    const failureNote = "The integrated user flow still needs verification.";
+    if (query.has("finalFailure")) epic.error = failureNote;
     epic.finalAcceptance = {
       status: query.has("finalFailure") ? "failed" : "pending",
       taskFingerprint: "fixture-delivered-result",
-      ...(query.has("finalFailure")
-        ? { sessionId: "final-review", note: "The integrated user flow still needs verification." }
-        : {}),
+      ...(query.has("finalFailure") ? { sessionId: "final-review", note: failureNote } : {}),
+    };
+  }
+  if (query.has("longEpicPlan")) {
+    const epic = epics["machine-local"][0];
+    epic.status = "awaiting-approval";
+    epic.taskIds = [];
+    epic.plan = {
+      tasks: [
+        {
+          key: "long-step",
+          title: "Refactor" + "VeryLongUnbrokenIdentifierSegment".repeat(4).slice(0, 112),
+          prompt: "Update the identifier across all callers.",
+          project: "C:/fixture/local-project",
+          projectId: "local-project",
+          dependsOn: [],
+        },
+      ],
     };
   }
   // Epic tasks open from their epic; this variant plans every fixture task into it.
@@ -748,6 +765,11 @@ Object.assign(window, {
       const machineId = String(args.machineId);
       const machine = machines.find((entry) => entry.id === machineId);
       if (!machine) throw new Error("Unknown fixture machine");
+      if (query.has("remoteOffline") && machineId === "machine-remote")
+        throw new Error("RPC_HOST_UNAVAILABLE: SSH timed out connecting to the machine.");
+      if (query.has("remoteTurnedOff") && machineId === "machine-remote")
+        throw new Error("RPC_WS_DISABLED: Machine connection is disabled.");
+      if (query.has("allOffline")) throw new Error("RPC_HOST_UNAVAILABLE: Machine is unreachable.");
       if (
         sprintServerOffline &&
         machineId === "machine-remote" &&
@@ -1280,7 +1302,7 @@ async function seedSprintHistory() {
   const sprint = async (
     id: string,
     name: string,
-    epic: string,
+    goal: string,
     capacity: number,
     startDay: number,
     endDay: number,
@@ -1291,7 +1313,7 @@ async function seedSprintHistory() {
     await call("sprints.create", id, {
       id,
       name,
-      epic,
+      goal,
       projects: projectRefs,
       capacityPoints: capacity,
       projectCapacities: {},

@@ -771,11 +771,13 @@ If the desktop could not verify the saved conversations during a Host restart, *
 
 ## Automations during a connection outage
 
-An unreachable machine shows a warning in Automations. Available records and the
-automation picker remain usable; an unread remote list is not treated as empty.
-Previously loaded remote records remain marked as out of date. **Retry** in the
-warning requests a fresh connection check, including recovery of a dropped SSH
-tunnel. Retrying preserves the open draft and does not save or run an automation.
+Workflows opens on the computer you use. New work, sprints, automations and crews start
+there; another computer is used when you choose it. One **Connection issue** chip names
+the machines that did not answer and why. A machine you turned off yourself is not
+reported, and choosing it in a picker or filter shows its state. Previously loaded
+remote records remain marked as out of date. **Retry** requests a fresh connection
+check, including recovery of a dropped SSH tunnel. It preserves the open draft and does
+not save or run an automation.
 
 ## Interrupted helper requests
 

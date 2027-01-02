@@ -14,7 +14,7 @@ export type CrewDialog =
       copyOf?: { crewId: string; scope: "project" | "global" };
     }
   | { kind: "start"; definitionId?: string }
-  | { kind: "delete"; crewId: string };
+  | { kind: "delete"; crew: CrewDefinition };
 
 /** Items of one crew's "…" menu. `single` is the crew's only ongoing work, if it has one. */
 export function crewMenuItems(
@@ -82,6 +82,6 @@ export function crewMenuDialog(id: string, crew: CrewDefinition): CrewDialog | n
     };
   if (id === "scope")
     return { kind: "edit", copyOf: { crewId, scope: crew.projectId ? "global" : "project" } };
-  if (id === "delete") return { kind: "delete", crewId };
+  if (id === "delete") return { kind: "delete", crew };
   return null;
 }

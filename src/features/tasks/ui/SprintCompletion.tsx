@@ -18,15 +18,24 @@ import type { SprintBoardController } from "../model/sprintClient";
 import "./sprints.css";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 
+export type SprintCompletionConflict = {
+  message: string;
+  locked?: boolean;
+};
+
 /** Completing a sprint: freeze the report and optionally roll unfinished tasks over. */
 export function SprintCompletion({
   board,
   report,
+  conflict,
+  onReload,
   onClose,
   onComplete,
 }: {
   board: SprintBoardController;
   report: SprintReport;
+  conflict?: SprintCompletionConflict;
+  onReload?: () => Promise<void>;
   onClose: () => void;
   onComplete: (options: {
     rollover?: { taskKeys: string[]; targetSprintId: string | null };
@@ -40,9 +49,24 @@ export function SprintCompletion({
     () => defaultRolloverTarget(board.sprints, report.sprint.id, unfinished) ?? "backlog",
   );
   const [busy, setBusy] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
+  const reloadPending = useRef(false);
   const formId = useId();
+  const locked = Boolean(conflict?.locked);
+  const reload = () => {
+    if (!onReload || reloadPending.current || pending.current) return;
+    reloadPending.current = true;
+    setReloading(true);
+    setError(null);
+    void onReload()
+      .catch((reason) => setError(presentRemoteError(reason, { explicit: true })))
+      .finally(() => {
+        reloadPending.current = false;
+        setReloading(false);
+      });
+  };
   const targets = board.sprints.filter(
     (sprint) =>
       sprint.id !== report.sprint.id &&
@@ -66,10 +90,25 @@ export function SprintCompletion({
       fitViewport
       footer={
         <ModalActions>
-          <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy || reloading}
+            disabledReason={t("Wait for the current operation to finish")}
+            onClick={onClose}
+          >
             {t("Cancel")}
           </Button>
-          <Button type="submit" variant="primary" form={formId} loading={busy}>
+          <Button
+            type="submit"
+            variant="primary"
+            form={formId}
+            loading={busy}
+            disabled={reloading || locked}
+            disabledReason={
+              locked ? conflict?.message : t("Wait for the current operation to finish")
+            }
+          >
             {t("Complete sprint")}
           </Button>
         </ModalActions>
@@ -80,7 +119,7 @@ export function SprintCompletion({
         className="sprint-form"
         onSubmit={async (event) => {
           event.preventDefault();
-          if (pending.current) return;
+          if (pending.current || reloadPending.current || locked) return;
           pending.current = true;
           setBusy(true);
           setError(null);
@@ -158,7 +197,26 @@ export function SprintCompletion({
             disabled={busy}
           />
         ) : null}
-        {error ? <InlineError details={error} /> : null}
+        {conflict ? (
+          <InlineError
+            details={conflict.message}
+            action={
+              onReload && !locked
+                ? { label: t("Reload latest"), pending: reloading, onClick: reload }
+                : undefined
+            }
+          />
+        ) : null}
+        {error ? (
+          <InlineError
+            details={error}
+            action={
+              onReload && !locked
+                ? { label: t("Reload latest"), pending: reloading, onClick: reload }
+                : undefined
+            }
+          />
+        ) : null}
       </form>
     </Modal>
   );

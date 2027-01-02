@@ -123,6 +123,9 @@ filters. An unfinished automation draft stays open until you save or close it. *
 beside **New work** opens the same form on **Plan first**. **Plan this** starts it with an
 existing task's request and project.
 
+Closing the form with Escape, the X or a click outside keeps what you typed until you quit
+bycoda; **New work** opens it again. **Cancel** discards it.
+
 Enter instructions or a title for a To do item. An empty title comes from the first line
 of the instructions.
 **More options** holds the time limit, check command, subagents, run budget, required

@@ -95,3 +95,55 @@ it("sends an explicit empty selection when the owner keeps all work in the sprin
   await submit();
   expect(onComplete).toHaveBeenCalledWith({ rollover: { taskKeys: [], targetSprintId: null } });
 });
+
+it("offers Reload latest on conflict or failed completion and locks when no longer active (7-7)", async () => {
+  const onReload = vi.fn(async () => {});
+  const onComplete = vi.fn(async () => {
+    throw new Error("Host rejected request: Sprint changed; refresh before saving.");
+  });
+  const sprints = [sprint("one", "active")];
+  const report = {
+    sprint: sprints[0],
+    tasks: [row("open", "todo")],
+  } as SprintReport;
+  const container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () =>
+    root!.render(
+      createElement(SprintCompletion, {
+        board: { sprints } as SprintBoardController,
+        report,
+        conflict: { message: "This sprint changed since you opened it." },
+        onReload,
+        onClose: () => {},
+        onComplete,
+      }),
+    ),
+  );
+  expect(document.body.textContent).toContain("This sprint changed since you opened it.");
+  const reloadBtn = Array.from(document.querySelectorAll("button")).find(
+    (b) => b.textContent?.trim() === "Reload latest",
+  )!;
+  expect(reloadBtn).toBeTruthy();
+  await act(async () => reloadBtn.click());
+  expect(onReload).toHaveBeenCalledTimes(1);
+
+  // Locked conflict disables Complete sprint.
+  await act(async () =>
+    root!.render(
+      createElement(SprintCompletion, {
+        board: { sprints } as SprintBoardController,
+        report,
+        conflict: { message: "This sprint is no longer active.", locked: true },
+        onReload,
+        onClose: () => {},
+        onComplete,
+      }),
+    ),
+  );
+  const completeBtn = Array.from(document.querySelectorAll("button")).find(
+    (b) => b.textContent?.trim() === "Complete sprint",
+  )!;
+  expect(completeBtn.disabled || completeBtn.getAttribute("aria-disabled") === "true").toBe(true);
+});

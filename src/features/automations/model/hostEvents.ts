@@ -6,7 +6,7 @@ import {
 } from "../../../shared/model/host-contracts/automations";
 import type { AutomationTemplate } from "./automationTemplates";
 import type { AutomationTriggerKind } from "./automations";
-import type { HostAutomationEvent } from "./hostAutomations";
+import { HOST_AUTOMATION_PROJECT_SCAN, type HostAutomationEvent } from "./hostAutomations";
 
 export const HOST_TRIGGERS_CAPABILITY = "automations.triggers.v1";
 /** Task creation and review, social and GitHub events. */
@@ -107,7 +107,11 @@ export function templateOffered(
   capabilities: readonly string[],
   hasProject: boolean,
 ): boolean {
-  if (template.trigger.kind === "time") return hasProject || template.id !== "project-scan";
+  if (template.trigger.kind === "time") {
+    if (template.id === "project-scan")
+      return hasProject && capabilities.includes(HOST_AUTOMATION_PROJECT_SCAN);
+    return true;
+  }
   const event = templateHostEvent(template.trigger);
   return hasProject && event !== undefined && hostRunsEvent(event, capabilities);
 }

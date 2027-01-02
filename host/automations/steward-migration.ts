@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { keepsSchedule } from "./schedule";
 import type { HostStore } from "../store";
 import type {
   HostAutomation,
@@ -75,7 +76,10 @@ export async function migrateSteward(
       minute: source.minute,
       time: source.time,
       dayOfWeek: source.dayOfWeek,
-      nextRunAt: source.nextRunAt,
+      nextRunAt:
+        previous && keepsSchedule(previous, { ...source, enabled: steward.enabled })
+          ? previous.nextRunAt
+          : source.nextRunAt,
       createdAt: previous?.createdAt ?? steward.createdAt,
       updatedAt: Math.max(steward.updatedAt, (previous?.updatedAt ?? -1) + 1),
       nativeMigrationState: previous?.nativeMigrationState,

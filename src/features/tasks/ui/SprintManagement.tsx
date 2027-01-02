@@ -24,6 +24,7 @@ import { SprintGoalDescription } from "./SprintGoalDescription";
 import { SprintHostBar, sprintServerChoice } from "./SprintHostBar";
 import { SprintReports } from "./SprintReports";
 import { SprintStatusBadge } from "./SprintStatusBadge";
+import type { WorkMachineIssueInput } from "../public/WorkConnectionNotice";
 import "./sprints.css";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 
@@ -41,23 +42,31 @@ export function SprintManagement({
   onSelect,
   projectKey,
   environmentId,
+  unavailableMachines,
 }: {
   board: SprintBoardController;
   projects: readonly SprintProjectRef[];
   selectedId: string;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, sprint?: HostSprint) => void;
   projectKey?: string;
   environmentId?: string;
+  unavailableMachines?: readonly WorkMachineIssueInput[];
 }) {
   const t = useT();
   const [editing, setEditing] = useState<HostSprint | "new" | null>(null);
-  const [completing, setCompleting] = useState<SprintReport | null>(null);
+  const [createServer, setCreateServer] = useState<string | null>(null);
+  const [completing, setCompleting] = useState<{ report: SprintReport; version: number } | null>(
+    null,
+  );
   const [busy, setBusy] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ anchor: HTMLButtonElement; includeEdit: boolean } | null>(
     null,
   );
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<{ sprintId: string; message: string } | null>(
+    null,
+  );
   const pending = useRef(false);
+  const error = actionError?.sprintId === selectedId ? actionError.message : null;
   const accessible = new Set(projects.map(sprintProjectKey));
   const rows = board.sprints.filter(
     (sprint) =>
@@ -66,16 +75,20 @@ export function SprintManagement({
   );
   const selected = rows.find((sprint) => sprint.id === selectedId);
   const fullyAccessible = (sprint: HostSprint) =>
+    !sprint.partial &&
     sprint.projects.every((project) => accessible.has(sprintProjectKey(project)));
   const act = async (id: string, operation: () => Promise<unknown>) => {
     if (pending.current) return;
     pending.current = true;
     setBusy(id);
-    setError(null);
+    setActionError(null);
     try {
       await operation();
     } catch (reason) {
-      setError(presentRemoteError(reason, { explicit: true }));
+      setActionError({
+        sprintId: selectedId,
+        message: presentRemoteError(reason, { explicit: true }),
+      });
     } finally {
       pending.current = false;
       setBusy(null);
@@ -83,10 +96,49 @@ export function SprintManagement({
   };
   const canNew = board.supported && projects.length > 0;
   const lifecycleBlock = selected ? board.lifecycleIssue(selected) : null;
-  const server = sprintServerChoice(board, t("Selected Host is unavailable"));
+  const server = sprintServerChoice(board, t("Selected Host is unavailable"), t("This computer"));
+  const editorServer = server.show
+    ? {
+        ...server,
+        value: createServer ?? server.value,
+        onChange: setCreateServer,
+      }
+    : undefined;
   const manage = selected && fullyAccessible(selected);
   const canEdit = manage && (selected?.state === "planned" || selected?.state === "active");
-  const canArchive = manage && selected?.state === "completed";
+  const canArchive = manage && (selected?.state === "completed" || selected?.state === "planned");
+  const liveEditing =
+    editing && editing !== "new"
+      ? board.sprints.find((sprint) => sprint.id === editing.id)
+      : undefined;
+  const editConflict =
+    editing && editing !== "new"
+      ? !liveEditing
+        ? { message: t("This sprint is no longer available."), locked: true }
+        : liveEditing.state === "completed" || liveEditing.state === "archived"
+          ? {
+              message: t("This sprint was completed or archived while you were editing."),
+              locked: true,
+            }
+          : liveEditing.revision !== editing.revision
+            ? {
+                message: t("This sprint changed since you opened it."),
+                onReload: () => setEditing(liveEditing),
+              }
+            : undefined
+      : undefined;
+  const liveCompleting = completing
+    ? board.sprints.find((sprint) => sprint.id === completing.report.sprint.id)
+    : undefined;
+  const completeConflict = completing
+    ? !liveCompleting
+      ? { message: t("This sprint is no longer available."), locked: true }
+      : liveCompleting.state !== "active"
+        ? { message: t("This sprint is no longer active."), locked: true }
+        : liveCompleting.revision !== completing.report.sprint.revision
+          ? { message: t("This sprint changed since you opened it.") }
+          : undefined
+    : undefined;
   const dates = selected ? sprintDateRange(selected, t) : "";
   const projectNames = selected?.projects
     .filter((project) => accessible.has(sprintProjectKey(project)))
@@ -180,7 +232,9 @@ export function SprintManagement({
                 disabled={!!busy || !!lifecycleBlock}
                 disabledReason={lifecycleBlock ?? undefined}
                 onClick={() =>
-                  void act("complete", async () => setCompleting(await board.report(selected.id)))
+                  void act("complete", async () =>
+                    setCompleting({ report: await board.report(selected.id), version: 0 }),
+                  )
                 }
               >
                 {t("Complete sprint")}
@@ -259,6 +313,7 @@ export function SprintManagement({
             projects={projects}
             projectKey={projectKey}
             environmentId={environmentId}
+            unavailableMachines={unavailableMachines}
             onSelect={onSelect}
           />
         ) : null}
@@ -279,17 +334,21 @@ export function SprintManagement({
       ) : null}
       {editing ? (
         <SprintEditor
-          key={editing === "new" ? "new" : editing.id}
+          key={editing === "new" ? "new" : `${editing.id}:${editing.revision}`}
           sprint={editing === "new" ? undefined : editing}
           projects={projects}
           defaultProjectKey={projectKey}
           machines={board.machines}
-          server={server.show ? server : undefined}
-          onClose={() => setEditing(null)}
+          server={editorServer}
+          conflict={editConflict}
+          onClose={() => {
+            setEditing(null);
+            setCreateServer(null);
+          }}
           onSave={async (fields) => {
             const saved =
               editing === "new"
-                ? await board.create(fields)
+                ? await board.create(fields, createServer ?? undefined)
                 : await board.update(editing, {
                     ...fields,
                     goal: fields.goal ?? null,
@@ -297,17 +356,27 @@ export function SprintManagement({
                     endsAt: fields.endsAt ?? null,
                   });
             setEditing(null);
-            onSelect(saved.id);
+            setCreateServer(null);
+            onSelect(saved.id, saved);
           }}
         />
       ) : null}
       {completing ? (
         <SprintCompletion
+          key={`${completing.report.sprint.id}:${completing.report.sprint.revision}:${completing.version}`}
           board={board}
-          report={completing}
+          report={completing.report}
+          conflict={completeConflict}
+          onReload={async () => {
+            await board.refresh(false);
+            const fresh = await board.report(completing.report.sprint.id);
+            setCompleting((current) =>
+              current ? { report: fresh, version: current.version + 1 } : null,
+            );
+          }}
           onClose={() => setCompleting(null)}
           onComplete={async (options) => {
-            await board.command(completing.sprint, "complete", options);
+            await board.command(completing.report.sprint, "complete", options);
             setCompleting(null);
           }}
         />

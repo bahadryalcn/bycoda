@@ -1,4 +1,5 @@
-import { t, useLocale } from "../../../shared/i18n";
+import { useState } from "react";
+import { t, useFormat, useLocale } from "../../../shared/i18n";
 import { ActionHost, InlineAction } from "../../../shared/ui/ActionHost";
 import { Alert } from "../../../shared/ui/Alert";
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
@@ -92,7 +93,11 @@ export function AutomationTriggerField({
         disabled: !providerReady(category.value),
       })),
     ),
-    ...(machine && hostTriggers && (!draft.id || background)
+    ...(machine &&
+    hostTriggers &&
+    (!draft.id || background) &&
+    !draft.workRecipe &&
+    !draft.hostTemplate
       ? [
           {
             value: HOST_CONTINUOUS,
@@ -231,6 +236,13 @@ function OnceRow({ label, onRemove }: { label: string; onRemove: () => void }) {
   );
 }
 
+function parseGapMinutes(text: string): number | null {
+  const trimmed = text.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) && value >= 1 && value <= 10_080 ? value : null;
+}
+
 function HostTriggerRow({
   trigger,
   events,
@@ -244,6 +256,20 @@ function HostTriggerRow({
   onRemove: () => void;
 }) {
   useLocale();
+  const format = useFormat();
+  const [gapText, setGapText] = useState(() =>
+    trigger.kind === "continuous" && Number.isFinite(trigger.minimumGapMinutes)
+      ? String(trigger.minimumGapMinutes)
+      : "30",
+  );
+  const gapParsed = trigger.kind === "continuous" ? parseGapMinutes(gapText) : null;
+  const gapError =
+    trigger.kind === "continuous" && gapParsed === null
+      ? t("Enter a whole number from {p0} to {p1}.", {
+          p0: format.formatNumber(1),
+          p1: format.formatNumber(10_080),
+        })
+      : undefined;
   return (
     <ActionHost
       controlMinHeight="large"
@@ -266,10 +292,14 @@ function HostTriggerRow({
             label={t("Minimum gap (minutes)")}
             min={1}
             max={10080}
-            value={trigger.minimumGapMinutes}
-            onChange={(event) =>
-              onChange({ kind: "continuous", minimumGapMinutes: Number(event.target.value) })
-            }
+            value={gapText}
+            error={gapError}
+            onChange={(event) => {
+              const raw = event.target.value;
+              setGapText(raw);
+              const next = parseGapMinutes(raw);
+              onChange({ kind: "continuous", minimumGapMinutes: next ?? 0 });
+            }}
           />
         ) : (
           <SearchableSelect

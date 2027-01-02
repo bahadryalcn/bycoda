@@ -8,6 +8,15 @@ import {
   WorkAttachmentsSchema,
 } from "./session-commands";
 
+/**
+ * Added after phones shipped whose strict parser rejects unknown epic and sprint keys.
+ * A Host that advertises this accepts `workflowDetails` and `automationNoEligibleModelReason` in
+ * `connection.hello`; a phone that does not announce `workflowDetails` gets results without
+ * `WORKFLOW_DETAIL_KEYS`.
+ */
+export const WORKFLOW_DETAILS_CAPABILITY = "workflows.details.v1";
+export const WORKFLOW_DETAIL_KEYS = ["missingTask", "runLimitExplicit", "partial"] as const;
+
 /** A sprint new work should join; the sprint Host applies it on its next ingest (B01, B02). */
 export const SprintIntentSchema = z.strictObject({
   environmentId: z.string().min(1).max(200),
@@ -158,6 +167,8 @@ export const EpicFinalAcceptanceSchema = z.strictObject({
   note: z.string().optional(),
   error: z.string().optional(),
   recoveryPending: z.boolean().optional(),
+  /** A planned task was deleted, so a recheck can never pass. */
+  missingTask: z.boolean().optional(),
   formatRepairAttempts: SafeCounterSchema.optional(),
   formatRepairPending: z.boolean().optional(),
   acceptance: EpicAcceptanceReportSchema.optional(),
@@ -171,6 +182,8 @@ export const HostEpicSchema = HostEpicInputSchema.extend({
   awaitingOwnerRestart: z.boolean().optional(),
   modelSettings: z.record(z.string(), z.string()),
   maxRunMinutes: z.number(),
+  /** The owner set `maxRunMinutes`, so 0 means no limit instead of the Host default. */
+  runLimitExplicit: z.boolean().optional(),
   verifyDefaults: EpicVerifyDefaultsSchema.extend({ review: z.boolean() }),
   approvePlan: z.boolean(),
   deliveryApprovalRequired: z.boolean().optional(),

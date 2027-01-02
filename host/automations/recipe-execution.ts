@@ -205,12 +205,24 @@ export async function advanceRecipe(
  * The owner's answer to the decision the instance waits on. Approval records the step and the
  * caller advances; declining stops the instance with a structured reason.
  */
-export function decideRecipe(run: HostAutomationRun, approve: boolean, now: number): RecipeAdvance {
+export function decideRecipe(
+  run: HostAutomationRun,
+  approve: boolean,
+  now: number,
+  stepId?: string,
+): RecipeAdvance {
   const instance = run.recipe;
   const index = instance ? recipeCursor(instance) : -1;
   const last = instance?.results[index];
-  if (!instance || instance.stop || last?.status !== "awaiting")
+  if (!instance || run.cancellationRequested || instance.stop || last?.status !== "awaiting")
     throw new Error("This run is not waiting for a decision.");
+  // Legacy clients can only identify the first question unambiguously.
+  if (
+    stepId !== undefined
+      ? stepId !== last.stepId
+      : instance.steps.slice(0, index).some((step) => step.kind === "decision")
+  )
+    throw new Error("This decision has changed. Refresh the run before answering.");
   const results = [...instance.results];
   if (approve) {
     results[index] = { ...last, status: "succeeded", at: now };

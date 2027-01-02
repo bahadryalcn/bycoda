@@ -125,6 +125,49 @@ it("reads issues for an issue trigger and nothing for a paused or other one", as
   expect(f.events).toHaveLength(1);
 });
 
+it.each([101, 201])(
+  "keeps the cursor on a failed page and ingests %i simultaneous issues after restart",
+  async (count) => {
+    const f = await fixture();
+    const wanted = [f.automation("github.issue_opened")];
+    const issues = Array.from({ length: count }, (_, index) => f.item(index + 1, 1));
+    let offline = true;
+    f.gh.mockImplementation(async (_cwd, args) => {
+      const limit = Number(args[args.indexOf("--limit") + 1]);
+      if (limit > 100 && offline) throw new Error("Next page failed");
+      return JSON.stringify(issues.slice(0, limit));
+    });
+    await f.create().poll(wanted);
+    f.clock.now += 2 * MINUTE;
+    await f.create().poll(wanted);
+    expect(f.events).toHaveLength(0);
+    offline = false;
+    f.clock.now += 20 * MINUTE;
+    await f.create().poll(wanted);
+    expect(new Set(f.events.map((event) => event.id)).size).toBe(count);
+  },
+);
+
+it.each([true, false])(
+  "keeps the opening classification after draft=%s changes across restart",
+  async (draft) => {
+    const f = await fixture();
+    const wanted = [
+      f.automation("github.pull_request_opened"),
+      f.automation("github.draft_opened"),
+    ];
+    await f.create().poll(wanted);
+    for (const flag of [draft, !draft]) {
+      f.gh.mockResolvedValue(JSON.stringify([f.item(3, 1, flag)]));
+      f.clock.now += 2 * MINUTE;
+      await f.create().poll(wanted);
+    }
+    expect(f.events).toHaveLength(2);
+    expect(f.events[1]).toEqual(f.events[0]);
+    expect(f.events[0].kind).toBe(draft ? "github.draft_opened" : "github.pull_request_opened");
+  },
+);
+
 it("keeps its place and waits longer after a failed read", async () => {
   const f = await fixture();
   const error = vi.spyOn(console, "error").mockImplementation(() => {});

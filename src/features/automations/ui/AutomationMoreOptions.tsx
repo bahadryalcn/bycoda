@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { t, useLocale } from "../../../shared/i18n";
+import { t, useFormat, useLocale } from "../../../shared/i18n";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
@@ -47,11 +47,33 @@ export function AutomationMoreOptions({
   onChange: (draft: AutomationDraft) => void;
 }) {
   useLocale();
+  const format = useFormat();
   const [open, setOpen] = useState(false);
   const folders = useAutomationFolderOptions(draft.cwd, draft.sessionFolderId);
   const foldersUnavailable = !canOrganizeSessions(draft.cwd);
   const update = <K extends keyof AutomationDraft>(key: K, value: AutomationDraft[K]) =>
     onChange({ ...draft, [key]: value });
+  const formatCustomMinutes = (minutes: number): string =>
+    minutes >= 60 && minutes % 60 === 0
+      ? format.formatNumber(minutes / 60, { style: "unit", unit: "hour", unitDisplay: "long" })
+      : format.formatNumber(minutes, { style: "unit", unit: "minute", unitDisplay: "long" });
+  const withCustom = (
+    options: readonly { value: string; label: string }[],
+    value: number,
+    labelOf: (entry: number) => string,
+  ) =>
+    options.some((option) => option.value === String(value))
+      ? options
+      : [...options, { value: String(value), label: labelOf(value) }];
+  const graceOptions = withCustom(GRACE_OPTIONS, draft.missedRunGraceMinutes, formatCustomMinutes);
+  const timeLimitOptions = withCustom(
+    RUN_TIME_LIMIT_OPTIONS,
+    draft.maxRunMinutes,
+    formatCustomMinutes,
+  );
+  const dailyOptions = withCustom(runsPerDayOptions(draft), draft.maxRunsPerDay, (value) =>
+    format.formatNumber(value),
+  );
   const folder = draft.sessionFolderId
     ? (folders.options.find((option) => option.value === draft.sessionFolderId)?.label ??
       draft.sessionFolderId)
@@ -63,13 +85,13 @@ export function AutomationMoreOptions({
     !draft.runInBackground && draft.reuseSession ? t("Continue last") : undefined,
     !draft.runInBackground ? folder : undefined,
     draft.missedRunGraceMinutes !== DEFAULT_MISSED_RUN_GRACE_MINUTES
-      ? `${t("Missed-run grace")}: ${optionLabel(GRACE_OPTIONS, draft.missedRunGraceMinutes)}`
+      ? `${t("Missed-run grace")}: ${optionLabel(graceOptions, draft.missedRunGraceMinutes)}`
       : undefined,
     draft.maxRunMinutes !== 0
-      ? `${t("Run time limit")}: ${optionLabel(RUN_TIME_LIMIT_OPTIONS, draft.maxRunMinutes)}`
+      ? `${t("Run time limit")}: ${optionLabel(timeLimitOptions, draft.maxRunMinutes)}`
       : undefined,
     draft.maxRunsPerDay !== 0
-      ? `${t("Runs per day")}: ${optionLabel(runsPerDayOptions(draft), draft.maxRunsPerDay)}`
+      ? `${t("Runs per day")}: ${optionLabel(dailyOptions, draft.maxRunsPerDay)}`
       : undefined,
   ];
   return (
@@ -138,7 +160,7 @@ export function AutomationMoreOptions({
           <PillSelect
             label={t("Missed-run grace")}
             value={String(draft.missedRunGraceMinutes)}
-            options={GRACE_OPTIONS}
+            options={graceOptions}
             onChange={(value) => update("missedRunGraceMinutes", Number(value))}
           />
         </Row>
@@ -146,7 +168,7 @@ export function AutomationMoreOptions({
           <PillSelect
             label={t("Run time limit")}
             value={String(draft.maxRunMinutes)}
-            options={RUN_TIME_LIMIT_OPTIONS}
+            options={timeLimitOptions}
             onChange={(value) => update("maxRunMinutes", Number(value))}
           />
         </Row>
@@ -154,7 +176,7 @@ export function AutomationMoreOptions({
           <PillSelect
             label={t("Runs per day")}
             value={String(draft.maxRunsPerDay)}
-            options={runsPerDayOptions(draft)}
+            options={dailyOptions}
             onChange={(value) => update("maxRunsPerDay", Number(value))}
           />
         </Row>

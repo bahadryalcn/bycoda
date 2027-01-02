@@ -248,33 +248,53 @@ export async function composeWork(
   };
   const fingerprint = digest(draft);
   const receipt = `work-compose:${key}`;
+  let completed = false;
   await ports.store.transaction(async () => {
     const claimed = await ports.store.db
       .prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES(?,?)")
-      .run(receipt, JSON.stringify({ fingerprint, result }));
+      .run(receipt, JSON.stringify({ fingerprint, result, state: "pending" }));
     if (Number(claimed.changes) === 1) return;
     const saved = (await ports.store.db
       .prepare("SELECT value FROM metadata WHERE key=?")
       .get(receipt)) as { value: string } | undefined;
-    if (
-      !saved ||
-      (JSON.parse(String(saved.value)) as { fingerprint?: string }).fingerprint !== fingerprint
-    )
-      throw new WorkRequestUsedError("different");
+    const parsed = saved
+      ? (JSON.parse(String(saved.value)) as { fingerprint?: string; state?: string })
+      : undefined;
+    if (!parsed || parsed.fingerprint !== fingerprint) throw new WorkRequestUsedError("different");
+    completed = parsed.state === "completed";
   });
+  const markCompleted = () =>
+    ports.store.db
+      .prepare("UPDATE metadata SET value=? WHERE key=?")
+      .run(JSON.stringify({ fingerprint, result, state: "completed" }), receipt);
   const exists = () =>
     kind === "task"
       ? ports.tasks.get(id).then(Boolean)
       : kind === "goal"
         ? ports.epics.exists(id)
         : ports.automations.exists(id);
-  if (kind !== "task" && (await exists())) return result;
+  if (await exists()) {
+    if (!completed) await markCompleted();
+    return result;
+  }
+  if (completed) throw new WorkRequestUsedError("gone");
   try {
     // createWork replays its own receipt; epics and automations are create-only by id.
     await plan.create();
+    await markCompleted();
   } catch (error) {
     // A concurrent delivery of the same request created it first.
-    if (await exists()) return result;
+    if (await exists()) {
+      await markCompleted();
+      return result;
+    }
+    // Preserve the receipt once the request ID was consumed so another shape cannot hijack it.
+    if (error instanceof WorkRequestUsedError) throw error;
+    const current = (await ports.store.db
+      .prepare("SELECT value FROM metadata WHERE key=?")
+      .get(receipt)) as { value: string } | undefined;
+    if (current && (JSON.parse(String(current.value)) as { state?: string }).state === "completed")
+      throw new WorkRequestUsedError("gone");
     // Nothing was made, so a corrected draft may reuse the request id.
     await ports.store.db.prepare("DELETE FROM metadata WHERE key=?").run(receipt);
     throw error;

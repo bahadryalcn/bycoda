@@ -70,7 +70,10 @@ export function machineName(
   cwd: string,
   machineId?: string,
 ): string | undefined {
-  const machine = backgroundMachineFor(machines, cwd);
+  const machine =
+    !cwd && machineId
+      ? machines.find((entry) => entry.id === machineId)
+      : backgroundMachineFor(machines, cwd);
   if (!machine || (machineId && machine.id !== machineId)) return undefined;
   return isLocalSyncMachine(machine) ? t("this computer") : machine.name;
 }

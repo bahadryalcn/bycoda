@@ -27,8 +27,10 @@ import "../../../src/styles/index.css";
 // ?runs=mixed fills the run history with every status, ?runs=error fails the first
 // read (Retry succeeds) and ?runs=slow keeps it loading until releaseRuns() is called.
 const runsMode = new URLSearchParams(location.search).get("runs");
-// ?host=offline has nothing but one unavailable Host.
-const offlineHostMode = new URLSearchParams(location.search).get("host") === "offline";
+// ?host=offline has nothing but one unavailable Host; ?host=partial has this computer empty + tailm offline.
+const hostParam = new URLSearchParams(location.search).get("host");
+const offlineHostMode = hostParam === "offline";
+const partialHostMode = hostParam === "partial";
 // ?connected adds a connected computer; its project is offered beside this computer's.
 const connectedMode = new URLSearchParams(location.search).has("connected");
 const connectedHost = {
@@ -183,7 +185,11 @@ Object.assign(window, {
       if (command === "default_cwd") return "C:/fixture/home";
       if (command === "plugin:event|listen") return 1;
       if (!offlineHostMode && command === "remote_machines")
-        return connectedMode ? [fixtureHost, connectedHost] : [fixtureHost];
+        return partialHostMode
+          ? [fixtureHost, structuredClone(remoteMachine)]
+          : connectedMode
+            ? [fixtureHost, connectedHost]
+            : [fixtureHost];
       if (!offlineHostMode && command === "local_host_connect") return fixtureHost;
       if (
         command === "remote_request" &&
@@ -197,13 +203,14 @@ Object.assign(window, {
             return {
               environmentId: (connected ? connectedHost : fixtureHost).environmentId,
               capabilities: [
-                // Only this computer's Host has the added events.
-                ...(connected ? [] : ["automations.events.v1"]),
+                // Only this computer's Host has the added events and project-scan.
+                ...(connected ? [] : ["automations.events.v1", "automations.project-scan"]),
                 "automations.recipes",
                 "automations",
                 "automations.room.v1",
                 "automations.triggers.v1",
                 "automations.project-tasks",
+                "work.session.v1",
                 "models.routing.v1",
               ],
             };
@@ -231,7 +238,7 @@ Object.assign(window, {
           case "modelRouting.status":
             return { entries: [{ entryId: "fixture-model", leftPercent: 80 }] };
           case "automations.list":
-            if (emptyMode) return saved ? [structuredClone(saved)] : [];
+            if (emptyMode || partialHostMode) return saved ? [structuredClone(saved)] : [];
             return [
               structuredClone(hostAutomation),
               ...(workScope
@@ -257,6 +264,11 @@ Object.assign(window, {
                 name: `Extra review ${index + 1}`,
               })),
             ];
+          case "automations.stopRun": {
+            const target = sampleRuns.find((run) => run.id === input.runId);
+            if (target) target.cancellationRequested = true;
+            return target ?? { id: String(input.runId ?? ""), status: "cancelled" };
+          }
           case "automations.delete":
             throw new Error("Fixture must cancel deletion");
           case "automations.runs":

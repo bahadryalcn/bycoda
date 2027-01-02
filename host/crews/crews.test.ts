@@ -13,12 +13,13 @@ import type { HostEngine } from "../engine";
 import type { HostTask } from "../../src/features/tasks/model/hostTasks";
 import { defaultCrewPolicy, type CrewDefinition } from "../../src/features/crews/model/crew";
 import { DELEGATION_PARENT_KEY } from "../../src/shared/model/host-contracts/delegation";
+import { CrewsAgentDeleteParamsSchema } from "../../src/shared/model/host-contracts/crews";
 import { workCrewId } from "../../src/shared/model/host-contracts/work-executor";
 const stores: HostStore[] = [];
 afterEach(async () => {
   await forEachAsync(stores.splice(0), async (store) => await store.close());
 });
-async function setup() {
+async function setup(maxAssignments = defaultCrewPolicy.maxAssignments) {
   const store = new HostStore(":memory:");
   stores.push(store);
   const project = await store.addProject("/crew-fixture", "Crew fixture");
@@ -203,7 +204,7 @@ async function setup() {
       makeAgent("worker", "specialist"),
       makeAgent("reviewer", "reviewer"),
     ],
-    policy: { ...defaultCrewPolicy },
+    policy: { ...defaultCrewPolicy, maxAssignments },
     updatedAt: 0,
   };
   await service.save(definition);
@@ -245,6 +246,81 @@ async function setup() {
   };
 }
 describe("host crews", () => {
+  it("reserves the last slot for integration even when two assignments race", async () => {
+    const f = await setup(2);
+    await f.start();
+    const results = await Promise.allSettled([f.assign("a"), f.assign("b")]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const last = {
+      runId: "run",
+      requestId: "final",
+      memberId: "worker",
+      title: "Combine",
+      prompt: "Integrate",
+      integration: true,
+    };
+    await expect(f.assign("another")).rejects.toThrow(/integration/);
+    await expect(f.service.assign(f.project.id, last, f.principal)).rejects.toThrow(/integration/);
+    const integrate = () =>
+      f.service.assign(f.project.id, { ...last, dependsOn: [f.rows[0]!.id] }, f.principal);
+    expect(await integrate()).toEqual(await integrate());
+    expect(f.rows).toHaveLength(2);
+    const single = await setup(1);
+    await single.start();
+    await single.assign();
+    await expect(single.assign("more")).rejects.toThrow(/budget/);
+  });
+
+  it("rejects stale library delete and stale save after deletion", async () => {
+    const f = await setup();
+    const agent = { ...f.definition.agents[1]!, id: "lib" };
+    const save = (expectedUpdatedAt?: number) =>
+      f.service.call("crews.agent.save", { agent, expectedUpdatedAt }, f.project.id) as Promise<{
+        updatedAt: number;
+      }>;
+    const legacy = { projectId: f.project.id, agentId: agent.id };
+    expect(CrewsAgentDeleteParamsSchema.parse(legacy)).toEqual(legacy);
+    const remove = (expectedUpdatedAt: number) =>
+      f.service.call(
+        "crews.agent.delete",
+        CrewsAgentDeleteParamsSchema.parse({ ...legacy, expectedUpdatedAt }),
+        f.project.id,
+      );
+    const first = await save();
+    const latest = await save(first.updatedAt);
+    await expect(remove(first.updatedAt)).rejects.toThrow(/changed/);
+    await expect(remove(latest.updatedAt)).resolves.toEqual({ deleted: true });
+    await expect(save(latest.updatedAt)).rejects.toThrow(/deleted/);
+  });
+
+  it("keeps reviews on their original definition and completion revisions stable on replay", async () => {
+    const f = await setup(1);
+    await f.start();
+    const { taskId } = await f.assign();
+    f.rows[0]!.status = "review";
+    f.rows[0]!.verification = {
+      review: { verdict: "pass", note: "Checked", sessionId: "review-session" },
+    };
+    const call = (action: string, extras: Record<string, unknown> = {}) =>
+      f.service.call(action, { runId: "run", ...extras }, f.project.id);
+    await call("crews.accept", { taskId });
+    await call("crews.request", { requestId: "msg", text: "Question" });
+    await call("crews.resolve", { requestId: "msg" });
+    await call("crews.finish");
+    const prior = (await readCrewState(f.store)).runs[0];
+    await call("crews.finish");
+    await call("crews.resolve", { requestId: "msg" });
+    expect.soft((await readCrewState(f.store)).runs[0]).toEqual(prior);
+    await f.service.save({ ...f.definition, id: "duplicate" });
+    const inspect = (definitionId: string) =>
+      call("crews.inspect", { definitionId, memberId: "worker" });
+    await expect(inspect("crew")).resolves.toMatchObject({
+      candidates: [{ observations: { count: 1 } }],
+    });
+    await expect(inspect("duplicate")).resolves.toMatchObject({
+      candidates: [{ observations: { count: 0 } }],
+    });
+  });
   it("passes the owner's references to a crew and its assignments without exposing files in views", async () => {
     const f = await setup();
     const shared = {

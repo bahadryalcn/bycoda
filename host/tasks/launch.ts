@@ -3,7 +3,10 @@ import { someAsync } from "../async-collections";
 import { resolveRunModel } from "./model-routing";
 import { modelQuotaWait, sameWait, taskWaitDue, taskWaitFromWork } from "./stop-reasons";
 import { taskAwaitsRestart, type TaskWait } from "../../src/shared/model/host-contracts/task-stop";
-import { AssistantTurnPolicyDeferredError } from "../assistant/core/assistant-turn-policy";
+import {
+  AssistantTurnPolicyDeferredError,
+  recordDeferredAssistantTurn,
+} from "../assistant/core/assistant-turn-policy";
 import {
   assistantRecoveryHoldsTask,
   assistantRecoveryIdentity,
@@ -14,7 +17,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 import { hasUnmergedBranch, type HostTask } from "../../src/features/tasks/model/hostTasks";
-import type { HostEngine } from "../engine";
+import type { EngineCommandAdmission } from "../engine";
 import { createHostWorktree } from "../git/git-worktrees";
 import { taskWorkspace } from "./task-workspace";
 import { transferTaskArtifacts } from "./task-artifacts";
@@ -35,6 +38,7 @@ import { withoutBackgroundOwner } from "../../src/shared/model/host-contracts/de
 import { chooseExecutor } from "./executor-choice";
 import { crewResolution, workerResolution, workRole } from "./work-resolution";
 import { parseHostTask } from "./routing-input";
+import { deletedDependency } from "./storage";
 
 /**
  * Whether a queued task still asks for the crew that just launched. Pressing Start again or moving
@@ -103,7 +107,7 @@ export async function workingCopy(context: TaskContext, task: HostTask): Promise
         idempotencyKey: `task-resume:${task.id}:${workspace.revision}`,
       });
     for (const id of task.dependsOn ?? []) {
-      const dependency = await context.scheduledTask(id);
+      const dependency = await context.find(id);
       if (dependency?.projectId === task.projectId && dependency.deliveredCommit)
         await git(workspace.path, [
           "merge-base",
@@ -145,7 +149,7 @@ export async function workingCopy(context: TaskContext, task: HostTask): Promise
   const target = task.workspace ? await taskWorkspace(project.cwd, task.workspace) : undefined;
   const targetCwd = target?.cwd ?? project.cwd;
   for (const id of task.dependsOn ?? []) {
-    const dependency = await context.scheduledTask(id);
+    const dependency = await context.find(id);
     if (dependency?.projectId === task.projectId && dependency.deliveredCommit) {
       try {
         await git(targetCwd, ["merge-base", "--is-ancestor", dependency.deliveredCommit, "HEAD"]);
@@ -169,14 +173,42 @@ export async function launch(
   now: number,
   active: readonly HostTask[],
 ): Promise<HostTask> {
+  if (!taskWaitDue(task, now)) return task;
+  // A parent can be reopened, replaced or delivered again without changing the
+  // child. Bind preparation and dispatch to the same completed prerequisites.
+  const dependencies = new Map<string, string | undefined>();
+  const dependenciesReady = async () => {
+    for (const id of task.dependsOn ?? []) {
+      const value = await context.taskValue(id);
+      if (dependencies.has(id)) {
+        if (dependencies.get(id) !== value) return false;
+        continue;
+      }
+      if (value === undefined) {
+        if (!(await deletedDependency(context, id))) return false;
+      } else {
+        const parent = JSON.parse(value) as HostTask;
+        if (parent.status !== "done" || hasUnmergedBranch(parent)) return false;
+      }
+      dependencies.set(id, value);
+    }
+    return true;
+  };
+  if (!(await dependenciesReady())) return task;
   if (context.assistantTaskAdmission && !(await context.assistantTaskAdmission(task))) return task;
   if (task.inheritMaxRunMinutes && task.runtimeLimitResolvedAt === undefined) {
     const routing = await hostModelRoutingService(context.store).get();
-    task = await context.write({
-      ...task,
-      maxRunMinutes: routing.defaultMaxRunMinutes ?? 0,
-      runtimeLimitResolvedAt: now,
+    const resolved = await context.store.transaction(async () => {
+      const current = await context.unchangedTask(task.id, JSON.stringify(task));
+      if (!current) return;
+      return context.write({
+        ...current,
+        maxRunMinutes: routing.defaultMaxRunMinutes ?? 0,
+        runtimeLimitResolvedAt: now,
+      });
     });
+    if (!resolved) return (await context.find(task.id)) ?? task;
+    task = resolved;
   }
   if (await hasShellPhysicalOwner(context.store, "task", task.id))
     throw new Error(
@@ -194,6 +226,7 @@ export async function launch(
   if (assistantRecoveryHoldsTask(await readAssistantRecovery(context.store, task.id), task))
     return task;
   const launchBudgetExpected = await context.taskValue(task.id);
+  if (launchBudgetExpected !== JSON.stringify(task)) return (await context.find(task.id)) ?? task;
   const budgetReason = await context.budgetReason(task, true);
   if (budgetReason) return await context.budgetBlock(task, budgetReason, now, launchBudgetExpected);
   // Who runs it is settled once: a crew by id, or for `auto` the Host's recorded choice.
@@ -232,31 +265,45 @@ export async function launch(
           now,
         );
     }
-    const pending =
-      task.crewExecutionId && task.resolved
-        ? task
-        : await context.write({
-            ...task,
-            resolved: task.resolved ?? (await crewResolution(context.store, task, chosen, now)),
-            crewExecutionId: task.crewExecutionId ?? randomUUID(),
-            updatedAt: context.now(),
-          });
-    if (!taskWaitDue(pending, now)) return pending;
-    // A run retracted by a model wait is admitted again here; admission is idempotent.
-    if (
-      pending.crewExecutionId &&
-      (!task.crewExecutionId || task.wait?.code === "model_quota" || task.wait?.unstarted)
-    )
-      await admitRunDuration(
-        context.store,
-        `\u0000crew-task:${task.id}`,
-        pending.crewExecutionId,
-        now,
-      );
+    const resolved = task.resolved ?? (await crewResolution(context.store, task, chosen, now));
+    const pending = await context.store.transaction(async () => {
+      if (
+        !(await context.unchangedTask(task.id, launchBudgetExpected)) ||
+        !(await dependenciesReady())
+      )
+        return;
+      if (task.crewExecutionId && task.resolved) return task;
+      return context.write({
+        ...task,
+        resolved,
+        crewExecutionId: task.crewExecutionId ?? randomUUID(),
+        updatedAt: context.now(),
+      });
+    });
+    if (!pending) return (await context.find(task.id)) ?? task;
     try {
       if (context.closing || (task.epicId && context.pausedEpics.has(task.epicId))) return pending;
       if (context.assistantTaskAdmission && !(await context.assistantTaskAdmission(pending)))
         return pending;
+      // Only admit duration for a crew that is still ready to dispatch. Reusing
+      // an existing run is idempotent and never resets the recorded time.
+      const admitted = await context.store.transaction(async () => {
+        const latest = await context.find(pending.id);
+        if (
+          latest?.status !== "queued" ||
+          !sameCrewLaunch(latest, pending) ||
+          !(await dependenciesReady())
+        )
+          return false;
+        await admitRunDuration(
+          context.store,
+          `\u0000crew-task:${task.id}`,
+          pending.crewExecutionId!,
+          now,
+        );
+        return true;
+      });
+      if (!admitted) return (await context.find(task.id)) ?? pending;
       const coordinator = await context.crewRunner.start(pending);
       const latest = await context.find(task.id);
       if (
@@ -332,8 +379,6 @@ export async function launch(
     }
   }
   if (!task.sessionId) {
-    if (!taskWaitDue(task, now)) return task;
-    const expected = await context.taskValue(task.id);
     const resolution = await resolveRunModel(
       context.store,
       workRole(task),
@@ -343,7 +388,7 @@ export async function launch(
     );
     const applied = await workerResolution(context.store, task, resolution, chosen, now);
     const routed = await context.transaction(async () => {
-      const current = await context.unchangedTask(task.id, expected);
+      const current = await context.unchangedTask(task.id, launchBudgetExpected);
       if (!current) return undefined;
       if (!resolution.ok && resolution.reason === "noEligibleEntry") {
         const wait = modelQuotaWait(resolution);
@@ -374,6 +419,7 @@ export async function launch(
   try {
     ready = await context.workingCopy(task);
   } catch (error) {
+    if (!(await dependenciesReady())) return (await context.find(task.id)) ?? task;
     if (error instanceof TaskPreparationSuperseded) return (await context.find(task.id)) ?? task;
     if ((await context.find(task.id))?.updatedAt !== task.updatedAt) return task;
     return await context.block(
@@ -397,10 +443,12 @@ export async function launch(
   }
   if (context.closing || (ready.epicId && context.pausedEpics.has(ready.epicId)))
     return (await context.find(task.id)) ?? task;
+  if (!(await dependenciesReady())) return (await context.find(task.id)) ?? task;
+  task = ready;
   if (ready.branch && !ready.dependencyArtifactsPrepared) {
     try {
       for (const id of ready.dependsOn ?? []) {
-        const dependency = await context.scheduledTask(id);
+        const dependency = await context.find(id);
         if (dependency?.projectId !== ready.projectId) continue;
         const source = dependency.deliveryCwd ?? (await context.store.project(ready.projectId)).cwd;
         await transferTaskArtifacts(
@@ -554,6 +602,7 @@ export async function launch(
   // cwd) before admission. Every later guard and receipt uses this same source.
   const persistedReady = await context.store.transaction(async () => {
     if (!(await context.unchangedTask(ready.id, preparationExpected))) return undefined;
+    if (!(await dependenciesReady())) return undefined;
     const task = await context.write(ready);
     return { task, value: await context.taskValue(task.id) };
   }, "critical");
@@ -620,6 +669,7 @@ export async function launch(
     if (!receipt.runId) return;
     await context.store.transaction(async () => {
       const current = await launchCurrent();
+      if (!(await dependenciesReady())) throw new AssistantTurnPolicyDeferredError();
       associated = await context.write({
         ...current,
         stop: undefined,
@@ -633,7 +683,31 @@ export async function launch(
       launchExpected = await context.taskValue(ready.id);
     }, "critical");
   };
-  const ordinaryAdmission: Parameters<NonNullable<HostEngine["withCommandAdmission"]>>[0] = {
+  // The first provider gate precedes engine dispatch. A later gate can run on
+  // an already active turn, so it cannot by itself prove zero provider entry.
+  let admittedProvider = false;
+  const checkDependencies: EngineCommandAdmission["check"] = async (stage) => {
+    if (!(await dependenciesReady())) {
+      if (
+        stage.phase === "provider" &&
+        stage.runId &&
+        associated?.runId === stage.runId &&
+        associated.sessionId === stage.sessionId &&
+        !admittedProvider
+      ) {
+        await recordDeferredAssistantTurn(
+          context.store,
+          stage.sessionId,
+          stage.runId,
+          ready.id,
+          () => !admittedProvider,
+        );
+      }
+      throw new TaskPreparationSuperseded("A prerequisite changed before worker dispatch.");
+    }
+    if (stage.phase === "provider" && stage.runId) admittedProvider = true;
+  };
+  const ordinaryAdmission: EngineCommandAdmission = {
     check: async (stage) => {
       const current = await launchCurrent();
       if (!(await conflictChildAdmitted(context, current)))
@@ -662,6 +736,7 @@ export async function launch(
         )
           throw new Error("The worker launch no longer owns its exact task and session.");
       }
+      await checkDependencies(stage);
     },
     onAccepted: associateAccepted,
   };
@@ -704,7 +779,8 @@ export async function launch(
         return (
           (await conflictChildAdmitted(context, current)) &&
           (await context.epicExecutionAllowed(current.epicId)) &&
-          (!context.assistantTaskAdmission || (await context.assistantTaskAdmission(current)))
+          (!context.assistantTaskAdmission || (await context.assistantTaskAdmission(current))) &&
+          (await dependenciesReady())
         );
       },
     );
@@ -759,6 +835,7 @@ export async function launch(
               );
               throw error;
             }
+            await checkDependencies(stage);
           },
           onAccepted: async (receipt) => {
             if (!receipt.runId) return;

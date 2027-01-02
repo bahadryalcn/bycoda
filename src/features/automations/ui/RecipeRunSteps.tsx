@@ -54,26 +54,35 @@ function stopText(instance: RecipeInstance): string | null {
 export function RecipeRunSteps({
   instance,
   running,
+  decisionGuarded = false,
   onOpenTask,
   onDecide,
 }: {
   instance: RecipeInstance;
   running: boolean;
+  /** True when the Host advertises `automations.decision-guard` and accepts `stepId`. */
+  decisionGuarded?: boolean;
   onOpenTask?: (taskId: string) => void | Promise<void>;
   /** Resolves once the Host recorded the answer; the caller refreshes the history. */
-  onDecide?: (approve: boolean) => Promise<void>;
+  onDecide?: (approve: boolean, stepId?: string) => Promise<void>;
 }) {
   useLocale();
   const [pending, setPending] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const cursor = recipeCursor(instance);
   const awaiting = running && instance.results[cursor]?.status === "awaiting";
+  const awaitingStepId = instance.results[cursor]?.stepId ?? instance.steps[cursor]?.id;
+  // Older strict Hosts only accept an unscoped decision. Never send one for a later step.
+  const firstDecision =
+    instance.steps.find((step) => step.kind === "decision")?.id === awaitingStepId;
+  const scopedStepId =
+    awaitingStepId && (decisionGuarded || !firstDecision) ? awaitingStepId : undefined;
   const decide = async (approve: boolean) => {
     if (!onDecide || pending !== null) return;
     setPending(approve);
     setError(null);
     try {
-      await onDecide(approve);
+      await onDecide(approve, scopedStepId);
     } catch (cause) {
       setError(presentRemoteError(cause, { explicit: true }) ?? t("Could not save the decision."));
     } finally {

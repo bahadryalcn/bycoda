@@ -3,6 +3,131 @@ import { themeByWidth } from "../support/uiLayoutAssertions";
 import { attachWorkImage } from "../tasks/workPromptFiles";
 const shots = "temp/verification/2026-10-25-crew-management-v2";
 
+test("crews open on this computer and explain another machine only once it is chosen", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/crews/crews.html?disabledRemote");
+  await page.getByRole("button", { name: "Crews page" }).click();
+  const crews = page.locator("[data-app-crews]");
+  await expect(crews.getByRole("button", { name: "Website Crew options" })).toBeVisible();
+  await expect(crews).not.toContainText("turned off");
+  await crews.getByRole("button", { name: /^Computer:/ }).click();
+  await page.getByRole("option", { name: "Harbor", exact: true }).click();
+  await expect(page.getByText("Harbor is turned off", { exact: true })).toBeVisible();
+  await expect(page.locator('[aria-label="Loading crews…"]')).toHaveCount(0);
+});
+
+test("polling invalidates crew deletion and closing a copy retains its name", async ({ page }) => {
+  await page.goto("/tests/browser/crews/crews.html?pausedPlanning");
+  await page.getByRole("button", { name: "Crews page" }).click();
+  const choose = async (name: string) => {
+    await page
+      .locator("[data-app-crews]")
+      .getByRole("button", { name: "Website Crew options" })
+      .click();
+    await page.getByRole("menuitem", { name }).click();
+  };
+  const name = page.getByRole("textbox", { name: "Crew name" });
+  await choose("Duplicate");
+  await name.fill("Draft copy");
+  await page.keyboard.press("Escape");
+  await choose("Duplicate");
+  await expect(name).toHaveValue("Draft copy");
+  await page.keyboard.press("Escape");
+  await choose("Delete crew");
+  const confirm = page.getByRole("dialog").getByRole("button", { name: "Delete crew" });
+  await expect(confirm).toBeEnabled();
+  await page.evaluate(() =>
+    (window as unknown as { simulateCrewUpdate(): void }).simulateCrewUpdate(),
+  );
+  await expect(confirm).toBeDisabled({ timeout: 20000 });
+});
+
+test("quick jump keeps the selected result visible while wrapping and filtering", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 760 });
+  await page.goto("/tests/browser/crews/crews.html?manyCrews&manyRuns&longLibrary&rich");
+  await page.getByRole("button", { name: "Crews page" }).click();
+  const filter = page.getByPlaceholder("Filter crews");
+  await filter.fill("WEBSİTE");
+  await expect(
+    page.locator("[data-app-crews]").getByRole("button", { name: "Website Crew options" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Quick jump", exact: true }).click();
+  const input = page.locator("[data-crews-command-search]");
+  for (const key of ["ArrowUp", "ArrowDown", "ArrowUp", "ArrowUp"]) {
+    await input.press(key);
+    await expect
+      .poll(() =>
+        input.evaluate((node) => {
+          const row = document.getElementById(node.getAttribute("aria-activedescendant") ?? "");
+          const bounds = row
+            ?.closest("[data-crews-command-group]")
+            ?.parentElement?.getBoundingClientRect();
+          const box = row?.getBoundingClientRect();
+          return !!box && !!bounds && box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1;
+        }),
+      )
+      .toBe(true);
+  }
+  await input.fill("WEBSİTE");
+  await input.press("Enter");
+  await expect(filter).toHaveValue("Website Crew");
+});
+
+test("a late owner acknowledgement preserves the newer draft after reopening", async ({ page }) => {
+  await page.goto("/tests/browser/crews/crews.html?rich&multiple&slowOperation=crews.request");
+  const work = await openWork(page);
+  const box = work.getByRole("textbox", { name: /Message/ }).first();
+  await box.fill("Original note");
+  await work
+    .locator("[data-workflow-prompt]")
+    .getByRole("button", { name: "Send", exact: true })
+    .click();
+  await page.waitForFunction(() =>
+    (window as unknown as { crewFixtureOperations: string[] }).crewFixtureOperations.includes(
+      "crews.request",
+    ),
+  );
+  await page.keyboard.press("Escape");
+  await openWork(page);
+  await expect(box).toHaveValue("Original note");
+  await box.fill("Next note");
+  await page.evaluate(() =>
+    (
+      window as unknown as { crewFixtureReleaseOperation: () => void }
+    ).crewFixtureReleaseOperation(),
+  );
+  await page.keyboard.press("Escape");
+  await openWork(page);
+  await expect(box).toHaveValue("Next note");
+});
+
+test("failed owner assignment survives switching work and closing with files", async ({ page }) => {
+  await page.goto("/tests/browser/crews/crews.html?rich&multiple&failOperation=crews.assign");
+  const work = await openWork(page);
+  const prompt = work.locator("[data-workflow-prompt]");
+  const first = work.getByRole("button", { name: /^Build settings page/ });
+  await first.click();
+  await prompt.getByRole("button", { name: /Send to|Coordinator/ }).click();
+  await page.getByRole("option", { name: "UI", exact: true }).click();
+  const box = work.getByRole("textbox", { name: /Message/ }).first();
+  await box.fill("Keep my assignment");
+  const preview = await attachWorkImage(prompt);
+  await prompt.getByRole("button", { name: "Assign", exact: true }).click();
+  await expect(work.getByRole("alert").first()).toBeVisible();
+  await work.getByRole("button", { name: /^Improve mobile navigation/ }).click();
+  await expect(box).toHaveValue("");
+  await first.click();
+  await expect(box).toHaveValue("Keep my assignment");
+  await expect(preview).toBeVisible();
+  await page.keyboard.press("Escape");
+  await openWork(page);
+  await first.click();
+  await expect(box).toHaveValue("Keep my assignment");
+});
+
 async function chooseCrewWorkView(page: Page, scope: Locator, name: string | RegExp) {
   await scope.getByRole("button", { name: /^Crew work view:/ }).click();
   await page.getByRole("option", { name, exact: true }).click();

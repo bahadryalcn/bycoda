@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { BoardTask, TaskDraft } from "../model/taskClient";
 import type { SprintBoardController } from "../model/sprintClient";
@@ -12,8 +14,16 @@ vi.mock("../model/taskClient", async (original) => ({
 // A board save goes through `saveBoardTask` (work.compose for creates on a current Host).
 vi.mock("../model/workComposeClient", () => ({ saveBoardTask: client.saveTask }));
 
-// The board's mutations call no React hook, so a test can build them without a component.
-const taskMutations = useTaskMutations;
+/** The mutations hold a submit guard in a ref, so one render builds them. */
+function taskMutations(input: Parameters<typeof useTaskMutations>[0]) {
+  let mutations!: ReturnType<typeof useTaskMutations>;
+  const Probe = () => {
+    mutations = useTaskMutations(input);
+    return null;
+  };
+  renderToStaticMarkup(createElement(Probe));
+  return mutations;
+}
 
 const saved = {
   id: "t1",

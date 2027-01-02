@@ -15,6 +15,12 @@ import {
 import { WorkComposerDialog } from "../../tasks/public/taskCreation";
 import { workflowDialogClass } from "../../tasks/public/WorkflowPrompt";
 import type { useProjectCrews } from "../model/crewClient";
+import {
+  defaultSessionChoice,
+  firstEnabledHarness,
+  modelsFor,
+  preferredModelId,
+} from "../../sessions/public/models";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 
 // Each exact host/project/team owns its draft and original creation receipt.
@@ -90,14 +96,18 @@ function CrewTaskDraft({
   const [draft] = useState<WorkComposerDraft>(() => {
     const saved = drafts.get(key);
     if (saved) return saved;
-    const candidate = crew?.agents.find((agent) => agent.role === "coordinator")?.candidates[0];
+    const candidate =
+      crew?.agents.find((agent) => agent.role === "coordinator")?.candidates[0] ??
+      crew?.agents.find((agent) => agent.candidates.length > 0)?.candidates[0];
+    const preferred = defaultSessionChoice(cwd);
+    const harness = candidate?.harness ?? firstEnabledHarness(cwd, preferred.harness);
+    const model =
+      candidate?.model ||
+      (preferred.harness === harness ? preferred.model : undefined) ||
+      modelsFor(harness)[0]?.id ||
+      preferredModelId(harness);
     const initial = {
-      ...newTaskDraft(
-        cwd,
-        candidate?.harness ?? "codex",
-        candidate?.model ?? "",
-        data.modelPoolsSupported,
-      ),
+      ...newTaskDraft(cwd, harness, model, data.modelPoolsSupported),
       machineId: data.machine.id,
       executor: { kind: "crew" as const, crewDefinitionId: (definitionId ?? crew?.id)! },
       // A crew reviews its own work and does not retry on its own; the form shows anything else.
@@ -210,7 +220,7 @@ function CrewTaskDraft({
       onClose={onClose}
       onCancel={cancel}
       onDraftChange={(next) => drafts.set(key, next)}
-      onSaveTask={(mode, next) => void save(mode, next)}
+      onSaveTask={(mode, next) => save(mode, next)}
       onComposed={() => {
         // The plan or repeat is on the board; retire the draft.
         drafts.delete(key);

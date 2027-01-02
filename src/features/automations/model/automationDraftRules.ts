@@ -73,14 +73,21 @@ export function localWorkUnsupported(
   );
 }
 
-/** A background draft holds exactly one time trigger or one Host event. */
+/** Whether a continuous trigger's minimum gap is within Host bounds (1 minute to 7 days). */
+export function continuousGapValid(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 1 && value <= 10_080;
+}
+
+/** A background draft holds exactly one time trigger or one valid Host event/continuous trigger. */
 export function backgroundTriggerReady(
   draft: Pick<AutomationDraft, "hostTrigger" | "triggers">,
 ): boolean {
-  return (
-    draft.hostTrigger !== undefined ||
-    (draft.triggers.length === 1 && draft.triggers[0].kind === "time")
-  );
+  if (draft.hostTrigger !== undefined) {
+    return draft.hostTrigger.kind === "continuous"
+      ? continuousGapValid(draft.hostTrigger.minimumGapMinutes)
+      : true;
+  }
+  return draft.triggers.length === 1 && draft.triggers[0].kind === "time";
 }
 
 type ProjectFields = Pick<
@@ -136,11 +143,12 @@ export function withTemplate(
 ): AutomationDraft {
   const { kind, event, ...schedule } = template.trigger;
   const hostEvent = templateHostEvent(template.trigger);
+  const { workRecipe: _workRecipe, ...rest } = draft;
   return resolveRunMode(
     draft,
     applyTriggers(
       {
-        ...draft,
+        ...rest,
         name: template.name,
         prompt: template.prompt,
         hostTrigger: hostEvent ? { kind: "event", event: hostEvent } : undefined,

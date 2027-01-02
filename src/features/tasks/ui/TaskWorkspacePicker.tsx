@@ -247,7 +247,7 @@ export function TaskWorkspacePicker({
         hideLegend={headingHidden}
         aria-busy={busy || fetching}
         data-embedded={headingHidden || undefined}
-        className="task-workspace-fields"
+        className={headingHidden ? "task-workspace-fields pb-2" : "task-workspace-fields"}
       >
         {supported === false ? (
           <InlineMessage tone="warning">

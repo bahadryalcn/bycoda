@@ -17,11 +17,7 @@ import { InlineError } from "../../../../shared/ui/InlineError";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Text } from "../../../../shared/ui/Text";
 import { describeRemoteError, presentRemoteError } from "../../../connections/public/remoteFailure";
-import {
-  useActiveCrewMembers,
-  useActiveCrewSupported,
-  type ActiveCrewMemberView,
-} from "../../model/crewActive";
+import { useActiveCrewMembers, type ActiveCrewMemberView } from "../../model/crewActive";
 import {
   activeSessionTarget,
   type ActiveSessionTarget,
@@ -43,7 +39,10 @@ import { ActiveElapsed } from "./ActiveElapsed";
 
 const FACE_SIZE = 28;
 
-/** Crew members working in other projects or on other hosts; the Work list owns this project. */
+/**
+ * Crew members working in other projects or on other hosts; the Work list owns this project.
+ * A host that did not answer is explained once it is chosen in the page's Machine picker.
+ */
 export function CrewsActive({
   known,
   onOpenSession,
@@ -52,15 +51,14 @@ export function CrewsActive({
   known?: KnownCrewProject;
   onOpenSession?: (target: ActiveSessionTarget) => void | Promise<void>;
 }) {
-  const supported = useActiveCrewSupported();
-  const active = useActiveCrewMembers(supported);
+  const active = useActiveCrewMembers(true);
   const [error, setError] = useState("");
   const lock = useLockSnapshot();
   const restricted = lock.lockedProjectKeys.size > 0;
   const machineIds = [...new Set(active.data?.items.map((item) => item.machineId))].sort();
   const paths = useQuery({
     queryKey: ["crew-active-paths", machineIds],
-    enabled: supported && restricted && machineIds.length > 0,
+    enabled: restricted && machineIds.length > 0,
     queryFn: async () => {
       const machines = (await backgroundMachines(HOST_CREW_ACTIVE)).filter((machine) =>
         machineIds.includes(machine.id),
@@ -79,7 +77,6 @@ export function CrewsActive({
       return Object.fromEntries(entries.flat());
     },
   });
-  if (!supported) return null;
   if (active.error) {
     const { message: summary, details } = describeRemoteError(active.error);
     return (

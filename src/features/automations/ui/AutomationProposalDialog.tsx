@@ -5,6 +5,8 @@ import { Text } from "../../../shared/ui/Text";
 import { Alert } from "../../../shared/ui/Alert";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { ModelLabel } from "../../sessions/public/ModelLabel";
+import { projectDisplayName } from "../../projects/public/projectNames";
+import { machineDisplayName } from "../model/machineResults";
 import { runtimeModeLabel } from "../model/runtimeModeLabel";
 import { automationScheduleLabel } from "../model/automations";
 import { dateTimeFormat, getLocale, useT } from "../../../shared/i18n";
@@ -74,8 +76,14 @@ export function AutomationProposalDialog() {
               ))}
             </DescriptionList>
             <DescriptionList columns="auto">
-              <DescriptionItem term={t("Host")}>{state.machine?.name ?? ""}</DescriptionItem>
-              <DescriptionItem term={t("Project")}>{state.session.cwd}</DescriptionItem>
+              <DescriptionItem term={t("Host")}>
+                {state.machine ? machineDisplayName(state.machine) : ""}
+              </DescriptionItem>
+              <DescriptionItem term={t("Project")}>
+                {proposal.outputTarget === "room"
+                  ? t("General")
+                  : projectDisplayName(state.session.cwd)}
+              </DescriptionItem>
               <DescriptionItem term={t("Schedule")}>
                 {automationScheduleLabel(proposal.schedule)}
               </DescriptionItem>

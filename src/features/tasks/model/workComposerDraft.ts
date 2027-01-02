@@ -27,8 +27,7 @@ export type WorkComposerDraft = TaskDraft & {
   /** A plan's other projects after the lead `cwd`, on the same machine; at most
    * `WORK_DRAFT_MAX_PROJECTS` in all. A task and a repeating plan run in one (K11). */
   planCwds?: string[];
-  /** The sprint the board is showing; only a plan that is not a repeat carries it (K12). Tasks
-   * are planned into the sprint by the board after the save. */
+  /** The sprint the board is showing; tasks and plans carry it while repeats never do (K12). */
   sprintIntent?: WorkDraft["sprintIntent"];
   /** Set when this edits a saved epic; `planning` locks its run limit until planning ends, and
    * `hadBudget` sends an emptied budget so the Host clears it. */
@@ -82,11 +81,13 @@ const hasBranch = (draft: TaskDraft) =>
 
 /**
  * The set fields the chosen shape and when cannot keep (B31). Defaults are not named, so a fresh
- * draft never warns. A task keeps everything; a plan and a repeat route to owners that hold less.
+ * draft never warns (`continueUntilDone` defaults to `true` on `newTaskDraft`, so it is omitted).
+ * A task keeps everything; a plan and a repeat route to owners that hold less.
  */
 export function composerDroppedFields(draft: WorkComposerDraft): string[] {
   const repeat = draft.when === "repeat";
   const plan = draft.shape === "plan";
+  const projectless = repeat && !plan && !draft.cwd;
   const otherProjects = Boolean(draft.planCwds?.length) && (!plan || repeat);
   if (!plan && !repeat) return otherProjects ? [t("Other projects")] : [];
   const fields: [boolean, () => string][] = [
@@ -94,6 +95,16 @@ export function composerDroppedFields(draft: WorkComposerDraft): string[] {
     [repeat && Boolean(draft.verifyCommand.trim()), () => t("Check command")],
     [repeat && hasBudget(draft), () => t("Run budget")],
     [repeat && hasBranch(draft), () => t("Working branch")],
+    [plan && !repeat && Boolean(draft.workspace?.branchName), () => t("Task branch name")],
+    [projectless && draft.isolate !== undefined, () => t("Execution mode")],
+    [
+      projectless && Boolean(draft.helpers && draft.helpers.mode !== "settings"),
+      () => t("Helpers"),
+    ],
+    [
+      projectless && Boolean(draft.executor && draft.executor.kind !== "agent"),
+      () => t("Run with"),
+    ],
     [repeat && draft.autoMerge && draft.isolate === true, () => t("Merge when checks pass")],
     [Boolean(draft.reviewerConfig), () => t("Reviewer profile")],
     [Boolean(draft.preflightRequirements?.length), () => t("Resources")],
@@ -201,7 +212,11 @@ export function automationDraftFromComposer(draft: WorkComposerDraft): Automatio
   const repeat = draft.repeat!;
   return {
     ...repeat,
-    ...(draft.attachments ? { attachments: draft.attachments } : {}),
+    ...(draft.attachments !== undefined
+      ? { attachments: draft.attachments }
+      : repeat.attachments?.length
+        ? { attachments: [] }
+        : {}),
     name: draft.title.trim() || repeat.name,
     prompt: draft.prompt,
     harness: draft.harness,
@@ -221,23 +236,58 @@ export function automationDraftFromComposer(draft: WorkComposerDraft): Automatio
   };
 }
 
+/** Why a repeat's trigger cannot be saved yet, or undefined when ready. */
+export function repeatTriggerIssue(repeat: AutomationDraft | undefined): string | undefined {
+  if (!repeat) return t("Choose one schedule or event to continue.");
+  if (repeat.hostRunAt !== undefined) {
+    return Number.isSafeInteger(repeat.hostRunAt) && repeat.hostRunAt > 0
+      ? undefined
+      : t("Choose one schedule or event to continue.");
+  }
+  if (repeat.hostTrigger) {
+    if (repeat.hostTrigger.kind === "continuous") {
+      const gap = repeat.hostTrigger.minimumGapMinutes;
+      if (!Number.isSafeInteger(gap) || gap < 1 || gap > 10_080)
+        return t("Choose a minimum gap between 1 and 10,080 minutes.");
+    }
+    return undefined;
+  }
+  if (repeat.triggers.length === 1 && repeat.triggers[0].kind === "time") return undefined;
+  return t("Choose one schedule or event to continue.");
+}
+
 function repeatWhen(repeat: AutomationDraft): WorkDraftWhen {
+  const issue = repeatTriggerIssue(repeat);
+  if (issue) throw new Error(issue);
   const limits = {
     ...(repeat.maxRunsPerDay > 0 ? { maxRunsPerDay: repeat.maxRunsPerDay } : {}),
     missedRunGraceMinutes: repeat.missedRunGraceMinutes,
   };
+  if (repeat.hostRunAt !== undefined) {
+    return {
+      kind: "repeat",
+      schedule: {
+        scheduleKind: "once",
+        minute: repeat.minute,
+        time: repeat.time,
+        dayOfWeek: repeat.dayOfWeek,
+        runAt: repeat.hostRunAt,
+      },
+      limits,
+    };
+  }
   if (repeat.hostTrigger) return { kind: "repeat", trigger: repeat.hostTrigger, limits };
-  const time = repeat.triggers.find((trigger) => trigger.kind === "time");
-  const at = {
-    minute: time?.minute ?? repeat.minute,
-    time: time?.time ?? repeat.time,
-    dayOfWeek: time?.dayOfWeek ?? repeat.dayOfWeek,
+  const time = repeat.triggers.find((trigger) => trigger.kind === "time")!;
+  return {
+    kind: "repeat",
+    schedule: {
+      scheduleKind: time.scheduleKind ?? repeat.scheduleKind,
+      minute: time.minute ?? repeat.minute,
+      time: time.time ?? repeat.time,
+      dayOfWeek: time.dayOfWeek ?? repeat.dayOfWeek,
+    },
+    limits,
   };
-  const schedule =
-    repeat.hostRunAt !== undefined
-      ? { scheduleKind: "once" as const, ...at, runAt: repeat.hostRunAt }
-      : { scheduleKind: time?.scheduleKind ?? repeat.scheduleKind, ...at };
-  return { kind: "repeat", schedule, limits };
 }
 
 /** The one `WorkDraft` every create surface sends. The Host derives an empty title (B15) and
@@ -251,9 +301,26 @@ export function workDraftFromComposer(
   const repeat = draft.when === "repeat";
   const plan = draft.shape === "plan";
   const taskOnly = !plan && !repeat;
+  const projectless = repeat && !plan && projectIds.length === 0;
   const projectId = projectIds[0];
   const title = draft.title.trim();
-  const branch = !repeat && hasBranch(draft) && projectId ? draft.workspace : undefined;
+  const rawWorkspace = draft.workspace;
+  // Epics accept baseBranch/checkoutCwd per project, never a task branchName.
+  const planWorkspace =
+    rawWorkspace && (rawWorkspace.baseBranch || rawWorkspace.checkoutCwd)
+      ? {
+          ...(rawWorkspace.baseBranch ? { baseBranch: rawWorkspace.baseBranch } : {}),
+          ...(rawWorkspace.checkoutCwd ? { checkoutCwd: rawWorkspace.checkoutCwd } : {}),
+        }
+      : undefined;
+  const branch =
+    !repeat && projectId
+      ? plan
+        ? planWorkspace
+        : hasBranch(draft)
+          ? rawWorkspace
+          : undefined
+      : undefined;
   const verifyCommand = repeat ? "" : draft.verifyCommand.trim();
   const reviewer = !repeat && !plan && draft.review ? draft.reviewerConfig : undefined;
   return {
@@ -264,8 +331,12 @@ export function workDraftFromComposer(
     projectIds: plan && !repeat ? [...projectIds] : projectIds.slice(0, 1),
     shape: draft.shape,
     when: repeat ? repeatWhen(draft.repeat!) : { kind: draft.when },
-    ...(draft.executor && draft.executor.kind !== "agent" ? { executor: draft.executor } : {}),
-    ...(draft.helpers && draft.helpers.mode !== "settings" ? { helpers: draft.helpers } : {}),
+    ...(!projectless && draft.executor && draft.executor.kind !== "agent"
+      ? { executor: draft.executor }
+      : {}),
+    ...(!projectless && draft.helpers && draft.helpers.mode !== "settings"
+      ? { helpers: draft.helpers }
+      : {}),
     execution: {
       harness: draft.harness,
       model: draft.model,
@@ -274,7 +345,7 @@ export function workDraftFromComposer(
       ...(draft.providerAccountId ? { providerAccountId: draft.providerAccountId } : {}),
       ...(draft.modelChoice ? { modelChoice: draft.modelChoice } : {}),
     },
-    ...(draft.isolate !== undefined || branch
+    ...(!projectless && (draft.isolate !== undefined || branch)
       ? {
           workspace: {
             ...(draft.isolate === undefined ? {} : { isolate: draft.isolate }),
@@ -306,7 +377,7 @@ export function workDraftFromComposer(
     ...(taskOnly && draft.workflowId
       ? { workflow: { id: draft.workflowId, version: Math.max(1, draft.workflowVersion ?? 1) } }
       : {}),
-    ...(plan && !repeat && draft.sprintIntent ? { sprintIntent: draft.sprintIntent } : {}),
+    ...(!repeat && draft.sprintIntent ? { sprintIntent: draft.sprintIntent } : {}),
     origin: draft.origin ?? { kind: "board" },
   };
 }

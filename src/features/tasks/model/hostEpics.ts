@@ -121,6 +121,8 @@ export type HostEpicInput = {
 };
 
 export type EpicFinalAcceptance = {
+  /** A deleted child cannot be certified by retrying the same review. */
+  missingTask?: boolean;
   status: "pending" | "running" | "passed" | "failed";
   taskFingerprint: string;
   /** Current child identity that invalidated this recorded review. */
@@ -216,6 +218,8 @@ export type EpicSettings = {
 };
 
 export type HostEpic = HostEpicInput & {
+  /** An owner changed the limit to zero before approval. New tasks must not inherit. */
+  runLimitExplicit?: boolean;
   /** A restored epic is quiescent until a separate owner restart decision. */
   awaitingOwnerRestart?: boolean;
   /** Persisted automatic delivery is suspended pending a fresh task-level review. */

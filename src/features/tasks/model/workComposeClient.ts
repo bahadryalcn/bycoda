@@ -7,6 +7,7 @@ import {
   type WorkComposeResult,
 } from "../../../shared/model/host-contracts/work-draft";
 import {
+  backgroundMachineFor,
   hostProjectCwd,
   hostProjectFor,
   invalidateHostAutomationReads,
@@ -108,14 +109,21 @@ export async function composeWork(
   draft: WorkComposerDraft,
   beforeSend?: (target: string, environmentId: string) => void,
 ): Promise<ComposedWork> {
-  const machine = taskMachineFor(machines, draft.cwd, draft.machineId);
+  // Only a plan that is not a repeat runs in more than one project (K11); every one is on the
+  // lead's machine. A repeating task may run without a project (K10).
+  const destination = workDestination(draft.shape, draft.when);
+  const projectless = destination === "automation" && draft.shape === "task" && !draft.cwd;
+  const machine = projectless
+    ? draft.machineId
+      ? machines.find((entry) => entry.id === draft.machineId)
+      : backgroundMachineFor(machines, "")
+    : taskMachineFor(machines, draft.cwd, draft.machineId);
+  if (!machine) throw new Error(taskClientErrors.machine());
   const capabilities = await machineCapabilities(machine);
   if (!capabilities.includes(WORK_COMPOSE_CAPABILITY))
     throw new Error(t("Update this project's Host to create work from here."));
-  const project = await hostProjectFor(machine, draft.cwd);
-  // Only a plan that is not a repeat runs in more than one project (K11); every one is on the
-  // lead's machine.
-  const destination = workDestination(draft.shape, draft.when);
+  const project = projectless ? undefined : await hostProjectFor(machine, draft.cwd);
+  const projectId = project?.id ?? "";
   const others =
     destination === "goal"
       ? await Promise.all(
@@ -126,15 +134,15 @@ export async function composeWork(
           }),
         )
       : [];
-  const projectIds = [...new Set([project.id, ...others.map((entry) => entry.id)])];
+  const projectIds = project ? [...new Set([project.id, ...others.map((entry) => entry.id)])] : [];
   const creation = (draft.creation ??= { id: crypto.randomUUID() });
-  const target = JSON.stringify([machine.id, machine.environmentId, project.id]);
+  const target = JSON.stringify([machine.id, machine.environmentId, projectId]);
   if (creation.target && creation.target !== target)
     throw new WorkTargetChangedError(taskClientErrors.resolvePrevious());
   const wire = workDraftFromComposer(draft, projectIds, creation.id);
   const sent = JSON.stringify(wire);
   if (creation.attempted && creation.sent !== sent) {
-    const recovered = await findCreated(machine, project.id, creation);
+    const recovered = await findCreated(machine, projectId, creation);
     if (recovered) return recovered;
   }
   return withWorkFiles(
@@ -154,7 +162,7 @@ export async function composeWork(
           false,
           true,
         );
-        return withAutomationTarget(result, machine, project.id);
+        return withAutomationTarget(result, machine, projectId);
       } finally {
         if (creation.via === "automation") invalidateHostAutomationReads(machine.id);
       }
@@ -172,7 +180,7 @@ export async function composeWork(
  */
 export async function saveBoardTask(
   machines: readonly RemoteMachine[],
-  draft: TaskDraft,
+  draft: TaskDraft & Partial<Pick<WorkComposerDraft, "sprintIntent">>,
   status: "todo" | "queued",
 ): Promise<BoardTask> {
   if (draft.id) return saveTask(machines, draft, status);
@@ -183,8 +191,10 @@ export async function saveBoardTask(
   draft.creation ??= { id: crypto.randomUUID() };
   const composed = await composeWork(machines, {
     ...newComposerDraft(draft, { when: status === "todo" ? "later" : "now" }),
-    // The board's model pick is the task's model, as `tasks.save` keeps it.
-    modelChoice: draft.modelChoice ?? { kind: "fixed" },
+    // The board's model pick is the task's model, as `tasks.save` keeps it; a crew picks its
+    // own members' models and rejects a fixed choice.
+    modelChoice:
+      draft.modelChoice ?? (draft.executor?.kind === "crew" ? undefined : { kind: "fixed" }),
   });
   if (composed.kind !== "task") throw new Error(taskClientErrors.resolvePrevious());
   const project = await hostProjectFor(machine, draft.cwd);

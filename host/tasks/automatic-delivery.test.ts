@@ -44,8 +44,10 @@ function canonicalContext(
         checkAuthorization: async () => undefined,
         scope: async (work: () => Promise<HostTask>) => work(),
         prepare: () => ({
-          run: async (_id: string, value: string) => {
-            stored = JSON.parse(value);
+          get: async (_id: string, value: string) => {
+            const next = JSON.parse(value) as HostTask;
+            stored = next;
+            return { revision: next.updatedAt };
           },
         }),
       },

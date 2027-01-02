@@ -7,7 +7,8 @@ const crew = (projectId?: string) => ({ id: "c1", name: "Core", projectId }) as 
 describe("crew menu", () => {
   it("maps picks to the dialog they open", () => {
     expect(crewMenuDialog("edit", crew())).toEqual({ kind: "edit", crewId: "c1" });
-    expect(crewMenuDialog("delete", crew())).toEqual({ kind: "delete", crewId: "c1" });
+    const opened = { ...crew(), updatedAt: 9 };
+    expect(crewMenuDialog("delete", opened)).toEqual({ kind: "delete", crew: opened });
     expect(crewMenuDialog("duplicate", crew("p1"))).toEqual({
       kind: "edit",
       copyOf: { crewId: "c1", scope: "project" },

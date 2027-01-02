@@ -164,10 +164,13 @@ export function stopFitsStatus(task: TaskStopFields & { status: string }): boole
   return false;
 }
 
-/** A wait belongs to a queued task, or to a task idle until its provider usage limit resets. */
+/** A wait belongs to a queued task, to a task idle until its provider usage limit resets, or to a
+ * finished run whose reviewer waits for model quota. */
 export function waitFitsStatus(task: TaskStopFields & { status: string }): boolean {
   if (!task.wait) return true;
   return (
-    task.status === "queued" || (task.status === "running" && task.wait.code === "usage_limit")
+    task.status === "queued" ||
+    (task.status === "running" && task.wait.code === "usage_limit") ||
+    (task.status === "verifying" && task.wait.code === "model_quota")
   );
 }

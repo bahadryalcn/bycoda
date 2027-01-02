@@ -14,6 +14,7 @@ import type { RecentProject } from "../../projects/public/recents";
 import { todoUnsupportedMessage, type TaskDraft } from "../model/taskClient";
 import { composeWork, settleComposeAttempt, type ComposedWork } from "../model/workComposeClient";
 import type { WorkComposerDraft } from "../model/workComposerDraft";
+import type { WorkMachineIssueInput } from "../public/WorkConnectionNotice";
 import { machineName } from "./TaskFormFields";
 import { WorkComposer } from "./WorkComposer";
 import { workflowDialogClass } from "../public/WorkflowPrompt";
@@ -32,6 +33,7 @@ export function WorkComposerDialog({
   context,
   recents,
   machines,
+  unavailableMachines,
   todoCapable,
   crewPreselected,
   saving: callerSaving,
@@ -49,6 +51,8 @@ export function WorkComposerDialog({
   context?: ReactNode;
   recents: RecentProject[];
   machines: RemoteMachine[];
+  /** Machines that did not answer; listed as disabled choices with their reason. */
+  unavailableMachines?: readonly WorkMachineIssueInput[];
   /** Hosts that can hold a task in To do; absent offers it everywhere. */
   todoCapable?: RemoteMachine[];
   crewPreselected?: boolean;
@@ -61,7 +65,7 @@ export function WorkComposerDialog({
   onClose: () => void;
   /** An explicit Cancel; the caller may discard its kept draft. */
   onCancel?: () => void;
-  onSaveTask: (mode: TaskSaveMode, draft: WorkComposerDraft) => void;
+  onSaveTask: (mode: TaskSaveMode, draft: WorkComposerDraft) => void | Promise<unknown>;
   /** A plan or repeat was created, or an earlier uncertain save of it was found. */
   onComposed: (result: ComposedWork, draft: WorkComposerDraft) => void;
   /** Lets the caller keep the draft across a dismissal. */
@@ -70,12 +74,13 @@ export function WorkComposerDialog({
   const t = useT();
   const [draft, setDraft] = useState(seed);
   const [seenSeed, setSeenSeed] = useState(seed);
+  const [composing, setComposing] = useState(false);
+  const [error, setError] = useState<string>();
   if (seenSeed !== seed) {
     setSeenSeed(seed);
     setDraft(seed);
+    setError(undefined);
   }
-  const [composing, setComposing] = useState(false);
-  const [error, setError] = useState<string>();
   const gate = useRef(false);
   const saving = callerSaving || composing;
   const machine = machines.find(
@@ -98,15 +103,30 @@ export function WorkComposerDialog({
     }
   };
   const submit = (next: WorkComposerDraft) => {
+    if (gate.current || callerSaving) return;
     onDraftChange?.(next);
     // An edit keeps its record kind and goes to the caller's own save.
-    if (next.id) return onSaveTask("save", next);
+    if (next.id) {
+      const pending = onSaveTask("save", next);
+      if (pending && typeof (pending as Promise<unknown>).then === "function") {
+        void run(async () => {
+          await pending;
+        });
+      } else {
+        // Guard synchronous double-submits within the same render frame before callerSaving flips.
+        gate.current = true;
+        void Promise.resolve().then(() => {
+          gate.current = false;
+        });
+      }
+      return;
+    }
     if (workDestination(next.shape, next.when) === "task")
       return void run(async () => {
         // A plan or repeat attempt of this receipt may have landed; never add a second record.
         const earlier = await settleComposeAttempt(machines, next as TaskDraft);
         if (earlier) return onComposed(earlier, next);
-        onSaveTask(next.id ? "save" : next.when === "later" ? "todo" : "queued", next);
+        await onSaveTask(next.when === "later" ? "todo" : "queued", next);
       });
     void run(async () => onComposed(await composeWork(machines, next), next));
   };
@@ -137,6 +157,7 @@ export function WorkComposerDialog({
           draft={draft}
           recents={recents}
           machines={machines}
+          unavailableMachines={unavailableMachines}
           machine={machineName(machines, draft.cwd, draft.machineId)}
           todoUnsupported={
             todoCapable ? todoUnsupportedMessage(machines, todoCapable, draft.cwd) : undefined
@@ -146,6 +167,7 @@ export function WorkComposerDialog({
           saving={saving}
           onChange={(next) => {
             if (saving) return;
+            if (error) setError(undefined);
             setDraft(next);
             onDraftChange?.(next);
           }}

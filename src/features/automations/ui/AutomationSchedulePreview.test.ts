@@ -94,7 +94,14 @@ it("uses host time and timezone for unsaved schedules and rejects a stale machin
       expect.objectContaining({
         machineId: "current",
         method: "automations.preview",
-        params: { schedule },
+        params: {
+          schedule: {
+            scheduleKind: schedule.scheduleKind,
+            minute: schedule.minute,
+            time: schedule.time,
+            dayOfWeek: schedule.dayOfWeek,
+          },
+        },
       }),
     );
     await act(async () => stale({ timeZone: "Europe/Istanbul", nextRunAt: 1 }));
@@ -106,6 +113,36 @@ it("uses host time and timezone for unsaved schedules and rejects a stale machin
     expect(host.textContent).not.toContain("Next run");
   } finally {
     await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("formats non-quarter hourly minutes with a leading colon and includes them in options (9-15)", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const trigger = createAutomationTrigger("time", "hourly", { minute: 20 });
+  try {
+    await act(async () =>
+      root.render(
+        createElement(TimeTriggerSentence, {
+          trigger,
+          nextAt: Date.now() + 60_000,
+          onChange: vi.fn(),
+        }),
+      ),
+    );
+    const minuteBtn = host.querySelector<HTMLButtonElement>('button[aria-label^="Minute"]')!;
+    expect(minuteBtn.textContent).toContain(":20");
+    await act(async () => minuteBtn.click());
+    const options = Array.from(document.querySelectorAll('[role="option"]')).map(
+      (o) => o.textContent,
+    );
+    expect(options).toEqual([":00", ":15", ":20", ":30", ":45"]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
     vi.unstubAllGlobals();
   }
 });

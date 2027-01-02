@@ -17,7 +17,7 @@ function gate() {
   });
   return { resolve, promise };
 }
-async function fixture() {
+async function fixture(now = () => 100) {
   const root = await mkdtemp(join(tmpdir(), "bycoda-task-delete-cas-"));
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   const store = new HostStore(join(root, "host.db"));
@@ -41,7 +41,7 @@ async function fixture() {
   const tasks = new HostTasks(
     store,
     { command: effect, updateSession: effect },
-    () => 100,
+    now,
     undefined,
     managed,
   );
@@ -65,6 +65,58 @@ async function fixture() {
   tasks.onChange = changed;
   return { store, tasks, saved, entered, release, apply, effect, changed };
 }
+it.each([100, 20])("rejects stale queue and delete guards when the clock reads %i", async (now) => {
+  let clock = 100;
+  const { tasks, saved } = await fixture(() => clock);
+  const second = await tasks.save({ ...saved, id: "second" });
+  clock = now;
+  const edit = await tasks.save({ ...saved, title: "Changed" });
+  expect(edit.updatedAt).toBeGreaterThan(saved.updatedAt);
+  await expect(
+    tasks.reorder(["second", saved.id], { second: second.updatedAt, task: saved.updatedAt }),
+  ).rejects.toThrow("changed");
+  await expect(tasks.delete(saved.id, false, saved.updatedAt)).rejects.toThrow("changed");
+  await expect(tasks.move(saved.id, "todo", saved)).rejects.toThrow();
+  expect((await tasks.get(saved.id))?.status).toBe("queued");
+  expect((await tasks.move(saved.id, "todo", edit)).updatedAt).toBeGreaterThan(edit.updatedAt);
+});
+
+it("refuses deletion when a dependent arrives during validation", async () => {
+  const { tasks, saved } = await fixture();
+  const list = tasks.list.bind(tasks);
+  vi.spyOn(tasks, "list").mockImplementationOnce(async () => {
+    const rows = await list();
+    await tasks.save({ ...saved, id: "child", dependsOn: [saved.id] });
+    return rows;
+  });
+  await expect(tasks.delete(saved.id)).rejects.toThrow("Other unfinished tasks depend");
+  expect(await tasks.get(saved.id)).toBeDefined();
+});
+
+it("rejects new dependencies while discarding a retained branch without holding the writer", async () => {
+  const f = await fixture();
+  await f.store.db
+    .prepare(
+      "UPDATE tasks SET value=json_set(value,'$.status','review','$.branch','fixture','$.workspaceId','workspace') WHERE id='task'",
+    )
+    .run();
+  const deletion = f.tasks.delete("task", true, f.saved.updatedAt);
+  await f.entered.promise;
+  try {
+    await expect(f.tasks.save({ ...f.saved, id: "child", dependsOn: ["task"] })).rejects.toThrow(
+      "being deleted",
+    );
+    expect(await f.tasks.save({ ...f.saved, id: "independent" })).toMatchObject({
+      status: "queued",
+    });
+  } finally {
+    f.release.resolve();
+    await deletion;
+  }
+  expect(await f.tasks.get("task")).toBeUndefined();
+  expect(await f.tasks.get("child")).toBeUndefined();
+});
+
 it.each(["title", "model"])(
   "retains a concurrent same-millisecond %s edit after accepted cleanup",
   async (field) => {

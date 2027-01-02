@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import { useState, type ComponentProps } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import {
   AUTOMATIC_SUBAGENTS,
@@ -19,6 +19,7 @@ import { CrewTaskPicker, useProjectCrews } from "../../crews/public/CrewTaskPick
 import { DelegationLayerRows } from "../../model-routing/public/delegation";
 import type { RemoteMachine } from "../../connections/public/protocol";
 import type { HarnessId } from "../../sessions/public/session";
+import { TaskFormRow } from "./TaskFormFields";
 import { TaskModelChoiceField } from "./TaskModelChoiceField";
 
 const ignoreValidity = () => {};
@@ -93,7 +94,6 @@ export function WorkExecutorFields(props: WorkExecutorFieldsProps) {
   const executorKind = executor?.kind ?? "agent";
   const crewId = executor?.kind === "crew" ? executor.crewDefinitionId : "";
   const crewsOffered = available || executorKind !== "agent";
-  const helpersMode = helpers?.mode ?? "settings";
   return (
     <div className="work-executor">
       {props.hideExecutor || !crewsOffered ? null : (
@@ -147,34 +147,111 @@ export function WorkExecutorFields(props: WorkExecutorFieldsProps) {
           <TaskModelChoiceField {...props.model} machine={props.machine} disabled={disabled} />
         </div>
       )}
+      <WorkHelpersControl
+        harness={props.harness}
+        helpers={helpers}
+        disabled={disabled}
+        onChange={props.onHelpersChange}
+      />
+    </div>
+  );
+}
+
+type SavedHelperOptions = Pick<WorkHelpers, "models" | "maxEffort" | "advisor">;
+
+function savedHelperOptions(helpers: WorkHelpers | undefined): SavedHelperOptions | undefined {
+  if (!helpers || helpers.mode !== "use") return undefined;
+  if (!helpers.models?.length && !helpers.maxEffort && helpers.advisor === undefined)
+    return undefined;
+  return {
+    ...(helpers.models?.length ? { models: helpers.models } : {}),
+    ...(helpers.maxEffort ? { maxEffort: helpers.maxEffort } : {}),
+    ...(helpers.advisor === undefined ? {} : { advisor: helpers.advisor }),
+  };
+}
+
+/**
+ * Shared Helpers (Use settings, Off, Use + delegation overrides) control used by both
+ * `WorkExecutorFields` and `WorkComposer`. Switching modes preserves custom `Use` settings.
+ */
+export function WorkHelpersControl({
+  harness,
+  helpers,
+  onChange,
+  disabled,
+  rowLayout = false,
+}: {
+  harness: HarnessId;
+  helpers: WorkHelpers | undefined;
+  onChange: (helpers: WorkHelpers | undefined) => void;
+  disabled?: boolean;
+  rowLayout?: boolean;
+}) {
+  useLocale();
+  const [remembered, setRemembered] = useState<SavedHelperOptions | undefined>(() =>
+    savedHelperOptions(helpers),
+  );
+  const [seenHelpers, setSeenHelpers] = useState(helpers);
+  if (seenHelpers !== helpers) {
+    setSeenHelpers(helpers);
+    const currentSaved = savedHelperOptions(helpers);
+    if (currentSaved) setRemembered(currentSaved);
+  }
+  const helpersMode = helpers?.mode ?? "settings";
+  const segmented = (
+    <SegmentedControl
+      label={t("Helpers")}
+      value={helpersMode}
+      options={[
+        { value: "settings", label: t("Use settings"), disabled },
+        { value: "off", label: t("Off"), disabled },
+        { value: "use", label: t("Use"), disabled },
+      ]}
+      onValueChange={(next) => {
+        if (next === "settings") {
+          onChange(undefined);
+        } else if (next === "off") {
+          onChange({ mode: "off" });
+        } else {
+          onChange({ mode: "use", ...remembered });
+        }
+      }}
+    />
+  );
+  const rows =
+    helpersMode === "use" ? (
+      <DelegationLayerRows
+        harness={harness}
+        values={helperValues(helpers!)}
+        inherited={{}}
+        override
+        disabled={!!disabled}
+        keys={HELPER_KEYS}
+        onSet={(key, value) => {
+          const next = setHelper(helpers!, key, value);
+          const custom = savedHelperOptions(next);
+          if (next.mode === "use") setRemembered(custom);
+          onChange(next);
+        }}
+      />
+    ) : null;
+  if (rowLayout) {
+    return (
+      <div className="min-w-0">
+        <TaskFormRow label={t("Helpers")}>{segmented}</TaskFormRow>
+        {rows ? <div className="pb-2">{rows}</div> : null}
+      </div>
+    );
+  }
+  return (
+    <>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <Text size="caption" tone="secondary">
           {t("Helpers")}
         </Text>
-        <SegmentedControl
-          label={t("Helpers")}
-          value={helpersMode}
-          options={[
-            { value: "settings", label: t("Use settings"), disabled },
-            { value: "off", label: t("Off"), disabled },
-            { value: "use", label: t("Use"), disabled },
-          ]}
-          onValueChange={(next) =>
-            props.onHelpersChange(next === "settings" ? undefined : { mode: next as "off" | "use" })
-          }
-        />
+        {segmented}
       </div>
-      {helpersMode === "use" ? (
-        <DelegationLayerRows
-          harness={props.harness}
-          values={helperValues(helpers!)}
-          inherited={{}}
-          override
-          disabled={!!disabled}
-          keys={HELPER_KEYS}
-          onSet={(key, value) => props.onHelpersChange(setHelper(helpers!, key, value))}
-        />
-      ) : null}
-    </div>
+      {rows}
+    </>
   );
 }

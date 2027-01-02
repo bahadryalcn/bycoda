@@ -12,20 +12,19 @@ import { catalogCandidate, catalogModels, newCrewMember } from "./crewRoster";
 
 // Like note drafts, these survive closing the dialog for the lifetime of this window.
 // Host + project identity prevents a draft leaking into another connection.
-export const crewDrafts = new Map<
-  string,
-  { newDraft: CrewDefinition | null; drafts: Record<string, CrewDefinition> }
->();
+type CopyOrigin = { crewId: string; scope: "project" | "global" };
+const crewDrafts = new Map<string, Map<string, CrewDefinition>>();
+const originKey = (copy?: CopyOrigin, crewId?: string) =>
+  JSON.stringify(copy ? ["copy", copy.crewId, copy.scope] : ["edit", crewId]);
+
+export function unsavedCrewDrafts(draftKey: string) {
+  return Array.from(crewDrafts.get(draftKey)?.values() ?? []).filter((d) => !d.updatedAt);
+}
 
 export function forgetCrewDraft(draftKey: string, id: string) {
   const stored = crewDrafts.get(draftKey);
   if (!stored) return;
-  const drafts = { ...stored.drafts };
-  delete drafts[id];
-  crewDrafts.set(draftKey, {
-    newDraft: stored.newDraft?.id === id ? null : stored.newDraft,
-    drafts,
-  });
+  for (const [key, draft] of stored) if (draft.id === id) stored.delete(key);
 }
 
 export function emptyCrew(data: ProjectCrews, scope: "project" | "global"): CrewDefinition {
@@ -83,7 +82,8 @@ export function initialCrewDraft(
   },
 ): CrewDefinition | null {
   const { crewId, createScope, copyOf } = focus;
-  const stored = crewDrafts.get(draftKey);
+  const stored = crewDrafts.get(draftKey)?.get(originKey(copyOf, crewId));
+  if (stored) return structuredClone(stored);
   if (copyOf) {
     const source = data.definitions.find((d) => d.id === copyOf.crewId);
     if (source)
@@ -98,15 +98,8 @@ export function initialCrewDraft(
         updatedAt: 0,
       };
   }
-  if (createScope) {
-    // Reopening New crew resumes the unsaved one left in the same scope.
-    const resumed = stored?.newDraft;
-    return resumed && !!resumed.projectId === (createScope === "project")
-      ? resumed
-      : emptyCrew(data, createScope);
-  }
-  const found =
-    (crewId ? stored?.drafts[crewId] : undefined) ?? data.definitions.find((d) => d.id === crewId);
+  if (createScope) return emptyCrew(data, createScope);
+  const found = data.definitions.find((d) => d.id === crewId);
   return found ? structuredClone(found) : null;
 }
 
@@ -115,22 +108,23 @@ export function rememberCrewDraft(
   draftKey: string,
   draft: CrewDefinition,
   definitions: readonly CrewDefinition[],
-  isCopy: boolean,
+  copyOf?: CopyOrigin,
+  crewId?: string,
 ) {
-  const stored = crewDrafts.get(draftKey) ?? { newDraft: null, drafts: {} };
+  const stored = crewDrafts.get(draftKey) ?? new Map<string, CrewDefinition>();
+  crewDrafts.set(draftKey, stored);
   if (!draft.updatedAt) {
-    if (!isCopy) crewDrafts.set(draftKey, { ...stored, newDraft: draft });
+    const existing = Array.from(stored).find(([, value]) => value.id === draft.id);
+    stored.set(existing?.[0] ?? originKey(copyOf, crewId), draft);
     return;
   }
   const saved = definitions.find((d) => d.id === draft.id);
-  const drafts = { ...stored.drafts };
-  if (saved && JSON.stringify(saved) === JSON.stringify(draft)) delete drafts[draft.id];
-  else drafts[draft.id] = draft;
-  crewDrafts.set(draftKey, { ...stored, drafts });
+  if (saved && JSON.stringify(saved) === JSON.stringify(draft)) forgetCrewDraft(draftKey, draft.id);
+  else stored.set(originKey(undefined, draft.id), draft);
 }
 
 /** After a save: drops the kept draft when it holds nothing but what was just saved. */
 export function forgetSentCrewDraft(draftKey: string, sent: CrewDefinition) {
-  const kept = crewDrafts.get(draftKey)?.drafts[sent.id];
+  const kept = crewDrafts.get(draftKey)?.get(originKey(undefined, sent.id));
   if (kept && crewFingerprint(kept) === crewFingerprint(sent)) forgetCrewDraft(draftKey, sent.id);
 }

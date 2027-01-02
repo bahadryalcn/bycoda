@@ -8,6 +8,7 @@ import { type BoardTask, taskTimeLabel } from "../model/taskClient";
 import { taskColumn, type TaskColumn } from "../model/hostTasks";
 import { columnLabel } from "../model/taskColumnLabel";
 import { type ComponentProps, type ReactNode, memo, useEffect, useRef, useState } from "react";
+import { useLocale } from "../../../shared/i18n";
 import type { BoardEpic } from "../model/epicClient";
 import { taskSessionIds } from "../model/backgroundSession";
 import { TaskCard } from "./TaskBoardCard";
@@ -81,6 +82,7 @@ export const TaskBoardColumn = memo(function TaskBoardColumn({
   actionsFor: ComponentProps<typeof TaskCard>["actionsFor"];
   onOpen: (key: string) => void;
 }) {
+  useLocale();
   const dropActive = useTaskBoardDrag(drag, (state) => state.dropColumn === status);
   const [limit, setLimit] = useState(COLUMN_WINDOW);
   const list = useRef<HTMLUListElement>(null);
@@ -118,7 +120,12 @@ export const TaskBoardColumn = memo(function TaskBoardColumn({
       data-drop-active={dropActive || undefined}
       onDragOver={(event) => {
         const dragged = findTask(drag.get().draggedKey);
-        if (dragged && canDropOnColumn(dragged, status)) {
+        const canAccept =
+          dragged &&
+          (taskColumn(dragged.status) === status
+            ? column.some((item) => canReorderInColumn(dragged, status, item))
+            : canDropOnColumn(dragged, status));
+        if (canAccept) {
           event.preventDefault();
           drag.set({ dropColumn: status, dropBeforeKey: null });
           event.dataTransfer.dropEffect = "move";
@@ -130,9 +137,16 @@ export const TaskBoardColumn = memo(function TaskBoardColumn({
         }
       }}
       onDrop={(event) => {
-        event.preventDefault();
         const dragged = findTask(drag.get().draggedKey);
-        if (dragged) onDropTask(dragged, status);
+        const canAccept =
+          dragged &&
+          (taskColumn(dragged.status) === status
+            ? column.some((item) => canReorderInColumn(dragged, status, item))
+            : canDropOnColumn(dragged, status));
+        if (canAccept) {
+          event.preventDefault();
+          onDropTask(dragged, status);
+        }
       }}
       {...frame}
       {...actionDragAttributes({ target: dropActive }, frame.className)}
@@ -244,11 +258,14 @@ const TaskBoardItem = memo(function TaskBoardItem({
       onDragOver={(event) => {
         // A reorder inside the column marks the card it would land before.
         const dragged = findTask(drag.get().draggedKey);
-        if (dragged && key !== taskCardKey(dragged) && canReorderInColumn(dragged, status)) {
+        if (!dragged || taskColumn(dragged.status) !== status) return;
+        event.stopPropagation();
+        if (key !== taskCardKey(dragged) && canReorderInColumn(dragged, status, task)) {
           event.preventDefault();
-          event.stopPropagation();
           event.dataTransfer.dropEffect = "move";
           drag.set({ dropColumn: status, dropBeforeKey: key });
+        } else {
+          drag.set({ dropColumn: null, dropBeforeKey: null });
         }
       }}
       onDragStart={(event) => {
@@ -263,9 +280,10 @@ const TaskBoardItem = memo(function TaskBoardItem({
       onDragEnd={() => drag.end()}
       onDrop={(event) => {
         const dragged = findTask(drag.get().draggedKey);
-        if (dragged && taskColumn(dragged.status) === status) {
+        if (!dragged || taskColumn(dragged.status) !== status) return;
+        event.stopPropagation();
+        if (key !== taskCardKey(dragged) && canReorderInColumn(dragged, status, task)) {
           event.preventDefault();
-          event.stopPropagation();
           onDropTask(dragged, status, task);
         }
       }}

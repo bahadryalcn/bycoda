@@ -1,5 +1,5 @@
 import { MetaLine } from "../../../shared/ui/MetaLine";
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { t, useFormat, useLocale } from "../../../shared/i18n";
 import { projectKey, projectName } from "../../../shared/lib/paths";
 import { EmptyState } from "../../../shared/ui/EmptyState";
@@ -77,6 +77,8 @@ export function AutomationCommandDialog({
   const lock = useLockSnapshot();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
+  const keyboardNav = useRef(false);
 
   const unlocked = automations.filter((automation) => !isProjectLockedIn(lock, automation.cwd));
   const idCounts = new Map<string, number>();
@@ -204,13 +206,25 @@ export function AutomationCommandDialog({
   const flatItems = groups.flatMap((group) => group.items);
   const clampedIndex = flatItems.length ? Math.min(activeIndex, flatItems.length - 1) : -1;
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Scroll the active command row into view during keyboard navigation.
+  useEffect(() => {
+    if (!keyboardNav.current || clampedIndex < 0) return;
+    keyboardNav.current = false;
+    const target = listRef.current?.querySelector<HTMLElement>(
+      `[data-command-index="${clampedIndex}"]`,
+    );
+    target?.scrollIntoView({ block: "nearest" });
+  }, [clampedIndex]);
+
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (flatItems.length === 0) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
+      keyboardNav.current = true;
       setActiveIndex((current) => (current + 1) % flatItems.length);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
+      keyboardNav.current = true;
       setActiveIndex((current) => (current - 1 + flatItems.length) % flatItems.length);
     } else if (event.key === "Enter") {
       const target = flatItems[clampedIndex];
@@ -248,7 +262,10 @@ export function AutomationCommandDialog({
           }}
           onKeyDown={handleSearchKeyDown}
         />
-        <div className="automation-command-list flex min-h-0 min-w-0 flex-col gap-(--space-3) overflow-y-auto">
+        <div
+          ref={listRef}
+          className="automation-command-list flex min-h-0 min-w-0 flex-col gap-(--space-3) overflow-y-auto"
+        >
           {groups.length > 0 ? (
             groups.map((group) => (
               <div
@@ -264,11 +281,15 @@ export function AutomationCommandDialog({
                   return (
                     <ListRow
                       key={item.id}
+                      data-command-index={index}
                       active={index === clampedIndex}
                       selected={item.selected}
                       icon={item.icon}
                       trailing={item.meta ? <MetaLine items={item.meta} /> : undefined}
-                      onMouseEnter={() => setActiveIndex(index)}
+                      onMouseEnter={() => {
+                        keyboardNav.current = false;
+                        setActiveIndex(index);
+                      }}
                       onClick={() => item.onSelect()}
                     >
                       <span className="flex min-w-0 flex-auto items-center gap-(--space-2)">

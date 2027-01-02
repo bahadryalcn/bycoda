@@ -38,7 +38,13 @@ export function EpicPlanSteps({ epic }: { epic: BoardEpic }) {
                 {index + 1}
               </Text>
               <span className="epic-plan-text">
-                <Text tone="primary" size="inherit" leading="inherit" className="epic-plan-title">
+                <Text
+                  tone="primary"
+                  size="inherit"
+                  leading="inherit"
+                  wrap="anywhere"
+                  className="min-w-0"
+                >
                   {task.title}
                 </Text>
                 <Text size="caption" tone="muted" leading="inherit" className="epic-plan-meta">
@@ -72,7 +78,7 @@ export function EpicApprovalBar({
   epic: BoardEpic;
   busy: boolean;
   onApprove: () => void;
-  onReplan: (feedback: string) => Promise<unknown>;
+  onReplan: (feedback: string) => Promise<boolean | void>;
   onError: (reason: unknown) => void;
 }): ReactNode {
   const [replanning, setReplanning] = useState(false);
@@ -109,11 +115,12 @@ export function EpicApprovalBar({
       {replanning ? (
         <form
           aria-label={t("Replan")}
-          className="epic-replan"
+          className="epic-replan @max-[420px]/epic-card:flex-col"
           onSubmit={(event) => {
             event.preventDefault();
             onReplan(feedback)
-              .then(() => {
+              .then((accepted) => {
+                if (!accepted) return;
                 setReplanning(false);
                 setFeedback("");
               })
@@ -129,7 +136,7 @@ export function EpicApprovalBar({
             onChange={(event) => setFeedback(event.target.value)}
             placeholder={t("What should the plan do differently? (optional)")}
             rows={2}
-            fieldClassName="min-w-0 flex-1"
+            fieldClassName="min-w-0 flex-1 @max-[420px]/epic-card:w-full"
             className="resize-y"
           />
           <Button variant="primary" type="submit" disabled={busy}>

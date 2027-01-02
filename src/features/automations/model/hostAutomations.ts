@@ -37,6 +37,7 @@ export const HOST_AUTOMATION_MIGRATION = "automations.host-migration";
 export const HOST_AUTOMATION_PROJECT_TASKS = "automations.project-tasks";
 export const HOST_AUTOMATION_PROJECT_SCAN = "automations.project-scan";
 export const HOST_AUTOMATION_RECIPES = "automations.recipes";
+export const HOST_AUTOMATION_DECISION_GUARD = "automations.decision-guard";
 
 export type HostAutomationInput = HostAutomationSchedule & {
   template?: { kind: "project-scan"; sourceStewardId: string };

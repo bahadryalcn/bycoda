@@ -20,6 +20,7 @@ export type CrewBusyAction = "save" | "library" | null;
  * The pinned model is edited in the row itself.
  */
 export function CrewMemberDetail({
+  definitionId,
   cwd,
   state,
   data,
@@ -35,6 +36,7 @@ export function CrewMemberDetail({
   onChange,
 }: {
   cwd: string;
+  definitionId?: string;
   state: ReturnType<typeof useProjectCrews>;
   data: ProjectCrews;
   /** The member's look resolved over the whole roster, equal to its roster face. */
@@ -57,8 +59,6 @@ export function CrewMemberDetail({
   const update = identity ? undefined : libraryUpdate(agent, data.agents);
   const source = agent.source && data.agents.find((saved) => saved.id === agent.source!.id);
   const projectId = scope === "project" ? data.project.id : undefined;
-  // Observations are kept per saved crew, so the section needs the saved crew that holds this member.
-  const definitionId = data.definitions.find((d) => d.agents.some((a) => a.id === agent.id))?.id;
   const reviews = useMemberReviews(state, definitionId, agent.id);
   const updatesProfile = !!source && source.projectId === projectId;
   const libraryName = link ? link.profile.name : source?.name;

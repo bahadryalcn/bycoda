@@ -142,11 +142,14 @@ export function deleteLibraryAgent(
   agentId: string,
   projectId: string,
   now: () => number,
+  expectedUpdatedAt?: number,
 ): SavedCrewAgent {
   const agent = state.agents?.find(
     (a) => a.id === agentId && (!a.projectId || a.projectId === projectId),
   );
   if (!agent) throw new Error("Unknown agent");
+  if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== agent.updatedAt)
+    throw new Error("Agent changed. Reload before deleting");
   state.agents = (state.agents ?? []).filter((a) => a !== agent);
   detachLinkedMembers(state, agent, now);
   return agent;
@@ -180,9 +183,10 @@ export function prepareDefinitionMembers(state: CrewDefaultsState, definition: C
           { ...v, state: "unknown", source: "owner declaration; runtime verification required" },
         ]),
       );
-    if (!agent.source || agent.customized) continue;
+    if (!agent.source) continue;
     const library = state.agents?.find((a) => a.id === agent.source!.id && sees(definition, a));
-    if (library && !matches(agent, library)) agent.customized = true;
+    if (!library) delete agent.source;
+    else if (!agent.customized && !matches(agent, library)) agent.customized = true;
   }
 }
 
@@ -193,7 +197,7 @@ export function prepareDefinitionMembers(state: CrewDefaultsState, definition: C
  * Returns whether the state changed.
  */
 export function migrateLinkedMembers(state: CrewDefaultsState, now: () => number): boolean {
-  if (state.membershipLinked) return false;
+  if (state.membershipLinked && state.membershipScoped) return false;
   rewriteMembers(state, now, (member, definition) => {
     if (!member.source) return member;
     const sourceId = member.source.id;
@@ -202,9 +206,12 @@ export function migrateLinkedMembers(state: CrewDefaultsState, now: () => number
       const { source: _source, ...rest } = member;
       return rest;
     }
-    return member.customized || matches(member, library) ? member : { ...member, customized: true };
+    return state.membershipLinked || member.customized || matches(member, library)
+      ? member
+      : { ...member, customized: true };
   });
   state.membershipLinked = true;
+  state.membershipScoped = true;
   return true;
 }
 
@@ -215,7 +222,8 @@ export async function linkMembership(
   write: (state: CrewState) => Promise<void>,
   now: () => number,
 ): Promise<void> {
-  if ((await readCrewDefinitions(store)).membershipLinked) return;
+  const current = await readCrewDefinitions(store);
+  if (current.membershipLinked && current.membershipScoped) return;
   await store.transaction(async () => {
     const state = await read();
     if (migrateLinkedMembers(state, now)) await write(state);

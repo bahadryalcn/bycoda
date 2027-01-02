@@ -11,6 +11,10 @@ import { looksLikeProject, type RecentProject } from "../../projects/public/rece
 import type { HarnessId } from "../../sessions/public/session";
 import { t } from "../../../shared/i18n";
 import { useTaskMachineProjects } from "./TaskFormFields";
+import {
+  unavailableMachineOptions,
+  type WorkMachineIssueInput,
+} from "../public/WorkConnectionNotice";
 
 /** The machine a draft targets: the one the owner chose, else the machine that
  * owns the project, else this computer. Nothing writes this default back into
@@ -32,11 +36,14 @@ export function resolveTaskMachineId(
  * draft's first project; `discover` turns host project discovery on or off. */
 export function useTaskTargetMachine({
   machines,
+  unavailableMachines = [],
   machineId,
   cwd,
   discover = true,
 }: {
   machines: RemoteMachine[];
+  /** Machines that did not answer; listed as disabled choices with their reason. */
+  unavailableMachines?: readonly WorkMachineIssueInput[];
   machineId?: string;
   cwd: string;
   discover?: boolean;
@@ -59,10 +66,13 @@ export function useTaskTargetMachine({
     targetId,
     target,
     projectState,
-    machineOptions: machines.map((entry) => ({
-      value: entry.id,
-      label: isLocalSyncMachine(entry) ? t("This computer") : entry.name,
-    })),
+    machineOptions: [
+      ...machines.map((entry) => ({
+        value: entry.id,
+        label: isLocalSyncMachine(entry) ? t("This computer") : entry.name,
+      })),
+      ...unavailableMachineOptions(unavailableMachines, machines),
+    ],
     defaultAccountFor,
     /** Recent and discovered projects that belong to the target machine. */
     projectChoices: (

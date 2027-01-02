@@ -51,8 +51,11 @@ export type AutomationInspectorProps = {
   running: boolean;
   disabled: boolean;
   hasDraft: boolean;
+  canStopRun?: boolean;
+  stoppingRunId?: string | null;
   onClose: () => void;
   onRun: (automation: Automation) => void;
+  onStopRun?: (automation: Automation, runId: string) => void | Promise<void>;
   onEdit: (automation: Automation) => void;
   onOpenTask?: (automation: Automation, taskId: string) => void | Promise<void>;
   onOpenEpic?: (automation: Automation, epicId: string) => void | Promise<void>;
@@ -76,6 +79,8 @@ function scheduleSummaryFor(automation: Automation): string {
 }
 
 function inspectorRunStatusLabel(run: AutomationRun): string {
+  if ((run.status === "running" || run.status === "pending") && run.cancellationRequested)
+    return t("Stopping");
   if (run.status === "running" && run.needsInput) return t("Needs input");
   if (run.status === "succeeded") return t("Succeeded");
   if (run.status === "failed") return t("Failed");
@@ -142,8 +147,11 @@ export function AutomationInspector({
   running,
   disabled,
   hasDraft,
+  canStopRun = false,
+  stoppingRunId = null,
   onClose,
   onRun,
+  onStopRun,
   onEdit,
   onOpenTask,
   onOpenEpic,
@@ -179,7 +187,10 @@ export function AutomationInspector({
     ? formatAutomationRunAt(automation.lastRunAt)
     : t("Never");
   const nextRunText =
-    automation.enabled && !stale && automation.nextRunAt > 0
+    automation.enabled &&
+    !stale &&
+    automation.hostTrigger?.kind !== "event" &&
+    automation.nextRunAt > 0
       ? formatDate(automation.nextRunAt, {
           weekday: "short",
           month: "short",
@@ -232,26 +243,46 @@ export function AutomationInspector({
       ) : undefined;
 
     const title = inspectorRunStatusLabel(run);
+    const stopAction =
+      canStopRun &&
+      onStopRun &&
+      !stale &&
+      (run.status === "running" || run.status === "pending") ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          tone="danger"
+          loading={stoppingRunId === run.id}
+          disabled={Boolean(run.cancellationRequested) || stoppingRunId === run.id}
+          disabledReason={t("Stopping…")}
+          onClick={() => void onStopRun(automation, run.id)}
+        >
+          {t("Stop run")}
+        </Button>
+      ) : undefined;
     return {
       id: run.id,
       at: run.scheduledFor || run.createdAt,
       title,
       meta: metaParts.join(", "),
       tone,
-      actions: run.error ? (
-        <>
-          <ErrorDetails title={title} detail={run.error}>
-            {reasonText ? (
-              <Text as="p" size="secondary" tone="secondary">
-                {reasonText}
-              </Text>
+      actions:
+        run.error || stopAction || action ? (
+          <>
+            {run.error ? (
+              <ErrorDetails title={title} detail={run.error}>
+                {reasonText ? (
+                  <Text as="p" size="secondary" tone="secondary">
+                    {reasonText}
+                  </Text>
+                ) : null}
+              </ErrorDetails>
             ) : null}
-          </ErrorDetails>
-          {action}
-        </>
-      ) : (
-        action
-      ),
+            {stopAction}
+            {action}
+          </>
+        ) : undefined,
     };
   });
 
@@ -281,7 +312,7 @@ export function AutomationInspector({
             disabled={disabled || hasDraft || stale}
             disabledReason={
               stale
-                ? t("Unavailable")
+                ? t("Unavailable while this machine is offline.")
                 : hasDraft
                   ? t("Save or reset your changes before running.")
                   : disabled
@@ -296,8 +327,12 @@ export function AutomationInspector({
           <Button
             type="button"
             variant="primary"
-            disabled={disabled}
-            disabledReason={t("Wait for the current operation to finish")}
+            disabled={disabled || stale}
+            disabledReason={
+              stale
+                ? t("Unavailable while this machine is offline.")
+                : t("Wait for the current operation to finish")
+            }
             startIcon={<Pencil className="icon-sm" />}
             onClick={() => onEdit(automation)}
           >

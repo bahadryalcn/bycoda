@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { Attachment } from "../../sessions/public/attachments";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
@@ -20,7 +20,7 @@ import {
   runHostAutomationNow,
   saveHostAutomation,
 } from "../model/hostAutomationClient";
-import { RecipeStepsEditor, recipeStepsValid } from "./RecipeStepsEditor";
+import { RecipeStepsEditor, recipeStepsCrewIssue, recipeStepsValid } from "./RecipeStepsEditor";
 
 /** The task a recipe is made from, on the machine and project the board showed it in. */
 export type RepeatSource = HostTask & { machineId: string; cwd: string };
@@ -53,6 +53,7 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
   const [launchBaseline, setLaunchBaseline] = useState<ReadonlySet<string> | null>(null);
   const [reconciling, setReconciling] = useState(false);
   const [saving, setSaving] = useState<"save" | "run" | null>(null);
+  const saveGuard = useRef(false);
   const [errorState, setErrorState] = useState<SaveErrorState | null>(null);
   const routing = useAutomationRoutingHost(task.machineId);
   const machines = useQuery({
@@ -67,7 +68,12 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
       ? (presentRemoteError(machines.error, { explicit: true }) ?? t("Could not load machines."))
       : null;
   const displayName = automationName({ name, prompt: "", workRecipe: { version: 1, steps } });
-  const valid = !readingFiles && !!displayName && recipeStepsValid(steps);
+  const crewIssue = recipeStepsCrewIssue(steps, {
+    executor: prefill.config.executor,
+    isolate: task.isolate === true,
+    modelChoice: task.modelChoice,
+  });
+  const valid = !readingFiles && !!displayName && recipeStepsValid(steps) && !crewIssue;
   const draftSnapshot = JSON.stringify({
     name: name.trim(),
     steps,
@@ -83,9 +89,11 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
         ? undefined
         : !hasMachines
           ? t("Loading…")
-          : !valid
-            ? t("Fill in every step first.")
-            : undefined;
+          : crewIssue
+            ? crewIssue
+            : !valid
+              ? t("Fill in every step first.")
+              : undefined;
 
   const confirmStartedRun = async (
     target: Automation,
@@ -143,90 +151,93 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
   };
 
   const save = async (run: boolean) => {
-    if (!valid || busy || (run && launchUncertain)) return;
+    if (saveGuard.current || !valid || busy || (run && launchUncertain)) return;
+    saveGuard.current = true;
     setSaving(run ? "run" : "save");
     setErrorState(null);
     let target = savedRecipe?.automation ?? null;
     try {
-      if (!target || !unchangedSinceSave) {
-        const draft = {
-          ...newAutomationDraft(task.cwd, task.harness, task.model),
-          ...(target
-            ? { id: target.id, hostConfiguration: target.host?.configuration }
-            : { hostCreateId: createId }),
-          hostMachineId: target?.host?.machineId ?? task.machineId,
-          name: name.trim(),
-          runInBackground: true,
-          // Paused: the schedule is chosen in Automations, and a manual run needs no schedule.
-          enabled: false,
-          triggers: [createAutomationTrigger("time", "weekdays")],
-          providerAccountId: task.providerAccountId,
-          modelChoice: task.modelChoice,
-          modelSettings: task.modelSettings,
-          runtimeMode: task.runtimeMode,
-          workExecutor: prefill.config.executor,
-          workHelpers: task.helpers,
-          ...(task.isolate === undefined
-            ? {}
-            : { workspaceMode: task.isolate ? ("worktree" as const) : ("current" as const) }),
-          workRecipe: { version: 1, steps },
-          ...(attachments.length ? { attachments } : {}),
-        };
-        const saved = await saveHostAutomation(machines.data ?? [], draft, task.attachments);
-        target = saved;
-        setSavedRecipe({ automation: saved, snapshot: draftSnapshot });
+      try {
+        if (!target || !unchangedSinceSave) {
+          const draft = {
+            ...newAutomationDraft(task.cwd, task.harness, task.model),
+            ...(target
+              ? { id: target.id, hostConfiguration: target.host?.configuration }
+              : { hostCreateId: createId }),
+            hostMachineId: target?.host?.machineId ?? task.machineId,
+            name: name.trim(),
+            runInBackground: true,
+            // Paused: the schedule is chosen in Automations, and a manual run needs no schedule.
+            enabled: false,
+            triggers: [createAutomationTrigger("time", "weekdays")],
+            providerAccountId: task.providerAccountId,
+            modelChoice: task.modelChoice,
+            modelSettings: task.modelSettings,
+            runtimeMode: task.runtimeMode,
+            maxRunMinutes: prefill.config.maxRunMinutes,
+            workExecutor: prefill.config.executor,
+            workHelpers: task.helpers,
+            ...(task.isolate === undefined
+              ? {}
+              : { workspaceMode: task.isolate ? ("worktree" as const) : ("current" as const) }),
+            workRecipe: { version: 1, steps },
+            ...(attachments.length ? { attachments } : {}),
+          };
+          const saved = await saveHostAutomation(machines.data ?? [], draft, task.attachments);
+          target = saved;
+          setSavedRecipe({ automation: saved, snapshot: draftSnapshot });
+        }
+      } catch (cause) {
+        setErrorState({
+          kind: "save",
+          detail: presentRemoteError(cause, { explicit: true }) ?? t("Could not save the recipe."),
+        });
+        return;
       }
-    } catch (cause) {
-      setErrorState({
-        kind: "save",
-        detail: presentRemoteError(cause, { explicit: true }) ?? t("Could not save the recipe."),
-      });
-      setSaving(null);
-      return;
-    }
 
-    if (!run) {
-      toast.show({ tone: "success", message: t("Recipe saved under Automations") });
-      setSaving(null);
-      onClose();
-      return;
-    }
+      if (!run) {
+        toast.show({ tone: "success", message: t("Recipe saved under Automations") });
+        onClose();
+        return;
+      }
 
-    let priorRunIds: ReadonlySet<string> | null = null;
-    try {
-      const priorRuns = await listHostAutomationRuns(target);
-      priorRunIds = new Set(priorRuns.map((entry) => entry.id));
-    } catch {
-      priorRunIds = null;
-    }
-    setLaunchBaseline(priorRunIds);
+      let priorRunIds: ReadonlySet<string> | null = null;
+      try {
+        const priorRuns = await listHostAutomationRuns(target);
+        priorRunIds = new Set(priorRuns.map((entry) => entry.id));
+      } catch {
+        priorRunIds = null;
+      }
+      setLaunchBaseline(priorRunIds);
 
-    try {
-      await runHostAutomationNow(target);
-      setLaunchUncertain(false);
-      setLaunchBaseline(null);
-      toast.show({ tone: "success", message: t("Recipe saved and started") });
-      onClose();
-    } catch (cause) {
-      const detail =
-        presentRemoteError(cause, { explicit: true }) ?? t("Could not save the recipe.");
-      const outcome = await confirmStartedRun(target, priorRunIds);
-      if (outcome === "started") {
+      try {
+        await runHostAutomationNow(target);
         setLaunchUncertain(false);
         setLaunchBaseline(null);
         toast.show({ tone: "success", message: t("Recipe saved and started") });
         onClose();
-        return;
-      }
-      if (outcome === "unknown") {
-        setLaunchUncertain(true);
-        setErrorState({ kind: "uncertain-start", detail });
-      } else {
-        setLaunchUncertain(false);
-        setLaunchBaseline(null);
-        setErrorState({ kind: "start", detail });
+      } catch (cause) {
+        const detail =
+          presentRemoteError(cause, { explicit: true }) ?? t("Could not save the recipe.");
+        const outcome = await confirmStartedRun(target, priorRunIds);
+        if (outcome === "started") {
+          setLaunchUncertain(false);
+          setLaunchBaseline(null);
+          toast.show({ tone: "success", message: t("Recipe saved and started") });
+          onClose();
+          return;
+        }
+        if (outcome === "unknown") {
+          setLaunchUncertain(true);
+          setErrorState({ kind: "uncertain-start", detail });
+        } else {
+          setLaunchUncertain(false);
+          setLaunchBaseline(null);
+          setErrorState({ kind: "start", detail });
+        }
       }
     } finally {
+      saveGuard.current = false;
       setSaving(null);
     }
   };
@@ -296,6 +307,7 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
             harness: task.harness,
             modelSettings: task.modelSettings,
             modelChoice: task.modelChoice,
+            executor: prefill.config.executor,
             isolate: task.isolate === true,
           }}
           onChange={setSteps}

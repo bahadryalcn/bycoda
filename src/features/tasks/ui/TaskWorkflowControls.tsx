@@ -34,6 +34,7 @@ type TemplateProps = {
   templateId?: string;
   busy: boolean;
   onApply: (draft: TaskWorkflowDraft, profile: TaskWorkflowProfile) => void;
+  onClearTemplate?: () => void;
 };
 
 /** Applying or saving a template changes the draft only. */
@@ -50,7 +51,14 @@ function readTemplates(scope: TaskWorkflowScope) {
   }
 }
 
-function ScopedTemplateMenu({ scope, draft, templateId, busy, onApply }: TemplateProps) {
+function ScopedTemplateMenu({
+  scope,
+  draft,
+  templateId,
+  busy,
+  onApply,
+  onClearTemplate,
+}: TemplateProps) {
   useLocale();
   const anchor = useRef<HTMLButtonElement>(null);
   const initial = () => {
@@ -62,7 +70,7 @@ function ScopedTemplateMenu({ scope, draft, templateId, busy, onApply }: Templat
   };
   const [profiles, setProfiles] = useState(initial);
   const [open, setOpen] = useState(false);
-  const [naming, setNaming] = useState(false);
+  const [namingMode, setNamingMode] = useState<"update" | "new" | null>(null);
   const [name, setName] = useState("");
   const [nameOwner, setNameOwner] = useState<string>();
   const [error, setError] = useState<{ details?: string } | null>(null);
@@ -78,7 +86,7 @@ function ScopedTemplateMenu({ scope, draft, templateId, busy, onApply }: Templat
   const selected = all.find((profile) => profile.id === templateId);
   const close = () => {
     setOpen(false);
-    setNaming(false);
+    setNamingMode(null);
   };
   const attempt = (operation: () => void) => {
     setError(null);
@@ -88,9 +96,10 @@ function ScopedTemplateMenu({ scope, draft, templateId, busy, onApply }: Templat
       setError({ details: failure instanceof Error ? failure.message : undefined });
     }
   };
-  const latestForEdit = () => {
+  const latestForEdit = (updating: boolean) => {
     const latest = readTemplates(scope);
     if (
+      updating &&
       custom &&
       JSON.stringify(latest.find((entry) => entry.id === custom.id)) !== JSON.stringify(custom)
     )
@@ -99,10 +108,11 @@ function ScopedTemplateMenu({ scope, draft, templateId, busy, onApply }: Templat
   };
   const save = () =>
     attempt(() => {
-      const latest = latestForEdit();
+      const updating = namingMode === "update" && Boolean(custom);
+      const latest = latestForEdit(updating);
       const now = Date.now();
-      const createdAt = custom?.createdAt ?? now;
-      const updatedAt = Math.max(now, createdAt, custom ? custom.updatedAt + 1 : now);
+      const createdAt = updating && custom ? custom.createdAt : now;
+      const updatedAt = Math.max(now, createdAt, updating && custom ? custom.updatedAt + 1 : now);
       if (
         !Number.isSafeInteger(now) ||
         now < 0 ||
@@ -112,15 +122,16 @@ function ScopedTemplateMenu({ scope, draft, templateId, busy, onApply }: Templat
         throw new Error(t("The template could not be updated."));
       const profile: TaskWorkflowProfile = {
         schema: "bycoda.task-workflow.v1",
-        id: custom?.id ?? crypto.randomUUID(),
+        id: updating && custom ? custom.id : crypto.randomUUID(),
         name: name.trim(),
         draft,
         createdAt,
         updatedAt,
       };
-      const next = custom
-        ? latest.map((entry) => (entry.id === custom.id ? profile : entry))
-        : [...latest, profile];
+      const next =
+        updating && custom
+          ? latest.map((entry) => (entry.id === custom.id ? profile : entry))
+          : [...latest, profile];
       try {
         saveTaskWorkflows(scope, next);
       } catch {
@@ -128,20 +139,21 @@ function ScopedTemplateMenu({ scope, draft, templateId, busy, onApply }: Templat
       }
       setProfiles(next);
       onApply(draft, profile);
-      setNaming(false);
+      setNamingMode(null);
       setName("");
       setNameOwner(undefined);
     });
   const remove = () =>
     attempt(() => {
-      const next = latestForEdit().filter((profile) => profile.id !== custom?.id);
+      const next = latestForEdit(true).filter((profile) => profile.id !== custom?.id);
       try {
         saveTaskWorkflows(scope, next);
       } catch {
         throw new Error(t("The template could not be updated."));
       }
       setProfiles(next);
-      setNaming(false);
+      onClearTemplate?.();
+      setNamingMode(null);
       setName("");
       setNameOwner(undefined);
     });
@@ -155,15 +167,22 @@ function ScopedTemplateMenu({ scope, draft, templateId, busy, onApply }: Templat
       closeOnSelect: false,
     })),
     { kind: "sep" },
-    {
-      kind: "item",
-      id: "save",
-      label: t("Save as template"),
-      disabled: !scope.machineId || !scope.projectId,
-      closeOnSelect: false,
-    },
     ...(custom
       ? [
+          {
+            kind: "item" as const,
+            id: "update",
+            label: t("Update template"),
+            disabled: !scope.machineId || !scope.projectId,
+            closeOnSelect: false,
+          },
+          {
+            kind: "item" as const,
+            id: "save-new",
+            label: t("Save as new template"),
+            disabled: !scope.machineId || !scope.projectId,
+            closeOnSelect: false,
+          },
           {
             kind: "item" as const,
             id: "remove",
@@ -172,8 +191,16 @@ function ScopedTemplateMenu({ scope, draft, templateId, busy, onApply }: Templat
             closeOnSelect: false,
           },
         ]
-      : []),
-    ...(naming
+      : [
+          {
+            kind: "item" as const,
+            id: "save-new",
+            label: t("Save as template"),
+            disabled: !scope.machineId || !scope.projectId,
+            closeOnSelect: false,
+          },
+        ]),
+    ...(namingMode
       ? [
           {
             kind: "content" as const,
@@ -248,13 +275,20 @@ function ScopedTemplateMenu({ scope, draft, templateId, busy, onApply }: Templat
           onClose={close}
           items={items}
           onPick={(id) => {
-            if (id === "save") {
-              const owner = templateId ?? "";
+            if (id === "update") {
+              const owner = `update:${templateId ?? ""}`;
               if (nameOwner !== owner) {
                 setName(custom?.name ?? "");
                 setNameOwner(owner);
               }
-              setNaming(true);
+              setNamingMode("update");
+            } else if (id === "save-new") {
+              const owner = `new:${templateId ?? ""}`;
+              if (nameOwner !== owner) {
+                setName("");
+                setNameOwner(owner);
+              }
+              setNamingMode("new");
             } else if (id === "remove") {
               remove();
             } else {

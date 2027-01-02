@@ -8,11 +8,13 @@ import {
   BACKGROUND_TRIGGER_ERROR,
   automationFromHost,
   backgroundMachineFor,
+  decideHostAutomationRun,
   hostAutomationFromDraft,
   hostProjectCwd,
   previewHostAutomation,
   saveHostAutomation,
   setHostAutomationEnabled,
+  stopHostAutomationRun,
 } from "./hostAutomationClient";
 import {
   HOST_AUTOMATION_PROJECT_TASKS,
@@ -371,6 +373,82 @@ describe("pausing a background automation", () => {
         "Configuration changed in another client",
       );
       expect(remote).not.toHaveBeenCalled();
+    } finally {
+      remote.mockRestore();
+    }
+  });
+
+  it("guards stepId on automations.decide for older strict Hosts and never retries without it (8-2)", async () => {
+    const remote = vi
+      .spyOn(connections, "remoteRequest")
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("Decision already answered"));
+    try {
+      // Guarded Host: always sends stepId, including for the first decision.
+      await decideHostAutomationRun("machine-mac", "nightly", "run-1", true, "step-1", {
+        guarded: true,
+        firstDecision: true,
+      });
+      expect(remote).toHaveBeenNthCalledWith(
+        1,
+        "machine-mac",
+        "automations.decide",
+        { automationId: "nightly", runId: "run-1", approve: true, stepId: "step-1" },
+        false,
+        true,
+      );
+      // Older strict Host (no automations.decision-guard): omits stepId only for the first decision.
+      await decideHostAutomationRun("machine-mac", "nightly", "run-1", true, "step-1", {
+        guarded: false,
+        firstDecision: true,
+      });
+      expect(remote).toHaveBeenNthCalledWith(
+        2,
+        "machine-mac",
+        "automations.decide",
+        { automationId: "nightly", runId: "run-1", approve: true },
+        false,
+        true,
+      );
+      // Older strict Host: later decision still sends stepId so an ambiguous approval is refused.
+      await decideHostAutomationRun("machine-mac", "nightly", "run-1", true, "step-2", {
+        guarded: false,
+        firstDecision: false,
+      });
+      expect(remote).toHaveBeenNthCalledWith(
+        3,
+        "machine-mac",
+        "automations.decide",
+        { automationId: "nightly", runId: "run-1", approve: true, stepId: "step-2" },
+        false,
+        true,
+      );
+      // Never retries without stepId after a rejection.
+      await expect(
+        decideHostAutomationRun("machine-mac", "nightly", "run-1", false, "step-2", {
+          guarded: true,
+          firstDecision: false,
+        }),
+      ).rejects.toThrow("Decision already answered");
+      expect(remote).toHaveBeenCalledTimes(4);
+    } finally {
+      remote.mockRestore();
+    }
+  });
+
+  it("calls automations.stopRun to stop an active run (9-2)", async () => {
+    const remote = vi.spyOn(connections, "remoteRequest").mockResolvedValue(undefined);
+    try {
+      await stopHostAutomationRun("machine-mac", "nightly", "run-active");
+      expect(remote).toHaveBeenCalledWith(
+        "machine-mac",
+        "automations.stopRun",
+        { automationId: "nightly", runId: "run-active" },
+        false,
+        true,
+      );
     } finally {
       remote.mockRestore();
     }

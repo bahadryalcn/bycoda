@@ -1,5 +1,6 @@
-import { useId, useState, type FormEvent } from "react";
-import { t, useFormat, useLocale } from "../../../shared/i18n";
+import { useEffect, useEffectEvent, useId, useState, type FormEvent } from "react";
+import { formatDate, t, useFormat, useLocale } from "../../../shared/i18n";
+import { projectKey } from "../../../shared/lib/paths";
 import { Button } from "../../../shared/ui/Button";
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
@@ -10,7 +11,12 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { WorkflowPrompt } from "../public/WorkflowPrompt";
 import { TimePicker } from "../../../shared/ui/TimePicker";
-import { AUTOMATION_WEEKDAYS, automationWeekdayName } from "../../automations/public/automations";
+import {
+  AUTOMATION_WEEKDAYS,
+  automationWeekdayName,
+  previewHostAutomation,
+  type HostSchedulePreview,
+} from "../../automations/public/automations";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
 import type { RemoteMachine } from "../../connections/public/protocol";
 import { projectDisplayNameFrom, useProjectLabels } from "../../projects/public/projectNames";
@@ -27,6 +33,7 @@ import { defaultModelSettings, resolveModel } from "../../sessions/public/models
 import {
   DEFAULT_MAX_OPEN,
   DEFAULT_MAX_PROPOSALS,
+  FOCUS_LIMIT,
   MAX_OPEN_LIMIT,
   MAX_PROPOSALS_LIMIT,
 } from "../model/hostStewards";
@@ -65,10 +72,18 @@ const SCHEDULE_OPTIONS = [
   },
 ];
 
+function parseWholeInRange(text: string, min: number, max: number): number | null {
+  const trimmed = text.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) && value >= min && value <= max ? value : null;
+}
+
 /** Creates or edits a scheduled steward while keeping its project and save identity. */
 export function StewardForm({
   draft: inputDraft,
   recents,
+  existingProjectKeys,
   machine,
   target,
   saving,
@@ -79,6 +94,8 @@ export function StewardForm({
 }: {
   draft: StewardDraft;
   recents: RecentProject[];
+  /** Project keys that already have a steward; prevents creating a duplicate. */
+  existingProjectKeys?: ReadonlySet<string>;
   machine?: string;
   target?: RemoteMachine;
   saving: boolean;
@@ -103,20 +120,93 @@ export function StewardForm({
   const localAccounts = Boolean(target && isLocalSyncMachine(target));
   const title = draft.id ? t("Edit steward") : t("New steward");
   const [readingFiles, setReadingFiles] = useState(false);
+  // Keep raw text for numeric fields so Backspace and typing are never coerced mid-edit.
+  const [numberText, setNumberText] = useState(() => ({
+    minute: String(draft.minute),
+    maxProposals: String(draft.maxProposals),
+    maxOpen: String(draft.maxOpen),
+  }));
+  const minuteParsed = parseWholeInRange(numberText.minute, 0, 59);
+  const maxProposalsParsed = parseWholeInRange(numberText.maxProposals, 1, MAX_PROPOSALS_LIMIT);
+  const maxOpenParsed = parseWholeInRange(numberText.maxOpen, 1, MAX_OPEN_LIMIT);
+  const minuteError =
+    draft.scheduleKind === "hourly" && minuteParsed === null
+      ? t("Enter a whole number from {p0} to {p1}.", {
+          p0: format.formatNumber(0),
+          p1: format.formatNumber(59),
+        })
+      : undefined;
+  const maxProposalsError =
+    maxProposalsParsed === null
+      ? t("Enter a whole number from {p0} to {p1}.", {
+          p0: format.formatNumber(1),
+          p1: format.formatNumber(MAX_PROPOSALS_LIMIT),
+        })
+      : undefined;
+  const maxOpenError =
+    maxOpenParsed === null
+      ? t("Enter a whole number from {p0} to {p1}.", {
+          p0: format.formatNumber(1),
+          p1: format.formatNumber(MAX_OPEN_LIMIT),
+        })
+      : undefined;
+  const duplicateProject =
+    !draft.id &&
+    looksLikeProject(draft.cwd) &&
+    Boolean(existingProjectKeys?.has(projectKey(draft.cwd)));
+  const focusTooLong = draft.focus.length > FOCUS_LIMIT;
+  const targetId = target?.id;
+  const previewKey = `${targetId ?? ""}:${draft.scheduleKind}:${draft.time}:${draft.minute}:${draft.dayOfWeek}`;
+  const readPreview = useEffectEvent((host: string) =>
+    previewHostAutomation(host, {
+      scheduleKind: draft.scheduleKind,
+      minute: draft.minute,
+      time: draft.time,
+      dayOfWeek: draft.dayOfWeek,
+    }),
+  );
+  const [preview, setPreview] = useState<{ key: string; value: HostSchedulePreview | null } | null>(
+    null,
+  );
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sync next run and Host timezone with the target machine when schedule inputs change.
+  useEffect(() => {
+    if (!targetId || minuteError) return;
+    let cancelled = false;
+    void readPreview(targetId).then(
+      (value) => {
+        if (!cancelled) setPreview({ key: previewKey, value });
+      },
+      () => {
+        if (!cancelled) setPreview({ key: previewKey, value: null });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [targetId, previewKey, minuteError]);
+  const hostPreview = preview?.key === previewKey ? preview.value : undefined;
+  const previewLoading = Boolean(targetId && !minuteError && hostPreview === undefined);
   const reason = readingFiles
     ? t("Reading…")
     : !looksLikeProject(draft.cwd)
       ? t("Choose project")
-      : !machine
-        ? taskClientErrors.machine()
-        : !draft.model.length
-          ? taskClientErrors.agent()
-          : undefined;
+      : duplicateProject
+        ? t("This project already has a steward.")
+        : !machine
+          ? taskClientErrors.machine()
+          : !draft.model.length
+            ? taskClientErrors.agent()
+            : focusTooLong
+              ? t("Focus must be {p0} characters or fewer.", {
+                  p0: format.formatNumber(FOCUS_LIMIT),
+                })
+              : (minuteError ?? maxProposalsError ?? maxOpenError);
   const number = (
     label: string,
     key: "maxProposals" | "maxOpen" | "minute",
     max: number,
     min = 1,
+    fieldError?: string,
   ) => (
     <NumberField
       hideLabel
@@ -125,10 +215,13 @@ export function StewardForm({
       fieldClassName="w-24"
       min={min}
       max={max}
-      value={draft[key]}
+      value={numberText[key]}
+      error={fieldError}
       onChange={(event) => {
-        const next = Math.trunc(Number(event.currentTarget.value));
-        if (Number.isFinite(next)) update(key, Math.min(max, Math.max(min, next)));
+        const raw = event.currentTarget.value;
+        setNumberText((current) => ({ ...current, [key]: raw }));
+        const next = parseWholeInRange(raw, min, max);
+        if (next !== null) update(key, next);
       }}
     />
   );
@@ -158,6 +251,7 @@ export function StewardForm({
               cwd={draft.cwd}
               autoFocus
               disabled={saving}
+              maxLength={FOCUS_LIMIT}
               label={t("Focus")}
               value={draft.focus}
               onChange={(value) => update("focus", value)}
@@ -261,47 +355,73 @@ export function StewardForm({
             />
             <div {...surfaceAttributes({ dividers: "pane" }, "task-form-rows")}>
               <TaskFormRow label={t("Schedule")}>
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                  <Select
-                    hideLabel
-                    controlWidth="compact"
-                    label={t("Frequency")}
-                    value={draft.scheduleKind}
-                    options={SCHEDULE_OPTIONS}
-                    onValueChange={(value) =>
-                      update("scheduleKind", value as StewardDraft["scheduleKind"])
-                    }
-                  />
-                  {draft.scheduleKind === "weekly" ? (
+                <div className="flex flex-col items-end gap-1">
+                  <div className="flex flex-wrap items-center justify-end gap-2">
                     <Select
                       hideLabel
                       controlWidth="compact"
-                      label={t("Day of week")}
-                      value={String(draft.dayOfWeek)}
-                      options={AUTOMATION_WEEKDAYS.map((day) => ({
-                        value: String(day),
-                        label: automationWeekdayName(day),
-                      }))}
-                      onValueChange={(value) => update("dayOfWeek", Number(value))}
+                      label={t("Frequency")}
+                      value={draft.scheduleKind}
+                      options={SCHEDULE_OPTIONS}
+                      onValueChange={(value) =>
+                        update("scheduleKind", value as StewardDraft["scheduleKind"])
+                      }
                     />
-                  ) : null}
-                  {draft.scheduleKind === "hourly" ? (
-                    <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-                      <Text size="secondary" tone="secondary">
-                        {t("Minute")}
+                    {draft.scheduleKind === "weekly" ? (
+                      <Select
+                        hideLabel
+                        controlWidth="compact"
+                        label={t("Day of week")}
+                        value={String(draft.dayOfWeek)}
+                        options={AUTOMATION_WEEKDAYS.map((day) => ({
+                          value: String(day),
+                          label: automationWeekdayName(day),
+                        }))}
+                        onValueChange={(value) => update("dayOfWeek", Number(value))}
+                      />
+                    ) : null}
+                    {draft.scheduleKind === "hourly" ? (
+                      <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                        <Text size="secondary" tone="secondary">
+                          {t("Minute")}
+                        </Text>
+                        {number(t("Minute"), "minute", 59, 0, minuteError)}
+                      </div>
+                    ) : (
+                      <TimePicker
+                        hideLabel
+                        label={t("Time")}
+                        value={draft.time}
+                        onChange={(value) => {
+                          if (value) update("time", value);
+                        }}
+                      />
+                    )}
+                    {!previewLoading && hostPreview?.timeZone ? (
+                      <Text size="caption" tone="muted">
+                        {hostPreview.timeZone}
                       </Text>
-                      {number(t("Minute"), "minute", 59, 0)}
-                    </div>
-                  ) : (
-                    <TimePicker
-                      hideLabel
-                      label={t("Time")}
-                      value={draft.time}
-                      onChange={(value) => {
-                        if (value) update("time", value);
-                      }}
-                    />
-                  )}
+                    ) : null}
+                  </div>
+                  {targetId && !minuteError ? (
+                    <Text size="caption" tone="muted">
+                      {previewLoading
+                        ? t("Loading…")
+                        : hostPreview
+                          ? t("Next run {p0}", {
+                              p0: formatDate(hostPreview.nextRunAt, {
+                                timeZone: hostPreview.timeZone,
+                                month: "short",
+                                day: "numeric",
+                                year: "numeric",
+                                hour: "numeric",
+                                minute: "2-digit",
+                                timeZoneName: "short",
+                              }),
+                            })
+                          : t("Host schedule preview unavailable")}
+                    </Text>
+                  ) : null}
                 </div>
               </TaskFormRow>
               <TaskFormSwitch
@@ -335,10 +455,22 @@ export function StewardForm({
             >
               <div {...surfaceAttributes({ dividers: "pane" }, "task-form-rows")}>
                 <TaskFormRow label={t("Max suggestions per run")}>
-                  {number(t("Max suggestions per run"), "maxProposals", MAX_PROPOSALS_LIMIT)}
+                  {number(
+                    t("Max suggestions per run"),
+                    "maxProposals",
+                    MAX_PROPOSALS_LIMIT,
+                    1,
+                    maxProposalsError,
+                  )}
                 </TaskFormRow>
                 <TaskFormRow label={t("Pause at open suggestions")}>
-                  {number(t("Pause at open suggestions"), "maxOpen", MAX_OPEN_LIMIT)}
+                  {number(
+                    t("Pause at open suggestions"),
+                    "maxOpen",
+                    MAX_OPEN_LIMIT,
+                    1,
+                    maxOpenError,
+                  )}
                 </TaskFormRow>
               </div>
             </TaskMoreOptions>

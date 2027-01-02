@@ -160,6 +160,20 @@ describe("WorkDraftSchema", () => {
     expect(rejection(draft({ status: "queued" }))).toBeDefined();
     expect(() => parseWorkDraft(draft({ requestId: "" }))).toThrow();
   });
+
+  it("allows an empty request only for a titled To do (later) task", () => {
+    expect(
+      parseWorkDraft(draft({ when: { kind: "later" }, title: "Reminder", request: "" })),
+    ).toMatchObject({ title: "Reminder", request: "", when: { kind: "later" } });
+    expect(rejection(draft({ when: { kind: "later" }, request: "" }))?.path).toEqual(["request"]);
+    expect(
+      rejection(draft({ when: { kind: "now" }, title: "Reminder", request: "" }))?.path,
+    ).toEqual(["request"]);
+    expect(
+      rejection(draft({ shape: "plan", when: { kind: "later" }, title: "Plan", request: "" }))
+        ?.path,
+    ).toEqual(["request"]);
+  });
 });
 
 describe("workRecordId", () => {

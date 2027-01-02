@@ -12,7 +12,7 @@ import { ActionHost, InlineMoreAction } from "../../../shared/ui/ActionHost";
 import { Button } from "../../../shared/ui/Button";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
-import { MessageSquare, Pencil, Square, Trash2 } from "../../../shared/ui/icons";
+import { CalendarDays, MessageSquare, Pencil, Square, Trash2 } from "../../../shared/ui/icons";
 import { Progress } from "../../../shared/ui/Progress";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { type BoardEpic } from "../model/epicClient";
@@ -39,6 +39,8 @@ export function EpicCard({
   pending,
   onApprove,
   onEdit,
+  sprintName,
+  onSprint,
   onReplan,
   onError,
   onCancel,
@@ -64,7 +66,9 @@ export function EpicCard({
   pending: boolean;
   onApprove: () => void;
   onEdit: () => void;
-  onReplan: (feedback: string) => Promise<unknown>;
+  sprintName?: string;
+  onSprint?: () => void;
+  onReplan: (feedback: string) => Promise<boolean | void>;
   onError: (reason: unknown) => void;
   onCancel: () => void;
   onDelete: () => void;
@@ -154,6 +158,7 @@ export function EpicCard({
         <span>{t("{p0}/{p1} done", { p0: progress.done, p1: progress.total })}</span>
       </span>
     ) : null,
+    sprintName,
     projects ? (
       <OverflowTooltip key="projects" label={projects}>
         <Text
@@ -193,6 +198,17 @@ export function EpicCard({
           },
         ]
       : []),
+    ...(onSprint
+      ? [
+          {
+            kind: "item" as const,
+            id: "sprint",
+            label: sprintName ? t("Sprint") : t("Add to sprint"),
+            icon: <CalendarDays className="icon-xs" />,
+            disabled: busy || Boolean(epic.stale),
+          },
+        ]
+      : []),
     ...(hasSessions
       ? [
           {
@@ -203,7 +219,9 @@ export function EpicCard({
           },
         ]
       : []),
-    ...((canEdit || hasSessions) && (canCancel || canDelete) ? [{ kind: "sep" as const }] : []),
+    ...((canEdit || onSprint || hasSessions) && (canCancel || canDelete)
+      ? [{ kind: "sep" as const }]
+      : []),
     ...(canCancel
       ? [
           {
@@ -256,6 +274,7 @@ export function EpicCard({
             if (id === "sessions") onSessions();
             else if (busy) return;
             else if (id === "edit") onEdit();
+            else if (id === "sprint") onSprint?.();
             else if (id === "cancel") onCancel();
             else if (id === "delete") onDelete();
           }}
@@ -263,10 +282,12 @@ export function EpicCard({
       ) : null}
     </div>
   );
+  const displayedReason = epic.status === "blocked" || unstopped ? reason : undefined;
   const ownDetails = (
     <>
       <EpicFinalReview
         epic={epic}
+        displayedReason={displayedReason}
         busy={busy}
         onRecheckFinal={onRecheckFinal}
         onOpenFinal={onOpenFinal}
@@ -286,10 +307,9 @@ export function EpicCard({
       />
     </>
   );
-  const blockedReason =
-    (epic.status === "blocked" || unstopped) && reason ? (
-      <InlineError className="epic-card-reason" details={reason} />
-    ) : null;
+  const blockedReason = displayedReason ? (
+    <InlineError className="epic-card-reason" details={displayedReason} />
+  ) : null;
   if (layout === "row")
     return (
       <div
@@ -309,7 +329,7 @@ export function EpicCard({
           summaryLabel={t("Epic: {p0}", { p0: epic.title })}
           summary={
             <span className="task-row-text">
-              <span className="epic-card-title-row">
+              <span className="epic-card-title-row @max-[420px]/epic-card:flex-wrap">
                 <Text as="span" size="secondary" tone="primary" truncate>
                   {epic.title}
                 </Text>
@@ -323,6 +343,7 @@ export function EpicCard({
                     progress.total > 0
                       ? t("{p0}/{p1} done", { p0: progress.done, p1: progress.total })
                       : "",
+                    sprintName,
                     projects,
                     epic.machineName !== t("this computer") && epic.machineName,
                     epic.stale && !epic.pendingRefresh ? t("Offline") : "",
@@ -359,7 +380,7 @@ export function EpicCard({
         className="epic-card-head"
       >
         <div className="epic-card-main">
-          <div className="epic-card-title-row">
+          <div className="epic-card-title-row @max-[420px]/epic-card:flex-wrap">
             <Tooltip label={epic.prompt} asChild>
               <Heading size="item" className="epic-card-title" truncate>
                 {epic.title}
@@ -367,7 +388,13 @@ export function EpicCard({
             </Tooltip>
             {stage}
           </div>
-          <Text as="div" size="caption" tone="muted" leading="inherit" className="epic-card-meta">
+          <Text
+            as="div"
+            size="caption"
+            tone="muted"
+            leading="inherit"
+            className="epic-card-meta flex-wrap"
+          >
             <MetaLine items={meta} />
           </Text>
         </div>
@@ -381,7 +408,7 @@ export function EpicCard({
           summary={t("Details")}
           open={open}
           onOpenChange={setChosenOpen}
-          className="epic-card-body"
+          className="epic-card-body grid-cols-[minmax(0,1fr)] *:min-w-0 [&_ul>li]:min-w-0"
         >
           {ownDetails}
           <RelatedTaskList label={t("Tasks")} tasks={planned} onOpen={onOpenTask} />

@@ -7,6 +7,8 @@ import {
   type AutomationTransitionEvent,
 } from "./event-outbox";
 import { startedByAutomation } from "./event-origin";
+import { keepsSchedule } from "./schedule";
+import { confirmedRunElapsed, forgetRunSamples } from "../execution/run-duration";
 import { GithubAutomationEvents } from "./github-events";
 import type { HostTasks } from "../tasks/service";
 import {
@@ -34,6 +36,7 @@ import {
 import { hostModelRoutingService } from "../model-routing/runtime";
 import {
   bindSessionWork,
+  assertTaskWorkRetired,
   cancelSessionWorkOccurrence,
   getSessionWork,
 } from "../work/session-adapter";
@@ -49,7 +52,10 @@ import {
   EVENT_RUNS_PER_DAY,
 } from "../../src/shared/model/host-contracts/automations";
 import { assertExpectedConfiguration } from "../configurationConflict";
-import { automationLimits } from "../../src/features/automations/model/automationLimits";
+import {
+  automationLimits,
+  runLimitBreach,
+} from "../../src/features/automations/model/automationLimits";
 import {
   latestOverdueOccurrence,
   nextAutomationRunAt,
@@ -97,6 +103,9 @@ const LAUNCH_WAIT_MS = 10000;
  * settling or time-limit enforcement because ticks never block on them. */
 const MAX_CONCURRENT_LAUNCHES = 4;
 const MAX_RUNS_PER_AUTOMATION = 100;
+const CHARGED_AT = `CASE WHEN COALESCE(json_extract(value, '$.status'),'')<>'skipped'
+  THEN COALESCE(json_extract(value, '$.startedAt'), CASE WHEN json_extract(value, '$.taskId') IS NOT NULL THEN json_extract(value, '$.createdAt') END) END`;
+export class InvalidScanReply extends Error {}
 const sameTrigger = (a: HostAutomation, b: ReturnType<typeof parseHostAutomation>) =>
   JSON.stringify(a.trigger ?? null) === JSON.stringify(b.trigger ?? null);
 // Legacy JSON readers used JavaScript truthiness, including strings such as "0".
@@ -222,7 +231,8 @@ export class HostAutomations {
   private readonly titleJobs = new Map<string, Promise<void>>();
   private disposal?: Promise<void>;
   private readonly manualRuns = new Set<Promise<HostAutomationRun>>();
-  private readonly launching = new Set<string>();
+  private readonly launching = new Map<string, string>();
+  private readonly stoppingRecipes = new Set<string>();
   /** Scheduler-started launches by run id. A launch is never cancelled or failed because a
    * tick stopped waiting; its own outcome, retry and unknown-reply handling stay authoritative. */
   private readonly inflight = new Map<string, Promise<void>>();
@@ -259,8 +269,15 @@ export class HostAutomations {
       CREATE TABLE IF NOT EXISTS automation_sessions (automation_id TEXT PRIMARY KEY REFERENCES automations(id) ON DELETE CASCADE, session_id TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS automation_sessions_source ON automation_sessions(session_id);
       CREATE TABLE IF NOT EXISTS automation_runs (id TEXT PRIMARY KEY, automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS automation_dispatches (run_id TEXT PRIMARY KEY REFERENCES automation_runs(id) ON DELETE CASCADE, definition TEXT);
+      CREATE TABLE IF NOT EXISTS automation_subscriptions (automation_id TEXT PRIMARY KEY REFERENCES automations(id) ON DELETE CASCADE, activated_at INTEGER NOT NULL, after_sequence INTEGER NOT NULL);
+      INSERT OR IGNORE INTO automation_dispatches(run_id)
+        SELECT id FROM automation_runs WHERE json_extract(value,'$.status')='pending' AND json_extract(value,'$.taskId') IS NULL;
+      CREATE TRIGGER IF NOT EXISTS automation_dispatch_done AFTER UPDATE OF value ON automation_runs
+        WHEN json_extract(NEW.value,'$.status')<>'pending' OR json_extract(NEW.value,'$.taskId') IS NOT NULL
+        BEGIN DELETE FROM automation_dispatches WHERE run_id=NEW.id; END;
       CREATE TABLE IF NOT EXISTS automation_tasks (run_id TEXT PRIMARY KEY, automation_id TEXT NOT NULL, task_id TEXT NOT NULL UNIQUE);
-      CREATE TABLE IF NOT EXISTS automation_events (automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE, event_id TEXT NOT NULL, kind TEXT NOT NULL, project_id TEXT, run_id TEXT NOT NULL, data TEXT, PRIMARY KEY(automation_id,event_id));
+      CREATE TABLE IF NOT EXISTS automation_events (automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE, event_id TEXT NOT NULL, kind TEXT NOT NULL, project_id TEXT, run_id TEXT NOT NULL, data TEXT, recorded_at INTEGER, PRIMARY KEY(automation_id,event_id));
       CREATE INDEX IF NOT EXISTS automations_due_idx ON automations (${DUE_AT})
         WHERE ${SCHEDULED_AUTOMATION};
       CREATE INDEX IF NOT EXISTS automation_events_event_idx ON automation_events (event_id);
@@ -272,7 +289,7 @@ export class HostAutomations {
         WHERE json_extract(value, '$.status') IN ('running','pending')
           OR (json_extract(value, '$.status')='failed' AND json_type(value, '$.cleanupPending')='true');`);
       });
-      await addMissingColumns(store, "automation_events", { data: "TEXT" });
+      await addMissingColumns(store, "automation_events", { data: "TEXT", recorded_at: "INTEGER" });
       await outbox.prepare();
     })();
   }
@@ -415,7 +432,7 @@ export class HostAutomations {
     }
     if (raw && typeof raw === "object" && "nativeMigration" in raw)
       return importNativeAutomation(this.store, raw as Record<string, unknown>);
-    return this.store.db.scope(async () => {
+    return this.store.transaction(async () => {
       let input = parseHostAutomation(raw);
       if (input.projectId)
         input = {
@@ -449,7 +466,11 @@ export class HostAutomations {
       // An editor that does not send these keeps what the automation makes and its review.
       const sent = raw as Record<string, unknown>;
       if (previous && !("action" in sent) && previous.action)
-        input = parseHostAutomation({ ...sent, action: previous.action });
+        input = parseHostAutomation({
+          ...sent,
+          projectId: input.projectId,
+          action: previous.action,
+        });
       if (previous && !("review" in sent) && previous.review !== undefined)
         input = { ...input, review: previous.review };
       if (previous?.attachments?.length && input.attachments === undefined)
@@ -470,6 +491,12 @@ export class HostAutomations {
       if ((raw as { expectedAbsent?: unknown }).expectedAbsent === true && previous)
         throw new Error("Automation ID already exists. Choose a new ID.");
       assertExpectedWorkEdit(raw, previous, parseHostAutomation);
+      if (
+        previous &&
+        !previous.template &&
+        !(await isSameProject(this.store, input.projectId, previous.projectId))
+      )
+        throw new Error("An automation must keep its original project.");
       if (previous?.template) {
         if (
           !(await isSameProject(this.store, input.projectId, previous.projectId)) ||
@@ -500,11 +527,15 @@ export class HostAutomations {
       const saved = await this.write({
         ...input,
         nextRunAt:
-          input.trigger?.kind === "continuous"
-            ? previous && sameTrigger(previous, input)
-              ? previous.nextRunAt
-              : now
-            : nextAutomationRunAt(input, now),
+          input.trigger?.kind === "event"
+            ? 0
+            : input.trigger?.kind === "continuous"
+              ? previous && sameTrigger(previous, input)
+                ? previous.nextRunAt
+                : now
+              : previous && sameTrigger(previous, input) && keepsSchedule(previous, input)
+                ? previous.nextRunAt
+                : nextAutomationRunAt(input, now),
         nativeMigrationState: previous?.nativeMigrationState,
         lastRunAt: previous?.lastRunAt,
         lastRunStatus: previous?.lastRunStatus,
@@ -514,6 +545,15 @@ export class HostAutomations {
         createdAt: previous?.createdAt ?? now,
         updatedAt: Math.max(now, (previous?.updatedAt ?? -1) + 1),
       });
+      if (
+        saved.enabled &&
+        saved.trigger?.kind === "event" &&
+        (!previous?.enabled || !sameTrigger(previous, input))
+      )
+        await this.store.db
+          .prepare(`INSERT OR REPLACE INTO automation_subscriptions(automation_id,activated_at,after_sequence)
+          SELECT ?,?,COALESCE(MAX(sequence),0) FROM automation_event_outbox`)
+          .run(saved.id, now);
       this.store.afterCommit(() => this.queueTitles(saved, missing));
       return saved;
     });
@@ -603,22 +643,22 @@ export class HostAutomations {
   }
   async delete(id: string): Promise<void> {
     await this.ready;
-    const running = await this.hasRunningRun(id);
-    if (running === "previous_run_waiting")
-      throw Object.assign(new Error(RUN_WAITING_DELETE), { code: "automation_run_waiting" });
-    if (running)
-      throw Object.assign(new Error(RUN_ACTIVE_DELETE), { code: "automation_run_active" });
-    if (
-      await this.store.db
-        .prepare(
-          `SELECT 1 FROM automation_runs WHERE automation_id=? AND ${truthyJson("value", "$.cleanupPending")} LIMIT 1`,
-        )
-        .get(id)
-    )
-      throw new Error(
-        "This automation is still releasing an owned activity. Wait for cleanup before deleting it.",
-      );
     await this.store.transaction(async () => {
+      const running = await this.hasRunningRun(id);
+      if (running === "previous_run_waiting")
+        throw Object.assign(new Error(RUN_WAITING_DELETE), { code: "automation_run_waiting" });
+      if (running || (await this.hasActiveRun(id)))
+        throw Object.assign(new Error(RUN_ACTIVE_DELETE), { code: "automation_run_active" });
+      if (
+        await this.store.db
+          .prepare(
+            `SELECT 1 FROM automation_runs WHERE automation_id=? AND ${truthyJson("value", "$.cleanupPending")} LIMIT 1`,
+          )
+          .get(id)
+      )
+        throw new Error(
+          "This automation is still releasing an owned activity. Wait for cleanup before deleting it.",
+        );
       const automation = await this.find(id);
       const deleted = await this.store.db.prepare("DELETE FROM automations WHERE id=?").run(id);
       if (Number(deleted.changes) === 0) return;
@@ -688,46 +728,85 @@ export class HostAutomations {
   }> {
     await this.ready;
 
-    const row = await this.store.db
-      .prepare("SELECT value FROM automation_runs WHERE id=? AND automation_id=?")
-      .get(runId, automationId);
-    const run = row ? (JSON.parse(String(row.value)) as HostAutomationRun) : undefined;
-    if (!run || (run.status !== "running" && run.status !== "pending"))
-      throw new Error("Automation run is not running.");
+    const run = await this.store.transaction(async () => {
+      const current = await this.readRun(automationId, runId);
+      if (!current || !["running", "pending"].includes(current.status))
+        throw new Error("Automation run is not running.");
+      if (current.recipe) return this.writeRun({ ...current, cancellationRequested: true });
+      if (
+        current.status === "pending" &&
+        !current.taskId &&
+        !current.epicId &&
+        !current.sessionId
+      ) {
+        const linked = await this.recoverPendingChild(current);
+        if (linked) return linked;
+        const runtime = getSessionWork(this.store);
+        if (current.workPending && !runtime)
+          throw new Error("Shared Work admission is unavailable.");
+        const work =
+          current.workPending &&
+          (await runtime!.findBySource({
+            kind: "automation",
+            id: automationId,
+            occurrence: runId,
+          }));
+        if (!work)
+          return this.finish(
+            { ...current, cancellationRequested: true },
+            "cancelled",
+            undefined,
+            this.now(),
+          );
+      }
+      return current;
+    });
+    if (run.status === "cancelled" || run.status === "failed") return { requested: true, run };
     if (run.recipe) {
-      const tasks = this.tasks;
-      if (!tasks) throw new Error("Canonical Task service is unavailable.");
-      const active = run.recipe.results[recipeCursor(run.recipe)];
-      const task = active?.taskId ? await tasks.get(active.taskId) : undefined;
-      if (task && ["queued", "running", "verifying"].includes(task.status))
-        await stopAutomationTask(this.store, tasks, task);
-      const now = this.now();
-      const stopped = await this.store.transaction(async () => {
-        const row = await this.store.db
-          .prepare("SELECT value FROM automation_runs WHERE id=? AND automation_id=?")
-          .get(runId, automationId);
-        const latest = row ? (JSON.parse(String(row.value)) as HostAutomationRun) : undefined;
-        if (!latest?.recipe || latest.status !== "running") return latest ?? run;
-        const results = [...latest.recipe.results];
-        const at = recipeCursor(latest.recipe);
-        const open = results[at];
-        if (open) results[at] = { ...open, status: "cancelled", at: now };
-        return this.finish(
-          {
-            ...latest,
-            cancellationRequested: true,
-            recipe: {
-              ...latest.recipe,
-              results,
-              stop: { code: "owner_stopped", stepIndex: at, nextAction: "run_again" },
+      this.stoppingRecipes.add(runId);
+      try {
+        const tasks = this.tasks;
+        if (!tasks) throw new Error("Canonical Task service is unavailable.");
+        const active = run.recipe.results[recipeCursor(run.recipe)];
+        const task = active?.taskId ? await tasks.get(active.taskId) : undefined;
+        if (
+          active?.taskId &&
+          (!task || task.automationRunId !== run.id || task.automationId !== automationId)
+        )
+          throw new Error("Recipe step task ownership could not be verified.");
+        if (task && ["queued", "running", "verifying"].includes(task.status))
+          await stopAutomationTask(this.store, tasks, task);
+        else if (task) await assertTaskWorkRetired(this.store, task.id);
+        const now = this.now();
+        const stopped = await this.store.transaction(async () => {
+          const row = await this.store.db
+            .prepare("SELECT value FROM automation_runs WHERE id=? AND automation_id=?")
+            .get(runId, automationId);
+          const latest = row ? (JSON.parse(String(row.value)) as HostAutomationRun) : undefined;
+          if (!latest?.recipe || latest.status !== "running") return latest ?? run;
+          const results = [...latest.recipe.results];
+          const at = recipeCursor(latest.recipe);
+          const open = results[at];
+          if (open) results[at] = { ...open, status: "cancelled", at: now };
+          return this.finish(
+            {
+              ...latest,
+              cancellationRequested: true,
+              recipe: {
+                ...latest.recipe,
+                results,
+                stop: { code: "owner_stopped", stepIndex: at, nextAction: "run_again" },
+              },
             },
-          },
-          "cancelled",
-          undefined,
-          now,
-        );
-      });
-      return { requested: true, run: stopped };
+            "cancelled",
+            undefined,
+            now,
+          );
+        });
+        return { requested: true, run: stopped };
+      } finally {
+        this.stoppingRecipes.delete(runId);
+      }
     }
     if (run.epicId) {
       if (!this.epics) throw new Error("Epic service is unavailable.");
@@ -808,7 +887,7 @@ export class HostAutomations {
   }
   private async work(): Promise<void> {
     await this.ready;
-    await this.outbox.drain((event) => this.recordEvent(event));
+    await this.outbox.drain((event, sequence) => this.recordEvent(event, [], sequence));
 
     const now = this.now();
     const started: Promise<void>[] = [];
@@ -842,43 +921,58 @@ export class HostAutomations {
       // Leave it due, unclaimed, until a launch slot frees up.
       if (!this.hasLaunchSlot()) break;
       try {
-        if (automation.trigger?.kind === "continuous" && (await this.hasActiveRun(automation.id)))
-          continue;
-        const once = automation.scheduleKind === "once";
-        // A one-time automation stays on until its occurrence starts; while another run of it
-        // is going it waits instead of recording a skipped occurrence every tick.
-        if (
-          once &&
-          (this.launching.has(automation.id) || (await this.hasRunningRun(automation.id)))
-        )
-          continue;
-        const occurrence =
-          !once && automation.trigger?.kind !== "continuous"
-            ? latestOverdueOccurrence(
-                (after) => nextAutomationRunAt(automation, after),
-                automation.nextRunAt,
-                now,
-              )
-            : undefined;
-        const scheduledFor = occurrence?.scheduledFor ?? automation.nextRunAt;
-        const due = once
-          ? automation
-          : await this.write({
-              ...automation,
-              nextRunAt:
-                automation.trigger?.kind === "continuous"
-                  ? now + automation.trigger.minimumGapMinutes * 60000
-                  : (occurrence?.nextRunAt ?? nextAutomationRunAt(automation, now)),
-            });
-        const run = await this.newRun(due, "scheduled", scheduledFor);
-        if (
-          automation.trigger?.kind !== "continuous" &&
-          // Ticks are not aligned to schedule times: "Do not catch up" still allows tick latency.
-          now - scheduledFor > Math.max(missedRunGrace(automation), 2 * TICK_MS)
-        ) {
-          await this.finish(run, "skipped", MISSED_RUN_SKIP, now);
-          await this.closeOnce(due);
-        } else {
+        const claimed = await this.store.transaction(async () => {
+          const current = await this.find(automation.id);
+          if (
+            !current?.enabled ||
+            current.createdAt !== automation.createdAt ||
+            current.updatedAt !== automation.updatedAt ||
+            current.nextRunAt !== automation.nextRunAt ||
+            current.trigger?.kind === "event"
+          )
+            return;
+          if (automation.trigger?.kind === "continuous" && (await this.hasActiveRun(automation.id)))
+            return;
+          const once = automation.scheduleKind === "once";
+          // A one-time automation stays on until its occurrence starts; while another run of it
+          // is going it waits instead of recording a skipped occurrence every tick.
+          if (
+            once &&
+            (this.launching.has(automation.id) || (await this.hasActiveRun(automation.id)))
+          )
+            return;
+          const occurrence =
+            !once && automation.trigger?.kind !== "continuous"
+              ? latestOverdueOccurrence(
+                  (after) => nextAutomationRunAt(automation, after),
+                  automation.nextRunAt,
+                  now,
+                )
+              : undefined;
+          const scheduledFor = occurrence?.scheduledFor ?? automation.nextRunAt;
+          const due = once
+            ? current
+            : await this.write({
+                ...current,
+                nextRunAt:
+                  automation.trigger?.kind === "continuous"
+                    ? now + automation.trigger.minimumGapMinutes * 60000
+                    : (occurrence?.nextRunAt ?? nextAutomationRunAt(automation, now)),
+              });
+          const run = await this.newRun(due, "scheduled", scheduledFor);
+          if (
+            automation.trigger?.kind !== "continuous" &&
+            // Ticks are not aligned to schedule times: "Do not catch up" still allows tick latency.
+            now - scheduledFor > Math.max(missedRunGrace(automation), 2 * TICK_MS)
+          ) {
+            await this.finish(run, "skipped", MISSED_RUN_SKIP, now);
+            await this.closeOnce(due);
+            return;
+          }
+          return { due, run, once };
+        });
+        if (claimed) {
+          const { due, run, once } = claimed;
           const launch = this.dispatch(`run:${run.id}`, "Could not start an automation:", () =>
             this.launch(due, run, now, once),
           );
@@ -937,6 +1031,7 @@ export class HostAutomations {
   async recordEvent(
     event: AutomationTransitionEvent,
     formerIds: readonly string[] = [],
+    sequence?: number,
   ): Promise<void> {
     await this.ready;
     if (!event.id || event.id.length > 300 || !AUTOMATION_EVENTS.includes(event.kind))
@@ -972,20 +1067,28 @@ export class HostAutomations {
           automation.trigger?.kind !== "event" ||
           automation.trigger.event !== event.kind ||
           !automation.projectId ||
-          !(await isSameProject(this.store, automation.projectId, event.projectId)) ||
-          // An old message or pull request read late is not news to this automation.
-          (event.at !== undefined &&
-            (event.at < automation.createdAt ||
-              this.now() - event.at > Math.max(missedRunGrace(automation), EVENT_DELAY_MS)))
+          !(await isSameProject(this.store, automation.projectId, event.projectId))
+        )
+          continue;
+        const subscription = await this.store.db
+          .prepare(
+            "SELECT activated_at,after_sequence FROM automation_subscriptions WHERE automation_id=?",
+          )
+          .get(automation.id);
+        if (sequence !== undefined && sequence <= Number(subscription?.after_sequence ?? 0))
+          continue;
+        if (
+          event.at !== undefined &&
+          (event.at < Number(subscription?.activated_at ?? automation.createdAt) ||
+            this.now() - event.at > Math.max(missedRunGrace(automation), EVENT_DELAY_MS))
         )
           continue;
         own ??= await this.fromAutomation(event);
         if (own) return;
         const run = await this.newRun(automation, "event", this.now());
-        await this.writeRun({ ...run, workPending: true } as ManagedAutomationRun);
         await this.store.db
           .prepare(
-            "INSERT INTO automation_events(automation_id,event_id,kind,project_id,run_id,data) VALUES (?,?,?,?,?,?)",
+            "INSERT INTO automation_events(automation_id,event_id,kind,project_id,run_id,data,recorded_at) VALUES (?,?,?,?,?,?,?)",
           )
           .run(
             automation.id,
@@ -994,6 +1097,7 @@ export class HostAutomations {
             event.projectId ?? null,
             run.id,
             event.data ? JSON.stringify(event.data) : null,
+            run.createdAt,
           );
       }
     }, "critical");
@@ -1009,6 +1113,15 @@ export class HostAutomations {
   private async find(id: string): Promise<HostAutomation | undefined> {
     const row = await this.store.db.prepare("SELECT value FROM automations WHERE id=?").get(id);
     return row ? (JSON.parse(String(row.value)) as HostAutomation) : undefined;
+  }
+  private async readRun(
+    automationId: string,
+    runId: string,
+  ): Promise<ManagedAutomationRun | undefined> {
+    const row = await this.store.db
+      .prepare("SELECT value FROM automation_runs WHERE id=? AND automation_id=?")
+      .get(runId, automationId);
+    return row ? (JSON.parse(String(row.value)) as ManagedAutomationRun) : undefined;
   }
   private async write(automation: HostAutomation): Promise<HostAutomation> {
     await this.store.db.checkAuthorization();
@@ -1033,7 +1146,7 @@ export class HostAutomations {
     trigger: HostAutomationRun["trigger"],
     scheduledFor: number,
   ): Promise<HostAutomationRun> {
-    return await this.writeRun({
+    const run = await this.writeRun({
       id: randomUUID(),
       automationId: automation.id,
       trigger,
@@ -1041,6 +1154,10 @@ export class HostAutomations {
       createdAt: this.now(),
       status: "pending",
     });
+    await this.store.db
+      .prepare("INSERT INTO automation_dispatches(run_id,definition) VALUES (?,?)")
+      .run(run.id, JSON.stringify(automation));
+    return run;
   }
   /** Why another occurrence may not start: a run is going, or every going run waits on the owner
    * (its task is in review or asking). Undefined when none is going. */
@@ -1071,7 +1188,7 @@ export class HostAutomations {
       await this.store.db.readScope(() =>
         this.store.db
           .prepare(
-            `SELECT r.value FROM automation_runs r JOIN automations a ON a.id=r.automation_id WHERE json_extract(r.value, '$.status') IN ('running','failed','pending') AND (json_extract(r.value, '$.status')='running' OR (json_extract(r.value, '$.status')='failed' AND json_type(r.value, '$.cleanupPending')='true') OR (json_extract(r.value, '$.status')='pending' AND (${truthyJson("r.value", "$.workspaceId")} OR json_type(r.value, '$.workPending')='true' OR ${truthyJson("r.value", "$.taskId")}))) ORDER BY json_extract(a.value, '$.createdAt'), r.created_at DESC, r.rowid DESC`,
+            `SELECT r.value FROM automation_runs r JOIN automations a ON a.id=r.automation_id WHERE json_extract(r.value, '$.status') IN ('running','failed','pending') AND (json_extract(r.value, '$.status')='running' OR (json_extract(r.value, '$.status')='failed' AND json_type(r.value, '$.cleanupPending')='true') OR (json_extract(r.value, '$.status')='pending' AND (EXISTS (SELECT 1 FROM automation_dispatches WHERE run_id=r.id) OR ${truthyJson("r.value", "$.workspaceId")} OR json_type(r.value, '$.workPending')='true' OR ${truthyJson("r.value", "$.taskId")}))) ORDER BY json_extract(a.value, '$.createdAt'), r.created_at DESC, r.rowid DESC`,
           )
           .all(),
       )
@@ -1092,7 +1209,7 @@ export class HostAutomations {
     if (dayStart === undefined) throw new Error("Could not resolve automation owner day.");
     const row = await this.store.db
       .prepare(
-        "SELECT COUNT(*) AS count FROM automation_runs WHERE automation_id=? AND COALESCE(json_extract(value, '$.startedAt'), CASE WHEN json_extract(value, '$.taskId') IS NOT NULL THEN json_extract(value, '$.createdAt') END)>=? AND id<>? AND COALESCE(json_extract(value, '$.status'),'')<>'skipped'",
+        `SELECT COUNT(*) AS count FROM automation_runs WHERE automation_id=? AND ${CHARGED_AT}>=? AND id<>?`,
       )
       .get(automation.id, dayStart, runId);
     if (!row) throw new Error("Could not read automation daily run count.");
@@ -1108,14 +1225,16 @@ export class HostAutomations {
     // A one-time occurrence ends for good when it starts, misses its day or loses its Room
     // parent; a previous run, the host stopping or no eligible model only delays it.
     const closeOnce = once ? () => this.closeOnce(automation) : async () => undefined;
-    if (this.roomParentAdmission && !(await this.roomParentAdmission(automation, run))) {
-      await closeOnce();
-      return this.finish(run, "skipped", "Original Room automation was stopped.", now);
-    }
+    if (this.launching.get(automation.id) === run.id)
+      return (await this.readRun(automation.id, run.id)) ?? run;
     if (this.launching.has(automation.id))
       return this.finish(run, "skipped", PREVIOUS_RUN_SKIP, now, "previous_run_active");
-    this.launching.add(automation.id);
+    this.launching.set(automation.id, run.id);
     try {
+      if (this.roomParentAdmission && !(await this.roomParentAdmission(automation, run))) {
+        await closeOnce();
+        return this.finish(run, "skipped", "Original Room automation was stopped.", now);
+      }
       const previous = await this.hasRunningRun(automation.id, run.id);
       if (previous)
         return await this.finish(
@@ -1154,16 +1273,19 @@ export class HostAutomations {
       }
       if (!run.sessionId && !run.execution) {
         const routing = hostModelRoutingService(this.store);
+        const fixed = {
+          harness: automation.harness,
+          ...(automation.providerAccountId
+            ? { providerAccountId: automation.providerAccountId }
+            : {}),
+          model: automation.model,
+          modelSettings: automation.modelSettings,
+        };
         const resolution = await resolveModelChoice(routing, {
           role: "automation",
           choice: automation.modelChoice,
           cwd: await projectRoutingCwd(this.store, automation.projectId),
-          fixed: {
-            harness: automation.harness,
-            providerAccountId: automation.providerAccountId,
-            model: automation.model,
-            modelSettings: automation.modelSettings,
-          },
+          fixed,
         });
         if (!resolution.ok && resolution.reason === "noEligibleEntry") {
           if (once)
@@ -1184,40 +1306,50 @@ export class HostAutomations {
             "no_eligible_model",
           );
         }
-        const execution = resolution.ok
-          ? resolution.target
-          : {
-              harness: automation.harness,
-              providerAccountId: automation.providerAccountId,
-              model: automation.model,
-              modelSettings: automation.modelSettings,
-            };
-        run = {
-          ...run,
+        const execution = resolution.ok ? resolution.target : fixed;
+        run = await this.retainOwnedRun(run, {
           execution,
           maxRunMinutes:
             automation.maxRunMinutes || (await routing.get()).defaultMaxRunMinutes || 0,
-        };
-        await this.writeRun(run);
+        });
+        if (run.status !== "pending" || run.taskId) return run;
       }
       await closeOnce();
       if (run.execution) automation = { ...automation, ...run.execution };
       if (!automation.projectId) {
         const runtime = getSessionWork(this.store);
         if (!runtime) throw new Error("Shared Work admission is unavailable.");
-        run = { ...run, workPending: true };
-        await this.writeRun(run);
-        const work = await runtime.submit({
-          source: { kind: "automation", id: automation.id, occurrence: run.id },
-          payload: { executor: "room-automation", prompt: automation.prompt, model: run.execution },
+        const work = await this.store.transaction(async () => {
+          const current = await this.readRun(automation.id, run.id);
+          if (!current) throw new Error("Automation occurrence no longer exists.");
+          if (current.status !== "pending") return { terminal: current };
+          await this.writeRun({ ...current, workPending: true } as ManagedAutomationRun);
+          return runtime.submit({
+            source: { kind: "automation", id: automation.id, occurrence: run.id },
+            payload: {
+              executor: "room-automation",
+              prompt: automation.prompt,
+              model: current.execution,
+            },
+          });
         });
+        if ("terminal" in work) return work.terminal;
         const started = await runtime.start(work.id);
-        if (started.receipt)
-          return this.retainOwnedRun(run, {
+        if (started.receipt) {
+          const active = await this.retainOwnedRun(run, {
             status: "running",
             startedAt: now,
             ...started.receipt,
           });
+          if (active.maxRunMinutes && active.status === "running")
+            await confirmedRunElapsed(
+              this.store,
+              started.receipt.sessionId,
+              started.receipt.runId,
+              this.now(),
+            );
+          return active;
+        }
         return this.retainOwnedRun(run, { status: "pending" });
       }
       // A project occurrence is always a Task; only Task runtime creates sessions/workspaces.
@@ -1256,6 +1388,17 @@ export class HostAutomations {
         });
         throw revoked;
       }
+      // The Work receipt remains authoritative even if the start reply or the first
+      // duration checkpoint was lost. Reconcile it on the next tick.
+      if (
+        !automation.projectId &&
+        (await getSessionWork(this.store)?.findBySource({
+          kind: "automation",
+          id: automation.id,
+          occurrence: run.id,
+        }))
+      )
+        return (await this.readRun(automation.id, run.id)) ?? run;
       if (error instanceof AutomationSkipError)
         return this.finish(run, "skipped", error.message, now, error.reason);
       return this.finish(run, "failed", errorMessage(error), now);
@@ -1292,7 +1435,7 @@ export class HostAutomations {
           current.createdAt !== owned.createdAt
         )
           throw new Error("Automation run identity changed during preparation.");
-        if (current.status !== "pending") return current;
+        if (current.status !== "pending" || current.taskId || current.epicId) return current;
         const retained = {
           ...current,
           ...(owned.workspaceId ? { workspaceId: owned.workspaceId } : {}),
@@ -1301,9 +1444,10 @@ export class HostAutomations {
           ...patch,
         };
         if (retained.status === "failed" && retained.activityId) retained.cleanupPending = true;
-        await this.store.db
+        const updated = await this.store.db
           .prepare("UPDATE automation_runs SET value=? WHERE id=? AND automation_id=? AND value=?")
           .run(JSON.stringify(retained), owned.id, owned.automationId, String(row.value));
+        if (!updated.changes) throw new Error("Automation occurrence changed during preparation.");
         return retained;
       }),
     );
@@ -1311,6 +1455,10 @@ export class HostAutomations {
   private async settle(run: HostAutomationRun, now: number): Promise<void> {
     const automation = await this.find(run.automationId);
     if (run.recipe) {
+      if (run.cancellationRequested) {
+        if (!this.stoppingRecipes.has(run.id)) await this.stopRun(run.automationId, run.id);
+        return;
+      }
       await this.settleRecipe(run, now);
       return;
     }
@@ -1418,28 +1566,57 @@ export class HostAutomations {
         occurrence: run.id,
       });
       if (!work) {
-        if (run.status === "pending") await this.launch(automation, run, now, !automation.enabled);
+        if (run.status === "pending") await this.resumePending(run, now);
         return;
       }
       if (work.state === "queued" || work.state === "waiting") await runtime.start(work.id);
       const current = await runtime.get(work.id);
-      if (current.state === "completed" && current.outcome)
+      if (current.state === "completed" && current.outcome) {
+        forgetRunSamples(this.store, current.receipt?.sessionId, current.receipt?.runId);
         await this.finish(
           run,
-          current.outcome.status === "succeeded"
-            ? "succeeded"
-            : current.outcome.status === "cancelled"
-              ? "cancelled"
-              : "failed",
-          current.outcome.message,
+          run.error
+            ? "failed"
+            : current.outcome.status === "succeeded"
+              ? "succeeded"
+              : current.outcome.status === "cancelled"
+                ? "cancelled"
+                : "failed",
+          run.error ?? current.outcome.message,
           now,
         );
-      else if (current.receipt && run.status === "pending")
-        await this.retainOwnedRun(run, { status: "running", startedAt: now, ...current.receipt });
+      } else if (current.receipt) {
+        const active =
+          run.status === "pending"
+            ? await this.retainOwnedRun(run, {
+                status: "running",
+                startedAt: now,
+                ...current.receipt,
+              })
+            : run;
+        const { sessionId, runId } = current.receipt;
+        if (
+          active.status !== "running" ||
+          active.sessionId !== sessionId ||
+          active.runId !== runId ||
+          !active.maxRunMinutes ||
+          current.stopRequested
+        )
+          return;
+        const elapsed = await confirmedRunElapsed(this.store, sessionId, runId, now);
+        const breach = runLimitBreach(
+          { maxRunMinutes: active.maxRunMinutes, maxRunsPerDay: 0 },
+          { startedAt: 0, now: elapsed },
+        );
+        if (breach) {
+          await this.writeRun({ ...active, error: breach });
+          await runtime.stop(work.id);
+        }
+      }
       return;
     }
     if (run.status === "pending") {
-      if (automation) await this.launch(automation, run, now, !automation.enabled);
+      if (automation) await this.resumePending(run, now);
       return;
     }
     const outcome = await sessionRunState(
@@ -1469,6 +1646,60 @@ export class HostAutomations {
     }
     await this.finish(run, outcome.status, outcome.error, now);
   }
+  /** An older Host may have admitted a child before recording it on the run. */
+  private async recoverPendingChild(
+    run: HostAutomationRun,
+  ): Promise<HostAutomationRun | undefined> {
+    const mapping = await this.store.db
+      .prepare("SELECT task_id FROM automation_tasks WHERE run_id=?")
+      .get(run.id);
+    if (mapping) {
+      if (!this.tasks) throw new Error("Canonical Task service is unavailable.");
+      const task = await this.tasks.get(String(mapping.task_id));
+      if (!task)
+        return this.finish(
+          run,
+          "failed",
+          "Automation Task is missing; refusing to recreate it.",
+          this.now(),
+        );
+      await assertAutomationTaskOwnership(this.store, { ...run, taskId: task.id }, task);
+      return this.retainOwnedRun(run, { taskId: task.id });
+    }
+    const epic = await this.epics?.read(`automation-${run.id}`);
+    if (epic && epic.automationId === run.automationId && epic.automationRunId === run.id)
+      return this.retainOwnedRun(run, {
+        epicId: epic.id,
+        status: "running",
+        startedAt: run.createdAt,
+      });
+    return undefined;
+  }
+  /** Only an accepted snapshot can authorize a fresh admission after a restart. */
+  private async resumePending(run: HostAutomationRun, now: number): Promise<void> {
+    const row = await this.store.db
+      .prepare(`SELECT d.definition FROM automation_runs r LEFT JOIN automation_dispatches d ON d.run_id=r.id
+        WHERE r.id=? AND r.automation_id=? AND json_extract(r.value,'$.status')='pending' AND json_extract(r.value,'$.taskId') IS NULL`)
+      .get(run.id, run.automationId);
+    if (!row) return;
+    if (!row.definition || run.sessionId) {
+      if (await this.recoverPendingChild(run)) return;
+      await this.finish(
+        run,
+        "failed",
+        "This run has no saved launch settings and cannot be resumed.",
+        now,
+      );
+      return;
+    }
+    const accepted = JSON.parse(String(row.definition)) as HostAutomation;
+    await this.launch(
+      accepted,
+      run,
+      now,
+      run.trigger === "scheduled" && accepted.scheduleKind === "once",
+    );
+  }
   /** Advances a recipe occurrence from its saved row; a repeated tick or a restart finds the same results. */
   private async settleRecipe(run: HostAutomationRun, now: number): Promise<HostAutomationRun> {
     try {
@@ -1483,6 +1714,7 @@ export class HostAutomations {
         if (!row) return run;
         const current = JSON.parse(String(row.value)) as HostAutomationRun;
         if (!["pending", "running"].includes(current.status)) return current;
+        if (current.cancellationRequested) return current;
         const advance = recipeStepNotCreated(current, error);
         return advance ? this.applyRecipe(advance, now) : current;
       });
@@ -1496,7 +1728,12 @@ export class HostAutomations {
         .get(run.id, run.automationId);
       if (!row) return run;
       const current = JSON.parse(String(row.value)) as HostAutomationRun;
-      if (!current.recipe || !["pending", "running"].includes(current.status)) return current;
+      if (
+        !current.recipe ||
+        current.cancellationRequested ||
+        !["pending", "running"].includes(current.status)
+      )
+        return current;
       const advance = await advanceRecipe({ store: this.store, tasks: this.tasks }, current, now);
       return this.applyRecipe(advance, now);
     });
@@ -1513,9 +1750,14 @@ export class HostAutomations {
     return written;
   }
   /** The owner's answer to the decision step an instance waits on. */
-  async decide(automationId: string, runId: string, approve: boolean): Promise<HostAutomationRun> {
+  async decide(
+    automationId: string,
+    runId: string,
+    approve: boolean,
+    stepId?: string,
+  ): Promise<HostAutomationRun> {
     await this.ready;
-    return this.store.transaction(async () => {
+    const answered = await this.store.transaction(async () => {
       if (!this.tasks) throw new Error("Canonical Task service is unavailable.");
       const row = await this.store.db
         .prepare("SELECT value FROM automation_runs WHERE id=? AND automation_id=?")
@@ -1524,11 +1766,9 @@ export class HostAutomations {
       if (!run?.recipe || run.status !== "running")
         throw new Error("This run is not waiting for a decision.");
       const now = this.now();
-      const decided = decideRecipe(run, approve, now);
-      if (decided.done) return this.applyRecipe(decided, now);
-      const deps = { store: this.store, tasks: this.tasks };
-      return this.applyRecipe(await advanceRecipe(deps, decided.run, now), now);
+      return this.applyRecipe(decideRecipe(run, approve, now, stepId), now);
     });
+    return answered.status === "running" ? this.settleRecipe(answered, this.now()) : answered;
   }
   /** Compensate only a reservation this exact failed run already owns. The
    * autonomous tick retries failure; no provider signal or workspace mutation. */
@@ -1591,7 +1831,10 @@ export class HostAutomations {
         }
       }
     }
-    return this.store.db.scope(async () => {
+    return this.store.transaction(async () => {
+      const persisted = await this.readRun(run.automationId, run.id);
+      if (!persisted) throw new Error("Automation occurrence no longer exists.");
+      if (!["pending", "running"].includes(persisted.status)) return persisted;
       const definition = await this.find(run.automationId);
       if (status === "succeeded" && definition?.template?.kind === "project-scan") {
         if (!this.projectScan) throw new Error("Project scan result service is unavailable.");
@@ -1600,7 +1843,15 @@ export class HostAutomations {
           status = "failed";
           error = "The project scan finished without a session, so it has no suggestions to read.";
           reason = "scan_session_missing";
-        } else await this.projectScan.completed(definition.template.sourceStewardId, run.sessionId);
+        } else {
+          try {
+            await this.projectScan.completed(definition.template.sourceStewardId, run.sessionId);
+          } catch (cause) {
+            if (!(cause instanceof InvalidScanReply)) throw cause;
+            status = "failed";
+            error = cause.message;
+          }
+        }
       }
       const finished = await this.writeRun({
         ...run,
@@ -1634,16 +1885,28 @@ export class HostAutomations {
       if (dayStart === undefined) throw new Error("Could not resolve automation owner day.");
       await this.store.db
         .prepare(
-          "DELETE FROM automation_runs WHERE automation_id=? AND json_extract(value, '$.status') NOT IN ('pending','running') AND NOT COALESCE(json_extract(value, '$.cleanupPending'), 0) AND json_extract(value, '$.nativeRunId') IS NULL AND COALESCE(json_extract(value, '$.startedAt'), 0) < ? AND id NOT IN (SELECT id FROM automation_runs WHERE automation_id=? ORDER BY created_at DESC, rowid DESC LIMIT ?)",
+          `DELETE FROM automation_runs WHERE automation_id=? AND json_extract(value, '$.status') NOT IN ('pending','running') AND NOT COALESCE(json_extract(value, '$.cleanupPending'), 0) AND json_extract(value, '$.nativeRunId') IS NULL AND COALESCE(${CHARGED_AT}, 0) < ? AND id NOT IN (SELECT id FROM automation_runs WHERE automation_id=? ORDER BY created_at DESC, rowid DESC LIMIT ?)`,
         )
         .run(run.automationId, dayStart, run.automationId, MAX_RUNS_PER_AUTOMATION);
-      // Dedupe rows live as long as their run: a pruned run can never be replayed (the outbox
-      // row is consumed in the same transaction), while pending/running runs keep theirs.
+      // A GitHub poll may replay through the entire grace window after a cursor write failure.
+      // Retain just the identity, never the event body, beyond visible history.
+      const pruned =
+        "automation_id=? AND run_id NOT IN (SELECT id FROM automation_runs WHERE automation_id=?)";
       await this.store.db
         .prepare(
-          "DELETE FROM automation_events WHERE automation_id=? AND run_id NOT IN (SELECT id FROM automation_runs WHERE automation_id=?)",
+          `DELETE FROM automation_events WHERE ${pruned} AND (kind NOT LIKE 'github.%' OR recorded_at < ?)`,
         )
-        .run(run.automationId, run.automationId);
+        .run(
+          run.automationId,
+          run.automationId,
+          now -
+            Math.max(automation ? missedRunGrace(automation) : MISSED_RUN_GRACE_MS, EVENT_DELAY_MS),
+        );
+      await this.store.db
+        .prepare(
+          `UPDATE automation_events SET data=NULL,recorded_at=COALESCE(recorded_at,?) WHERE ${pruned} AND (data IS NOT NULL OR recorded_at IS NULL)`,
+        )
+        .run(now, run.automationId, run.automationId);
       return finished;
     });
   }

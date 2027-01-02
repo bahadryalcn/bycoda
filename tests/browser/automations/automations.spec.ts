@@ -13,6 +13,7 @@ for (const width of [800, 1280]) {
       await setTheme(page, theme === "light");
       const start = page.getByRole("button", { name: "New automation", exact: true });
       await expect(start).toBeVisible();
+      await expect(page.locator(".automation-page-header")).toHaveCount(0);
       await expect(page.getByRole("list", { name: "How it works" })).toHaveCount(0);
       await page.screenshot({
         path: `temp/verification/workflow-desk/automations-${theme}-${width}.png`,
@@ -120,7 +121,9 @@ for (const width of [800, 1280]) {
         animations: "disabled",
       });
       await decision.click();
-      await expect(history.getByRole("img", { name: "Needs input" })).toBeVisible();
+      await expect(
+        history.locator('[data-run-status="input"]').getByText("Needs input", { exact: true }),
+      ).toBeVisible();
       await expect(history.locator("[data-run-status]")).toHaveCount(1);
       await decision.click();
       await expect(history.locator("[data-run-status]")).toHaveCount(7);
@@ -381,20 +384,26 @@ test("a General automation offers neither steps nor a workspace", async ({ page 
 });
 
 for (const width of [1280, 800]) {
-  test(`offline automation Host preserves creation and drafts through recovery at ${width}px`, async ({
+  test(`offline automation Host shows unavailable panel and partial outage preserves creation and drafts through recovery at ${width}px`, async ({
     page,
   }) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
+    // When all machines are unreachable, show the shared connection panel rather than an empty state.
     await page.goto(`${PAGE}?host=offline`);
-    const warning = page.getByText(/tailm.*reachable right now/);
-    const retry = page.getByRole("button", { name: "Retry", exact: true });
+    await expect(page.locator('[data-work-connection-notice="panel"]')).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Can’t reach tailm" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "New automation", exact: true })).toHaveCount(0);
+
+    // Partial outage (local PC empty + tailm offline): creation works here and says nothing about tailm.
+    await page.goto(`${PAGE}?host=partial`);
+    const warning = page.locator('[data-work-connection-notice="inline"]');
     await expect(warning).toBeVisible();
+    await expect(warning).toContainText(/tailm/);
     await expect(page.getByText("Automations unavailable", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Create your first automation", { exact: true })).toHaveCount(0);
-    // Creation stays available while the Host is away: the first-use page offers New automation.
     const blank = page.getByRole("button", {
       name: "New automation",
       exact: true,
@@ -418,21 +427,28 @@ for (const width of [1280, 800]) {
       }
     };
     await capture("empty");
+    await warning.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(warning).toBeVisible();
     await blank.click();
-    const name = page.getByRole("textbox", {
+    const dialog = page.getByRole("dialog", { name: "New automation", exact: true });
+    const name = dialog.getByRole("textbox", {
       name: "Automation name",
       exact: true,
     });
-    const instructions = page.getByRole("combobox", {
+    const instructions = dialog.getByRole("combobox", {
       name: "Instructions",
       exact: true,
     });
     await name.fill("Preserve offline draft");
     await instructions.fill("Owner instructions survive connection recovery.");
-    await retry.click();
-    await expect(retry).toBeEnabled();
-    await expect(name).toHaveValue("Preserve offline draft");
-    await expect(instructions).toHaveValue("Owner instructions survive connection recovery.");
+    await expect(dialog.locator("[data-work-connection-notice]")).toHaveCount(0);
+    // The away machine is still offered by name, so its state is found where it would be chosen.
+    await dialog.getByRole("button", { name: /^Computer:/ }).click();
+    await expect(page.getByRole("option", { name: /tailm/ })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await page.keyboard.press("Escape");
     await capture("draft");
     await page.evaluate(() => {
       (
@@ -441,8 +457,6 @@ for (const width of [1280, 800]) {
         }
       ).automationFixtureControl.remoteAvailable = true;
     });
-    await retry.click();
-    await expect(warning).toBeHidden();
     await expect(name).toHaveValue("Preserve offline draft");
     await expect(instructions).toHaveValue("Owner instructions survive connection recovery.");
     await capture("recovered");
@@ -454,7 +468,7 @@ for (const width of [1280, 800]) {
           args.method === "environment.describe" &&
           args.fresh === true,
       ).length,
-    ).toBeGreaterThanOrEqual(2);
+    ).toBeGreaterThanOrEqual(1);
     expect(
       calls.some(
         ({ command, args }) =>
@@ -734,9 +748,9 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
   test(`automation visual caller states ${width} ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto(`${PAGE}?host=offline`);
+    await page.goto(`${PAGE}?host=partial`);
     await setTheme(page, theme === "light");
-    await expect(page.getByText(/tailm.*reachable right now/)).toBeVisible();
+    await expect(page.locator('[data-work-connection-notice="inline"]')).toBeVisible();
     await mkdir("temp/verification/automations-devices-visual", {
       recursive: true,
     });

@@ -28,6 +28,14 @@ const crew = (agents: CrewAgent[], name = "Alpha"): CrewDefinition => ({
 const base = () => [agent("co", "coordinator"), agent("rv", "reviewer"), agent("sp", "specialist")];
 const link = { id: "lib", updatedAt: 1 };
 
+it("adds project members to global teams as standalone copies", () => {
+  const local = { ...profile("lib", "specialist"), projectId: "p" };
+  const plan = planAdd(crew(base()), local);
+  expect(plan.ok && plan.definition.agents.at(-1)?.source).toBeUndefined();
+  const linked = planAdd({ ...crew(base()), projectId: "p" }, local);
+  expect(linked.ok && linked.definition.agents.at(-1)?.source?.id).toBe("lib");
+});
+
 it("adds a linked copy in the profile's role without mutating the input", () => {
   const definition = crew(base());
   const plan = planAdd(definition, profile("lib", "specialist"));

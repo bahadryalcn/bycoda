@@ -56,6 +56,7 @@ export function TaskStatusFilter({
   incomplete,
   limits,
   missingUsage,
+  unreachableUsage = [],
   focusRef,
 }: {
   counts: ReadonlyMap<TaskCountFilter, number>;
@@ -63,7 +64,10 @@ export function TaskStatusFilter({
   onSelect: (status: string, filter: TaskCountFilter | null) => void;
   incomplete: boolean;
   limits: readonly MachineLimits[];
+  /** Reachable machines whose daily agent-time read failed independently. */
   missingUsage: readonly string[];
+  /** Unreachable machines already explained by the connection notice; only mark nonzero time incomplete. */
+  unreachableUsage?: readonly string[];
   focusRef: Ref<HTMLElement>;
 }) {
   const t = useT();
@@ -111,7 +115,11 @@ export function TaskStatusFilter({
           onSelect(group ? "all" : value.replace(/^column:/, ""), group ?? null);
         }}
       />
-      <TaskAgentTime limits={limits} missingUsage={missingUsage} />
+      <TaskAgentTime
+        limits={limits}
+        missingUsage={missingUsage}
+        unreachableUsage={unreachableUsage}
+      />
       {incomplete ? (
         <Text size="caption" tone="secondary">
           {t("Task counts may be incomplete.")}
@@ -124,24 +132,31 @@ export function TaskStatusFilter({
 function TaskAgentTime({
   limits,
   missingUsage,
+  unreachableUsage,
 }: {
   limits: readonly MachineLimits[];
   missingUsage: readonly string[];
+  unreachableUsage: readonly string[];
 }) {
   const t = useT();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const current = limits.filter((entry) => !entry.stale);
   const minutes = current.reduce((sum, entry) => sum + entry.usedMinutes, 0);
-  const partial = Boolean(missingUsage.length || limits.some((entry) => entry.stale));
+  const independentMissing = missingUsage.length > 0;
+  const partial = Boolean(
+    independentMissing || unreachableUsage.length > 0 || limits.some((entry) => entry.stale),
+  );
+  const allMissing = [...new Set([...missingUsage, ...unreachableUsage])];
   const amount = current.length
     ? partial
       ? t("{p0} (incomplete)", { p0: formatAgentMinutes(minutes) })
       : formatAgentMinutes(minutes)
     : t("Unavailable");
   const label = t("Agent time today");
-  // Nothing measured and nothing missing: no chip until there is time to show.
-  if (!minutes && !partial) return null;
+  // Hide when measured time is 0m unless a reachable machine's limit read failed independently;
+  // whole-machine outages are already surfaced by the connection notice.
+  if (!minutes && !independentMissing) return null;
   return (
     <>
       <Button
@@ -160,6 +175,7 @@ function TaskAgentTime({
       {open ? (
         <Popover
           anchor={trigger}
+          align="end"
           kind="dialog"
           aria-label={label}
           width={320}
@@ -178,7 +194,7 @@ function TaskAgentTime({
                 </Text>
               </li>
             ))}
-            {missingUsage.map((name) => (
+            {allMissing.map((name) => (
               <li key={name}>
                 <Text as="span" wrap="anywhere">
                   {name}
@@ -189,7 +205,7 @@ function TaskAgentTime({
               </li>
             ))}
           </ul>
-          {limits.length === 0 && missingUsage.length === 0 ? (
+          {limits.length === 0 && allMissing.length === 0 ? (
             <Text as="p" size="caption" tone="secondary">
               {t("Agent time is unavailable.")}
             </Text>

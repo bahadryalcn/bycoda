@@ -1,8 +1,10 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useDeferredValue, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useQueryVisible } from "../../../shared/hooks/useQueryVisible";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { t, useLocale } from "../../../shared/i18n";
 import { projectKey, projectName } from "../../../shared/lib/paths";
+import { SESSION_WORK_CAPABILITY } from "../../../shared/model/host-contracts/work-draft";
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
@@ -16,16 +18,19 @@ import { Text } from "../../../shared/ui/Text";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import type { RemoteMachine } from "../../connections/model/protocol";
 import { HostModelSource } from "../../connections/ui/HostModelSource";
-import { UnreachableMachinesNotice } from "../../connections/public/UnreachableMachinesNotice";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 import { useLockSnapshot } from "../../group-lock/hooks/useGroupLock";
 import { isProjectLockedIn } from "../../group-lock/public/lockState";
 import { looksLikeProject, type RecentProject } from "../../projects/model/recents";
 import type { QuickLaunch } from "../../quick-composer/model/quickComposer";
 import type { BackgroundSessionTarget } from "../../tasks/model/backgroundSession";
+import {
+  useWorkflowsConnectionHeader,
+  WorkConnectionNotice,
+} from "../../tasks/public/WorkConnectionNotice";
 import { WorkStart } from "../../tasks/public/WorkStart";
 import { loadTabGroupLabels, resolveTabGroupLabel } from "../../workspace/model/tabGroups";
-import { unreachableNotice, useAutomationActions } from "../hooks/useAutomationActions";
+import { useAutomationActions } from "../hooks/useAutomationActions";
 import { useAutomationDraftStart } from "../hooks/useAutomationDraftStart";
 import { useAutomationHistory } from "../hooks/useAutomationHistory";
 import { useHostAutomations } from "../hooks/useHostAutomations";
@@ -33,11 +38,14 @@ import { assistantAutomationSelection } from "../model/assistantAutomationSelect
 import { automationKey, automationSelection } from "../model/automationKey";
 import { draftFromAutomation, type Automation, type AutomationDraft } from "../model/automations";
 import { backgroundMachineFor } from "../model/hostAutomationClient";
+import { HOST_AUTOMATION_DECISION_GUARD } from "../model/hostAutomations";
 import { AutomationAssistant } from "./AutomationAssistant";
 import { AutomationEditor } from "./AutomationEditor";
 import { HostRepeatDetail } from "./HostRepeatDetail";
 import { AutomationFilter } from "./AutomationFilter";
 import { AutomationList } from "./AutomationList";
+import { useHostCapabilities } from "./useHostCapabilities";
+import { useWorkflowsShownStewards } from "./workflowsStewardsContext";
 import "./automations.css";
 
 import { buildAutomationOverview } from "../model/automationOverview";
@@ -125,18 +133,16 @@ function AutomationsContent({
   | "onLaunchAssistant"
 >) {
   useLocale();
+  const queryClient = useQueryClient();
   const { confirm, dialog: confirmDialog } = useConfirm();
   const queryVisible = useQueryVisible();
+  const { headerNoticeOwned } = useWorkflowsConnectionHeader();
+  const shownStewardIds = useWorkflowsShownStewards();
   // Automations aimed at a project in a locked group are not listed.
   const lock = useLockSnapshot();
   // Automations that machines' hosts run on their own, this computer's included.
   const host = useHostAutomations(queryVisible);
-  const {
-    machines,
-    unreachable: unreachableNames,
-    automations: hostAutomations,
-    refresh: refreshHost,
-  } = host;
+  const { machines, machineIssues, automations: hostAutomations, refresh: refreshHost } = host;
   const viewStateKey = `automations:${cwd ? projectKey(cwd) : "global"}`;
   const [storedSelectedId, setSelectedId] = useRetainedState<string | null>(
     `${viewStateKey}:selected`,
@@ -150,19 +156,29 @@ function AutomationsContent({
   const [draft, setDraft] = useRetainedState<AutomationDraft | null>(`${viewStateKey}:draft`, null);
   const [compactListOpen, setCompactListOpen] = useState(() => !draft);
   const [groupLabels] = useState(loadTabGroupLabels);
+  const visibleHostAutomations = shownStewardIds.size
+    ? hostAutomations.filter((row) => {
+        if (row.hostTemplate?.kind !== "project-scan" || !row.host) return true;
+        const stewardKey = `${row.host.machineId}:${row.hostTemplate.sourceStewardId}`;
+        if (!shownStewardIds.has(stewardKey)) return true;
+        const key = automationKey(row);
+        return key === storedSelectedId || revealAutomation?.id === row.id;
+      })
+    : hostAutomations;
   const {
     unlocked: automations,
     counts,
     visible,
     statusFilter,
-  } = buildAutomationOverview(hostAutomations, {
+  } = buildAutomationOverview(visibleHostAutomations, {
     lock,
     query: deferredQuery,
     projectFilter,
     statusFilter: storedStatus,
     groupLabels,
   });
-  const loading = !automations.length && !host.loaded && !host.error && !unreachableNames.length;
+  const hasMachineIssues = machineIssues.length > 0;
+  const loading = !automations.length && !host.loaded && !host.error && !hasMachineIssues;
   const paused = loading && !queryVisible && !host.fetching;
   const projects = new Map(
     automations.map(({ cwd }) => [
@@ -190,6 +206,7 @@ function AutomationsContent({
     saving,
     savingRef,
     running,
+    stoppingRunId,
     deleting,
     toggling,
     actionError,
@@ -197,6 +214,8 @@ function AutomationsContent({
     setActionError,
     onSave,
     onRun,
+    onStopRun,
+    onDecide,
     onDelete,
     onToggle,
     confirmDiscard,
@@ -205,10 +224,17 @@ function AutomationsContent({
     confirmSaved: host.confirmSaved,
     confirmDeleted: host.confirmDeleted,
     refreshHost,
+    onRefreshRuns: () => void queryClient.invalidateQueries({ queryKey: ["automations", "runs"] }),
+    onInvalidateStewards: () => void queryClient.invalidateQueries({ queryKey: ["task-board"] }),
     selected,
     selectedId,
     runs: history.runs,
-    errorStamp: host.automations,
+    errorStamp: host.automations
+      .map(
+        (row) =>
+          `${automationKey(row)}:${row.updatedAt}:${row.enabled ? 1 : 0}:${row.lastRunStatus ?? ""}:${row.host?.stale ? 1 : 0}`,
+      )
+      .join("|"),
     confirm,
     setDraft,
     setSelectedId,
@@ -307,6 +333,31 @@ function AutomationsContent({
     openSessionFor(editorDraft?.id ? selected : null, sessionId);
   const [inspectedId, setInspectedId] = useState<string | null>(null);
   const inspected = hostAutomations.find((row) => automationKey(row) === inspectedId);
+  const selectedMachine = selected?.host
+    ? machines.find((entry) => entry.id === selected.host!.machineId)
+    : undefined;
+  const selectedCaps = useHostCapabilities(selectedMachine);
+  const selectedKnownCaps =
+    (selected?.host ? host.capabilitiesByMachine.get(selected.host.machineId) : undefined) ??
+    selectedCaps.data;
+  const selectedCanStopRun = Boolean(
+    selected?.host && !selected.host.stale && selectedKnownCaps?.includes(SESSION_WORK_CAPABILITY),
+  );
+  const selectedDecisionGuarded = Boolean(
+    selectedKnownCaps?.includes(HOST_AUTOMATION_DECISION_GUARD),
+  );
+  const inspectedMachine = inspected?.host
+    ? machines.find((entry) => entry.id === inspected.host!.machineId)
+    : undefined;
+  const inspectedCaps = useHostCapabilities(inspectedMachine);
+  const inspectedKnownCaps =
+    (inspected?.host ? host.capabilitiesByMachine.get(inspected.host.machineId) : undefined) ??
+    inspectedCaps.data;
+  const inspectedCanStopRun = Boolean(
+    inspected?.host &&
+    !inspected.host.stale &&
+    inspectedKnownCaps?.includes(SESSION_WORK_CAPABILITY),
+  );
   const [commandOpen, setCommandOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   useAutomationQuickJump({
@@ -386,7 +437,7 @@ function AutomationsContent({
     setCompactListOpen(false);
   };
   const showListControls = hasAutomations && (!compactListOpen || holdsDraft);
-  const showFilter = hasAutomations || filtered;
+  const showFilter = hasAutomations;
   const creating = editorDraft != null && !editorDraft.id;
   const assistantAction = onLaunchAssistant ? (
     <Button
@@ -403,18 +454,21 @@ function AutomationsContent({
   // A new draft is already the editor; with no automations the empty page offers the start.
   const showCreate = hasAutomations && !creating;
   const headerAssistant = creating ? null : assistantAction;
-  const showHeader = showListControls || !!headerAssistant || showCreate || showFilter;
-  const connectionNotice =
-    unreachableNames.length && !unreachableShownCentrally ? (
-      <UnreachableMachinesNotice
+  const showHeader = hasAutomations || showListControls;
+  const allMachinesUnavailable = !hasAutomations && machines.length === 0 && hasMachineIssues;
+  const inlineConnectionNotice =
+    hasMachineIssues && !unreachableShownCentrally ? (
+      <WorkConnectionNotice
         className="shrink-0 px-2 py-1"
-        message={unreachableNotice(unreachableNames)}
-        detail={host.unreachableDetail}
-        disabled={!queryVisible}
+        variant="inline"
+        subject="automations"
+        machines={machineIssues}
+        onRetry={queryVisible ? () => void refreshHost(true) : undefined}
         retrying={host.fetching}
-        onRetry={() => void refreshHost(true)}
       />
     ) : null;
+  const showTopConnectionNotice = !headerNoticeOwned && (hasAutomations || machines.length > 0);
+  const errorOwnedByModal = (creating && Boolean(editorDraft)) || (repeatEditing && composerEdit);
 
   return (
     <Text
@@ -459,8 +513,11 @@ function AutomationsContent({
             toggling.has(automationKey(inspected))
           }
           hasDraft={holdsDraft && inspectedId === selectedId}
+          canStopRun={inspectedCanStopRun}
+          stoppingRunId={stoppingRunId}
           onClose={() => setInspectedId(null)}
           onRun={(row) => void onRun(row)}
+          onStopRun={(row, runId) => void onStopRun(row, runId)}
           onEdit={(row) => {
             setInspectedId(null);
             void openAutomation(row, true);
@@ -567,7 +624,7 @@ function AutomationsContent({
           ) : null}
         </div>
       ) : null}
-      {editorDraft && !editorDraft.id ? null : connectionNotice}
+      {showTopConnectionNotice ? inlineConnectionNotice : null}
       {hasAutomations && (
         <AutomationOverview
           counts={counts}
@@ -598,7 +655,7 @@ function AutomationsContent({
         ) : null}
 
         <main className="automation-workspace flex min-h-0 min-w-0 flex-1 flex-col">
-          {error ? (
+          {error && !errorOwnedByModal ? (
             <ErrorNotice
               className="mx-3 mt-1 mb-2 shrink-0"
               title={actionErrorTitle ?? t("Automation action failed.")}
@@ -684,9 +741,20 @@ function AutomationsContent({
               onRefreshHistory={history.refresh}
               saving={saving}
               running={selectedId === running}
+              deleting={deleting === selectedId}
               deleteDisabled={deleteDisabled}
+              saveError={error}
+              canStopRun={selectedCanStopRun}
+              decisionGuarded={selectedDecisionGuarded}
+              stoppingRunId={stoppingRunId}
               onSave={(next) => onSave(undefined, next)}
               onRun={selected ? () => void onRun(selected) : undefined}
+              onStopRun={selected ? (runId) => void onStopRun(selected, runId) : undefined}
+              onDecide={
+                selected
+                  ? (runId, approve, stepId) => onDecide(selected, runId, approve, stepId)
+                  : undefined
+              }
               onDelete={selected ? () => void onDelete(selected) : undefined}
               onOpenTask={openRunTask}
               onOpenEpic={openRunEpic}
@@ -702,9 +770,13 @@ function AutomationsContent({
             >
               <AutomationEditor
                 key={editorDraft.id ? selectedId : "new"}
-                connectionNotice={connectionNotice}
+                // A draft with a usable machine is not affected by another one being away.
+                connectionNotice={creating && !machine ? inlineConnectionNotice : null}
+                error={error}
+                errorTitle={actionErrorTitle}
                 assistantAction={creating ? assistantAction : null}
                 machines={machines}
+                unavailableMachines={machineIssues}
                 machine={machine}
                 draft={editorDraft}
                 recents={recents}
@@ -714,8 +786,12 @@ function AutomationsContent({
                 onRefreshHistory={history.refresh}
                 saving={saving}
                 running={!!editorDraft.id && selectedId === running}
+                deleting={!!editorDraft.id && deleting === selectedId}
+                stale={Boolean(editorDraft.id && selected?.host?.stale)}
                 deleteDisabled={deleteDisabled}
                 dirty={draft != null}
+                decisionGuarded={selectedDecisionGuarded}
+                stoppingRunId={stoppingRunId}
                 onChange={(nextDraft) => void (!savingRef.current && setDraft(nextDraft))}
                 onClose={() => {
                   if (savingRef.current) return;
@@ -723,6 +799,16 @@ function AutomationsContent({
                 }}
                 onSubmit={(event) => onSave(event, editorDraft)}
                 onRun={selected && editorDraft.id ? () => void onRun(selected) : undefined}
+                onStopRun={
+                  selected && editorDraft.id
+                    ? (runId) => void onStopRun(selected, runId)
+                    : undefined
+                }
+                onDecide={
+                  selected && editorDraft.id
+                    ? (runId, approve, stepId) => onDecide(selected, runId, approve, stepId)
+                    : undefined
+                }
                 onDelete={selected && editorDraft.id ? () => void onDelete(selected) : undefined}
                 onOpenTask={openRunTask}
                 onOpenEpic={openRunEpic}
@@ -737,14 +823,25 @@ function AutomationsContent({
               onRetry={queryVisible ? () => void refreshHost(true) : undefined}
               retrying={host.fetching}
             />
+          ) : allMachinesUnavailable ? (
+            <WorkConnectionNotice
+              variant="panel"
+              subject="automations"
+              machines={machineIssues}
+              onRetry={queryVisible ? () => void refreshHost(true) : undefined}
+              retrying={host.fetching}
+            />
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-              <WorkStart
-                kind="repeat"
-                label={t("New automation")}
-                description={t("Run work on a schedule or after an event.")}
-                onClick={() => void beginNew()}
-              />
+            <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto px-3 py-4">
+              <div className="flex flex-col items-center gap-2">
+                <WorkStart
+                  kind="repeat"
+                  label={t("New automation")}
+                  description={t("Run work on a schedule or after an event.")}
+                  onClick={() => void beginNew()}
+                />
+                {assistantAction}
+              </div>
             </div>
           )}
         </main>

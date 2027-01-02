@@ -25,24 +25,49 @@ export function retryableTasks(run: CrewRunView): CrewRunView["tasks"] {
 
 export type OwnerActionPlan<P> = { ok: true; params: P } | { ok: false };
 
+export function assignmentSlot(run: CrewRunView) {
+  const remaining = run.definition.policy?.maxAssignments - run.assignments.length;
+  if (remaining <= 0) return "full";
+  return remaining === 1 && run.assignments.length > 0 ? "integration" : "ordinary";
+}
+
 /** `crews.assign` input; the Host requires a specialist/advisor member, a title and a prompt. */
 export function planAssignment(
   run: CrewRunView,
-  input: { memberId: string; title: string; prompt: string; requestId: string },
+  input: {
+    memberId: string;
+    title: string;
+    prompt: string;
+    requestId: string;
+    integration?: boolean;
+  },
 ): OwnerActionPlan<{
   runId: string;
   requestId: string;
   memberId: string;
   title: string;
   prompt: string;
+  integration?: boolean;
+  dependsOn?: string[];
 }> {
+  const slot = assignmentSlot(run);
+  if (slot === "full" || (slot === "integration" && !input.integration)) return { ok: false };
   const title = input.title.trim();
   const prompt = input.prompt.trim();
   if (!title || !prompt || !assignableMembers(run).some((a) => a.id === input.memberId))
     return { ok: false };
   return {
     ok: true,
-    params: { runId: run.id, requestId: input.requestId, memberId: input.memberId, title, prompt },
+    params: {
+      runId: run.id,
+      requestId: input.requestId,
+      memberId: input.memberId,
+      title,
+      prompt,
+      ...(input.integration
+        ? { integration: true, dependsOn: run.assignments.map((a) => a.taskId) }
+        : {}),
+    },
   };
 }
 

@@ -7,12 +7,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { errorText } from "../../../shared/lib/errors";
 import {
   backgroundMachineFor,
-  backgroundMachines,
+  machineDisplayName,
   hostProjectFor,
   machineCapabilities,
+  probeMachines,
 } from "../../automations/public/hostMachines";
-import { remoteRequest } from "../../connections/model/connections";
-import { useMachineAvailability } from "../../connections/public/machineAvailability";
+import { knownRemoteMachine, remoteRequest } from "../../connections/model/connections";
+import { parseRemotePath } from "../../connections/public/remoteProjects";
+import {
+  machineHidesView,
+  readMachineIssue,
+  useMachineAvailability,
+} from "../../connections/public/machineAvailability";
 import { useGracedFailure } from "../../connections/public/transientFailure";
 import { useRemoteModelCatalog } from "../../connections/model/useRemoteModelCatalog";
 import { crewHasRunningWork } from "./crewPresentation";
@@ -52,6 +58,7 @@ export type ProjectCrews = {
   taskExecutionSupported?: boolean;
   /** Older hosts keep every saved crew; delete needs this host capability. */
   deleteSupported?: boolean;
+  agentDeleteRevisionSupported?: boolean;
   runDeleteSupported?: boolean;
   /** Older hosts drop member groups and library sources, so their controls stay hidden. */
   groupsSupported?: boolean;
@@ -76,23 +83,38 @@ export type ProjectCrews = {
 /** What the fast `crews.list` query holds; the catalog is merged in from its own read. */
 type CrewsSnapshot = Omit<ProjectCrews, "catalog" | "catalogError">;
 const EMPTY_CATALOG: HostModelCatalog = { models: {}, errors: {} };
-/** Calls `method` on every connected host that advertises `capability`; a failing host is skipped unless all fail. */
+/** Keep partial activity and the machines that could not report, including capability probe failures. */
 export async function requestCrewHosts<T>(
   capability: string,
   method: string,
   params: Record<string, unknown>,
-): Promise<Array<{ machineId: string; result: T }>> {
-  const machines = await backgroundMachines(capability);
+) {
+  const reach = await probeMachines(capability);
+  const machines = reach.capable;
+  const issue = (machine: RemoteMachine, failure: unknown) => ({
+    machineId: machine.id,
+    machineName: machineDisplayName(machine),
+    environmentId: machine.environmentId,
+    failure,
+  });
+  const failures = reach.unreachableMachines.map((machine) =>
+    issue(
+      machine,
+      reach.unreachableFailures?.[machine.id] ?? reach.unreachableErrors?.[machine.id],
+    ),
+  );
   const settled = await Promise.allSettled(
     machines.map(async (machine) => ({
       machineId: machine.id,
       result: await remoteRequest<T>(machine.id, method, params),
     })),
   );
-  const done = settled.flatMap((entry) => (entry.status === "fulfilled" ? [entry.value] : []));
-  const failed = settled.find((entry) => entry.status === "rejected");
-  if (!done.length && failed) throw (failed as PromiseRejectedResult).reason;
-  return done;
+  const results = settled.flatMap((entry, index) => {
+    if (entry.status === "fulfilled") return [entry.value];
+    failures.push(issue(machines[index]!, entry.reason));
+    return [];
+  });
+  return { results, failures };
 }
 export function useProjectCrews(cwd: string, enabled = true) {
   const [older, setOlder] = useState<CrewRunView[]>([]);
@@ -138,6 +160,7 @@ export function useProjectCrews(cwd: string, enabled = true) {
         ...state,
         taskExecutionSupported: capabilities.includes(HOST_CREW_TASKS),
         deleteSupported: capabilities.includes(HOST_CREW_DELETE),
+        agentDeleteRevisionSupported: capabilities.includes("crews.agent.delete-revision.v1"),
         runDeleteSupported: capabilities.includes(HOST_CREW_RUN_DELETE),
         groupsSupported: capabilities.includes(HOST_CREW_AGENT_GROUPS),
         groupUpdateSupported: capabilities.includes(HOST_CREW_AGENT_GROUP_UPDATE),
@@ -167,7 +190,7 @@ export function useProjectCrews(cwd: string, enabled = true) {
       environmentId: machine?.environmentId ?? "",
       projectId: project?.id ?? "",
     },
-    enabled: !!machine && !!project,
+    enabled: canRead && !!machine && !!project,
     hostEnvironmentId: machine?.environmentId,
     // Pinned to the machine's environment, like every other read of this Host.
     request: <T>(method: string, params: unknown = {}) =>
@@ -251,7 +274,15 @@ export function useProjectCrews(cwd: string, enabled = true) {
   // Keep this memo: one object per fetched result. Effects keyed on `data` must not
   // run on every render; on a remote project that re-rendered the sidebar forever
   // (React #185, the Mac crash). crewClient.test.ts guards it.
-  const fresh = query.data;
+  const environmentId = parseRemotePath(cwd)?.environmentId;
+  const issue =
+    environmentId && enabled
+      ? readMachineIssue(environmentId, listFailure.visibleError ? query.error : undefined)
+      : undefined;
+  const hidden =
+    machineHidesView(availability, !!query.data) ||
+    (issue && !issue.retrying && issue.reason !== "offline");
+  const fresh = hidden ? undefined : query.data;
   const data = useMemo(
     () =>
       fresh && {
@@ -268,6 +299,16 @@ export function useProjectCrews(cwd: string, enabled = true) {
   return {
     ...query,
     data,
+    connectionIssue:
+      environmentId && issue
+        ? {
+            environmentId,
+            machineName: knownRemoteMachine(environmentId)?.name ?? machine?.name ?? environmentId,
+            machineId: machine?.id,
+            failure: query.error,
+            issue,
+          }
+        : undefined,
     visibleError: listFailure.visibleError
       ? redactDiagnosticText(listFailure.visibleError)
       : undefined,

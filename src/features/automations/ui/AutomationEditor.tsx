@@ -3,6 +3,8 @@ import type { WorkFileControl } from "../../tasks/public/WorkPromptFiles";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
+import { InlineMessage } from "../../../shared/ui/InlineError";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { Select } from "../../../shared/ui/Select";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
@@ -32,9 +34,15 @@ import {
   withTemplate,
 } from "../model/automationDraftRules";
 import type { AutomationDraft, AutomationRun } from "../model/automations";
+import { SESSION_WORK_CAPABILITY } from "../../../shared/model/host-contracts/work-draft";
+import { HOST_AUTOMATION_DECISION_GUARD } from "../model/hostAutomations";
 import { backgroundMachineFor, decideHostAutomationRun } from "../model/hostAutomationClient";
+import {
+  unavailableMachineOptions,
+  type WorkMachineIssueInput,
+} from "../../tasks/public/WorkConnectionNotice";
 import { AutomationModelChoice } from "./AutomationModelChoice";
-import { RecipeStepsEditor, recipeStepsValid } from "./RecipeStepsEditor";
+import { RecipeStepsEditor, recipeStepsCrewIssue, recipeStepsValid } from "./RecipeStepsEditor";
 import { newRecipeStepId } from "../model/automationRecipe";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { WorkExecutorFields } from "../../tasks/public/workExecutor";
@@ -76,10 +84,15 @@ const WORKTREE_OPTIONS = [
  * runs, its trigger, the rare settings, and for a saved automation its recent runs. The list owns
  * pausing; Run now owns running; templates live in the footer.
  */
+const NAME_LIMIT = 200;
+
 export function AutomationEditor({
   assistantAction,
   connectionNotice,
+  error,
+  errorTitle,
   machines,
+  unavailableMachines = [],
   machine,
   draft,
   recents,
@@ -89,12 +102,18 @@ export function AutomationEditor({
   onRefreshHistory,
   saving,
   running,
+  deleting = false,
+  stale = false,
   deleteDisabled,
   dirty,
+  decisionGuarded: decisionGuardedProp,
+  stoppingRunId = null,
   onChange,
   onClose,
   onSubmit,
   onRun,
+  onStopRun,
+  onDecide,
   onDelete,
   onOpenTask,
   onOpenEpic,
@@ -102,7 +121,11 @@ export function AutomationEditor({
 }: {
   assistantAction?: ReactNode;
   connectionNotice?: ReactNode;
+  error?: string | null;
+  errorTitle?: string | null;
   machines: readonly RemoteMachine[];
+  /** Machines that did not answer; listed as disabled choices with their reason. */
+  unavailableMachines?: readonly WorkMachineIssueInput[];
   /** The machine whose Host runs this draft in the background. */
   machine?: RemoteMachine;
   draft: AutomationDraft;
@@ -113,13 +136,19 @@ export function AutomationEditor({
   onRefreshHistory: () => void;
   saving: boolean;
   running: boolean;
+  deleting?: boolean;
+  stale?: boolean;
   deleteDisabled: boolean;
   dirty: boolean;
+  decisionGuarded?: boolean;
+  stoppingRunId?: string | null;
   onChange: (draft: AutomationDraft) => void;
   /** Cancels a new draft or resets an edited one. */
   onClose: () => void;
   onSubmit: (event: FormEvent) => void;
   onRun?: () => void;
+  onStopRun?: (runId: string) => void | Promise<void>;
+  onDecide?: (runId: string, approve: boolean, stepId?: string) => Promise<void>;
   onDelete?: () => void;
   onOpenTask?: (taskId: string) => void | Promise<void>;
   onOpenEpic?: (epicId: string) => void | Promise<void>;
@@ -177,39 +206,77 @@ export function AutomationEditor({
   const hasInstructions = draft.workRecipe
     ? recipeStepsValid(draft.workRecipe.steps)
     : draft.prompt.trim().length > 0;
+  const isProject = looksLikeProject(draft.cwd);
   const hasProject =
-    looksLikeProject(draft.cwd) ||
-    (background && !draft.cwd && !!draft.hostMachineId && !projectRequired(draft));
+    isProject || (background && !draft.cwd && !!draft.hostMachineId && !projectRequired(draft));
+  const hasMachine = !background || Boolean(machine);
   const displayName = automationName(draft);
   const hasName = displayName.length > 0;
+  const nameTooLong = displayName.length > NAME_LIMIT;
   const hasTrigger = !background || backgroundTriggerReady(draft);
+  const recipeTriggerConflict = Boolean(
+    draft.workRecipe && (draft.hostTrigger || draft.hostTemplate),
+  );
+  const executorIssue =
+    background && isProject && draft.workExecutor?.kind === "crew"
+      ? crewIncompatibility({
+          isolate: draft.workspaceMode === "worktree",
+          modelChoice: draft.modelChoice,
+        })?.reason
+      : undefined;
+  const recipeCrewIssue =
+    background && isProject && draft.workRecipe
+      ? recipeStepsCrewIssue(draft.workRecipe.steps, {
+          executor: draft.workExecutor,
+          isolate: draft.workspaceMode === "worktree",
+          modelChoice: draft.modelChoice,
+        })
+      : undefined;
   const localUnsupported = localWorkUnsupported(draft);
+  const canStopRun = Boolean(!stale && capabilities.data?.includes(SESSION_WORK_CAPABILITY));
+  const decisionGuarded =
+    decisionGuardedProp ?? Boolean(capabilities.data?.includes(HOST_AUTOMATION_DECISION_GUARD));
   const valid =
     !readingFiles &&
     hasInstructions &&
     hasName &&
+    !nameTooLong &&
     hasProject &&
+    hasMachine &&
     hasTrigger &&
+    !recipeTriggerConflict &&
+    !executorIssue &&
+    !recipeCrewIssue &&
     !localUnsupported &&
     draft.model.length > 0;
   const reason = saving
     ? undefined
     : readingFiles
       ? t("Reading…")
-      : !hasInstructions
-        ? draft.workRecipe
-          ? t("Fill in every step first.")
-          : t("Add instructions to continue.")
-        : !hasProject
-          ? t("Choose a project to continue.")
-          : !hasName
-            ? t("Add a name to continue.")
-            : !hasTrigger
-              ? t("Choose one schedule or event to continue.")
-              : localUnsupported
-                ? t("An automation that runs on this computer does not support teams or steps.")
-                : undefined;
-  const canSubmit = valid && !saving && (!saved || dirty);
+      : !hasMachine
+        ? t("This project’s machine isn’t connected, or its bycoda Host needs an update.")
+        : !hasInstructions
+          ? draft.workRecipe
+            ? t("Fill in every step first.")
+            : t("Add instructions to continue.")
+          : !hasProject
+            ? t("Choose a project to continue.")
+            : !hasName
+              ? t("Add a name to continue.")
+              : nameTooLong
+                ? t("Automation name must be 200 characters or fewer.")
+                : recipeTriggerConflict
+                  ? t("A recipe runs in one project, on a schedule or by hand.")
+                  : !hasTrigger
+                    ? t("Choose one schedule or event to continue.")
+                    : (executorIssue ??
+                      recipeCrewIssue ??
+                      (localUnsupported
+                        ? t(
+                            "An automation that runs on this computer does not support teams or steps.",
+                          )
+                        : undefined));
+  const canSubmit = valid && !saving && !stale && (!saved || dirty);
 
   const nameField = (
     <TextField
@@ -218,6 +285,8 @@ export function AutomationEditor({
       appearance="quiet"
       textSize="title"
       weight="medium"
+      maxLength={NAME_LIMIT}
+      error={nameTooLong ? t("Automation name must be 200 characters or fewer.") : undefined}
       autoFocus={saved || !!draft.workRecipe}
       disabled={saving}
       value={draft.name}
@@ -230,10 +299,13 @@ export function AutomationEditor({
       disabled={saving}
       machine={{
         value: targetId,
-        options: machines.map((entry) => ({
-          value: entry.id,
-          label: isLocalSyncMachine(entry) ? t("This computer") : entry.name,
-        })),
+        options: [
+          ...machines.map((entry) => ({
+            value: entry.id,
+            label: isLocalSyncMachine(entry) ? t("This computer") : entry.name,
+          })),
+          ...unavailableMachineOptions(unavailableMachines, machines),
+        ],
         currentLabel: machine ? machineName(machine) : undefined,
         onChange: saved
           ? undefined
@@ -269,6 +341,8 @@ export function AutomationEditor({
                         cwd: "",
                         sessionFolderId: "",
                         hostMachineId: machine?.id,
+                        workExecutor: undefined,
+                        workHelpers: undefined,
                       }
                     : {
                         ...draft,
@@ -380,6 +454,21 @@ export function AutomationEditor({
             </div>
           ) : null}
           {nameField}
+          {draft.hostTemplate?.kind === "project-scan" ? (
+            <InlineMessage
+              tone="info"
+              action={
+                !saved
+                  ? {
+                      label: t("Use regular automation"),
+                      onClick: () => update("hostTemplate", undefined),
+                    }
+                  : undefined
+              }
+            >
+              {t("Project scan template: creates a project steward.")}
+            </InlineMessage>
+          ) : null}
           {draft.workRecipe ? (
             <>
               <RecipeStepsEditor
@@ -393,6 +482,7 @@ export function AutomationEditor({
                   harness: draft.harness,
                   modelSettings: draft.modelSettings,
                   modelChoice: draft.modelChoice,
+                  executor: draft.workExecutor,
                   isolate: draft.workspaceMode === "worktree",
                 }}
                 onChange={(steps) =>
@@ -415,7 +505,7 @@ export function AutomationEditor({
               placeholder={t("Tell the agent what to do when this automation runs…")}
             />
           )}
-          {background ? (
+          {background && isProject ? (
             <WorkExecutorFields
               machine={routingHost.machineId ? { id: routingHost.machineId } : undefined}
               cwd={draft.cwd}
@@ -423,14 +513,7 @@ export function AutomationEditor({
               modelSettings={draft.modelSettings}
               executor={draft.workExecutor}
               onExecutorChange={(workExecutor) => update("workExecutor", workExecutor)}
-              executorIssue={
-                draft.workExecutor?.kind === "crew"
-                  ? crewIncompatibility({
-                      isolate: draft.workspaceMode === "worktree",
-                      modelChoice: draft.modelChoice,
-                    })?.reason
-                  : undefined
-              }
+              executorIssue={executorIssue}
               helpers={draft.workHelpers}
               onHelpersChange={(workHelpers) => update("workHelpers", workHelpers)}
               disabled={saving}
@@ -453,19 +536,25 @@ export function AutomationEditor({
               loading={historyLoading}
               error={historyError}
               draft={draft}
+              canStopRun={canStopRun}
+              decisionGuarded={decisionGuarded}
+              stoppingRunId={stoppingRunId}
               onRefresh={onRefreshHistory}
+              onStopRun={onStopRun}
               onDecide={
-                draft.id && draft.hostMachineId
-                  ? async (runId, approve) => {
+                onDecide ??
+                (draft.id && draft.hostMachineId
+                  ? async (runId, approve, stepId) => {
                       await decideHostAutomationRun(
                         draft.hostMachineId!,
                         draft.id!,
                         runId,
                         approve,
+                        stepId,
                       );
                       onRefreshHistory();
                     }
-                  : undefined
+                  : undefined)
               }
               onOpenTask={onOpenTask}
               onOpenEpic={onOpenEpic}
@@ -522,8 +611,14 @@ export function AutomationEditor({
               type="button"
               onClick={onRun}
               loading={running}
-              disabled={saving || dirty}
-              disabledReason={dirty ? t("Save or reset your changes before running.") : undefined}
+              disabled={saving || dirty || stale || deleting}
+              disabledReason={
+                stale
+                  ? t("Unavailable while this machine is offline.")
+                  : dirty
+                    ? t("Save or reset your changes before running.")
+                    : undefined
+              }
               startIcon={<Play className="icon-sm" />}
               variant="secondary"
             >
@@ -558,6 +653,13 @@ export function AutomationEditor({
       onClose={onClose}
     >
       {connectionNotice}
+      {error ? (
+        <ErrorNotice
+          className="mx-3 mt-2 shrink-0"
+          title={errorTitle ?? t("Could not save the automation.")}
+          detail={error}
+        />
+      ) : null}
       {form}
     </Modal>
   );

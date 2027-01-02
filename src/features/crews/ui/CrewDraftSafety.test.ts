@@ -30,6 +30,7 @@ vi.mock("../model/crewComposer", () => ({
   composerTitle: (text: string) => text,
 }));
 vi.mock("../model/crewOwnerActions", () => ({
+  assignmentSlot: () => "ordinary",
   noteMembers: () => [{ id: "lead", name: "Lead" }],
   ownerRequestId: (key: string) => key,
   planAssignment: () => ({ ok: false }),
@@ -125,6 +126,7 @@ it("keeps an edited library profile until explicit discard", async () => {
           machine: { id: "host" },
           project: { id: "project" },
           catalog: {},
+          agents: [{ id: "member", updatedAt: 1 }],
         } as unknown as ProjectCrews,
         saved: {
           id: "member",

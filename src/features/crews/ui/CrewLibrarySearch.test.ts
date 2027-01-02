@@ -11,6 +11,14 @@ import {
 
 type Member = MemberSearchSubject & { id: string; role: string; model: string; project: boolean };
 
+it("matches uppercase ASCII and both Turkish forms of I in names and models", () => {
+  const haystack = memberSearchHaystack(
+    { name: "Website Işıl", instructions: "" },
+    { role: "", model: "UI", candidates: [] },
+  );
+  expect(matchesMemberQuery(haystack, "WEBSİTE ışıl Uı")).toBe(true);
+});
+
 const members: Member[] = [
   {
     id: "a",

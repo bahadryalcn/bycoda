@@ -28,12 +28,14 @@ export function taskUsageLimitDue(limit: TaskUsageLimit, now: number): boolean {
 /** The limit a task's idle session is waiting on, read from the session itself. */
 export async function sessionUsageLimit(
   context: Pick<TaskContext, "store">,
-  task: Pick<HostTask, "sessionId">,
+  task: Pick<HostTask, "sessionId" | "runId">,
 ): Promise<TaskUsageLimit | undefined> {
   if (!task.sessionId) return undefined;
   try {
     const record = await context.store.session(task.sessionId);
-    return record.status === "running" ? undefined : record.session.usageLimit;
+    return record.status === "idle" && record.runId === task.runId
+      ? record.session.usageLimit
+      : undefined;
   } catch {
     return undefined;
   }
@@ -42,7 +44,7 @@ export async function sessionUsageLimit(
 /** Whether a queued task's retained session may continue now that its limit has reset. */
 export async function canResumeAfterUsageLimit(
   context: Pick<TaskContext, "store">,
-  task: Pick<HostTask, "sessionId">,
+  task: Pick<HostTask, "sessionId" | "runId">,
   now: number,
 ): Promise<boolean> {
   const limit = await sessionUsageLimit(context, task);

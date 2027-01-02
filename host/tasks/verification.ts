@@ -41,7 +41,7 @@ import { hasShellPhysicalOwner, reserveShellOwnership } from "../execution/shell
 import { VERIFY_OUTPUT_LIMIT } from "./constants";
 import { UnresolvedMerge } from "./errors";
 import { reviewPrompt } from "./prompts";
-import { reviewerVerdict } from "./review-outcomes";
+import { reviewerVerdict, reviewRerunCount } from "./review-outcomes";
 import { MAX_RUNTIME_RETRIES } from "./constants";
 import { isTransientRunFailure } from "./review-outcomes";
 import { runtimeRetryCount } from "./review-outcomes";
@@ -331,21 +331,26 @@ export async function settle(context: TaskContext, task: HostTask, now: number):
     return; // The release of the hold asks for another pass.
   } else if (outcome.status === "succeeded") {
     await context.limits.recordRun(task, now);
-    if (
-      context.continuingSessions.has(task.id) ||
-      context.heldSettlements.has(task.sessionId ?? "") ||
-      (await context.find(task.id))?.runId !== task.runId
-    )
-      return;
-    await context.verify(
-      await context.write({
-        ...task,
+    const verifying = await context.store.transaction(async () => {
+      const latest = await context.find(task.id);
+      if (
+        latest?.status !== "running" ||
+        latest.sessionId !== task.sessionId ||
+        latest.runId !== task.runId ||
+        latest.workInvocationId !== task.workInvocationId ||
+        context.continuingSessions.has(task.id) ||
+        context.heldSettlements.has(task.sessionId ?? "")
+      )
+        return;
+      return context.write({
+        ...latest,
         status: "verifying",
         stop: undefined,
         verification: undefined,
         updatedAt: now,
-      }),
-    );
+      });
+    });
+    if (verifying) await context.verify(verifying);
   } else {
     await context.limits.recordRun(task, now);
     if (await deferredAssistantTurn(context.store, task.sessionId, task.runId, task.id)) {
@@ -628,16 +633,28 @@ export async function verify(context: TaskContext, task: HostTask): Promise<void
       ? await context.acceptanceFingerprint(task, crewReviewFingerprint)
       : undefined;
     if ((await current())?.updatedAt !== latest.updatedAt) return;
-    if (task.crewRunId && !crewReviewFingerprint) {
-      await context.block(
-        latest,
-        {
-          code: "preparation_failed",
-          phase: "review",
-          message: "Cannot snapshot this crew assignment for independent review.",
-        },
-        now,
-      );
+    if (
+      (task.crewRunId && !crewReviewFingerprint) ||
+      (acceptanceRequired && !acceptanceFingerprint)
+    ) {
+      await context.store.transaction(async () => {
+        const fresh = await context.unchangedTask(id, reviewBudgetExpected);
+        if (fresh?.status !== "verifying" || controller.signal.aborted) return;
+        await context.write(
+          blockedTask(
+            { ...fresh, verification },
+            {
+              code: "preparation_failed",
+              phase: "review",
+              message:
+                task.crewRunId && !crewReviewFingerprint
+                  ? "Cannot snapshot this crew assignment for independent review."
+                  : "Cannot snapshot the working copy for acceptance review. Retry after the contents can be verified.",
+            },
+            now,
+          ),
+        );
+      });
       return;
     }
     const finalReviewBudget = await context.budgetReason(latest, true);
@@ -677,6 +694,7 @@ export async function verify(context: TaskContext, task: HostTask): Promise<void
     };
     const routedReview = await persistRouting(pendingReview);
     if (!routedReview) return;
+    const reruns = reviewRerunCount(routedReview);
     const started = await launchSessionRun(
       context.store,
       context.engine,
@@ -692,6 +710,9 @@ export async function verify(context: TaskContext, task: HostTask): Promise<void
             task.repairAttempts ?? 0,
             acceptanceFingerprint,
             ...(task.workInvocationId ? [task.workInvocationId] : []),
+            // A missing final snapshot invalidates the receipt even if a new
+            // initial snapshot later has exactly the original contents.
+            ...(reruns ? [reruns] : []),
           ]),
         },
         author: { kind: "task", id: task.id, name: task.title, reason: "review" },

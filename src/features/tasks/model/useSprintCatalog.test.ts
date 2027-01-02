@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import type { RemoteMachine } from "../../connections";
+import { notifyRemoteRecovered } from "../../connections/model/remoteHealth";
 import { HOST_SPRINTS, type HostSprint } from "./hostSprints";
 import { readSprintCatalogSource, sprintCatalogKey, useSprintCatalog } from "./useSprintCatalog";
 
@@ -188,6 +189,56 @@ it("exposes coalesced immediate refetch and isFetching per route without waiting
       failed: false,
       error: null,
       isFetching: false,
+    });
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("refetches immediately when notifyRemoteRecovered fires for a catalog server (2-7)", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  const remote = {
+    id: "remote",
+    environmentId: "mac",
+    name: "Mac",
+    endpoint: "http://mac",
+  } as RemoteMachine;
+  mocks.capabilities.mockResolvedValue([HOST_SPRINTS]);
+  let online = false;
+  mocks.request.mockImplementation(async () => {
+    if (!online) throw new Error("[RPC_TIMEOUT] The Host did not answer.");
+    return { sprints: [{ id: "s1", name: "Recovered sprint" }] };
+  });
+  let current!: ReturnType<typeof useSprintCatalog>;
+  function Probe() {
+    const catalog = useSprintCatalog([remote]);
+    useLayoutEffect(() => {
+      current = catalog;
+    });
+    return null;
+  }
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  try {
+    await act(async () =>
+      root.render(createElement(QueryClientProvider, { client }, createElement(Probe))),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(current.sources[0]?.failed).toBe(true);
+
+    online = true;
+    await act(async () => {
+      notifyRemoteRecovered("mac");
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(current.sources[0]).toMatchObject({
+      failed: false,
+      sprints: [{ id: "s1", name: "Recovered sprint" }],
     });
   } finally {
     await act(async () => root.unmount());

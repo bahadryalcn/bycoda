@@ -46,12 +46,6 @@ async function pickDate(page: Page, scope: Locator, label: string, date: string)
   await day.click();
   await expect(calendar).toHaveCount(0);
 }
-// The board's sprint filter lives in the Filter popover with the other collection filters.
-async function filterSprint(page: Page, sprint: string) {
-  await choose(page, "Sprint", sprint);
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: /^Sprint:/ })).toHaveCount(0);
-}
 async function allProjects(page: Page) {
   await choose(page, "Project", "All projects");
 }
@@ -226,8 +220,9 @@ test("cross-machine sprint supports planning, inheritance, completion and frozen
   await page.keyboard.press("Escape");
   await expect(page.getByRole("article", { name: "PC onboarding", exact: true })).toBeVisible();
   await expect(page.getByRole("article", { name: "MacBook checkout", exact: true })).toBeVisible();
+  // The open sprint stays selected while the other filters change.
   await choose(page, "Project", /^remote-project, Demo MacBook/);
-  await filterSprint(page, "Release confidence");
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "New work", exact: true }).click();
   const newTask = page.getByRole("dialog", { name: "New work", exact: true });
   await newTask
@@ -248,7 +243,7 @@ test("cross-machine sprint supports planning, inheritance, completion and frozen
     )
     .toBe(3);
   await allProjects(page);
-  await filterSprint(page, "Release confidence");
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Start sprint", exact: true }).click();
   await expect(page.getByRole("button", { name: "Complete sprint", exact: true })).toBeVisible();
   const report = await openReport(page);

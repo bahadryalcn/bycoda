@@ -7,6 +7,10 @@ import { LoadingText } from "../../../../shared/ui/LoadingText";
 import { Skeleton, SkeletonBar } from "../../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { Surface } from "../../../../shared/ui/Surface";
+import {
+  WorkConnectionNotice,
+  useWorkflowsConnectionHeader,
+} from "../../../tasks/public/WorkConnectionNotice";
 import type { ProjectCrews, useProjectCrews } from "../../model/crewClient";
 
 type CrewState = ReturnType<typeof useProjectCrews>;
@@ -35,6 +39,24 @@ export function CrewsLoadState({
   children: (data: ProjectCrews) => ReactNode;
 }) {
   const data = state.data;
+  const header = useWorkflowsConnectionHeader();
+  if (state.connectionIssue && !noProject) {
+    const retained = data && (variant === "teams" ? data.definitions : data.agents).length > 0;
+    return (
+      <>
+        {!retained || !header.headerNoticeOwned ? (
+          <WorkConnectionNotice
+            machines={[{ ...state.connectionIssue, hasCachedData: !!retained }]}
+            subject="crews"
+            variant={retained ? "inline" : "panel"}
+            onRetry={header.onRetry ?? (() => void state.refetch())}
+            retrying={state.isFetching}
+          />
+        ) : null}
+        {retained && data ? children(data) : null}
+      </>
+    );
+  }
   if (!data)
     return (
       <div className="flex flex-1 flex-col p-4" aria-busy={state.pendingFailure || undefined}>

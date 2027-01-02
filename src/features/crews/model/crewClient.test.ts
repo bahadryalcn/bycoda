@@ -49,13 +49,33 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: async () => [] }));
 vi.mock("../../automations/model/machineSnapshot", () => ({
   machineCapabilities: async () => [HOST_CREWS],
 }));
+const probe = vi.hoisted(() => vi.fn());
 vi.mock("../../automations/model/hostAutomationClient", () => ({
+  probeMachines: probe,
   backgroundMachines: async () => [],
   backgroundMachineFor: () => ({ id: "local" }),
   hostProjectFor: async () => ({ id: "project" }),
 }));
 vi.mock("../../connections/model/connections", () => ({ remoteRequest: fixture.request }));
-import { useProjectCrews } from "./crewClient";
+import { requestCrewHosts, useProjectCrews } from "./crewClient";
+
+it("keeps probe and read failures alongside activity from reachable machines", async () => {
+  const machine = (id: string) => ({ id, name: id, environmentId: id });
+  probe.mockResolvedValueOnce({
+    capable: [machine("ok"), machine("read")],
+    unreachableMachines: [machine("probe")],
+    unreachableFailures: { probe: "offline" },
+  });
+  fixture.request.mockResolvedValueOnce({ items: [] }).mockRejectedValueOnce("refused");
+  const result = await requestCrewHosts("crews.active.v1", "crews.active.list", {});
+  expect(result).toMatchObject({
+    results: [{ machineId: "ok" }],
+    failures: [
+      { machineId: "probe", failure: "offline" },
+      { machineId: "read", failure: "refused" },
+    ],
+  });
+});
 function projectCrews(cwd: string) {
   let state!: ReturnType<typeof useProjectCrews>;
   function Fixture() {

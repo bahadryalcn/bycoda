@@ -294,3 +294,225 @@ it("issues a fresh live report read when the source cursor changes while an earl
   expect(host.textContent).toContain("8 / 10");
   expect(host.textContent).not.toContain("2 / 10");
 });
+
+it("burns down across the end day without a flat-zero ideal line and omits ideal when past end or missing baseline (7-4, 7-10)", async () => {
+  const project = { environmentId: "local", projectId: "p", cwd: "/demo", name: "Demo" };
+  const startDay = Date.UTC(2026, 10, 1);
+  const endDay = Date.UTC(2026, 10, 9);
+  const startedOnEndDay = new Date(2026, 10, 9, 10, 0).getTime();
+  const sprintToday: HostSprint = {
+    id: "s-today",
+    name: "Ending Today",
+    state: "active",
+    revision: 2,
+    createdAt: startDay,
+    updatedAt: startedOnEndDay,
+    startsAt: startDay,
+    endsAt: endDay,
+    startedAt: startedOnEndDay,
+    projects: [project],
+    capacityPoints: 10,
+    projectCapacities: {},
+  };
+  const totalsStart = {
+    tasks: 2,
+    points: 8,
+    completedPoints: 0,
+    remainingPoints: 8,
+    unestimated: 0,
+    deleted: 0,
+  };
+  const totalsMid = {
+    tasks: 2,
+    points: 8,
+    completedPoints: 3,
+    remainingPoints: 5,
+    unestimated: 0,
+    deleted: 0,
+  };
+  const makeReport = (sprint: HostSprint, ledger: SprintReport["ledger"]): SprintReport => ({
+    sprint,
+    tasks: [],
+    totals: totalsMid,
+    projects: { [sprintProjectKey(project)]: totalsMid },
+    sources: [{ environmentId: "local", cursor: 1, syncedAt: startedOnEndDay }],
+    ledger,
+    frozen: false,
+  });
+
+  // Case 1: Sprint started on its end day with a pre-start scope entry sharing startedAt timestamp (7-4 & 7-10).
+  const reportToday = makeReport(sprintToday, [
+    {
+      sequence: 1,
+      sprintId: sprintToday.id,
+      at: startedOnEndDay,
+      kind: "scope",
+      totals: { ...totalsStart, points: 3, remainingPoints: 3 },
+      projects: { [sprintProjectKey(project)]: { ...totalsStart, points: 3, remainingPoints: 3 } },
+    },
+    {
+      sequence: 2,
+      sprintId: sprintToday.id,
+      at: startedOnEndDay,
+      kind: "start",
+      totals: totalsStart,
+      projects: { [sprintProjectKey(project)]: totalsStart },
+    },
+    {
+      sequence: 3,
+      sprintId: sprintToday.id,
+      at: startedOnEndDay + 3_600_000,
+      kind: "status",
+      totals: totalsMid,
+      projects: { [sprintProjectKey(project)]: totalsMid },
+    },
+  ]);
+  await act(async () =>
+    root.render(
+      createElement(SprintReports, {
+        sprintId: sprintToday.id,
+        board: {
+          ...controller([sprintToday]),
+          supported: true,
+          allowedProjects: [project],
+          sources: reportToday.sources,
+          report: async () => reportToday,
+        } as SprintBoardController,
+      }),
+    ),
+  );
+  const rowsToday = Array.from(host.querySelectorAll("figure table tbody tr")).map((tr) =>
+    Array.from(tr.querySelectorAll("td")).map((td) => td.textContent?.trim()),
+  );
+  // Pre-start scope entry (sequence 1) is excluded; remaining starts at baseline 8 and ideal burns down from 8 (> 0).
+  expect(rowsToday).toHaveLength(2);
+  expect(rowsToday[0]?.slice(-2)).toEqual(["8", "8"]);
+  expect(Number(rowsToday[1]?.at(-1))).toBeGreaterThan(0);
+
+  // Case 2: Sprint started after its end day omits the "Ideal remaining points" series completely.
+  const startedAfterEnd = new Date(2026, 10, 10, 10, 0).getTime();
+  const sprintPast: HostSprint = { ...sprintToday, id: "s-past", startedAt: startedAfterEnd };
+  const reportPast = makeReport(sprintPast, [
+    {
+      sequence: 1,
+      sprintId: sprintPast.id,
+      at: startedAfterEnd,
+      kind: "start",
+      totals: totalsStart,
+      projects: { [sprintProjectKey(project)]: totalsStart },
+    },
+  ]);
+  await act(async () =>
+    root.render(
+      createElement(SprintReports, {
+        sprintId: sprintPast.id,
+        board: {
+          ...controller([sprintPast]),
+          supported: true,
+          allowedProjects: [project],
+          sources: reportPast.sources,
+          report: async () => reportPast,
+        } as SprintBoardController,
+      }),
+    ),
+  );
+  expect(host.textContent).not.toContain("Ideal remaining points");
+});
+
+it("excludes unstarted archived sprints from Velocity and shows loading and transient-failure states inside Velocity (7-17, 7-19)", async () => {
+  const project = { environmentId: "local", projectId: "p", cwd: "/demo", name: "Demo" };
+  const active: HostSprint = {
+    id: "active",
+    name: "Active",
+    state: "active",
+    revision: 1,
+    createdAt: 1000,
+    updatedAt: 1000,
+    projects: [project],
+    capacityPoints: null,
+    projectCapacities: {},
+  };
+  const discardedPlanned: HostSprint = {
+    ...active,
+    id: "discarded",
+    name: "Discarded Planned",
+    state: "archived",
+    // Never started/completed -> no completedAt
+  };
+  const completedSprint: HostSprint = {
+    ...active,
+    id: "done-1",
+    name: "Completed 1",
+    state: "completed",
+    completedAt: 2000,
+  };
+  const totals = {
+    tasks: 1,
+    points: 5,
+    completedPoints: 5,
+    remainingPoints: 0,
+    unestimated: 0,
+    deleted: 0,
+  };
+  const activeReport: SprintReport = {
+    sprint: active,
+    tasks: [],
+    totals,
+    projects: { [sprintProjectKey(project)]: totals },
+    sources: [],
+    ledger: [],
+    frozen: false,
+  };
+  const pendingHistory = Promise.withResolvers<SprintReport>();
+  const report = vi.fn((id: string) => {
+    if (id === active.id) return Promise.resolve(activeReport);
+    return pendingHistory.promise;
+  });
+
+  // Only unstarted archived sprint exists -> Sprint velocity disclosure does not render at all.
+  await act(async () =>
+    root.render(
+      createElement(SprintReports, {
+        sprintId: active.id,
+        board: {
+          ...controller([active, discardedPlanned]),
+          supported: true,
+          allowedProjects: [project],
+          report,
+        } as SprintBoardController,
+      }),
+    ),
+  );
+  expect(host.textContent).not.toContain("Sprint velocity");
+
+  // With a completed sprint, expanding Velocity shows Loading… while pending and fallback retry on transient failure.
+  await act(async () =>
+    root.render(
+      createElement(SprintReports, {
+        sprintId: active.id,
+        board: {
+          ...controller([active, discardedPlanned, completedSprint]),
+          supported: true,
+          allowedProjects: [project],
+          report,
+        } as SprintBoardController,
+      }),
+    ),
+  );
+  const velocityDisclosure = Array.from(host.querySelectorAll("details")).find((entry) =>
+    entry.querySelector("summary")?.textContent?.includes("Sprint velocity"),
+  )!;
+  await act(async () => {
+    velocityDisclosure.open = true;
+    velocityDisclosure.dispatchEvent(new Event("toggle"));
+  });
+  expect(velocityDisclosure.textContent).toContain("Loading…");
+  expect(report.mock.calls.some(([id]) => id === discardedPlanned.id)).toBe(false);
+
+  await act(async () => {
+    pendingHistory.reject(new Error("[RPC_TIMEOUT] The Host did not answer."));
+    await Promise.resolve();
+  });
+  expect(velocityDisclosure.textContent).toContain("Could not load sprint velocity.");
+  expect(velocityDisclosure.querySelector("button")).not.toBeNull();
+});

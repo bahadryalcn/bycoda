@@ -83,7 +83,7 @@ export async function createAutomationTask(
 }
 
 /** The epics service a plan automation uses: HostEpics on the Host. */
-export type AutomationEpics = Pick<HostEpics, "read" | "create" | "cancel">;
+export type AutomationEpics = Pick<HostEpics, "read" | "admit" | "cancel">;
 
 /**
  * One epic per plan occurrence (K11: in the automation's one project). Its identity derives from
@@ -105,17 +105,24 @@ export async function createAutomationEpic(
     if (!row) throw new Error("Automation occurrence no longer exists.");
     return { value: String(row.value), run: JSON.parse(String(row.value)) as HostAutomationRun };
   };
-  const before = (await readRun()).run;
-  if (before.epicId || before.status !== "pending") return before;
-  if (!(await epics.read(epicId))) {
-    const { review } = workDefaults({
-      shape: "plan",
-      when: "now",
-      executor: automation.executor,
-      review: automation.review,
-    });
-    try {
-      await epics.create({
+  return store.transaction(async () => {
+    const { value, run: current } = await readRun();
+    if (current.epicId || current.status !== "pending") return current;
+    const existing = await epics.read(epicId);
+    if (
+      existing &&
+      (existing.automationId !== automation.id || existing.automationRunId !== run.id)
+    )
+      throw new Error("Automation epic identity is already occupied.");
+    if (!existing) {
+      const { review } = workDefaults({
+        shape: "plan",
+        when: "now",
+        executor: automation.executor,
+        review: automation.review,
+      });
+      // The planner wakes only after the occurrence and epic commit together.
+      await epics.admit({
         id: epicId,
         title: automation.name,
         prompt: automation.prompt,
@@ -141,14 +148,7 @@ export async function createAutomationEpic(
         automationRunId: run.id,
         expectedAbsent: true,
       });
-    } catch (error) {
-      // A concurrent claim created it first; the link below still names the one epic.
-      if (!(await epics.read(epicId))) throw error;
     }
-  }
-  return store.transaction(async () => {
-    const { value, run: current } = await readRun();
-    if (current.epicId || current.status !== "pending") return current;
     const linked: HostAutomationRun = {
       ...current,
       epicId,

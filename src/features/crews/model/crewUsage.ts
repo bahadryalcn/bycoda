@@ -32,7 +32,9 @@ function taskUsage(task: Task): CrewUsage {
   return {
     durationMs: measured ?? span,
     tokens,
-    tokensExact: !!budget && budget.tokens !== null,
+    tokensExact: budget
+      ? budget.tokens != null || (!budget.attempts && !budget.reportedTokens)
+      : task.startedAt === undefined && task.status !== "done",
     costUsd: budget?.reportedCostUsd ?? undefined,
   };
 }
@@ -45,7 +47,7 @@ function sum(parts: CrewUsage[]): CrewUsage {
   return {
     durationMs: known("durationMs"),
     tokens: known("tokens"),
-    tokensExact: parts.every((part) => part.tokens === undefined || part.tokensExact),
+    tokensExact: parts.every((part) => part.tokensExact),
     costUsd: known("costUsd"),
   };
 }

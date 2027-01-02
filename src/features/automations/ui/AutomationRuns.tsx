@@ -13,7 +13,7 @@ import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { StatusText, type StatusTextTone } from "../../../shared/ui/StatusText";
 import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
-import { CircleAlert, Zap } from "../../../shared/ui/icons";
+import { Zap } from "../../../shared/ui/icons";
 import { findTriggerEvent, triggerName } from "../model/automationTriggerCatalog";
 import { hostEvent } from "../model/hostEvents";
 import {
@@ -51,7 +51,11 @@ export function AutomationRuns({
   loading,
   error,
   draft,
+  canStopRun = false,
+  decisionGuarded = false,
+  stoppingRunId = null,
   onRefresh,
+  onStopRun,
   onOpenTask,
   onOpenEpic,
   onOpenSession,
@@ -61,12 +65,19 @@ export function AutomationRuns({
   loading: boolean;
   error: string | null;
   draft: AutomationDraft;
+  /** Whether the owning Host supports stopping an active run. */
+  canStopRun?: boolean;
+  /** Whether the owning Host advertises `automations.decision-guard`. */
+  decisionGuarded?: boolean;
+  /** Run whose stop request is currently in flight. */
+  stoppingRunId?: string | null;
   onRefresh: () => void;
+  onStopRun?: (runId: string) => void | Promise<void>;
   onOpenTask?: (taskId: string) => void | Promise<void>;
   onOpenEpic?: (epicId: string) => void | Promise<void>;
   onOpenSession: (sessionId: string) => void | Promise<void>;
   /** Answers a recipe occurrence's decision step. */
-  onDecide?: (runId: string, approve: boolean) => Promise<void>;
+  onDecide?: (runId: string, approve: boolean, stepId?: string) => Promise<void>;
 }) {
   useLocale();
   const { formatNumber } = useFormat();
@@ -187,6 +198,10 @@ export function AutomationRuns({
                 key={run.id}
                 run={run}
                 draft={draft}
+                canStopRun={canStopRun}
+                decisionGuarded={decisionGuarded}
+                stopping={stoppingRunId === run.id}
+                onStopRun={onStopRun}
                 onOpenSession={onOpenSession}
                 onOpenTask={onOpenTask}
                 onOpenEpic={onOpenEpic}
@@ -218,6 +233,10 @@ function RunRow({
   onOpenEpic,
   run,
   draft,
+  canStopRun,
+  decisionGuarded,
+  stopping,
+  onStopRun,
   onOpenSession,
   onDecide,
 }: {
@@ -225,8 +244,12 @@ function RunRow({
   onOpenTask?: (taskId: string) => void | Promise<void>;
   onOpenEpic?: (epicId: string) => void | Promise<void>;
   draft: AutomationDraft;
+  canStopRun?: boolean;
+  decisionGuarded?: boolean;
+  stopping?: boolean;
+  onStopRun?: (runId: string) => void | Promise<void>;
   onOpenSession: (sessionId: string) => void | Promise<void>;
-  onDecide?: (runId: string, approve: boolean) => Promise<void>;
+  onDecide?: (runId: string, approve: boolean, stepId?: string) => Promise<void>;
 }) {
   useLocale();
   const trigger = runTriggerMeta(run, draft);
@@ -236,6 +259,9 @@ function RunRow({
   const showOutcome = !run.recipe && (run.status === "failed" || run.status === "skipped");
   const detail = showOutcome ? run.error : undefined;
   const reasonText = showOutcome ? automationRunReasonText(run) : undefined;
+  const activeRun = run.status === "running" || run.status === "pending";
+  const showStop = Boolean(canStopRun && onStopRun && activeRun);
+  const isStopping = activeRun && Boolean(run.cancellationRequested || stopping);
   return (
     <li
       data-run-status={runGroup(run)}
@@ -285,17 +311,33 @@ function RunRow({
         </Text>
         <span>
           {/* Still running, but stuck until the owner answers. */}
-          {run.status === "running" && run.needsInput ? (
-            <CircleAlert className="icon-sm" role="img" aria-label={t("Needs input")} />
+          {run.status === "running" && run.needsInput && !isStopping ? (
+            <StatusText tone="needs-you" className="shrink-0 whitespace-nowrap">
+              {t("Needs input")}
+            </StatusText>
           ) : (
-            <RunStatusPill status={run.status} />
+            <RunStatusPill status={run.status} stopping={isStopping} />
           )}
         </span>
         <Text size="inherit" tone="muted" className="text-end tabular-nums">
           {formatAutomationRunDuration(run)}
         </Text>
       </Button>
-      {detail ? (
+      {showStop ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          tone="danger"
+          className="me-2"
+          loading={stopping}
+          disabled={Boolean(run.cancellationRequested) || stopping}
+          disabledReason={t("Stopping…")}
+          onClick={() => void onStopRun?.(run.id)}
+        >
+          {t("Stop run")}
+        </Button>
+      ) : detail ? (
         <ErrorDetails
           title={`${runStatusLabel(run.status)}, ${when}`}
           detail={detail}
@@ -318,8 +360,9 @@ function RunRow({
           <RecipeRunSteps
             instance={run.recipe}
             running={run.status === "running"}
+            decisionGuarded={decisionGuarded}
             onOpenTask={onOpenTask}
-            onDecide={onDecide ? (approve) => onDecide(run.id, approve) : undefined}
+            onDecide={onDecide ? (approve, stepId) => onDecide(run.id, approve, stepId) : undefined}
           />
         </div>
       ) : null}
@@ -327,11 +370,21 @@ function RunRow({
   );
 }
 
-export function RunStatusPill({ status }: { status: AutomationRun["status"] }) {
+export function RunStatusPill({
+  status,
+  stopping = false,
+}: {
+  status: AutomationRun["status"];
+  stopping?: boolean;
+}) {
   useLocale();
+  const showStopping = stopping && (status === "running" || status === "pending");
   return (
-    <StatusText tone={runStatusTone(status)} className="shrink-0 whitespace-nowrap">
-      {runStatusLabel(status)}
+    <StatusText
+      tone={showStopping ? "needs-you" : runStatusTone(status)}
+      className="shrink-0 whitespace-nowrap"
+    >
+      {showStopping ? t("Stopping") : runStatusLabel(status)}
     </StatusText>
   );
 }

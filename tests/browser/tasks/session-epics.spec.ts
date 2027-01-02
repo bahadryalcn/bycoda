@@ -1,6 +1,60 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const fixture = "/tests/browser/tasks/session-epics.html";
+
+async function openEpicBoard(page: Page, query: string) {
+  await page.goto("/tests/browser/tasks/tasks.html?boardControls&" + query);
+  await page
+    .locator("header.task-board-toolbar")
+    .getByRole("button", { name: "Filter", exact: true })
+    .click();
+  await page.getByRole("button", { name: /^Project:/ }).click();
+  await page.getByRole("option", { name: "All projects", exact: true }).click();
+  await page.keyboard.press("Escape");
+}
+
+for (const width of [800, 1280])
+  test(`wraps an unbroken plan title in both layouts at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openEpicBoard(page, "longEpicPlan");
+    for (const layout of ["List", "Board"]) {
+      await page.getByRole("radio", { name: layout + " view", exact: true }).check();
+      const epic = page.locator("[data-epic-status]").first();
+      await expect(epic).toBeVisible();
+      if (!(await epic.locator("details[open]").count()))
+        await epic.locator("summary").first().click();
+      const title = epic.getByText(/^RefactorVeryLongUnbrokenIdentifierSegment/);
+      await expect(title).toBeVisible();
+      expect(
+        await title.evaluate(
+          (node) =>
+            node.scrollWidth <= node.clientWidth + 1 &&
+            node.getBoundingClientRect().right <=
+              node.closest("li")!.getBoundingClientRect().right + 1,
+        ),
+      ).toBe(true);
+    }
+  });
+
+test("keeps final review actions inside a narrow board card with child tasks", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openEpicBoard(page, "finalFailure&epicTasks");
+  await page.getByRole("radio", { name: "Board view", exact: true }).check();
+  const card = page.locator(".epic-card").first();
+  const recheck = card.getByRole("button", { name: "Recheck final acceptance" });
+  await expect(recheck).toBeVisible();
+  const cardBounds = (await card.boundingBox())!;
+  for (const button of [card.getByRole("button", { name: "Open final review" }), recheck]) {
+    const bounds = (await button.boundingBox())!;
+    expect(bounds.x).toBeGreaterThanOrEqual(cardBounds.x);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(cardBounds.x + cardBounds.width);
+  }
+  await expect(
+    card.getByText("The integrated user flow still needs verification.", { exact: true }),
+  ).toHaveCount(1);
+  await recheck.click();
+  await expect(card).toContainText("Queued");
+});
 
 for (const width of [1280, 800, 420])
   test(`shows every open epic without overflow at ${width}px`, async ({ page }) => {
