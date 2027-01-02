@@ -136,7 +136,7 @@ const HUB_CORE = [
   ),
   hubTool(
     HUB_DESCRIBE,
-    "Describe Bycoda schemas; join pages.",
+    "Bycoda schemas of IDs whose inputs your instructions do not list; join pages.",
     {
       ids: { type: "array", items: { type: "string", maxLength: 1024 }, minItems: 1, maxItems: 4 },
       cursor: cursorSchema,
@@ -147,7 +147,7 @@ const HUB_CORE = [
   ),
   hubTool(
     HUB_CALL,
-    'Call Bycoda {id:"…",input:{}}. IDs whose inputs your instructions list need no search first. Stop on denial.',
+    'Call Bycoda {id:"…",input:{}}. IDs whose inputs your instructions list need no search or describe first. Stop on denial.',
     {
       id: { type: "string", maxLength: 1024 },
       input: { type: "object" },

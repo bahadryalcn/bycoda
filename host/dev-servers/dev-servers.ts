@@ -76,6 +76,7 @@ export interface DevServerProcessDiscovery {
   signal(identity: DevProcessIdentity, force: boolean): Promise<void>;
   /** Ends processes the Host started in one step, where the platform has one. */
   terminateTree?(request: TreeTermination): Promise<TreeTerminationResult>;
+  consoleMembers?(root: DevProcessIdentity): Promise<DevProcessIdentity[]>;
   invalidate?(): void;
 }
 
@@ -913,9 +914,26 @@ export class DevServersService {
     }
   }
 
+  /** Takes up the server's processes that the parent links no longer reach. */
+  private async adoptConsole(record: ManagedServer, processes: DevProcess[]) {
+    const root = record.server.process;
+    if (!root?.startedAt || record.guardian || record.treeRetired) return;
+    // Without an answer the parent links alone decide, as on a Host without the helper.
+    const members = await this.discovery
+      .consoleMembers?.({ pid: root.pid, startedAt: root.startedAt })
+      .catch(() => undefined);
+    for (const member of members ?? []) {
+      const process = processes.find((item) => same(member, item));
+      if (process) record.identities.set(process.pid, process);
+    }
+  }
+
   private async scan(projects: DevServerProject[], generation: number): Promise<DevServerScan> {
     try {
       const [listeners, processes] = await this.snapshot();
+      await Promise.all(
+        [...this.managed.values()].map((record) => this.adoptConsole(record, processes)),
+      );
       if (generation !== this.generation) return this.list(projects, true);
       const used = new Set<string>();
       const servers: DevServer[] = [];
@@ -1178,6 +1196,7 @@ export class DevServersService {
       else throw new Error("The PID now belongs to a different process; refresh the server list.");
     }
     const descendants = current ? devServerDescendants(current, processes) : [];
+    if (selected.managed) await this.adoptConsole(selected.managed, processes);
     const known = selected.managed
       ? processes.filter((process) => {
           const observed = selected.managed!.identities.get(process.pid);

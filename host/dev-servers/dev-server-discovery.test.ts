@@ -253,6 +253,19 @@ describe("bounded discovery and birth-safe signals", () => {
     );
     expect(command).toHaveBeenCalledTimes(1);
   });
+  it("stops a tree through the native helper and never retries its refusal with PowerShell", async () => {
+    const command = vi.fn<DiscoveryCommand>();
+    const windowsTerminateTree = vi
+      .fn()
+      .mockResolvedValueOnce({ ports: null, stopped: [1234], alive: [] })
+      .mockRejectedValueOnce(new Error("Process identity changed"));
+    const discovery = new DevServerDiscovery({ platform: "win32", command, windowsTerminateTree });
+    const request = { roots: [processRow], tree: true, force: false, graceMs: 10.5 };
+    expect(await discovery.terminateTree!(request)).toEqual({ stopped: [1234], alive: [] });
+    expect(windowsTerminateTree).toHaveBeenCalledWith({ ...request, graceMs: 10 });
+    await expect(discovery.terminateTree!(request)).rejects.toThrow("identity changed");
+    expect(command).not.toHaveBeenCalled();
+  });
   it("makes a graceful Windows attempt without disguising forced termination", async () => {
     const command = vi.fn<DiscoveryCommand>().mockResolvedValue("");
     await new DevServerDiscovery({ platform: "win32", command }).signal(processRow, false);

@@ -4,8 +4,11 @@
 // FAKE_BYKIT_MODE: ok (default), page-error, invalid, crash, hang, big, close-incomplete.
 // A `--click=#missing` ends with 1 and a `--press=Nope` with 2 in every mode.
 // `shot` writes FAKE_BYKIT_SHOT_BYTES bytes to --out, or fails in shot-error mode.
+// `daemon` runs each request line as such a call; worker-old mode rejects them, worker-dies ends.
 // oxlint-disable-next-line no-restricted-imports -- the picture is a scratch file of one test call.
 import { appendFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { createInterface } from "node:readline";
 
 const args = process.argv.slice(2);
 if (process.env.FAKE_BYKIT_LOG)
@@ -16,6 +19,25 @@ if (args[0] === "--version") {
 }
 const session = args.find((arg) => arg.startsWith("--session="))?.slice(10) ?? "none";
 const mode = process.env.FAKE_BYKIT_MODE ?? "ok";
+if (args[0] === "daemon") {
+  console.log('{"ready":1}');
+  for await (const line of createInterface({ input: process.stdin })) {
+    if (mode === "worker-dies") process.exit(3);
+    if (mode === "worker-hangs") continue;
+    if (mode === "worker-old") {
+      console.log('{"code":2,"stdout":"","stderr":"error: not supported","rejected":true}');
+      continue;
+    }
+    const call = spawnSync(process.execPath, [process.argv[1], ...JSON.parse(line).args], {
+      encoding: "utf8",
+      env: { ...process.env, FAKE_BYKIT_LOG: "" },
+      windowsHide: true,
+    });
+    const { status: code, stdout, stderr } = call;
+    console.log(JSON.stringify({ code, stdout, stderr }));
+  }
+  process.exit(0);
+}
 if (args.includes("--close")) {
   if (mode === "close-incomplete") {
     console.error(

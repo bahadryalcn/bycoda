@@ -53,6 +53,22 @@ export interface PhysicalRegistry {
 export interface PhysicalStoreAdmission {
   mechanicalAbiVersion(): 2;
   windowsListeners?(): { pid: number; address: string; port: number }[];
+  /** Ends a tree the Host started. It signals only processes whose start time it verified. */
+  windowsTerminateTree?(request: {
+    roots: { pid: number; startedAt: string }[];
+    tree: boolean;
+    force: boolean;
+    graceMs: number;
+  }): Promise<{
+    ports?: number[] | null;
+    stopped: { pid: number; startedAt: string }[];
+    alive: { pid: number; startedAt: string }[];
+  }>;
+  /** Other processes on the console Windows created for this one, also when their parent is gone. */
+  windowsConsoleMembers?(root: {
+    pid: number;
+    startedAt: string;
+  }): Promise<{ pid: number; startedAt: string }[]>;
   windowsProcessBirths?(
     pids: number[],
   ): { pid: number; state: "alive" | "missing" | "unknown"; startedAt?: string | null }[];

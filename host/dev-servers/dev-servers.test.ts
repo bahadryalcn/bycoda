@@ -56,6 +56,7 @@ class Discovery implements DevServerProcessDiscovery {
     if (force || !this.stubborn) this.live.delete(identity.pid);
   });
   terminateTree?: DevServerProcessDiscovery["terminateTree"];
+  consoleMembers?: DevServerProcessDiscovery["consoleMembers"];
 }
 
 function fixture(options: Partial<DevServersOptions> = {}) {
@@ -148,6 +149,43 @@ it.runIf(process.platform === "win32")(
     }
   },
 );
+
+// `npm run dev` in Git Bash: the process between the shell and the server is gone.
+it("counts a server on the shell's console as its own after its parent is gone", async () => {
+  const f = fixture();
+  const orphan = { pid: 303, parentPid: 302, startedAt: "orphan", name: "node" };
+  f.discovery.live.set(orphan.pid, orphan);
+  f.discovery.ports = new Map([[orphan.pid, [endpoint(3103)]]]);
+  f.discovery.consoleMembers = vi.fn(async () => [
+    { pid: orphan.pid, startedAt: orphan.startedAt },
+    { pid: 404, startedAt: "not in the scan" },
+  ]);
+  await f.service.handle(
+    "devServers.start",
+    { command: "npm run dev", projectId: "project" },
+    projects,
+  );
+  const { servers } = await f.list();
+  expect(servers).toHaveLength(1);
+  expect(servers[0]).toMatchObject({ managed: true, state: "running" });
+  expect(servers[0].endpoints.map(({ port }) => port)).toEqual([3103]);
+  expect(f.discovery.consoleMembers).toHaveBeenCalledWith({
+    pid: root.pid,
+    startedAt: root.startedAt,
+  });
+  await f.service.handle("devServers.stop", { id: servers[0].id }, projects);
+  expect(f.discovery.live.size).toBe(0);
+
+  // No answer from the helper leaves the server to its parent links.
+  const g = fixture();
+  g.discovery.consoleMembers = vi.fn(async () => Promise.reject(new Error("no helper")));
+  await g.service.handle(
+    "devServers.start",
+    { command: "npm run dev", projectId: "project" },
+    projects,
+  );
+  expect((await g.list()).servers[0]).toMatchObject({ managed: true, state: "running" });
+});
 
 it("drains independently owned children across projects", async () => {
   const f = fixture();

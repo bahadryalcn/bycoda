@@ -32,6 +32,10 @@ export function loadPhysicalStoreAdmission(explicitArtifact) {
       typeof native.windowsProcessBirths === "function" ? native.windowsProcessBirths : undefined,
     windowsListeners:
       typeof native.windowsListeners === "function" ? native.windowsListeners : undefined,
+    windowsTerminateTree:
+      typeof native.windowsTerminateTree === "function" ? native.windowsTerminateTree : undefined,
+    windowsConsoleMembers:
+      typeof native.windowsConsoleMembers === "function" ? native.windowsConsoleMembers : undefined,
     renameNoReplace:
       typeof native.renameNoReplace === "function" ? native.renameNoReplace : undefined,
     guardedMove: typeof native.guardedMove === "function" ? native.guardedMove : undefined,

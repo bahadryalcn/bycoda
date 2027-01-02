@@ -136,6 +136,8 @@ export const {
   loadBundledNoReplace,
   loadBundledWindowsProcessBirths,
   loadBundledWindowsListeners,
+  loadBundledWindowsTerminateTree,
+  loadBundledWindowsConsoleMembers,
   loadBundledGuardedMove,
 } = bundledMechanicalLoaders(() => selectArtifact({}, dirname(fileURLToPath(import.meta.url))));
 

@@ -470,7 +470,10 @@ A page call, a dev server start or a stop that takes over 5 s writes one `slow â
 
 The binary is the bundled bykit, else bykit on PATH, at version 0.2.4 or newer; otherwise
 the call fails naming the version found. It runs in the conversation's folder with a
-deadline of `timeoutSeconds` + 15 s. The result is `{ ok, exitCode, text }`, clipped at
+deadline of `timeoutSeconds` + 15 s. With bykit 0.4.41 or newer, one `bykit daemon --stdio`
+process serves all steps and pictures of a page call and ends with it; a call that may have to
+start the browser, and every older bykit, uses a process per step. A step that may already have
+run is never sent twice. The result is `{ ok, exitCode, text }`, clipped at
 40,000 characters (`truncated: true`). Exit 1 (page error) returns `ok: false` with bykit's
 message; exit 2 (invalid input, or no page yet without `url`) is a validation error. The
 bundled bykit dismisses JavaScript dialogs that open during a call and lists their kinds, but

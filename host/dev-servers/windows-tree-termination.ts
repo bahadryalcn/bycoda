@@ -52,7 +52,9 @@ function Read-Processes([hashtable]$query){
 }`;
 
 /**
- * Ends a tree in one PowerShell run instead of several runs per process.
+ * Ends a tree in one PowerShell run instead of several runs per process. The Host uses its
+ * native helper (`windows_tree_termination.rs`, same rules) where it is installed: each process
+ * query here takes over two seconds on a PC with many processes.
  *
  * PID reuse: a process is only signalled through an open handle whose start time was checked,
  * and the handles stay open to the end. Windows cannot recycle a PID while a handle to it is

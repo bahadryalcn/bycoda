@@ -184,9 +184,10 @@ const QUERY = `Query in English for any user language (translate intent, keep ID
 const SECRETS = `Missing credential: conversation:secrets.request private card if offered, never chat.`;
 const SERVERS = `Other MCP servers: ${BYWIRE} (find, call, join).`;
 const DISCOVER = `Find bycoda tools with ${BYCODA_HUB_SEARCH}. ${QUERY}`;
-// Most coding turns use these three tools. Naming their inputs here saves the search and describe
-// rounds; the Host still validates every field and says what is wrong.
-const DIRECT = `${BYCODA_HUB_CALL} {id,input} without search: conversation:devServers.start {command,expectedPort?} for dev servers/watchers, not background shell (killed on timeout); conversation:headless.page {url,size?:"390x844",theme?:"dark",click?:[css],realClick?:[css],fill?:["css=text"],select?,press?:["Control+k"],waitFor?:css,waitMs?,text?:css,eval?:js,console?,network?,screenshot?,steps?:[same]} check/flow, one call for all views/states; input runs as written, eval last; conversation:headless.close {all:true,servers:true} ends both; conversation:browser.preview {requestId,url}.`;
+// Most coding turns use these tools. Naming their inputs here saves the search and describe
+// rounds; the Host still validates every field and says what is wrong. It must name both rounds:
+// "without search" alone left Opus describing them before the first call and the cleanup.
+const DIRECT = `${BYCODA_HUB_CALL} {id,input} at once, no search or describe first; these inputs are complete: conversation:devServers.start {command,expectedPort?} for dev servers/watchers, not background shell (killed on timeout); conversation:headless.page {url,size?:"390x844",theme?:"dark",click?:[css],realClick?:[css],fill?:["css=text"],select?,press?:["Control+k"],waitFor?:css,waitMs?,text?:css,eval?:js,console?,network?,screenshot?,steps?:[same]} check/flow, one call for all views/states; input runs as written, eval last; conversation:headless.close {all:true,servers:true} ends both; conversation:browser.preview {requestId,url}.`;
 // A model searches only for what it knows may exist, so the owner text names the domains once and
 // carves out managed dev servers, devices, and browsers against raw shell reflexes. The domain
 // list is a cue, not an index: the empty query returns the categories this session really has.

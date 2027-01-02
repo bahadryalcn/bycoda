@@ -43,7 +43,8 @@ const cases = ["minimal", "full", "child", "advisor"] as const;
 // Naming the field and mouse inputs costs 40 more: without them agents wrote Playwright scripts.
 // The order of the input, the request report and a shortcut cost 60 more: agents lost steps to a
 // wrong order and wrote own scripts to see the requests.
-const hintCeilings = { minimal: 1610, full: 1990, child: 1260, advisor: 450 };
+// Ruling out the describe call too costs 50 more: Opus spent a round of 7,300 characters on it.
+const hintCeilings = { minimal: 1610, full: 1990, child: 1310, advisor: 450 };
 it("bounds direct plan discovery and retains the full JSON contract on describe", () => {
   const tools = createManagedToolCatalog("conversation", mcpCatalog("conversation")).filter(
     (t) => t.id === "conversation:mcp.execute",
@@ -83,7 +84,8 @@ it("bounds direct plan discovery and retains the full JSON contract on describe"
 it("names callable inputs of the everyday coding tools for roles that may start them", () => {
   const groups = { conversation: true };
   for (const text of [bycodaToolGuidance(groups), bycodaToolGuidance(groups, "child")]) {
-    expect(text).toContain("conversation_tools_call {id,input} without search");
+    // "without search" alone let Opus describe the same tools before the first call and the close.
+    expect(text).toContain("{id,input} at once, no search or describe first; these inputs are");
     expect(text).toContain("conversation:devServers.start {command,expectedPort?}");
     expect(text).toMatch(/conversation:headless\.page \{url,[^}]*screenshot\?,steps\?:\[same\]\}/);
     // Without `console` four of six measured runs stopped to search for the schema.

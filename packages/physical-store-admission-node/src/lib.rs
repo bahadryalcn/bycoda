@@ -7,6 +7,12 @@ pub use process_identity::{
     windows_listeners, windows_process_births, WindowsListener, WindowsProcessBirth,
 };
 mod guarded_move;
+mod windows_tree_termination;
+pub use windows_tree_termination::{
+    windows_console_members, windows_terminate_tree, WindowsConsoleMembersTask,
+    WindowsProcessIdentity, WindowsTreeTermination, WindowsTreeTerminationResult,
+    WindowsTreeTerminationTask,
+};
 mod rename_no_replace;
 pub use guarded_move::{guarded_move, GuardedMoveResult, GuardedMoveTask};
 pub use rename_no_replace::rename_no_replace;

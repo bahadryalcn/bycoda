@@ -319,6 +319,53 @@ describe("headless.page steps", () => {
   });
 });
 
+describe("headless.page process", () => {
+  const url = "http://127.0.0.1:5173/";
+  const input = {
+    url,
+    screenshot: true,
+    steps: [{ click: ["#missing"] }, { eval: "1", screenshot: true }],
+  };
+  const kinds = (calls: { args: string[] }[]) => calls.map((call) => call.args[0]);
+
+  it("runs a whole call in two processes, and a later one in one", async () => {
+    const { pages, calls, context } = service({ version: "0.4.41" });
+    const alone = service();
+    const own = await alone.pages.page(input, alone.context());
+    const first = await pages.page(input, context());
+    // The answer is the same as from a process for each call.
+    expect(first).toEqual(own);
+    expect(first.frames).toHaveLength(2);
+    expect(kinds(calls())).toEqual(["page", "daemon"]);
+    await pages.page(input, context());
+    expect(kinds(calls())).toEqual(["page", "daemon", "daemon"]);
+    // Without its browser the session starts one again, outside the shared process.
+    await pages.close({}, context());
+    await pages.page({ url }, context());
+    expect(kinds(calls()).slice(3)).toEqual(["page", "page"]);
+  });
+
+  it("uses a process for each call when the worker does not know them", async () => {
+    const { pages, calls, context } = service({ version: "0.4.41", mode: "worker-old" });
+    const result = await pages.page(input, context());
+    expect(result.frames).toHaveLength(2);
+    expect(kinds(calls()).filter((kind) => kind === "daemon")).toHaveLength(1);
+  });
+
+  it("never sends an action again after the worker ended or hung", async () => {
+    const steps = [{ click: ["#pay"] }];
+    const died = service({ version: "0.4.41", mode: "worker-dies" });
+    const lost = await died.pages.page({ url, steps }, died.context());
+    expect(lost.text).toContain("the bykit worker ended");
+    expect(kinds(died.calls())).toEqual(["page", "daemon"]);
+
+    const hung = service({ version: "0.4.41", mode: "worker-hangs", grace: 0 });
+    const late = await hung.pages.page({ url, timeoutSeconds: 3, steps }, hung.context());
+    expect(late.text).toContain("did not finish within");
+    expect(kinds(hung.calls())).toEqual(["page", "daemon"]);
+  });
+});
+
 describe("headless session names", () => {
   it("derives bc + 12 hex + label from project and session", () => {
     const name = headlessSessionName("project-1", "session-a");

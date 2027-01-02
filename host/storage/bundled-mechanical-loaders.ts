@@ -20,6 +20,14 @@ export function bundledMechanicalLoaders(select: () => { path: string } | undefi
       const artifact = select();
       return artifact && loadPhysicalStoreAdmission(artifact.path).windowsListeners;
     },
+    loadBundledWindowsTerminateTree(): PhysicalStoreAdmission["windowsTerminateTree"] {
+      const artifact = select();
+      return artifact && loadPhysicalStoreAdmission(artifact.path).windowsTerminateTree;
+    },
+    loadBundledWindowsConsoleMembers(): PhysicalStoreAdmission["windowsConsoleMembers"] {
+      const artifact = select();
+      return artifact && loadPhysicalStoreAdmission(artifact.path).windowsConsoleMembers;
+    },
     loadBundledGuardedMove(): NonNullable<PhysicalStoreAdmission["guardedMove"]> {
       const artifact = select();
       const move = artifact && loadPhysicalStoreAdmission(artifact.path).guardedMove;

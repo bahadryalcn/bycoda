@@ -69,6 +69,17 @@ the same start with `expectedPort` returns the running server. The Host records 
 conversation started a server, so `headless.close {all:true,servers:true}` stops those and
 no other. Restarting the owner's server does not make it the agent's.
 
+On Windows a stop ends the whole process tree inside the Host's bundled native helper
+(`windows_tree_termination.rs`). Every process is opened, checked against its recorded start
+time and kept open until the end, so a reused PID is never ended, and a member that cannot be
+verified refuses the stop. A Host without the helper uses a PowerShell script with the same
+rules, whose two process queries take several seconds on a PC with many processes.
+
+Git Bash leaves the server of `npm run dev` without a living parent process. The helper then
+recognizes it by the hidden console that Windows created for the started shell, so it is listed
+and stopped with its server. A program without that console, such as a browser the server opened,
+or a process that detached itself, is left alone.
+
 ## Preview and external browser
 
 Preview uses the existing shared host browser and its control lease. Thus remote

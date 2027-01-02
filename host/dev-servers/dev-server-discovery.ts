@@ -6,6 +6,8 @@ import {
 import {
   loadBundledWindowsProcessBirths,
   loadBundledWindowsListeners,
+  loadBundledWindowsConsoleMembers,
+  loadBundledWindowsTerminateTree,
 } from "../host-notes-admission.js";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { isAwaitedOperation } from "../execution/awaited-operation";
@@ -39,6 +41,11 @@ export interface ProcessDiscovery {
   signal(identity: DevProcessIdentity, force: boolean): Promise<void>;
   /** Ends processes the Host started in one step. Windows only; elsewhere `signal` is cheap. */
   terminateTree?(request: TreeTermination): Promise<TreeTerminationResult>;
+  /**
+   * Processes on the hidden console of a shell the Host started, also those whose parent is gone:
+   * Git Bash leaves the server of `npm run dev` without one. Windows with the native helper only.
+   */
+  consoleMembers?(root: DevProcessIdentity): Promise<DevProcessIdentity[]>;
 }
 type CommandOptions = {
   windowsHide: true;
@@ -59,6 +66,9 @@ export type DiscoveryFileSystem = {
   link(path: string): Promise<string>;
 };
 type Listener = { pid: number; address: string; port: number };
+type NativeTreeTermination = (
+  request: TreeTermination,
+) => Promise<Omit<TreeTerminationResult, "ports"> & { ports?: number[] | null }>;
 type ProcSocket = { address: string; port: number; inode: string };
 const COMMAND_TIMEOUT = 8_000;
 /** A stop cut short leaves the caller guessing, so a busy PC gets longer than a scan. */
@@ -401,7 +411,9 @@ export class DevServerDiscovery implements ProcessDiscovery {
   private readonly commandTimeoutMs: number;
   private readonly windowsBirths?: WindowsBirthLookup;
   private readonly windowsListeners?: () => Listener[];
+  private readonly windowsTerminateTree?: NativeTreeTermination;
   readonly terminateTree?: ProcessDiscovery["terminateTree"];
+  readonly consoleMembers?: ProcessDiscovery["consoleMembers"];
   private windowsBirthBatch?: WindowsBirthBatch;
   private listenerCache?: { time: number; value: DiscoveredDevProcess[] };
   private listenerFlight?: Promise<DiscoveredDevProcess[]>;
@@ -421,6 +433,8 @@ export class DevServerDiscovery implements ProcessDiscovery {
       commandTimeoutMs?: number;
       windowsBirths?: WindowsBirthLookup;
       windowsListeners?: () => Listener[];
+      windowsTerminateTree?: NativeTreeTermination;
+      consoleMembers?: ProcessDiscovery["consoleMembers"];
     } = {},
   ) {
     this.platform = options.platform ?? process.platform;
@@ -429,6 +443,8 @@ export class DevServerDiscovery implements ProcessDiscovery {
     this.cacheMs = options.cacheMs ?? 1_000;
     this.commandTimeoutMs = options.commandTimeoutMs ?? COMMAND_TIMEOUT;
     this.windowsListeners = options.windowsListeners;
+    this.windowsTerminateTree = options.windowsTerminateTree;
+    this.consoleMembers = options.consoleMembers;
     if (this.platform === "win32")
       this.terminateTree = (request) => this.terminateWindowsTree(request);
     if (options.windowsBirths) this.windowsBirths = options.windowsBirths;
@@ -436,6 +452,8 @@ export class DevServerDiscovery implements ProcessDiscovery {
       try {
         this.windowsBirths = loadBundledWindowsProcessBirths();
         this.windowsListeners = loadBundledWindowsListeners();
+        this.windowsTerminateTree ??= loadBundledWindowsTerminateTree();
+        this.consoleMembers ??= loadBundledWindowsConsoleMembers();
       } catch {
         /* Safe legacy helper remains available. */
       }
@@ -686,6 +704,15 @@ kill -"$sig" "$pid" 2>/dev/null || [ ! -e "/proc/$pid" ]`,
     } else throw new Error(`Process signaling is unsupported on ${this.platform}`);
   }
   private async terminateWindowsTree(request: TreeTermination): Promise<TreeTerminationResult> {
+    if (this.windowsTerminateTree) {
+      this.invalidate();
+      // Its refusal is final: the script below is only for a Host without the native helper.
+      const { ports, stopped, alive } = await this.windowsTerminateTree({
+        ...request,
+        graceMs: Math.max(0, Math.trunc(request.graceMs)),
+      });
+      return { ports: ports ?? undefined, stopped, alive };
+    }
     const script = windowsTreeTerminationScript(request, process.pid);
     this.invalidate();
     return parseTreeTermination(

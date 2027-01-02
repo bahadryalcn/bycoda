@@ -37,7 +37,7 @@ it("advertises only available bridges and states the CLI fallback once", async (
   bridges.conversation.mockResolvedValue(host);
   const hint = await harnessRuntimeHints("session");
   expect(hint).toMatch(
-    /^Edits, git, tests\/builds need no bycoda tools\. conversation_tools_call \{id,input\} without search: conversation:devServers\.start \{command,expectedPort\?\} for dev servers\/watchers, not background shell \(killed on timeout\);/,
+    /^Edits, git, tests\/builds need no bycoda tools\. conversation_tools_call \{id,input\} at once, no search or describe first; these inputs are complete: conversation:devServers\.start \{command,expectedPort\?\} for dev servers\/watchers, not background shell \(killed on timeout\);/,
   );
   expect(hint).toContain("conversation_tools_search, then call.");
   expect(hint).not.toContain("bycoda-skill-router");
@@ -227,7 +227,7 @@ it("keeps the delegated child hint within its size budget", async () => {
   forgetRuntimeHint("child-budget");
   const child = await harnessRuntimeHints("child-budget", { delegationParent: "{}" });
   expect(child.length).toBeGreaterThan(0);
-  expect(child.length).toBeLessThanOrEqual(1160);
+  expect(child.length).toBeLessThanOrEqual(1210);
   expect(child).not.toContain("agents.options");
   forgetRuntimeHint("child-budget-nested");
   const nested = await harnessRuntimeHints("child-budget-nested", {
@@ -235,7 +235,7 @@ it("keeps the delegated child hint within its size budget", async () => {
     crossSubagents: "auto",
   });
   expect(nested).toContain("agents.options");
-  expect(nested.length).toBeLessThanOrEqual(1260);
+  expect(nested.length).toBeLessThanOrEqual(1310);
   // An advisor writes only to its parent and never delegates.
   forgetRuntimeHint("child-budget-advisor");
   const advisor = await harnessRuntimeHints("child-budget-advisor", {
