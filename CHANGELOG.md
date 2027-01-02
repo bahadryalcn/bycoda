@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.116]
+
 ### Added
 
 - The page check can report the requests a page makes and count the external ones, so an agent can show that a page loads nothing from outside without an own browser script.
