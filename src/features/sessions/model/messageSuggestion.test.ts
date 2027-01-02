@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { cleanSuggestion, generateMessageSuggestion, suggestionPrompt } from "./messageSuggestion";
+import { generateMessageSuggestion } from "./messageSuggestion";
+import { cleanSuggestion, suggestionPrompt } from "./messageSuggestionText";
 import type { Block } from "./session";
 
 const mocks = vi.hoisted(() => ({ resolve: vi.fn(), run: vi.fn(), automatic: vi.fn() }));

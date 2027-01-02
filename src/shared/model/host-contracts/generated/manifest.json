@@ -66928,6 +66928,38 @@
       "retry": "never",
       "scope": "device"
     },
+    "sessions.messageSuggestion": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "answerId": { "maxLength": 200, "minLength": 1, "type": "string" },
+          "sessionId": { "maxLength": 200, "minLength": 1, "type": "string" }
+        },
+        "required": ["sessionId", "answerId"],
+        "type": "object"
+      },
+      "requiredCapability": "sessions.messageSuggestion.v1",
+      "responseTimeoutMs": 30000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "anyOf": [{ "maxLength": 140, "minLength": 1, "type": "string" }, { "type": "null" }]
+          }
+        },
+        "required": ["text"],
+        "type": "object"
+      },
+      "retry": "never",
+      "scope": "device"
+    },
     "sessions.operator.end": {
       "admissionTimeoutMs": 5000,
       "cancellation": "wait-only",
@@ -130802,6 +130834,28 @@
               "type": "string"
             },
             "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "sessions.messageSuggestion", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "answerId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                "sessionId": { "maxLength": 200, "minLength": 1, "type": "string" }
+              },
+              "required": ["sessionId", "answerId"],
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
             "method": { "const": "sessions.subagentMessage", "type": "string" },
             "params": {
               "additionalProperties": false,
@@ -137962,5 +138016,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "3733dd2bd812d634e69320b765abfe83c69d8549b47f26f9e75c3fccd5e9842d"
+  "schemaHash": "d88324d7305503abccee90fc9303f128e851eefcd952c9a8cf56b6dee7ffc7a8"
 }

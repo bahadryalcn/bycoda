@@ -522,6 +522,7 @@ const handlers: Record<
   "sessions.delete": handleSessionsRpc,
   "sessions.page": handleSessionsRpc,
   "sessions.sideQuestion": handleSessionsRpc,
+  "sessions.messageSuggestion": handleSessionsRpc,
   "sessions.sideThreads.read": handleSessionsRpc,
   "sessions.sideThreads.change": handleSessionsRpc,
   "sessions.subagentMessage": handleSessionsRpc,

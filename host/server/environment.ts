@@ -23,6 +23,7 @@ import { PROJECTLESS_SESSIONS_CAPABILITY } from "../../src/shared/model/host-con
 import { SESSION_ROW_EXTRAS_CAPABILITY } from "../../src/shared/model/host-contracts/session-row-extras";
 import { MODEL_TRANSPORT_LIMITS_CAPABILITY } from "../../src/shared/model/host-contracts/models";
 import { SESSION_ROWS_CAPABILITY } from "../../src/shared/model/host-contracts/session-rows";
+import { MESSAGE_SUGGESTION_CAPABILITY } from "../../src/shared/model/host-contracts/side-chat";
 import { PROJECTS_CLONE_JOBS_CAPABILITY } from "../../src/shared/model/host-contracts/projects";
 import { createEnvironmentService } from "../domains/environment/service";
 import { reachableAddresses } from "../mobile/mobile-lan";
@@ -275,6 +276,7 @@ export function createEnvironmentRuntime(
         "sessions.pages",
         "sessions.clientMessageId.v1",
         "sessions.sideQuestion",
+        MESSAGE_SUGGESTION_CAPABILITY,
         "sessions.sideThreads.v1",
         "sessions.subagentMessage.v1",
         "sessions.longPoll",

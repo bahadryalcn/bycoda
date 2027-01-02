@@ -34,6 +34,8 @@ import { RevisionWaits } from "../storage/revisionWait";
 import type { HostStore } from "../store";
 import { SideRunGuard } from "./run-guard";
 import { sideQuestionRunInput } from "./run-input";
+import { PhoneMessageSuggestions } from "./message-suggestion";
+import type { SuggestionTarget } from "./suggestion-target";
 import { acquireHostSlot, releaseHostSlot } from "./run-slots";
 import { PhoneSideQuestions } from "./side-question";
 import { SideThreadStore, type LiveSideThread, type StoredSideThread } from "./side-thread-store";
@@ -105,6 +107,7 @@ export class SideThreads {
   private readonly guard: SideRunGuard;
   /** Phone questions share the guard, so one close and one deletion rule cover both. */
   readonly phone: PhoneSideQuestions;
+  readonly suggestions: PhoneMessageSuggestions;
   private readonly epoch = randomUUID();
   private revision = 0;
   /**
@@ -125,7 +128,12 @@ export class SideThreads {
 
   constructor(
     store: HostStore,
-    options: { run?: typeof runHarnessTextPrompt; deadlineMs?: number } = {},
+    options: {
+      run?: typeof runHarnessTextPrompt;
+      deadlineMs?: number;
+      /** The model for message suggestions. Without it there are none. */
+      suggestionTarget?: (session: Session) => Promise<SuggestionTarget | undefined>;
+    } = {},
   ) {
     this.store = store;
     this.run = options.run ?? runHarnessTextPrompt;
@@ -133,6 +141,10 @@ export class SideThreads {
     this.threads = new SideThreadStore(store);
     this.guard = new SideRunGuard(store);
     this.phone = new PhoneSideQuestions(store, this.guard, { run: options.run });
+    this.suggestions = new PhoneMessageSuggestions(store, this.guard, {
+      run: options.run,
+      target: options.suggestionTarget ?? (async () => undefined),
+    });
   }
 
   async read(

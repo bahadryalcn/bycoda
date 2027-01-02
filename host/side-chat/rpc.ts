@@ -47,3 +47,15 @@ export async function askPhoneSideQuestion(
     authorize: authorizeRun(context),
   });
 }
+
+export async function suggestPhoneMessage(
+  sideThreads: SideThreads,
+  params: unknown,
+  context: HostDomainContext,
+) {
+  await assertDomainAuthority(context);
+  return sideThreads.suggestions.suggest(
+    SIDE_CHAT_RPC["sessions.messageSuggestion"].params.parse(params),
+    authorizeRun(context),
+  );
+}

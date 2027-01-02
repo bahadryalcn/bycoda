@@ -3,6 +3,7 @@ import { DEVICE_PROOF_CAPABILITY } from "../../src/integrations/device-proof";
 import { HOST_MODEL_ROUTING } from "../../src/shared/model/host-contracts/model-routing";
 import { HOST_PROVIDER_DEFAULTS } from "../../src/shared/model/host-contracts/provider-defaults";
 import { PROJECTLESS_SESSIONS_CAPABILITY } from "../../src/shared/model/host-contracts/projectless-sessions";
+import { MESSAGE_SUGGESTION_CAPABILITY } from "../../src/shared/model/host-contracts/side-chat";
 import { SIDE_THREADS_CAPABILITY } from "../../src/shared/model/host-contracts/side-threads";
 import { SESSION_LAYOUT_CAPABILITY } from "../../src/shared/model/host-contracts/session-layout";
 import { DEVICE_MEDIA_CAPABILITY } from "../../src/shared/model/host-contracts/native-devices";
@@ -97,6 +98,7 @@ export function createWebsocketRuntime(
       "sessions.approvalGrants.v1",
       "sessions.desktopControlReceipts.v1",
       SIDE_THREADS_CAPABILITY,
+      MESSAGE_SUGGESTION_CAPABILITY,
       SUBAGENT_MESSAGE_CAPABILITY,
       "secrets.remoteAnswer.v1",
       ...agentDefaultsCapabilities(),

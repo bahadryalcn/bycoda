@@ -11,13 +11,17 @@ import { SessionReminders } from "../reminders/session-reminders";
 import { SessionImport } from "../session-import/session-import";
 import { SessionSearch } from "../search/session-search";
 import { SideThreads } from "../side-chat/side-threads";
+import { suggestionTargets } from "../side-chat/suggestion-target";
 import { DesktopImport } from "../storage/desktop-import/service";
 import type { ServerBindings } from "./bindings";
 import { SessionFeed } from "./session-feed";
 
 /** Host-owned homes of the records the desktop app used to keep in its own database. */
 export function createDesktopRecordsRuntime(
-  dependencies: Pick<ServerBindings, "engine" | "pushNotifications" | "sessionQueues">,
+  dependencies: Pick<
+    ServerBindings,
+    "engine" | "pushNotifications" | "sessionQueues" | "models" | "providers"
+  >,
 ) {
   const { engine } = dependencies;
   const store = engine.store;
@@ -43,7 +47,20 @@ export function createDesktopRecordsRuntime(
       deliverSessionReminders(due, store, dependencies.pushNotifications),
     ),
     orchestrationRuns: new OrchestrationRuns(store),
-    sideThreads: new SideThreads(store),
+    sideThreads: new SideThreads(store, {
+      suggestionTarget: suggestionTargets({
+        store,
+        catalog: async (harness) => {
+          const provider = dependencies.providers.find((id) => id === harness);
+          if (!provider) return [];
+          const { models } = await dependencies.models(undefined, false, false, {
+            waitFor: [provider],
+            waitMs: 8_000,
+          });
+          return models[provider] ?? [];
+        },
+      }),
+    }),
     sessionImport: new SessionImport(store, (ids) => engine.bindImported(ids)),
     sessionSearch,
     sessionFeed: new SessionFeed(store),

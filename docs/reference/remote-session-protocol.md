@@ -98,6 +98,13 @@ A dropped connection ends neither kind of question. Shutdown, a deleted conversa
 or a removed worktree ends both: one that waits never starts, and one that runs is
 stopped.
 
+`sessions.messageSuggestion` (capability `sessions.messageSuggestion.v1`) returns a
+follow-up that a phone can show in its empty message field. `answerId` names the last
+finished reply on the phone. The host runs the model chosen for message suggestions,
+or else a light model of the conversation's provider, once per reply, and keeps the
+result in memory. `text` is `null` when the reply is no longer the last one, no such
+model exists, the host is busy or the run fails.
+
 Writes are serialized through the owning host's `commands.dispatch` and existing
 provider rules. A second client does not gain permission to start another agent.
 Existing queue/busy behavior applies when the host is occupied. The remote queue

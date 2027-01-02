@@ -564,6 +564,7 @@ const RPC_METHOD_NAMES: readonly string[] = [
   "projects.clone.status",
   "projects.clone.cancel",
   "sessions.sideQuestion",
+  "sessions.messageSuggestion",
   "sessions.sideThreads.read",
   "sessions.sideThreads.change",
   "sessions.subagentMessage",

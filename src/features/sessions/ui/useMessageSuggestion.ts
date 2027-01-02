@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useMessageSuggestions } from "../../settings/public/messageSuggestions";
 import type { Block, HarnessId } from "../model/session";
-import { generateMessageSuggestion, suggestionExchange } from "../model/messageSuggestion";
+import { generateMessageSuggestion } from "../model/messageSuggestion";
+import { suggestionExchange } from "../model/messageSuggestionText";
 import type { DraftTextStore } from "./composerDraftText";
 
 /** Match case without changing the user's spelling or the original caret offsets. */

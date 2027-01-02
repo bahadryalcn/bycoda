@@ -24,7 +24,7 @@ import {
   workItemResult,
   workItemSearchParams,
 } from "./work-items";
-import { SIDE_CHAT_RPC } from "./side-chat";
+import { MESSAGE_SUGGESTION_CAPABILITY, SIDE_CHAT_RPC } from "./side-chat";
 import { SUBAGENT_MESSAGE_CAPABILITY, SUBAGENT_MESSAGE_RPC } from "./subagent-message";
 import { SESSION_APPROVAL_GRANTS_CAPABILITY } from "../sessionApprovalGrant";
 import {
@@ -1202,6 +1202,15 @@ export const HOST_RPC_METHODS = Object.freeze({
     ),
     cost: "read",
     responseTimeoutMs: 150_000,
+  } satisfies HostRpcMethodDefinition,
+  "sessions.messageSuggestion": {
+    ...control(
+      SIDE_CHAT_RPC["sessions.messageSuggestion"].params,
+      SIDE_CHAT_RPC["sessions.messageSuggestion"].result,
+    ),
+    cost: "read",
+    requiredCapability: MESSAGE_SUGGESTION_CAPABILITY,
+    responseTimeoutMs: 30_000,
   } satisfies HostRpcMethodDefinition,
   "sessions.subagentMessage": {
     ...control(

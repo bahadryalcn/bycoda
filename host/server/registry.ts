@@ -24,7 +24,12 @@ import { hostUsageLimitsDeps } from "./usage-limits-deps";
 import { resolveBinary } from "./support";
 import { clientMessageCommand } from "../sessions/client-message-id";
 import { assertDomainAuthority } from "../domains/context";
-import { askPhoneSideQuestion, changeSideThreads, readSideThreads } from "../side-chat/rpc";
+import {
+  askPhoneSideQuestion,
+  changeSideThreads,
+  readSideThreads,
+  suggestPhoneMessage,
+} from "../side-chat/rpc";
 import { SubagentMessageParamsSchema } from "../../src/shared/model/host-contracts/subagent-message";
 import { sendSubagentMessage } from "../sessions/subagent-message";
 import { reportDraftPresence } from "../drafts/rpc";
@@ -226,6 +231,8 @@ export function createRegistryRuntime(
         changeSideThreads(dependencies.sideThreads, params, context),
       "sessions.sideQuestion": (params, context) =>
         askPhoneSideQuestion(dependencies.sideThreads, params, context),
+      "sessions.messageSuggestion": (params, context) =>
+        suggestPhoneMessage(dependencies.sideThreads, params, context),
       "sessions.subagentMessage": (params, context) =>
         sendSubagentMessage(SubagentMessageParamsSchema.parse(params), {
           engine: dependencies.engine,

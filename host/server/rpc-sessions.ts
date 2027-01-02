@@ -37,7 +37,12 @@ import {
   inlineVisualIds,
   retireDeletedSessionVisuals,
 } from "../conversation/inline-visual-retention";
-import { askPhoneSideQuestion, changeSideThreads, readSideThreads } from "../side-chat/rpc";
+import {
+  askPhoneSideQuestion,
+  changeSideThreads,
+  readSideThreads,
+  suggestPhoneMessage,
+} from "../side-chat/rpc";
 import { sessionApprovalGrantsRpc } from "../approvals/session-approval-grants-rpc";
 import { endOperatorOnStop, sessionOperatorRpc } from "../operator/operator-control";
 import { hostMcpAppRequests } from "../mcp/hub/app-requests";
@@ -130,6 +135,13 @@ export async function handleSessionsRpc(
       break;
     case "sessions.sideQuestion":
       request.result = await askPhoneSideQuestion(
+        dependencies.sideThreads,
+        request.params,
+        request.domainContext,
+      );
+      break;
+    case "sessions.messageSuggestion":
+      request.result = await suggestPhoneMessage(
         dependencies.sideThreads,
         request.params,
         request.domainContext,

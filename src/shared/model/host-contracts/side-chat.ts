@@ -14,10 +14,26 @@ export const SideQuestionParamsSchema = z.strictObject({
 });
 export const SideQuestionResultSchema = z.strictObject({ answer: z.string().max(64000) });
 
+export const MESSAGE_SUGGESTION_CAPABILITY = "sessions.messageSuggestion.v1";
+/** A follow-up the owner could send next. `answerId` is the last reply the phone shows. */
+export const MessageSuggestionParamsSchema = z.strictObject({
+  sessionId: text(200),
+  answerId: text(200),
+});
+/** `null`: there is no suggestion for this reply. */
+export const MessageSuggestionResultSchema = z.strictObject({
+  text: z.string().min(1).max(140).nullable(),
+});
+
 export const SIDE_CHAT_RPC = {
   "sessions.sideQuestion": {
     params: SideQuestionParamsSchema,
     result: SideQuestionResultSchema,
+    query: false,
+  },
+  "sessions.messageSuggestion": {
+    params: MessageSuggestionParamsSchema,
+    result: MessageSuggestionResultSchema,
     query: false,
   },
 } as const;
