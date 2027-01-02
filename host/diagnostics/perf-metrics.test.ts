@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   hostServerDispatchSource,
   rpcDispatchLiterals,
@@ -130,9 +130,10 @@ it("monitors real event-loop delay in milliseconds and releases the monitor", as
   metrics.start();
   metrics.start();
   try {
-    await new Promise((resolve) => setTimeout(resolve, 70));
+    await vi.waitFor(() => expect(metrics.snapshot().eventLoop.count).toBeGreaterThan(0), {
+      timeout: 5000,
+    });
     const result = metrics.snapshot().eventLoop;
-    expect(result.count).toBeGreaterThan(0);
     expect(result.p50).toBeGreaterThan(0);
     expect(result.max).toBeLessThan(10_000);
     metrics.close();

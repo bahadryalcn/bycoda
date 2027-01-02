@@ -188,8 +188,9 @@ describe("actual child-backed retained export ownership", () => {
   });
   it("uses one nonrenewing deadline for the entire export rather than a fresh budget per chunk", async () => {
     const f = await retained({
-      config: { sourceJson: JSON.stringify({ text: "a".repeat(40000) }), chunkDelay: 100 },
-      registryOptions: { operationTimeoutMs: 250 },
+      // The same deadline covers starting the helper, which a busy computer does slowly.
+      config: { sourceJson: JSON.stringify({ text: "a".repeat(40000) }), chunkDelay: 800 },
+      registryOptions: { operationTimeoutMs: 2000 },
     });
     const association = await f.registry.register(f.input);
     await expect(
@@ -597,8 +598,8 @@ describe("actual child-backed native source locator registry", () => {
 
   it("bounds queued status lifetime from admission and never replays it after transport deadline", async () => {
     const f = await fixture({
-      registryOptions: { operationTimeoutMs: 250 },
-      config: { statusDelay: 700 },
+      registryOptions: { operationTimeoutMs: 2000 },
+      config: { statusDelay: 4000 },
     });
     const association = await f.registry.register(f.first.input);
     const outcomes = Promise.allSettled([

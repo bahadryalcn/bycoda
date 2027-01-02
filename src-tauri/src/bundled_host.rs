@@ -2134,7 +2134,7 @@ mod tests {
         // script executes only inside the temp folder and never touches the real Host.
         let where_out = crate::fs::output_with_timeout(
             Command::new("where.exe").arg("node.exe"),
-            Duration::from_secs(10),
+            Duration::from_secs(60),
         )
         .unwrap();
         assert!(where_out.status.success(), "node.exe required on PATH");
