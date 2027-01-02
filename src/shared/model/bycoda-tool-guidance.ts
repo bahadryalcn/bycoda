@@ -8,6 +8,11 @@ export type BycodaToolGroups = {
 export const BYCODA_HUB_SEARCH = "conversation_tools_search";
 export const BYCODA_HUB_DESCRIBE = "conversation_tools_describe";
 export const BYCODA_HUB_CALL = "conversation_tools_call";
+/**
+ * Claude Code hides MCP tools behind its own ToolSearch unless a tool asks to stay loaded. These
+ * few stand for the whole catalog, so hiding them only costs a round. Other clients ignore it.
+ */
+export const ALWAYS_LOADED = { "anthropic/alwaysLoad": true } as const;
 /** The one tool for MCP servers. `BYWIRE_LABEL` is the name people see for it and its settings. */
 export const BYWIRE = "bywire";
 export const BYWIRE_LABEL = "ByWire";
@@ -181,7 +186,7 @@ const SERVERS = `Other MCP servers: ${BYWIRE} (find, call, join).`;
 const DISCOVER = `Find bycoda tools with ${BYCODA_HUB_SEARCH}. ${QUERY}`;
 // Most coding turns use these three tools. Naming their inputs here saves the search and describe
 // rounds; the Host still validates every field and says what is wrong.
-const DIRECT = `${BYCODA_HUB_CALL} {id,input} without search: conversation:devServers.start {command,expectedPort?} for dev servers/watchers, not background shell (killed on timeout); conversation:headless.page {url,size?:"390x844",theme?:"dark",click?:[css],realClick?,fill?:["css=text"],select?,press?:["Escape"],waitFor?:css,text?:css,eval?:js,console?,screenshot?,steps?:[same]} check/flow, one call for all views/states; conversation:headless.close {all:true,servers:true} ends both; conversation:browser.preview {requestId,url}.`;
+const DIRECT = `${BYCODA_HUB_CALL} {id,input} without search: conversation:devServers.start {command,expectedPort?} for dev servers/watchers, not background shell (killed on timeout); conversation:headless.page {url,size?:"390x844",theme?:"dark",click?:[css],realClick?:[css],fill?:["css=text"],select?,press?:["Control+k"],waitFor?:css,waitMs?,text?:css,eval?:js,console?,network?,screenshot?,steps?:[same]} check/flow, one call for all views/states; input runs as written, eval last; conversation:headless.close {all:true,servers:true} ends both; conversation:browser.preview {requestId,url}.`;
 // A model searches only for what it knows may exist, so the owner text names the domains once and
 // carves out managed dev servers, devices, and browsers against raw shell reflexes. The domain
 // list is a cue, not an index: the empty query returns the categories this session really has.

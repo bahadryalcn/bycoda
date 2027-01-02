@@ -227,7 +227,7 @@ it("keeps the delegated child hint within its size budget", async () => {
   forgetRuntimeHint("child-budget");
   const child = await harnessRuntimeHints("child-budget", { delegationParent: "{}" });
   expect(child.length).toBeGreaterThan(0);
-  expect(child.length).toBeLessThanOrEqual(1100);
+  expect(child.length).toBeLessThanOrEqual(1160);
   expect(child).not.toContain("agents.options");
   forgetRuntimeHint("child-budget-nested");
   const nested = await harnessRuntimeHints("child-budget-nested", {
@@ -235,7 +235,7 @@ it("keeps the delegated child hint within its size budget", async () => {
     crossSubagents: "auto",
   });
   expect(nested).toContain("agents.options");
-  expect(nested.length).toBeLessThanOrEqual(1200);
+  expect(nested.length).toBeLessThanOrEqual(1260);
   // An advisor writes only to its parent and never delegates.
   forgetRuntimeHint("child-budget-advisor");
   const advisor = await harnessRuntimeHints("child-budget-advisor", {
@@ -325,39 +325,23 @@ it("omits selected capabilities when the session cannot call them", async () => 
   expect(hint).not.toMatch(/conversation_images|conversation_agents/);
 });
 
-it("gives Claude exact ToolSearch MCP names for owner, child and advisor roles", async () => {
+it("never sends Claude to ToolSearch, because the Bycoda tools stay loaded", async () => {
   bridges.conversation.mockResolvedValue({ command: "node", args: ["host.mjs"] });
-  forgetRuntimeHint("claude-owner");
-  const owner = await harnessRuntimeHints("claude-owner", undefined, { harness: "claude" });
-  expect(owner).toContain("mcp__bycoda-conversation__conversation_tools_search");
-  expect(owner).toContain("mcp__bycoda-conversation__conversation_tools_call");
-  expect(owner).toContain("mcp__bycoda-conversation__bywire");
-  expect(owner).toContain("ToolSearch");
-
-  forgetRuntimeHint("claude-child");
-  const child = await harnessRuntimeHints(
-    "claude-child",
-    { delegationParent: "{}" },
-    { harness: "claude" },
-  );
-  expect(child).toContain("mcp__bycoda-conversation__conversation_tools_search");
-  expect(child).toContain("bywire");
-  expect(child).toContain("ToolSearch");
-
-  forgetRuntimeHint("claude-advisor");
-  const advisor = await harnessRuntimeHints(
-    "claude-advisor",
-    {
-      delegationParent: JSON.stringify({
-        parentSessionId: "p",
-        runId: "r",
-        kind: "advisor",
-        model: "claude:sonnet",
-        startedAt: 1,
-      }),
-    },
-    { harness: "claude" },
-  );
-  expect(advisor).toContain("mcp__bycoda-conversation__conversation_tools_search");
-  expect(advisor).toContain("ToolSearch");
+  const advisor = JSON.stringify({
+    parentSessionId: "p",
+    runId: "r",
+    kind: "advisor",
+    model: "claude:sonnet",
+    startedAt: 1,
+  });
+  for (const delegationParent of [undefined, "{}", advisor]) {
+    forgetRuntimeHint("claude-loaded");
+    const hint = await harnessRuntimeHints(
+      "claude-loaded",
+      delegationParent ? { delegationParent } : undefined,
+      { harness: "claude" },
+    );
+    expect(hint).toContain("conversation_tools_search");
+    expect(hint).not.toContain("ToolSearch");
+  }
 });

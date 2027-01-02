@@ -557,7 +557,10 @@ it("advertises every validated field and all standalone gateway modes in a compa
   expect(() => bywireCall({ reads: { a: ["s/t"] } })).toThrow();
   expect(properties.limit).toMatchObject({ minimum: 0, maximum: 100 });
   // Input tokens are paid on every turn that offers the tool.
-  expect(Buffer.byteLength(JSON.stringify([bywireTool]))).toBeLessThan(1024);
+  const { _meta, ...sent } = bywireTool;
+  expect(Buffer.byteLength(JSON.stringify([sent]))).toBeLessThan(1024);
+  // Clients read this mark; the model never sees it.
+  expect(_meta).toEqual({ "anthropic/alwaysLoad": true });
 });
 
 it("parses standalone search, describe, and auto-routed single call operations", async () => {

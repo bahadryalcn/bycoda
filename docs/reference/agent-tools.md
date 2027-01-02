@@ -438,10 +438,25 @@ still runs; a first `url` that does not open ends the call. New steps stop start
 reply arrives before client deadlines; the text then names the steps that did not run.
 `timeoutSeconds` defaults to 10 per step.
 
-Input runs in this order: `hover`, `click`, `realClick`, `drag`, `fill`, `select`, `press`.
-`click` is a scripted click; `realClick` is the real mouse and also takes a viewport point
-(`12,12`), for example for a dialog's backdrop. Points, shortcuts such as `Control+k`, and page
-focus without a prior key press need a bykit newer than 0.4.39.
+Input (`hover`, `click`, `realClick`, `drag`, `fill`, `select`, `press`) and waits run in the order
+the caller writes the fields, so `{press:["Escape"],realClick:["#next"]}` closes a dialog and then
+clicks. `eval`, `text`, `html` and the picture always come last, wherever they are written. bykit
+waits only after its actions, so an action written after a wait starts another bykit call on the
+same page (`headlessCalls`). `click` is a scripted click; `realClick` is the real mouse and also
+takes a viewport point (`12,12`), for example for a dialog's backdrop. Points, shortcuts such as
+`Control+k` and page focus without a prior key press come from bykit 0.4.40; the bundled release
+must be at least that one, which `headless-real-bykit.test.ts` checks with the pinned binary.
+
+After a failed step, the Host looks whether an open dialog, menu or popover covers the element on
+which a later step starts with the real mouse. It closes it with Escape and says so in that step.
+Without an earlier failure nothing is closed, because the cover is then a finding about the page.
+
+`network: true` ends the text with one `=== network: N requests, F failed, E external ===` section
+for the whole call, external requests first. External means neither the host of an opened URL nor
+this computer; an address that cannot be read counts as external. bykit sees only the requests
+made while its call runs, so the Host also reads the page's own resource record after each step.
+Requests of workers and inside cross-site iframes are not covered. The section says when the list
+may be incomplete.
 
 An agent's own Playwright or Puppeteer script that starts a browser is stopped before it runs, in
 Claude, Codex, Antigravity, Grok, Pi, Oh My Pi and OpenCode 2

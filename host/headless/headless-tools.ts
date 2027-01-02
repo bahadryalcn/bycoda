@@ -11,21 +11,21 @@ const label = {
 
 const field = { type: "string", minLength: 2, maxLength: 4300, pattern: "=" };
 
-/** What one look at the page can do, in this order: mouse, fields, keys, waits, reads, picture. */
+/** Input and waits run in the order the caller wrote them; reads and the picture come last. */
 const look = {
   hover: {
     type: "array",
     minItems: 1,
     maxItems: 10,
     items: css,
-    description: "CSS selectors the real mouse moves over, before the clicks.",
+    description: "CSS selectors the real mouse moves over.",
   },
   click: {
     type: "array",
     minItems: 1,
     maxItems: 10,
     items: css,
-    description: "CSS selectors clicked in order after load; each waits for its first match.",
+    description: "CSS selectors clicked in order; each waits for its first match.",
   },
   realClick: {
     type: "array",
@@ -33,7 +33,7 @@ const look = {
     maxItems: 10,
     items: css,
     description:
-      'Like click with the real mouse, for menus and dialogs that listen to pointer events; fails if the element is covered or disabled. A viewport point "12,12" clicks whatever is there, such as a backdrop (needs a bykit newer than 0.4.39).',
+      'Like click with the real mouse, for menus and dialogs that listen to pointer events; fails if the element is covered or disabled. A viewport point "12,12" clicks whatever is there, such as a backdrop.',
   },
   drag: {
     type: "array",
@@ -63,9 +63,9 @@ const look = {
     maxItems: 10,
     items: { type: "string", minLength: 1, maxLength: 40 },
     description:
-      'Real keys sent in order to the focused element after the mouse and fields: "Escape", "Enter", "Tab", "ArrowDown" or one character. Shortcuts such as "Control+k" need a bykit newer than 0.4.39; before that, dispatch a KeyboardEvent with eval.',
+      'Real keys sent in order to the focused element: "Escape", "Enter", "Tab", "ArrowDown", one character or a shortcut such as "Control+k" or "Shift+Tab".',
   },
-  waitFor: { ...css, description: "Wait until this CSS selector matches (after all input)." },
+  waitFor: { ...css, description: "Wait until this CSS selector matches." },
   waitMs: { type: "integer", minimum: 0, maximum: 10000 },
   text: {
     type: "string",
@@ -80,7 +80,8 @@ const look = {
     minLength: 1,
     // One process argument; Windows allows 32,767 characters for all of them.
     maxLength: 16_000,
-    description: "JavaScript expression evaluated in the page; promises are awaited.",
+    description:
+      "JavaScript expression evaluated in the page after all input and waits; promises are awaited.",
   },
   size: {
     type: "string",
@@ -93,6 +94,11 @@ const look = {
     type: "boolean",
     description:
       "Report console messages, exceptions and browser log entries of this call. Steps always report them.",
+  },
+  network: {
+    type: "boolean",
+    description:
+      "End the result with the page's requests in the whole call, all steps included. It counts the external ones (not the page's own host or this computer) and lists them first, so no own script is needed to prove that a page loads nothing from outside. Requests of workers and inside cross-site iframes are not covered.",
   },
   screenshot: {
     type: "boolean",
@@ -122,7 +128,7 @@ export const HEADLESS_TOOLS = {
         maxItems: 12,
         items: { type: "object", properties: { url, ...look }, additionalProperties: false },
         description:
-          "More looks at the same page in this call, in order and without reload, each with its own result and picture: one call checks every theme, size, dialog and state, or a whole keyboard, mouse and form flow. A step with url opens it again, to check what the page remembers. size and theme stay until a step changes them. A failed step does not stop the later ones.",
+          'More looks at the same page in this call, in order and without reload, each with its own result and picture: one call checks every theme, size, dialog and state, or a whole keyboard, mouse and form flow. Input and waits of a step run in the order you write its fields: {press:["Escape"],realClick:["#next"]} closes a dialog, then clicks. Reads and the picture come after them. A step with url opens it again, to check what the page remembers. size and theme stay until a step changes them. A failed step does not stop the later ones; a dialog it left over their target is closed with Escape and the result says so.',
       },
       timeoutSeconds: {
         type: "integer",
@@ -192,6 +198,7 @@ export type HeadlessLook = {
   size?: string;
   theme?: "light" | "dark";
   console?: boolean;
+  network?: boolean;
   screenshot?: boolean;
 };
 export type HeadlessPageInput = HeadlessLook & {
@@ -202,19 +209,71 @@ export type HeadlessPageInput = HeadlessLook & {
 
 const STEP_TIMEOUT_SECONDS = 10;
 
+const ACTIONS = ["hover", "click", "realClick", "drag", "fill", "select", "press"] as const;
+const isAction = (key: string): key is (typeof ACTIONS)[number] =>
+  (ACTIONS as readonly string[]).includes(key);
+
+/**
+ * The bykit calls of one look. bykit runs its actions in argument order but always waits after
+ * them, so an action written after a wait starts another call on the same page. Only the last
+ * one reads; the others report the console, because bykit prints the whole body when asked
+ * for nothing.
+ */
+export function headlessCalls(input: HeadlessPageInput): HeadlessPageInput[] {
+  const { label: name, size, theme, timeoutSeconds, network, url: open, ...rest } = input;
+  const shared = { label: name, size, theme, timeoutSeconds, network };
+  const calls: HeadlessPageInput[] = [];
+  let current: Record<string, unknown> = open === undefined ? {} : { url: open };
+  const reads: Record<string, unknown> = {};
+  let waited = false;
+  for (const [key, value] of Object.entries(rest)) {
+    if (value === undefined) continue;
+    const wait = key === "waitFor" || key === "waitMs";
+    if (!wait && !isAction(key)) {
+      reads[key] = value;
+      continue;
+    }
+    if (waited && !wait) {
+      calls.push({ ...current, ...shared, console: true });
+      current = {};
+    }
+    waited = wait;
+    current[key] = value;
+  }
+  return [...calls, { ...current, ...reads, ...shared }];
+}
+
+/** The CSS selector the mouse needs first in this look, if it starts with the real mouse. */
+export function headlessFirstTarget(input: HeadlessPageInput): string | undefined {
+  const first = Object.keys(input).find(
+    (key) => isAction(key) && input[key as keyof HeadlessPageInput] !== undefined,
+  );
+  if (first !== "hover" && first !== "realClick" && first !== "drag") return undefined;
+  const target = input[first]?.[0];
+  return target && /^\s*\d+\s*,\s*\d+\s*$/.test(target) ? undefined : target;
+}
+
+/** Names an open dialog, menu or popover that covers the element, or returns "". */
+export const headlessCoverScript = (selector: string) =>
+  `(s=>{const e=document.querySelector(s);if(!e)return'';const layers='dialog[open],[popover],[aria-modal="true"],[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]';const modal=[...document.querySelectorAll(':modal')].at(-1);let by=modal&&!modal.contains(e)?modal:null;if(!by){e.scrollIntoView({block:'center',inline:'center',behavior:'instant'});const r=e.getBoundingClientRect();const layer=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest(layers);by=layer&&!layer.contains(e)?layer:null}return by?by.localName+(by.id?'#'+by.id:''):''})(${JSON.stringify(selector)})`;
+
 /**
  * The looks of a call with `steps`: its own fields first, if they do anything, then each step.
  * bykit takes size and theme per call, so each look repeats the last ones given. Each reports
  * the console, so no look falls back to printing the whole body.
  */
-export function headlessLooks({ steps = [], ...own }: HeadlessPageInput): HeadlessPageInput[] {
+export function headlessLooks({
+  steps = [],
+  network,
+  ...own
+}: HeadlessPageInput): HeadlessPageInput[] {
   const { label: name, size, theme, timeoutSeconds = STEP_TIMEOUT_SECONDS, ...acts } = own;
   delete acts.console;
   let view = { size, theme };
   const opening = Object.keys(acts).length ? [own] : [];
   return [...opening, ...steps].map((step) => {
     view = { size: step.size ?? view.size, theme: step.theme ?? view.theme };
-    return { ...step, ...view, label: name, timeoutSeconds, console: true };
+    return { ...step, ...view, label: name, timeoutSeconds, console: true, network };
   });
 }
 
@@ -231,22 +290,23 @@ export function headlessPageArgs(session: string, input: HeadlessPageInput): str
   args.push(`--timeout=${input.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS}`);
   if (input.html !== undefined) args.push(`--html=${input.html}`);
   if (input.eval !== undefined) args.push(`--eval=${input.eval}`);
+  const nothingAsked =
+    input.text === undefined && input.html === undefined && input.eval === undefined;
   // bykit prints the whole body when nothing is asked; beside a picture that is noise.
-  const pictureOnly =
-    input.screenshot &&
-    input.text === undefined &&
-    input.html === undefined &&
-    input.eval === undefined;
-  if (input.console || pictureOnly) args.push("--console");
+  if (input.console || (input.screenshot && nothingAsked)) args.push("--console");
+  // The Host takes the request rows out of the text, which must not turn the body off.
+  else if (input.network && nothingAsked) args.push("--text");
+  if (input.network) args.push("--network");
   // bykit runs the actions in the order of its arguments.
-  for (const selector of input.hover ?? []) args.push(`--hover=${selector}`);
-  for (const selector of input.click ?? []) args.push(`--click=${selector}`);
-  for (const target of input.realClick ?? []) args.push(`--real-click=${target}`);
-  // The one flag with two values. A CSS selector never starts with a hyphen.
-  if (input.drag) args.push("--drag", ...input.drag);
-  for (const value of input.fill ?? []) args.push(`--fill=${value}`);
-  for (const value of input.select ?? []) args.push(`--select=${value}`);
-  for (const key of input.press ?? []) args.push(`--press=${key}`);
+  for (const key of Object.keys(input)) {
+    if (!isAction(key) || input[key] === undefined) continue;
+    // The one flag with two values. A CSS selector never starts with a hyphen.
+    if (key === "drag") args.push("--drag", ...input[key]!);
+    else {
+      const flag = key === "realClick" ? "real-click" : key;
+      for (const value of input[key]!) args.push(`--${flag}=${value}`);
+    }
+  }
   if (input.waitFor !== undefined) args.push(`--wait-for=${input.waitFor}`);
   if (input.waitMs !== undefined) args.push(`--wait=${input.waitMs}`);
   if (input.size !== undefined) args.push(`--size=${input.size}`);

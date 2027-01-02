@@ -49,14 +49,14 @@ describe("widget metadata push", () => {
     const payload = widgetPushPayload(
       [
         session("running"),
-        session("failed", { issue: "failed" }),
+        session("failed", { status: "idle", issue: "failed" }),
         session("question", { needsInput: true }),
         session("archived", { archived: true }),
-        session("draft", { draft: true }),
+        session("draft", { draft: true, status: "idle" }),
       ],
       now,
     );
-    expect(payload.sessions.map((s) => s.kind)).toEqual(["question", "failed", "running"]);
+    expect(payload.sessions.map((s) => s.kind)).toEqual(["question", "running", "failed"]);
     expect(payload.counts).toEqual({ running: 1, needsInput: 1, failed: 1 });
     expect(JSON.stringify(payload)).not.toMatch(/Secret|token|path|questionPrompt|issueMessage/);
     const large = widgetPushPayload(
@@ -76,9 +76,60 @@ describe("widget metadata push", () => {
     for (const patch of [
       { status: "idle" as const },
       { needsInput: true },
-      { issue: "failed" as const },
+      { status: "idle" as const, issue: "failed" as const },
     ])
       expect(identity(patch)).not.toBe(identity({}));
+  });
+  it("keeps every session the phone shows as working, with its start time", () => {
+    const idle = { status: "idle" as const, widgetContext: undefined };
+    const payload = widgetPushPayload(
+      [
+        session("drafting", { draft: true, widgetContext: { startedAt: now - 1000 } }),
+        session("delegating", {
+          ...idle,
+          waiting: { kind: "delegated", count: 1, since: now - 2000 },
+        }),
+        session("watching", {
+          ...idle,
+          wakeSources: [
+            { kind: "pull-request", label: "acme/app#12", since: now - 3000, until: now + 1000 },
+          ],
+        }),
+        session("expired", {
+          ...idle,
+          wakeSources: [{ kind: "pull-request", label: "acme/app#13", until: now - 1000 }],
+        }),
+        session("retrying", { ...idle, issue: "retrying" }),
+        // A new turn after a failed one is work, not a failure.
+        session("resumed", { issue: "failed" }),
+        session("limited", { ...idle, widgetContext: { failureCategory: "rate_limited" } }),
+      ],
+      now,
+    );
+    const rows = Object.fromEntries(payload.sessions.map((row) => [row.id, row]));
+    expect(payload.counts).toEqual({ running: 5, needsInput: 0, failed: 1 });
+    expect(rows.expired).toBeUndefined();
+    expect(rows.drafting).toMatchObject({ kind: "running", startedAt: now - 1000 });
+    // Installed phones refuse a whole update with a running row that is not `running`.
+    expect(rows.delegating).toMatchObject({
+      kind: "running",
+      status: "running",
+      waiting: true,
+      startedAt: now - 2000,
+    });
+    expect(rows.watching).toMatchObject({ status: "running", waiting: true });
+    expect(rows.retrying).toMatchObject({ kind: "running", status: "running" });
+    expect(rows.resumed.kind).toBe("running");
+    expect(rows.limited.kind).toBe("failed");
+    expect(JSON.stringify(payload)).not.toContain("acme");
+  });
+  it("does not let old failures push working sessions out of a full update", () => {
+    const failed = Array.from({ length: 12 }, (_, i) =>
+      session(`failed-${i}`, { status: "idle", issue: "failed" }),
+    );
+    const payload = widgetPushPayload([...failed, session("work", { updatedAt: now - 1000 })], now);
+    expect(payload.sessions[0].id).toBe("work");
+    expect(payload.complete).toBe(false);
   });
   it("sends localized approval and question bodies without changing the input route", async () => {
     const sent: ExpoPushMessage[] = [];
@@ -109,12 +160,54 @@ describe("widget metadata push", () => {
       { body: "Answer needed", data: { kind: "input", inputKind: "question" } },
     ]);
   });
+  it("saves an iPhone's few background wake-ups for real changes", async () => {
+    let wall = now;
+    let sessions = [session("s")];
+    const sent: string[] = [];
+    const phone = (platform: "ios" | "android") =>
+      ({
+        pushToken: platform,
+        platform,
+        events: {},
+        widgetUpdates: true,
+      }) as unknown as PushRecipient;
+    const service = new PushNotifications({
+      store: {
+        recipients: async () => [phone("ios"), phone("android")],
+      } as unknown as PushDeviceStore,
+      environmentId: "env",
+      sessions: async () => sessions,
+      wallNow: () => wall,
+      send: async (messages) => {
+        sent.push(...messages.map((message) => message.to));
+        return { failed: 0, unregistered: [] };
+      },
+    });
+    service.desktopPresence("desktop", true);
+    const minutes = async (count: number) => {
+      sent.length = 0;
+      for (let i = 0; i < count; i++) {
+        wall += 60_000;
+        await service.tick();
+      }
+      return sent.filter((to) => to === "ios").length;
+    };
+    await service.tick();
+    expect(sent).toEqual(["ios", "android"]);
+    expect(await minutes(60)).toBe(0);
+    expect(sent).toHaveLength(15);
+    sessions = [session("s", { needsInput: true })];
+    expect(await minutes(1)).toBe(1);
+    // One refresh before the widget drops content that is two hours old.
+    expect(await minutes(119)).toBe(1);
+  });
   it("coalesces ticks, sends while desktop active, heartbeats and respects legacy/event gates", async () => {
     let wall = now;
     let sessions = [session("s")];
     const sent: ExpoPushMessage[] = [];
     const base = {
       pushToken: "ExpoPushToken[token1234]",
+      platform: "android",
       events: { finished: true, input: true, failed: true, assistant: false, approvals: false },
       widgetUpdates: true,
     } as PushRecipient;
@@ -154,6 +247,9 @@ describe("widget metadata push", () => {
     ];
     wall += 4 * 60_000;
     await service.tick();
-    expect(sent).toHaveLength(3);
+    // Switched-off banners leave the silent widget update on, and nothing else is sent.
+    expect(sent).toHaveLength(4);
+    expect(sent[3].data.kind).toBe("widget");
+    expect(sent[3].title).toBeUndefined();
   });
 });

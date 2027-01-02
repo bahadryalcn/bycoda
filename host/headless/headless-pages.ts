@@ -11,13 +11,17 @@ import { resolveOnPath } from "../mcp/hub/launch";
 import {
   DEFAULT_LABEL,
   DEFAULT_TIMEOUT_SECONDS,
+  headlessCalls,
   headlessCloseArgs,
+  headlessCoverScript,
+  headlessFirstTarget,
   headlessLooks,
   headlessPageArgs,
   headlessSessionName,
   headlessShotArgs,
   type HeadlessPageInput,
 } from "./headless-tools";
+import { headlessDocumentScript, HeadlessRequests } from "./headless-network";
 
 /** `page --session` first shipped in bykit 0.2.4. */
 export const MIN_BYKIT_VERSION = "0.2.4";
@@ -27,6 +31,10 @@ export const HEADLESS_TEXT_LIMIT = 40_000;
 export const HEADLESS_IMAGE_LIMIT_BYTES = 4 * 1024 * 1024;
 /** No further step starts after this, so a call ends inside the 60 s some providers allow. */
 const STEPS_BUDGET_MS = 40_000;
+/** Dialogs a failed step may have left on top of each other. */
+const MAX_LEFT_OPEN = 3;
+/** Lets a closing dialog finish its transition. */
+const CLOSE_SETTLE_MS = 250;
 /** The Host deadline is bykit's own `--timeout` plus this grace. */
 const DEADLINE_GRACE_MS = 15_000;
 /**
@@ -276,13 +284,24 @@ export class HeadlessPages {
   }
 
   async page(input: HeadlessPageInput, context: HeadlessContext): Promise<HeadlessResult> {
-    return input.steps ? await this.pageSteps(input, context) : await this.look(input, context);
+    const { steps } = input;
+    if (!input.network && !steps?.some((step) => step.network))
+      return steps ? await this.pageSteps(input, context) : await this.look(input, context);
+    const opened = [input, ...(steps ?? [])].flatMap(({ url }) => (url ? [url] : []));
+    const requests = new HeadlessRequests(opened);
+    const asked = { ...input, network: true };
+    const page = steps
+      ? await this.pageSteps(asked, context, requests)
+      : await this.look(asked, context, { requests });
+    page.text += `\n${requests.report()}`;
+    return page;
   }
 
   /** Runs every look on the same page. A failed one is a part of the answer, like the others. */
   private async pageSteps(
     input: HeadlessPageInput,
     context: HeadlessContext,
+    requests?: HeadlessRequests,
   ): Promise<HeadlessResult> {
     const looks = headlessLooks(input);
     const started = monotonicNow();
@@ -302,8 +321,12 @@ export class HeadlessPages {
       }
       const opens = index === 0 && look.url !== undefined;
       let page: HeadlessResult;
+      let note = "";
       try {
-        page = await this.look(look, context, imageRoom);
+        // `ok` is false once a step failed. What it left open must not fail this one too.
+        // If that cannot be found out, the look itself tells what is wrong.
+        if (!ok) note = await this.uncover(look, context).catch(() => "");
+        page = await this.look(look, context, { imageLimit: imageRoom, requests });
         // Without the page there is nothing to go through.
         if (opens && !page.ok) return page;
       } catch (error) {
@@ -320,9 +343,9 @@ export class HeadlessPages {
         frames.push(page.frame);
         imageRoom -= Buffer.byteLength(page.frame.data, "base64");
       }
-      const text = truncateGraphemes(page.text, Math.max(room, 200), "\n[clipped]");
+      const text = truncateGraphemes(note + page.text, Math.max(room, 200), "\n[clipped]");
       room -= text.length;
-      truncated ||= page.truncated === true || text !== page.text;
+      truncated ||= page.truncated === true || text !== note + page.text;
       ok &&= page.ok;
       const marks = `${page.ok ? "" : ", failed"}${page.frame ? `, picture ${frames.length}` : ""}`;
       parts.push(`=== ${title}${marks} ===\n${text}`);
@@ -336,23 +359,80 @@ export class HeadlessPages {
     };
   }
 
+  /**
+   * After a failed step, closes with Escape the dialog or menu that covers the element this look
+   * starts on. Without an earlier failure it stays: then the cover is a finding about the page.
+   */
+  private async uncover(input: HeadlessPageInput, context: HeadlessContext): Promise<string> {
+    const target = input.url === undefined ? headlessFirstTarget(input) : undefined;
+    if (!target) return "";
+    const { label, size, theme, timeoutSeconds } = input;
+    const probe = { label, size, theme, timeoutSeconds, eval: headlessCoverScript(target) };
+    const cover = async (close: boolean) => {
+      const page = await this.look(
+        close ? { ...probe, press: ["Escape"], waitMs: CLOSE_SETTLE_MS } : probe,
+        context,
+      );
+      const name = page.ok ? page.text.split("--- eval ---\n")[1] : undefined;
+      return name ? truncateGraphemes(name.split("\n")[0], 80) : "";
+    };
+    const closed: string[] = [];
+    let name = await cover(false);
+    while (name && closed.length < MAX_LEFT_OPEN) {
+      closed.push(name);
+      name = await cover(true);
+    }
+    return closed.length
+      ? `[pressed Escape first: after the failed step, ${closed.join(", ")} still covered ${target}]\n`
+      : "";
+  }
+
   private async look(
     input: HeadlessPageInput,
     context: HeadlessContext,
-    imageLimit = HEADLESS_IMAGE_LIMIT_BYTES,
+    {
+      imageLimit = HEADLESS_IMAGE_LIMIT_BYTES,
+      requests,
+    }: { imageLimit?: number; requests?: HeadlessRequests } = {},
   ): Promise<HeadlessResult> {
     await this.admit(context);
     if (input.url !== undefined) await assertPageUrl(input.url, context.root);
     const command = await operationStage("bykitLookup", () => this.bykit());
     const name = this.track(context, input.label);
     const seconds = input.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS;
-    const run = await this.run(command, headlessPageArgs(name, input), context.root, {
-      deadlineMs: seconds * 1000 + (this.options.deadlineGraceMs ?? DEADLINE_GRACE_MS),
-      what: "headless.page",
-    });
-    const page = result(run, "headless.page");
+    const started = monotonicNow();
+    const call = async (part: HeadlessPageInput) => {
+      // All calls of a look share its time.
+      const left = Math.max(1, Math.ceil(seconds - elapsedSince(started) / 1000));
+      const args = headlessPageArgs(name, { ...part, timeoutSeconds: left });
+      const run = await this.run(command, args, context.root, {
+        deadlineMs: left * 1000 + (this.options.deadlineGraceMs ?? DEADLINE_GRACE_MS),
+        what: "headless.page",
+      });
+      return result(
+        requests ? { ...run, stdout: requests.take(run.stdout) } : run,
+        "headless.page",
+      );
+    };
+    const calls = headlessCalls(input);
+    const earlier: string[] = [];
+    let page: HeadlessResult;
+    for (;;) {
+      page = await call(calls.shift()!);
+      if (!page.ok || !calls.length) break;
+      // Only a console message or a dialog of an earlier part is news.
+      if (/^--- (?!console: 0 )/m.test(page.text)) earlier.push(page.text);
+    }
+    if (earlier.length) page.text = [...earlier, page.text].join("\n");
     if (input.screenshot)
       await this.addScreenshot(page, command, name, input, context.root, imageLimit);
+    if (requests) {
+      const { label, size, theme } = input;
+      const record = await call({ label, size, theme, eval: headlessDocumentScript }).catch(
+        () => undefined,
+      );
+      requests.addDocument(record?.ok ? record.text : undefined);
+    }
     if (!(await context.authorized())) throw new Error("Session authority revoked.");
     return page;
   }
