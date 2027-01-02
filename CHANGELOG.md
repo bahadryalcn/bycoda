@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.119]
+
+### Changed
+
+- Stopping a dev server on Windows takes well under a second. Before, it took four to six seconds on a computer with many processes.
+- A page check with several views starts fewer processes, which makes it faster on a busy computer. This needs bykit 0.4.41; with an older bykit it works as before.
+- Agents start a dev server, check a page and clean up without asking for the tool descriptions first.
+- A long table in an answer stays smooth while it streams in.
+
+### Fixed
+
+- On Windows, a server started with `npm run dev` in Git Bash is listed with its conversation and really ends when it is stopped. Before, it kept running.
+- Find in a conversation opens the folded work, tool result or code block that holds the match, brings the match into view and keeps it clear of the search bar. The current match stands out from the others.
+- Closing Find returns the keyboard to where you were.
+- Loading earlier or newer messages keeps your place and your text selection.
+- The selection menu follows the text when something above it folds.
+- The section links of a long answer appear without pushing the answer down, and include all of its sections.
+- The buttons of a code block no longer cover its text or each other, and a code block that you expanded stays expanded.
+- A wide formula scrolls in place instead of being cut off.
+- The toolbar of an HTML preview no longer covers its source, and shows on touch screens.
+
 ## [0.7.118]
 
 ### Added
