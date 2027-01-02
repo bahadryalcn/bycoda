@@ -178,6 +178,8 @@ export type AutomationRun = {
   reason?: AutomationRunReason;
   /** A background run's session is waiting on an approval or a question. */
   needsInput?: boolean;
+  /** Stop was requested for this run and is still settling on the Host. */
+  cancellationRequested?: boolean;
   eventKey?: string;
   eventKind?: AutomationTriggerKind;
   event?: string;

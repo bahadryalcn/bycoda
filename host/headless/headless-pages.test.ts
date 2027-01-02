@@ -33,7 +33,14 @@ import {
   watcherSessions,
   type BykitCommand,
 } from "./headless-pages";
-import { headlessLooks, headlessPageArgs, headlessSessionName } from "./headless-tools";
+import { HeadlessRequests } from "./headless-network";
+import {
+  headlessCalls,
+  headlessFirstTarget,
+  headlessLooks,
+  headlessPageArgs,
+  headlessSessionName,
+} from "./headless-tools";
 
 const fake = fileURLToPath(new URL("./fixtures/fake-bykit.mjs", import.meta.url));
 const folders: string[] = [];
@@ -193,6 +200,30 @@ describe("headless.page argv mapping", () => {
 
 describe("headless.page steps", () => {
   const url = "http://127.0.0.1/";
+
+  it("runs input and waits in the written order, and reads once at the end", () => {
+    const args = (input: Parameters<typeof headlessCalls>[0]) =>
+      headlessCalls(input).map((call) =>
+        headlessPageArgs("s", call).filter((arg) => !/^(page|--(session|all|timeout))/.test(arg)),
+      );
+    // Measured: the click used to run first, under the dialog that Escape should have closed.
+    expect(args({ press: ["Escape"], realClick: ["#a"], fill: ["#b=c"] })).toEqual([
+      ["--press=Escape", "--real-click=#a", "--fill=#b=c"],
+    ]);
+    expect(
+      args({ url, eval: "1", press: ["Escape"], waitMs: 300, click: ["#a"], waitFor: "#b" }),
+    ).toEqual([
+      [url, "--console", "--press=Escape", "--wait=300"],
+      ["--eval=1", "--click=#a", "--wait-for=#b"],
+    ]);
+  });
+
+  it("looks for a cover only where the real mouse comes first", () => {
+    expect(headlessFirstTarget({ size: "1x1", realClick: ["#a"], press: ["b"] })).toBe("#a");
+    expect(headlessFirstTarget({ drag: ["#a", "#b"] })).toBe("#a");
+    for (const look of [{ press: ["Escape"], realClick: ["#a"] }, { realClick: ["5,5"] }, {}])
+      expect(headlessFirstTarget(look)).toBeUndefined();
+  });
 
   it("keeps size and theme until a step changes them and never reloads", () => {
     const looks = headlessLooks({
@@ -454,6 +485,57 @@ describe("headless.page execution", () => {
       pages.page({ url: "http://127.0.0.1/" }, { ...context(), authorized: async () => false }),
     ).rejects.toThrow("Session authority revoked");
     expect(calls()).toEqual([]);
+  });
+});
+
+describe("headless.page network report", () => {
+  const row = (url: string, state = "200") => `GET ${state} ${url} · Fetch · 1 B · 2 ms`;
+  const section = (...rows: string[]) =>
+    ["Fixture", `--- network: ${rows.length} requests, 0 failed ---`, ...rows, "--- eval ---"].join(
+      "\n",
+    );
+  const record = (...urls: string[]) =>
+    `--- eval ---\n${JSON.stringify({ host: "app.test", full: false, urls })}`;
+
+  it("counts as external only what is neither the page's host nor this computer", () => {
+    const requests = new HeadlessRequests(["https://app.test/start"]);
+    const text = requests.take(
+      section(
+        row("https://app.test/a?q=…"),
+        row("http://localhost:3000/api"),
+        row("http://[::1]:3000/api"),
+        row("data:image/png"),
+        row("https://app.test.evil.example/x"),
+        row("https://cdn.example/x", "net::ERR_FAILED (CORS MissingAllowOriginHeader)"),
+        // An address that bykit hides must not pass as an internal one.
+        row("https://…"),
+      ),
+    );
+    expect(text).toBe("Fixture\n--- eval ---");
+    requests.addDocument(record("https://app.test/a", "https://app.test/favicon.ico"));
+    const report = requests.report().split("\n");
+    expect(report[0]).toBe("=== network: 7 requests, 1 failed, 3 external ===");
+    expect(report.slice(1, 4).join()).toMatch(/evil\.example.*cdn\.example.*https:\/\/…/);
+  });
+
+  it("adds what only the page saw, and says when the list may miss something", () => {
+    const requests = new HeadlessRequests([]);
+    requests.take(section(row("https://app.test/a")));
+    requests.addDocument(record("https://app.test/a", "https://late.example/x"));
+    expect(requests.report()).toContain("https://late.example/x · seen by the page");
+    expect(requests.report()).not.toContain("incomplete");
+    requests.addDocument(undefined);
+    expect(requests.report()).toContain("may be incomplete");
+  });
+
+  it("keeps every external row in sight when a page makes many own requests", () => {
+    const requests = new HeadlessRequests(["http://127.0.0.1/"]);
+    const own = Array.from({ length: 200 }, (_, index) => row(`http://127.0.0.1/${index}`));
+    requests.take(section(...own, row("https://cdn.example/x")));
+    const report = requests.report().split("\n");
+    expect(report[0]).toBe("=== network: 201 requests, 0 failed, 1 external ===");
+    expect(report[1]).toContain("cdn.example");
+    expect(report.at(-1)).toMatch(/^\(\+160 more/);
   });
 });
 

@@ -29,6 +29,7 @@ import { ModelLabel } from "../../sessions/public/ModelLabel";
 import { WorkflowPrompt } from "../public/WorkflowPrompt";
 import { AutomationTriggerField } from "../../automations/public/RepeatTriggerField";
 import { WorkspacePicker } from "../../workspace/public/WorkspacePicker";
+import { parseTaskRunBudget } from "../model/taskBudget";
 import { preflightTaskDraft, type TaskDraft } from "../model/taskClient";
 import { taskClientErrors } from "../model/taskClientErrors";
 import { parseTaskPreflightRequirements } from "../model/taskPreflight";
@@ -40,12 +41,14 @@ import { WorkComposerProjects } from "./WorkComposerProjects";
 import { TaskBudgetControls } from "./TaskBudgetControls";
 import { TaskFormAgent, TaskReviewerFields } from "./TaskFormAgent";
 import {
+  AutoMergeField,
   ProjectDiscoveryStatus,
   RUN_TIME_LIMIT_OPTIONS,
   TaskExecutionMode,
   TaskFormRow,
   TaskFormSwitch,
 } from "./TaskFormFields";
+import { WorkHelpersControl } from "./WorkExecutorFields";
 import { useTaskModelRouting } from "./TaskModelChoiceField";
 import { TargetChips } from "../../../shared/ui/TargetChips";
 import {
@@ -65,9 +68,11 @@ import { Alert } from "../../../shared/ui/Alert";
 import {
   composerAction,
   composerDroppedFields,
+  repeatTriggerIssue,
   withComposerChoice,
   type WorkComposerDraft,
 } from "../model/workComposerDraft";
+import type { WorkMachineIssueInput } from "../public/WorkConnectionNotice";
 import { WorkComposerShape, WorkPlanOptions } from "./WorkComposerShape";
 import { workDestination } from "../../../shared/model/host-contracts/work-draft";
 import { WorkPath } from "../public/WorkPath";
@@ -83,6 +88,7 @@ export function WorkComposer({
   draft: inputDraft,
   recents,
   machines,
+  unavailableMachines,
   machine,
   todoUnsupported,
   offered = { plan: false, repeat: false },
@@ -95,6 +101,8 @@ export function WorkComposer({
   draft: WorkComposerDraft;
   recents: RecentProject[];
   machines: RemoteMachine[];
+  /** Machines that did not answer; listed as disabled choices with their reason. */
+  unavailableMachines?: readonly WorkMachineIssueInput[];
   /** The machine whose host would run this draft, when connected. */
   machine?: string;
   todoUnsupported?: string;
@@ -118,6 +126,7 @@ export function WorkComposer({
   const [workspaceChecks, patchWorkspaceChecks] = useWorkspaceChecks();
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [planValid, setPlanValid] = useState(true);
+  const [budgetValid, setBudgetValid] = useState(true);
   const {
     targetId,
     target,
@@ -128,6 +137,7 @@ export function WorkComposer({
     firstProjectOn,
   } = useTaskTargetMachine({
     machines,
+    unavailableMachines,
     machineId: inputDraft.machineId,
     cwd: inputDraft.cwd,
     discover: !inputDraft.id,
@@ -169,18 +179,51 @@ export function WorkComposer({
   // only what `epics.update` changes.
   const taskOnly = !plan && !repeat;
   const epicEdit = Boolean(draft.epic);
+  const needsPlanOptions = epicEdit || (plan && !repeat);
+  if (!needsPlanOptions && !planValid) setPlanValid(true);
+  if (repeat && !budgetValid) setBudgetValid(true);
+  // K10: a repeat without a project is offered only for a task.
+  const projectlessOffered = !isEdit && repeat && !plan;
+  const projectless = projectlessOffered && !draft.cwd;
   const planCwds = draft.planCwds ?? [];
+  const composeUnsupported = !isEdit && ((plan && !offered.plan) || (repeat && !offered.repeat));
   // A plan across projects has no one project to run a check command in (Host refuses it).
   const multiProjectCheck =
     plan && !repeat && !isEdit && planCwds.length > 0 && Boolean(draft.verifyCommand.trim());
   const dropped = composerDroppedFields(draft);
   const hasCrew = draft.executor?.kind === "crew";
+  const multiProjectCrew = hasCrew && plan && !repeat && !isEdit && planCwds.length > 0;
   const runWith = useRunWith(draft.cwd, targetId, draft.executor);
   const { crew, valid: crewValid, loading: crewLoading, status: crewStatus } = runWith;
   // A preselected crew that is confirmed missing brings the picker back so the draft can recover.
   const showCrewRows = !crewPreselected || crewStatus === "missing";
+  const hasBranch = Object.values(draft.workspace ?? {}).some(Boolean);
   // The Host refuses these combinations and says which option to change; show it before sending.
-  const executorIssue = hasCrew ? crewIncompatibility(draft)?.reason : undefined;
+  const crewConflict = hasCrew
+    ? crewIncompatibility({
+        isolate: draft.isolate,
+        workspace: !repeat && hasBranch ? draft.workspace : undefined,
+        review: draft.review,
+        autoMerge: !repeat ? draft.autoMerge : undefined,
+        continueUntilDone: !repeat ? draft.continueUntilDone : undefined,
+        modelChoice: draft.modelChoice,
+      })
+    : undefined;
+  const executorIssue = crewConflict?.reason;
+  const repeatIssue = repeat ? repeatTriggerIssue(draft.repeat) : undefined;
+  const projectlessEvent = projectless && draft.repeat?.hostTrigger?.kind === "event";
+  const projectlessAttachments = projectless && Boolean(draft.attachments?.length);
+  const budgetReady =
+    repeat ||
+    (budgetValid &&
+      (() => {
+        try {
+          parseTaskRunBudget(draft.budget);
+          return true;
+        } catch {
+          return false;
+        }
+      })());
   const { preparation, requirementsError } = useTaskPreparation(machines, draft, target, saving);
   const workspaceValid = isWorkspaceValid(
     draft.workspace,
@@ -192,16 +235,24 @@ export function WorkComposer({
   const titleValid = isEdit
     ? Boolean(draft.title.trim()) && !titleTooLong
     : Boolean(resolveTaskTitle(draft.title, draft.prompt));
-  const projectValid =
-    looksLikeProject(draft.cwd) &&
-    (isEdit || backgroundMachineFor(machines, draft.cwd)?.id === targetId);
+  const projectValid = projectless
+    ? Boolean(target)
+    : looksLikeProject(draft.cwd) &&
+      (isEdit || backgroundMachineFor(machines, draft.cwd)?.id === targetId);
   // An epic edit changes no execution identity, so only its own fields are checked.
   const executionValid = epicEdit
-    ? planValid
-    : !workspaceBusy &&
+    ? planValid && budgetReady
+    : !composeUnsupported &&
+      !workspaceBusy &&
       !multiProjectCheck &&
-      (hasCrew ? crewValid && !executorIssue : workspaceValid) &&
-      (taskOnly ? !requirementsError : planValid);
+      !multiProjectCrew &&
+      !repeatIssue &&
+      !projectlessEvent &&
+      !projectlessAttachments &&
+      budgetReady &&
+      (hasCrew ? crewValid && !executorIssue : repeat || workspaceValid) &&
+      (!taskOnly || !requirementsError) &&
+      (!needsPlanOptions || planValid);
   const ready =
     !readingFiles &&
     titleValid &&
@@ -217,18 +268,37 @@ export function WorkComposer({
   const underivedTitle = !titleValid && !titleTooLong && !isEdit && hasDescription;
   let reason: string | undefined;
   if (!saving) {
-    if (!machine && (looksLikeProject(draft.cwd) || !target)) {
+    if (!machine && (looksLikeProject(draft.cwd) || projectless || !target)) {
       reason = taskClientErrors.machine();
     } else if (epicEdit) {
-      // An epic edit changes no execution identity; nothing below applies.
+      if (!planValid) reason = t("Check the concurrent tasks limit.");
+      else if (!budgetReady) reason = t("Check the run budget limits.");
+    } else if (composeUnsupported) {
+      reason = t("Update this project's Host to create work from here.");
+    } else if (projectlessEvent) {
+      reason = t("An event trigger needs a project.");
+    } else if (projectlessAttachments) {
+      reason = t("Choose a project to run an automation with attachments.");
+    } else if (!projectValid) {
+      reason = t("Choose a project first.");
+    } else if (!draft.model.length) {
+      reason = t("Choose a model first.");
+    } else if (multiProjectCrew) {
+      reason = t("A crew epic must use one project and a valid crew.");
     } else if (multiProjectCheck) {
       reason = t("A check command applies to one project. Remove it or plan in one project.");
+    } else if (repeatIssue) {
+      reason = repeatIssue;
     } else if (workspaceBusy) {
       reason = t("Creating the integration worktree…");
     } else if (executorIssue) {
       reason = executorIssue;
-    } else if (!hasCrew && !workspaceValid) {
+    } else if (!hasCrew && !repeat && !workspaceValid) {
       reason = t("Check the selected working copy.");
+    } else if (needsPlanOptions && !planValid) {
+      reason = t("Check the concurrent tasks limit.");
+    } else if (!budgetReady) {
+      reason = t("Check the run budget limits.");
     } else if (!optionsOpen && taskOnly && requirementsError) {
       reason = requirementsError;
     } else if (!optionsOpen && !crewValid) {
@@ -261,13 +331,17 @@ export function WorkComposer({
   const optionSummary = [
     limit ? limitLabel : undefined,
     repeat ? undefined : draft.verifyCommand.trim(),
-    !hasCrew && draft.helpers?.mode === "off" ? t("Subagents off") : undefined,
+    !hasCrew && !projectless && draft.helpers?.mode === "off"
+      ? t("Subagents off")
+      : !hasCrew && !projectless && draft.helpers?.mode === "use"
+        ? t("Helpers")
+        : undefined,
     !repeat && draft.budget ? t("Run budget") : undefined,
     taskOnly && requirementCount
       ? t("Resources ({p0})", { p0: format.formatNumber(requirementCount) })
       : undefined,
     plan && !repeat && !draft.plan.finalReview ? t("Final review off") : undefined,
-    showCrewRows
+    showCrewRows && !projectless
       ? draft.executor?.kind === "auto"
         ? t("Auto")
         : (crew?.name ?? (hasCrew ? t("Crew") : undefined))
@@ -282,9 +356,19 @@ export function WorkComposer({
       : draft.isolate
         ? t("Separate worktree")
         : t("Shared checkout");
-  const workspaceLabel = draft.workspace?.baseBranch
-    ? `${workspaceMode}, ${draft.workspace.baseBranch}`
-    : workspaceMode;
+  const workspaceLabel =
+    !repeat && draft.workspace?.baseBranch
+      ? `${workspaceMode}, ${draft.workspace.baseBranch}`
+      : workspaceMode;
+  // Keep any control visible when its current value conflicts with a chosen crew so the owner
+  // can clear it without switching back to Agent first.
+  const showModelChip =
+    !hasCrew || (draft.modelChoice !== undefined && draft.modelChoice.kind !== "default");
+  const showWorkingCopyChip =
+    !epicEdit && !projectless && (!hasCrew || draft.isolate === true || (!repeat && hasBranch));
+  const showReviewSwitch = !epicEdit && (!hasCrew || draft.review);
+  const showContinueSwitch = !repeat && (!hasCrew || epicEdit || draft.continueUntilDone);
+  const showAutoMergeClear = hasCrew && !repeat && !epicEdit && draft.autoMerge;
   const targets = (
     <TargetChips
       disabled={saving}
@@ -301,7 +385,7 @@ export function WorkComposer({
                 providerAccountId: defaultAccountFor(draft.harness, machineId),
                 executor: undefined,
                 workspace: undefined,
-                cwd: firstProjectOn(recents, machineId),
+                cwd: projectless ? "" : firstProjectOn(recents, machineId),
                 planCwds: undefined,
               }),
       }}
@@ -309,17 +393,22 @@ export function WorkComposer({
         value: draft.cwd,
         currentLabel: looksLikeProject(draft.cwd)
           ? (epicEdit ? [draft.cwd, ...planCwds] : [draft.cwd]).map(projectLabel).join(", ")
-          : undefined,
-        options: projectChoices(recents, { include: draft.cwd }).map((entry) => {
-          const title = projectLabel(entry.path);
-          return {
-            value: entry.path,
-            label: title,
-            icon: projectAppearance.iconOf(entry.path, title),
-            meta: prettyParent(entry.path),
-            keywords: entry.path,
-          };
-        }),
+          : projectless
+            ? t("No project")
+            : undefined,
+        options: [
+          ...(projectlessOffered ? [{ value: "", label: t("No project") }] : []),
+          ...projectChoices(recents, { include: draft.cwd }).map((entry) => {
+            const title = projectLabel(entry.path);
+            return {
+              value: entry.path,
+              label: title,
+              icon: projectAppearance.iconOf(entry.path, title),
+              meta: prettyParent(entry.path),
+              keywords: entry.path,
+            };
+          }),
+        ],
         onChange: isEdit
           ? undefined
           : (cwd) =>
@@ -340,11 +429,12 @@ export function WorkComposer({
               <ModelLabel harness={draft.harness} model={draft.model} />
             )}
           </Text>
-        ) : !hasCrew ? (
+        ) : showModelChip ? (
           <TaskFormAgent
             draft={agentDraft}
             target={target}
             routingSupported={routingSupported}
+            routingRole={repeat ? "automation" : "task.worker"}
             localAccounts={Boolean(target && isLocalSyncMachine(target))}
             defaultAccountFor={defaultAgentAccount}
             update={update}
@@ -366,24 +456,26 @@ export function WorkComposer({
         ) : null
       }
       workingCopy={
-        epicEdit ? null : (
+        epicEdit || projectless ? null : (
           <TaskWorkspacePicker
             headingHidden
-            machine={target}
+            machine={repeat ? undefined : target}
             cwd={draft.cwd}
             value={draft.workspace}
             onChange={(workspace) => update("workspace", workspace)}
-            disabled={saving || draft.workspaceLocked || hasCrew}
-            branchName={draft.isolate === true}
+            disabled={saving || draft.workspaceLocked}
+            branchName={taskOnly && draft.isolate === true}
             isolate={draft.isolate}
             onBusyChange={setWorkspaceBusy}
             onChecksChange={patchWorkspaceChecks}
             render={(fields) =>
-              !hasCrew ? (
+              showWorkingCopyChip ? (
                 <WorkspacePicker
                   presentation="chip"
                   label={workspaceLabel}
-                  worktree={draft.isolate === true || Boolean(draft.workspace?.checkoutCwd)}
+                  worktree={
+                    draft.isolate === true || (!repeat && Boolean(draft.workspace?.checkoutCwd))
+                  }
                   enabled={!saving && Boolean(machine)}
                   content={
                     <>
@@ -392,7 +484,7 @@ export function WorkComposer({
                         disabled={workspaceBusy || draft.workspaceLocked}
                         onChange={(isolate) => update("isolate", isolate)}
                       />
-                      {fields}
+                      {repeat ? null : fields}
                     </>
                   }
                 />
@@ -531,7 +623,7 @@ export function WorkComposer({
                         },
                       )}
                       labelFor={projectLabel}
-                      disabled={saving || !looksLikeProject(draft.cwd)}
+                      disabled={saving || !looksLikeProject(draft.cwd) || hasCrew}
                       onChange={(next) => onChange({ ...draft, planCwds: next })}
                     />
                   </div>
@@ -555,9 +647,9 @@ export function WorkComposer({
                 ) : null}
               </div>
             ) : null}
-            {!hasCrew || epicEdit ? (
+            {showReviewSwitch || showContinueSwitch || showAutoMergeClear ? (
               <div className="task-form-rows">
-                {epicEdit ? null : (
+                {showReviewSwitch ? (
                   <TaskFormSwitch
                     label={
                       plan
@@ -567,13 +659,19 @@ export function WorkComposer({
                     checked={draft.review}
                     onChange={(review) => update("review", review)}
                   />
-                )}
-                {!repeat ? (
+                ) : null}
+                {showContinueSwitch ? (
                   <TaskFormSwitch
                     label={t("Keep fixing until done")}
                     help={t("Keeps correcting while progress is made; asks for input when needed.")}
                     checked={draft.continueUntilDone}
                     onChange={(value) => update("continueUntilDone", value)}
+                  />
+                ) : null}
+                {showAutoMergeClear ? (
+                  <AutoMergeField
+                    checked={draft.autoMerge}
+                    onChange={(value) => update("autoMerge", value)}
                   />
                 ) : null}
               </div>
@@ -654,11 +752,13 @@ export function WorkComposer({
                       />
                     </TaskFormRow>
                   ) : null}
-                  {!hasCrew && !epicEdit ? (
-                    <TaskFormSwitch
-                      label={t("Allow subagents")}
-                      checked={draft.helpers?.mode !== "off"}
-                      onChange={(value) => update("helpers", value ? undefined : { mode: "off" })}
+                  {!hasCrew && !epicEdit && !projectless ? (
+                    <WorkHelpersControl
+                      rowLayout
+                      harness={draft.harness}
+                      helpers={draft.helpers}
+                      disabled={saving}
+                      onChange={(helpers) => update("helpers", helpers)}
                     />
                   ) : null}
                   {plan && !repeat && !epicEdit ? (
@@ -682,6 +782,7 @@ export function WorkComposer({
                       compact
                       budget={draft.budget}
                       onChange={(budget) => update("budget", budget)}
+                      onValidityChange={setBudgetValid}
                     />
                   ) : null}
                   {taskOnly ? (
@@ -691,7 +792,7 @@ export function WorkComposer({
                       preparation={preparation}
                     />
                   ) : null}
-                  {runWith.offered && !epicEdit ? (
+                  {runWith.offered && !epicEdit && !projectless ? (
                     <TaskRunWithRow
                       runWith={runWith}
                       executor={draft.executor}
@@ -779,6 +880,9 @@ export function WorkComposer({
                     workflowId: profile.id,
                     workflowVersion: Math.max(1, profile.updatedAt),
                   })
+                }
+                onClearTemplate={() =>
+                  onChange({ ...draft, workflowId: undefined, workflowVersion: undefined })
                 }
               />
             )

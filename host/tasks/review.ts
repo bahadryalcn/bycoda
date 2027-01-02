@@ -26,7 +26,8 @@ import {
   taskAwaitsRestart,
   taskNeedsInput,
 } from "../../src/shared/model/host-contracts/task-stop";
-import { OWNER_STOP, inputStop } from "./stop-reasons";
+import { OWNER_STOP, inputStop, runOutcomeStop } from "./stop-reasons";
+import { blockedTask, cleanupBlockedWorkspaceActivity } from "./recovery";
 import {
   cancelSessionRun,
   lastTurnStoppedByOwner,
@@ -117,28 +118,35 @@ export async function settleVerification(
     await context.resumeReviewer(next, now);
     return;
   }
-  if (outcome.status === "cancelled") {
-    await context.block(task, OWNER_STOP, now);
+  if (outcome.status !== "succeeded") {
+    // A failed reviewer turn has no verdict. Keep the worker's result and the
+    // reviewer identity without making the task eligible for defect correction.
+    const stopped = await context.store.transaction(async () => {
+      const latest = await context.find(task.id);
+      if (
+        latest?.status !== "verifying" ||
+        latest.workInvocationId !== task.workInvocationId ||
+        latest.reviewer?.sessionId !== task.reviewer!.sessionId ||
+        latest.reviewer?.runId !== task.reviewer!.runId
+      )
+        return;
+      const saved = await context.write(
+        blockedTask(latest, runOutcomeStop(latest, outcome, "review"), now, true),
+      );
+      return { saved, value: await context.taskValue(task.id) };
+    });
+    if (stopped) await cleanupBlockedWorkspaceActivity(context, stopped.saved, stopped.value, now);
     return;
   }
   const sessionId = task.reviewer.sessionId ?? "";
-  let review =
-    outcome.status === "succeeded"
-      ? reviewerVerdict((await context.store.session(sessionId)).session.blocks)
-      : {
-          verdict: "fail" as const,
-          note: outcome.error ?? "The reviewer’s run failed.",
-        };
-  const reply =
-    outcome.status === "succeeded"
-      ? reviewerReply((await context.store.session(sessionId)).session.blocks)
-      : "";
+  const blocks = (await context.store.session(sessionId)).session.blocks;
+  let review = reviewerVerdict(blocks);
+  const reply = reviewerReply(blocks);
   const acceptanceCriteria = readTaskInstructions(task.prompt)?.acceptance ?? [];
   const acceptanceRequired = task.reviewer.acceptanceRequired && acceptanceCriteria.length > 0;
   // A clean reviewer turn without the required machine-readable verdict is a
   // format failure, not evidence that the implementation is defective.
   if (
-    outcome.status === "succeeded" &&
     (review.note === NO_VERDICT ||
       (acceptanceRequired && !hasTaskAcceptanceReport(reply, acceptanceCriteria))) &&
     (!task.reviewOnly || task.continueUntilDone) &&
@@ -173,16 +181,10 @@ export async function settleVerification(
     review: { ...review, sessionId },
     ...(acceptance ? { acceptance } : {}),
   };
-  const findings =
-    outcome.status === "succeeded"
-      ? reviewFindings(
-          reviewerReply((await context.store.session(sessionId)).session.blocks),
-          review,
-        )
-      : [];
+  const findings = reviewFindings(reply, review);
   // Acceptance already includes the repository snapshot. Crew reviews also
   // need it for exact independent-review validation, including passing reviews.
-  const eligibleFingerprint = outcome.status === "succeeded" && review.note !== NO_VERDICT;
+  const eligibleFingerprint = review.note !== NO_VERDICT;
   const repositoryFingerprint =
     eligibleFingerprint && (task.crewRunId || (!acceptance && review.verdict === "fail"))
       ? await context.workspaceFingerprint(task)
@@ -222,27 +224,38 @@ export async function settleVerification(
   if (acceptance) {
     if (
       eligibleFingerprint &&
-      task.reviewer.workspaceFingerprint &&
-      acceptanceFingerprint !== task.reviewer.workspaceFingerprint
+      (!task.reviewer.workspaceFingerprint ||
+        acceptanceFingerprint !== task.reviewer.workspaceFingerprint)
     ) {
       const reruns = reviewRerunCount(task);
       if (reruns < MAX_REVIEW_RERUNS) {
-        // The verdict describes contents that no longer exist. A fresh review
-        // of the current contents costs less than a blocked task and its dependents.
-        await context.write({
-          ...task,
-          reviewer: undefined,
-          stop: undefined,
-          ownerNotices: [
-            ...(task.ownerNotices ?? []),
-            ownerNotice(
-              "auto_continued",
-              `Reviewed again because the working copy changed during the review (${reruns + 1}/${MAX_REVIEW_RERUNS}).`,
-              now,
-              `${REVIEW_RERUN_NOTICE}${randomUUID()}`,
-            ),
-          ].slice(-OWNER_NOTICE_LIMIT),
-          updatedAt: now,
+        // Never accept a verdict that cannot be bound to the current contents.
+        await context.store.transaction(async () => {
+          const latest = await context.find(task.id);
+          if (
+            latest?.status !== "verifying" ||
+            latest.updatedAt !== task.updatedAt ||
+            latest.reviewer?.sessionId !== sessionId ||
+            latest.reviewer.runId !== task.reviewer!.runId
+          )
+            return;
+          await context.write({
+            ...latest,
+            reviewer: undefined,
+            stop: undefined,
+            ownerNotices: [
+              ...(latest.ownerNotices ?? []),
+              ownerNotice(
+                "auto_continued",
+                task.reviewer!.workspaceFingerprint && acceptanceFingerprint
+                  ? `Reviewed again because the working copy changed during the review (${reruns + 1}/${MAX_REVIEW_RERUNS}).`
+                  : `Reviewed again because the acceptance snapshot was unavailable (${reruns + 1}/${MAX_REVIEW_RERUNS}).`,
+                now,
+                `${REVIEW_RERUN_NOTICE}${randomUUID()}`,
+              ),
+            ].slice(-OWNER_NOTICE_LIMIT),
+            updatedAt: now,
+          });
         });
         return;
       }
@@ -279,7 +292,7 @@ export async function settleVerification(
       )
     : undefined;
   let repairStop =
-    review.verdict === "fail" && outcome.status === "succeeded"
+    review.verdict === "fail"
       ? reviewRepairStop(
           findings,
           (task.repairAttempts ?? 0) > 0 && comparable?.verdict === "fail"
@@ -290,7 +303,6 @@ export async function settleVerification(
   if (
     !repairStop &&
     review.verdict === "fail" &&
-    outcome.status === "succeeded" &&
     task.continueUntilDone &&
     workspaceFingerprint &&
     (task.repairAttempts ?? 0) > 0 &&
@@ -324,7 +336,7 @@ export async function settleVerification(
     }
   }
   const attemptHistory =
-    outcome.status === "succeeded" && review.note !== NO_VERDICT
+    review.note !== NO_VERDICT
       ? [
           ...(task.attemptHistory ?? []),
           {
@@ -343,44 +355,36 @@ export async function settleVerification(
           },
         ].slice(-20)
       : task.attemptHistory;
-  const reviewed =
-    outcome.status === "succeeded"
-      ? {
-          ...task,
-          verification,
-          // Carried to repairOrBlock only; storage drops a repair stop from a verifying task.
-          stop: repairStop
-            ? buildTaskStop(
-                {
-                  code: "repair_exhausted",
-                  phase: "repair",
-                  repair: repairStop.reason,
-                  message: repairStop.message,
-                },
-                now,
-              )
-            : undefined,
-          reviewFailureCount: review.verdict === "fail" ? taskReviewFailureCount(task) + 1 : 0,
-          attemptHistory,
-          reviewNotes: addReviewNotes(
-            review.verdict === "pass"
-              ? resolveReviewFindings(task.reviewNotes ?? [], now)
-              : resolveReviewedNotes(
-                  task.reviewNotes ?? [],
-                  reviewerReply((await context.store.session(sessionId)).session.blocks),
-                  now,
-                ),
-            findings,
-            sessionId,
-            now,
-            randomUUID,
-          ),
-        }
-      : { ...task, verification };
+  const reviewed = {
+    ...task,
+    verification,
+    // Carried to repairOrBlock only; storage drops a repair stop from a verifying task.
+    stop: repairStop
+      ? buildTaskStop(
+          {
+            code: "repair_exhausted",
+            phase: "repair",
+            repair: repairStop.reason,
+            message: repairStop.message,
+          },
+          now,
+        )
+      : undefined,
+    reviewFailureCount: review.verdict === "fail" ? taskReviewFailureCount(task) + 1 : 0,
+    attemptHistory,
+    reviewNotes: addReviewNotes(
+      review.verdict === "pass"
+        ? resolveReviewFindings(task.reviewNotes ?? [], now)
+        : resolveReviewedNotes(task.reviewNotes ?? [], reply, now),
+      findings,
+      sessionId,
+      now,
+      randomUUID,
+    ),
+  };
   if (review.verdict === "fail") {
     const failure = `Review failed: ${review.note}`;
-    if (outcome.status === "succeeded" && review.note !== NO_VERDICT)
-      await context.repairOrBlock(reviewed, failure, now);
+    if (review.note !== NO_VERDICT) await context.repairOrBlock(reviewed, failure, now);
     else
       await context.block(reviewed, { code: "run_failed", phase: "review", message: failure }, now);
     return;

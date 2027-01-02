@@ -7,7 +7,8 @@ import { t, useLocale } from "../../../shared/i18n";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import { useState } from "react";
 import { OPEN_CONNECTIONS_EVENT, requestMachineEdit } from "../model/connections";
-import { needsSignIn } from "../model/remoteConnection";
+import { connectionOutcome, needsSignIn } from "../model/remoteConnection";
+import { WS_TLS_REASON, WS_SCHEMA_REASON } from "../model/connectionReason";
 import { SUPERSEDED_CONNECTION } from "../model/remoteLifecycle";
 import type { RemoteFailure } from "../model/remoteFailure";
 import { useRemoteConnection } from "../model/useRemoteConnection";
@@ -23,6 +24,8 @@ export function RemoteLoadError({
   coordinated = true,
   onDismiss,
   recovering = false,
+  restarting = false,
+  routeDetails,
 }: {
   cwd: string;
   failure: RemoteFailure;
@@ -35,22 +38,57 @@ export function RemoteLoadError({
   onDismiss?: () => void;
   /** Session machine notice while automatic recovery handles a short outage. */
   recovering?: boolean;
+  restarting?: boolean;
+  routeDetails?: string;
 }) {
   useLocale();
-  const { machine, status, reconnecting, reconnect } = useRemoteConnection(cwd);
+  const { machine, status: live, error, reconnecting, reconnect } = useRemoteConnection(cwd);
   const [reconnectError, setReconnectError] = useState("");
   const shared = useRemoteConnectionFeedback(coordinated ? cwd : undefined, failure);
   if (shared) return null;
   if (recovering)
     return (
       <InlineMessage tone="info">
-        {machine?.name ?? t("this machine")} · {t("Reconnecting…")}
+        {machine?.name ?? t("this machine")} ·{" "}
+        {restarting ? t("Host restarting…") : t("Reconnecting…")}
+        {routeDetails && (
+          <>
+            {" "}
+            <ErrorDetails
+              title={restarting ? t("Host restarting…") : t("Reconnecting…")}
+              detail={routeDetails}
+            />
+          </>
+        )}
       </InlineMessage>
     );
   const name = machine?.name ?? t("this machine");
+  const reported = failure.kind === "unreachable" ? connectionOutcome(failure.message) : undefined;
+  const status =
+    (live === "connected" ||
+      live === "connecting" ||
+      live === "unreachable" ||
+      live === "host-not-running") &&
+    (reported?.status === "connection-blocked" ||
+      reported?.status === "host-key" ||
+      reported?.status === "needs-auth")
+      ? reported.status
+      : live;
+  const blocked = status === "connection-blocked" && failure.kind === "unreachable";
+  const hardTitle = () => {
+    if (status === "host-key") return t("Review SSH host key for {p0}", { p0: name });
+    if (status === "needs-auth") return t("Sign in to {p0}", { p0: name });
+    if (blocked) {
+      const reason = (live === status ? error : reported?.error) ?? failure.message;
+      if (reason === WS_TLS_REASON) return t("TLS connection to {p0} refused", { p0: name });
+      if (reason === WS_SCHEMA_REASON) return t("Host protocol mismatch on {p0}", { p0: name });
+      return t("Connection to {p0} blocked", { p0: name });
+    }
+    return t("Can’t reach {p0}", { p0: name });
+  };
   const title =
     failure.kind === "unreachable"
-      ? t("Can’t reach {p0}", { p0: name })
+      ? hardTitle()
       : failure.kind === "outdated"
         ? t("{p0} Host on {p1} needs an update", {
             p0: PRODUCT_IDENTITY.displayName,
@@ -72,7 +110,20 @@ export function RemoteLoadError({
   const openConnections = () => window.dispatchEvent(new Event(OPEN_CONNECTIONS_EVENT));
   /** `after` closes the details popover before another surface opens. */
   const secondaryActions = (after?: () => void): NoticeAction[] => [
-    ...(failure.kind === "unreachable" && machine?.ssh
+    // Settings fix a blocked connection; the owner still needs one direct retry after the repair.
+    ...(blocked && machine
+      ? [
+          {
+            label: reconnecting ? t("Reconnecting…") : t("Reconnect"),
+            onClick: () => {
+              after?.();
+              startReconnect();
+            },
+            pending: reconnecting,
+          },
+        ]
+      : []),
+    ...(failure.kind === "unreachable" && !blocked && machine?.ssh
       ? [
           {
             label: t("Edit address…"),
@@ -83,7 +134,7 @@ export function RemoteLoadError({
           },
         ]
       : []),
-    ...(failure.kind === "unreachable" || failure.kind === "outdated"
+    ...((failure.kind === "unreachable" && !blocked) || failure.kind === "outdated"
       ? [
           {
             label: t("Connection settings"),
@@ -95,14 +146,17 @@ export function RemoteLoadError({
         ]
       : []),
   ];
-  const primary: NoticeAction | undefined =
-    failure.kind === "unreachable" && machine
+  const primary: NoticeAction | undefined = blocked
+    ? { label: t("Connection settings"), onClick: openConnections }
+    : failure.kind === "unreachable" && machine
       ? {
           label: reconnecting
             ? t("Reconnecting…")
-            : needsAuth
-              ? t("Sign in and reconnect")
-              : t("Reconnect"),
+            : status === "host-key"
+              ? t("Review SSH host key")
+              : needsAuth
+                ? t("Sign in and reconnect")
+                : t("Reconnect"),
           onClick: startReconnect,
           pending: reconnecting,
         }

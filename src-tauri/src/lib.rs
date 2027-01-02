@@ -697,6 +697,7 @@ pub fn run() {
             remote::remote_disconnect,
             remote::remote_close_connection,
             remote::remote_request,
+            remote::direct_routes::remote_probe_direct,
             remote::browser_frames::remote_browser_frames_open,
             remote::browser_frames::remote_browser_frames_read,
             remote::browser_frames::remote_browser_frames_send,

@@ -176,7 +176,17 @@ export function TimeTriggerSentence<T extends AutomationSchedule>({
     value: String(value),
     label: automationWeekdayName(value),
   }));
-  const minuteOptions = [0, 15, 30, 45].map((value) => ({
+  const minuteValues = [0, 15, 30, 45];
+  if (
+    Number.isInteger(trigger.minute) &&
+    trigger.minute >= 0 &&
+    trigger.minute <= 59 &&
+    !minuteValues.includes(trigger.minute)
+  ) {
+    minuteValues.push(trigger.minute);
+    minuteValues.sort((a, b) => a - b);
+  }
+  const minuteOptions = minuteValues.map((value) => ({
     value: String(value),
     label: `:${String(value).padStart(2, "0")}`,
   }));

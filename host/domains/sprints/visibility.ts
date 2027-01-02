@@ -58,7 +58,8 @@ export function createSprintView(ports: SprintVisibilityPorts, access: WorkAcces
     const projectCapacities = Object.fromEntries(
       Object.entries(sprint.projectCapacities).filter(([key]) => keys.has(key)),
     );
-    return { ...sprint, projects, projectCapacities };
+    const partial = projects.length < sprint.projects.length;
+    return { ...sprint, projects, projectCapacities, ...(partial ? { partial: true } : {}) };
   };
   const narrowSource = (source: dto.SprintSourceState): dto.SprintSourceState => {
     if (!source.visibleProjectIds) return source;

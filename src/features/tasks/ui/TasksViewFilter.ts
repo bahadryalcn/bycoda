@@ -127,9 +127,12 @@ export function useFilteredTasks({
   return { scoped, tasks };
 }
 
-/** The epics a sprint view lists: those whose planning context names the sprint, and
- * those with a task planned into it. */
-export function epicsInSprint<T extends Pick<BoardEpic, "id" | "machineId">>(
+/** The epics a sprint view lists: those whose planning context names the sprint,
+ * those with a task planned into it, and newly planned epics carrying a pending sprint
+ * intent before any context or child task overrides it. */
+export function epicsInSprint<
+  T extends Pick<BoardEpic, "id" | "machineId"> & Partial<Pick<BoardEpic, "sprintIntent">>,
+>(
   epics: readonly T[],
   {
     sprintId,
@@ -137,14 +140,24 @@ export function epicsInSprint<T extends Pick<BoardEpic, "id" | "machineId">>(
     tasks,
     sprintBoard,
     machines,
+    coordinatorEnvironmentId,
   }: {
     sprintId: string;
     contexts: readonly SprintEpicContext[];
     tasks: readonly BoardTask[];
-    sprintBoard: Pick<SprintBoardController, "planning" | "taskRef">;
+    sprintBoard: Pick<SprintBoardController, "planning" | "taskRef"> &
+      Partial<Pick<SprintBoardController, "coordinatorEnvironmentId">>;
     machines: readonly Pick<RemoteMachine, "id" | "environmentId">[];
+    coordinatorEnvironmentId?: string;
   },
 ): T[] {
+  const explicitContext = new Set(
+    contexts.flatMap((context) =>
+      machines
+        .filter((machine) => machine.environmentId === context.environmentId)
+        .map((machine) => epicKey(machine.id, context.epicId)),
+    ),
+  );
   const held = new Set(
     contexts
       .filter((context) => context.sprintId === sprintId)
@@ -154,10 +167,23 @@ export function epicsInSprint<T extends Pick<BoardEpic, "id" | "machineId">>(
           .map((machine) => epicKey(machine.id, context.epicId)),
       ),
   );
+  const hasPlannedChild = new Set<string>();
   for (const task of tasks) {
     const ref = task.epicId ? sprintBoard.taskRef(task) : undefined;
-    if (ref && sprintBoard.planning.get(sprintTaskKey(ref))?.sprintId === sprintId)
-      held.add(epicKey(task.machineId, task.epicId!));
+    if (!ref) continue;
+    const plan = sprintBoard.planning.get(sprintTaskKey(ref));
+    if (!plan) continue;
+    const key = epicKey(task.machineId, task.epicId!);
+    hasPlannedChild.add(key);
+    if (plan.sprintId === sprintId) held.add(key);
+  }
+  const coordinator = coordinatorEnvironmentId ?? sprintBoard.coordinatorEnvironmentId;
+  for (const epic of epics) {
+    const intent = epic.sprintIntent;
+    if (!intent || intent.sprintId !== sprintId) continue;
+    if (coordinator && intent.environmentId !== coordinator) continue;
+    const key = epicKey(epic.machineId, epic.id);
+    if (!explicitContext.has(key) && !hasPlannedChild.has(key)) held.add(key);
   }
   return epics.filter((epic) => held.has(epicKey(epic.machineId, epic.id)));
 }
@@ -195,7 +221,8 @@ export function epicTasksOutsideSprint(
 export const NO_SPRINT = "none";
 
 type SprintScope = {
-  sprintBoard: Pick<SprintBoardController, "planning" | "taskRef">;
+  sprintBoard: Pick<SprintBoardController, "planning" | "taskRef"> &
+    Partial<Pick<SprintBoardController, "coordinatorEnvironmentId">>;
   accessibleSprints: readonly { id: string; state: string }[];
   sprintFilter: string;
 };
@@ -264,7 +291,7 @@ export function scopeTasks({
 }
 
 type ScopedEpic = Pick<BoardEpic, "id" | "machineId" | "title" | "prompt" | "taskIds"> &
-  Partial<Pick<BoardEpic, "executor" | "origin">>;
+  Partial<Pick<BoardEpic, "executor" | "origin" | "sprintIntent">>;
 
 /** The epics listed as parent rows: the epic filter, search on the epic itself, and source, crew
  * and sprint through the epic and its tasks. An assistant job's epic counts as the assistant's. */

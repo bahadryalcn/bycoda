@@ -6,7 +6,7 @@ import { workFileRefs } from "../../tasks/public/workFileRefs";
 import { withWorkFiles } from "../../tasks/public/workFiles";
 import { invoke } from "@tauri-apps/api/core";
 import { remoteRequest } from "../../connections/model/connections";
-import { isLocalSyncMachine } from "../../connections/model/localSync";
+import { isLocalSyncMachine, thisComputerFirst } from "../../connections/model/localSync";
 import {
   isRemoteProvider,
   type HostProject,
@@ -41,7 +41,7 @@ import {
   type HostAutomationRun,
 } from "./hostAutomations";
 import { hostRunsEvent } from "./hostEvents";
-import { presentRemoteError } from "../../connections/public/remoteFailure";
+import { describeRemoteError } from "../../connections/public/remoteFailure";
 
 export const BACKGROUND_TRIGGER_ERROR =
   "A background automation runs on one schedule. Remove the other triggers.";
@@ -52,7 +52,12 @@ export type HostSchedulePreview = { timeZone: string; nextRunAt: number };
 
 export async function previewHostAutomation(machineId: string, schedule: AutomationSchedule) {
   const preview = await remoteRequest<HostSchedulePreview>(machineId, "automations.preview", {
-    schedule,
+    schedule: {
+      scheduleKind: schedule.scheduleKind,
+      minute: schedule.minute,
+      time: schedule.time,
+      dayOfWeek: schedule.dayOfWeek,
+    },
   });
   if (!preview || typeof preview.timeZone !== "string" || !Number.isFinite(preview.nextRunAt))
     throw new Error("Host schedule preview unavailable");
@@ -75,6 +80,8 @@ export type MachineReach = {
   unreachableMachines: RemoteMachine[];
   /** Actual probe failures, retained for the board retry notice. */
   unreachableErrors?: Record<string, string>;
+  /** Raw probe failure values per machine ID, for structured connection classification. */
+  unreachableFailures?: Record<string, unknown>;
 };
 
 export async function probeMachines(
@@ -88,23 +95,30 @@ export async function probeMachines(
     unreachable: [],
     unreachableMachines: [],
     unreachableErrors: {},
+    unreachableFailures: {},
   };
   const answers = await Promise.all(
-    (Array.isArray(machines) ? machines : []).map(async (machine) => {
+    thisComputerFirst(Array.isArray(machines) ? machines : []).map(async (machine) => {
       try {
         // Shared with every other board and notification round in flight.
         const advertised = await machineCapabilities(machine, fresh);
         return { machine, capable: advertised.includes(capability) };
       } catch (error) {
+        const described = describeRemoteError(error);
+        const message =
+          described.details && described.details !== described.message
+            ? `${described.message} (${described.details})`
+            : described.message;
         return {
           machine,
           capable: null,
-          error: presentRemoteError(error), // undefined for a passing outage
+          error: message,
+          failure: error,
         };
       }
     }),
   );
-  for (const { machine, capable, error } of answers) {
+  for (const { machine, capable, error, failure } of answers) {
     const name = machineDisplayName(machine);
     if (capable) reach.capable.push(machine);
     else if (capable === false) reach.outdated.push(name);
@@ -112,6 +126,7 @@ export async function probeMachines(
       reach.unreachable.push(name);
       reach.unreachableMachines.push(machine);
       reach.unreachableErrors![machine.id] = error ?? "The machine is not reachable.";
+      if (failure !== undefined) reach.unreachableFailures![machine.id] = failure;
     }
   }
   return reach;
@@ -484,14 +499,37 @@ export async function runHostAutomationNow(automation: Automation): Promise<void
   );
 }
 
-/** Answers the decision step a recipe occurrence waits on. */
+/** Answers the decision step a recipe occurrence waits on. Older strict Hosts without
+ * `automations.decision-guard` only accept an unscoped answer for the first decision; a later
+ * decision always sends `stepId` so an ambiguous answer is never silently accepted. */
 export async function decideHostAutomationRun(
   machineId: string,
   automationId: string,
   runId: string,
   approve: boolean,
+  stepId?: string,
+  options?: { guarded?: boolean; firstDecision?: boolean },
+): Promise<void> {
+  const scopedStepId =
+    stepId && (!options || options.guarded || !options.firstDecision) ? stepId : undefined;
+  await writeHostAutomation(machineId, () =>
+    remoteRequest(
+      machineId,
+      "automations.decide",
+      { automationId, runId, approve, ...(scopedStepId ? { stepId: scopedStepId } : {}) },
+      false,
+      true,
+    ),
+  );
+}
+
+/** Requests stopping an active or pending background automation run. */
+export async function stopHostAutomationRun(
+  machineId: string,
+  automationId: string,
+  runId: string,
 ): Promise<void> {
   await writeHostAutomation(machineId, () =>
-    remoteRequest(machineId, "automations.decide", { automationId, runId, approve }, false, true),
+    remoteRequest(machineId, "automations.stopRun", { automationId, runId }, false, true),
   );
 }

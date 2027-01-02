@@ -50,6 +50,7 @@ it("emits immutable transition once and retains it across failed delivery and re
   expect(attempts).toHaveLength(2);
   expect(attempts[0]).toEqual(attempts[1]);
   expect(attempts[0]).toMatchObject({ kind: "task.finished", projectId: "project" });
+  expect(attempts[0].at).toBeGreaterThan(0);
   expect(attempts[0].data).toMatchObject({ taskId: "task", status: "done" });
   await store.db
     .prepare("UPDATE tasks SET value=? WHERE id='task'")

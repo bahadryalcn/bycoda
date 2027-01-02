@@ -772,6 +772,11 @@ fn reconnect_preserves_failure_cooldown_and_explicit_retry() {
     });
     assert_eq!(cached.err().as_deref(), Some(SSH_TIMEOUT));
     tunnels.forget_failure("m");
+    let stale = tunnels.endpoint_with("m", "env", &target, true, |_, _| {
+        tunnels.forget_failures();
+        Err(SSH_TIMEOUT.into())
+    });
+    assert_eq!(stale.err().as_deref(), Some(SSH_TIMEOUT));
     let retried = tunnels
         .endpoint_with("m", "env", &target, true, |_, _| {
             Ok(Tunnel::adopt(long_lived_child(), 4321))

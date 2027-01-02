@@ -7,6 +7,8 @@ describe("task groups", () => {
     expect(taskGroup({ status: "review" })).toBe("needsYou");
     expect(taskGroup({ status: "running", needsInput: true })).toBe("needsYou");
     expect(taskGroup({ status: "verifying", needsInput: true })).toBe("needsYou");
+    expect(taskGroup({ status: "queued", needsInput: true })).toBe("needsYou");
+    expect(taskGroup({ status: "queued", stop: { nextAction: "provide_input" } })).toBe("needsYou");
     expect(taskGroup({ status: "running" })).toBe("running");
     expect(taskGroup({ status: "verifying" })).toBe("running");
     expect(taskGroup({ status: "queued" })).toBe("todo");

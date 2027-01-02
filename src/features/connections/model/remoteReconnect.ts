@@ -1,4 +1,5 @@
 import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
+import { invoke } from "@tauri-apps/api/core";
 import {
   startNativeDisabledMachinesSync,
   subscribeMachineSwitch,
@@ -39,6 +40,7 @@ import { presentRemoteError } from "./remoteFailure";
 import { watchNetworkChanges, watchTunnelExits } from "./remoteTunnelEvents";
 import {
   beginConnectionAttempt,
+  captureConnectionGeneration,
   invalidateConnection,
   isCurrentConnectionAttempt,
   pauseConnectionRecovery,
@@ -56,6 +58,10 @@ import {
   notifyRemoteRecovered,
   readRemoteConnection,
   recordRemoteConnection,
+  recordDirectProbe,
+  obsoleteTransportFailure,
+  startHealthRequest,
+  type DirectProbe,
   resetRemoteConnection,
   subscribeChanges,
 } from "./remoteHealth";
@@ -67,6 +73,8 @@ import {
 const reconnecting = new Set<string>();
 /** When each machine's latest attempt began, for any reason. Focus re-checks wait on it. */
 const lastAttemptAt = new Map<string, number>();
+const dialStarted = new Map<string, number>();
+const pendingWake = new Set<string>();
 /** Machines whose reconnect the user asked for; background retries are not in it. */
 const requested = new Set<string>();
 const reconnectListeners = new Set<() => void>();
@@ -117,7 +125,9 @@ function attempt(environmentId: string, fresh: boolean): Promise<ReconnectOutcom
   const running = attempts.get(environmentId);
   if (running && isCurrentConnectionAttempt(environmentId, running.token)) return running.promise;
   const token = beginConnectionAttempt(environmentId);
-  const startedAt = monotonicNow();
+  const start = startHealthRequest();
+  const { startedAt } = start;
+  dialStarted.set(environmentId, startedAt);
   lastAttemptAt.set(environmentId, startedAt);
   setReconnecting(environmentId, true);
   let unregistered = false;
@@ -163,7 +173,12 @@ function attempt(environmentId: string, fresh: boolean): Promise<ReconnectOutcom
       // an SSH timeout runs 11–21 s and would otherwise expire the 15 s cooldown before returning.
       lastAttemptAt.set(environmentId, monotonicNow());
       // `startedAt` lets a deadline expiry count toward "unreachable" like any other timeout.
-      recordRemoteConnection(environmentId, reason, { startedAt, fresh: true });
+      recordRemoteConnection(environmentId, reason, { ...start, fresh: true });
+      if (
+        obsoleteTransportFailure(environmentId, reason, start) &&
+        readRemoteConnection(environmentId).status === "connected"
+      )
+        return { ok: true };
       recordFeatureHealth(environmentId, "host", false);
       const status = readRemoteConnection(environmentId).status;
       setConnectionPhase(environmentId, needsSignIn(status) ? "waiting" : "failed", status);
@@ -174,6 +189,11 @@ function attempt(environmentId: string, fresh: boolean): Promise<ReconnectOutcom
     attempts.delete(environmentId);
     setReconnecting(environmentId, false);
     if (unregistered) forgetRemoteConnection(environmentId);
+    if (pendingWake.delete(environmentId) && stopRecovery) {
+      const { status } = readRemoteConnection(environmentId);
+      if (shouldAutoRetry(status) && mayDial(environmentId, status, false))
+        planDial(environmentId, 0, false);
+    }
     if (stopRecovery) schedule();
   });
   attempts.set(environmentId, { promise: run, token });
@@ -312,8 +332,64 @@ function trackStability(environmentId: string, status: string) {
   if (elapsedSince(since) >= AUTO_RETRY_STABLE_MS) retryCounts.delete(environmentId);
 }
 
+// A peer coming online generates no local network event. A bounded pinned
+// describe can succeed while the previous SSH attempt is still timing out.
+const directChecks = new Map<string, ReturnType<typeof setTimeout>>();
+function watchDirect(environmentId: string) {
+  const allowed = () => {
+    const current = readRemoteConnection(environmentId).status;
+    return (
+      (current === "unreachable" || current === "host-not-running") &&
+      isAutomaticDialAllowed(environmentId)
+    );
+  };
+  if (!allowed()) {
+    clearTimeout(directChecks.get(environmentId));
+    directChecks.delete(environmentId);
+    return;
+  }
+  if (directChecks.has(environmentId)) return;
+  const machine = knownRemoteMachine(environmentId);
+  if (!machine?.ssh || machine.localHost) return;
+  const generation = captureConnectionGeneration(environmentId);
+  const current = () =>
+    directChecks.get(environmentId) === timer &&
+    allowed() &&
+    captureConnectionGeneration(environmentId) === generation;
+  const timer = setTimeout(() => {
+    if (!current()) return;
+    const start = startHealthRequest();
+    void invoke<DirectProbe | null>("remote_probe_direct", { machineId: machine.id, environmentId })
+      .then((probe) => {
+        if (!current() || !probe) return;
+        if (probe.ready) {
+          recordRemoteConnection(environmentId, undefined, start);
+          recordFeatureHealth(environmentId, "host", true, generation);
+          setConnectionPhase(environmentId, "ready");
+          notifyRemoteRecovered(environmentId);
+        } else {
+          recordDirectProbe(environmentId, probe);
+          directChecks.delete(environmentId);
+          watchDirect(environmentId);
+        }
+      })
+      .catch((reason: unknown) => {
+        if (!current()) return;
+        const failure = connectionOutcome(reason);
+        if (failure.status === "identity-mismatch" || failure.status === "connection-blocked")
+          recordRemoteConnection(environmentId, reason, start);
+        else {
+          directChecks.delete(environmentId);
+          watchDirect(environmentId);
+        }
+      });
+  }, 5000);
+  directChecks.set(environmentId, timer);
+}
+
 function schedule() {
   for (const [environmentId, { status }] of listRemoteConnections()) {
+    watchDirect(environmentId);
     trackStability(environmentId, status);
     const blocked = status === "connection-blocked";
     if (!blocked) blockedRetryCounts.delete(environmentId);
@@ -324,7 +400,14 @@ function schedule() {
     }
     if (pending || attempts.has(environmentId)) continue;
     const count = (blocked ? blockedRetryCounts : retryCounts).get(environmentId) ?? 0;
-    planDial(environmentId, autoRetryDelay(count), false);
+    const started = dialStarted.get(environmentId);
+    const remaining =
+      started === undefined ? AUTO_RETRY_MAX_MS : AUTO_RETRY_MAX_MS - elapsedSince(started);
+    planDial(
+      environmentId,
+      Math.min(autoRetryDelay(count), Math.max(DIAL_SPACING_MS, remaining)),
+      false,
+    );
   }
 }
 
@@ -385,7 +468,11 @@ const retryOnFocus = () => retryNow();
 function wake() {
   retryCounts.clear();
   blockedRetryCounts.clear();
+  for (const id of attempts.keys()) {
+    if (isAutomaticDialAllowed(id)) pendingWake.add(id);
+  }
   retryNow(false);
+  schedule();
 }
 const retryOnline = () => wake();
 const pauseOffline = () => schedule();
@@ -417,11 +504,15 @@ export function startRemoteAutoRecovery(): () => void {
   };
   const unsubscribe = subscribeChanges(schedule);
   const stopInvalidation = subscribeConnectionInvalidated((environmentId) => {
+    clearTimeout(directChecks.get(environmentId));
+    directChecks.delete(environmentId);
     cancelDial(environmentId);
     retryCounts.delete(environmentId);
     connectedAt.delete(environmentId);
     blockedRetryCounts.delete(environmentId);
     lastAttemptAt.delete(environmentId);
+    dialStarted.delete(environmentId);
+    pendingWake.delete(environmentId);
     clearPause(environmentId);
     attempts.delete(environmentId);
     setReconnecting(environmentId, false);
@@ -476,6 +567,8 @@ export function startRemoteAutoRecovery(): () => void {
     document.removeEventListener("visibilitychange", onVisibility);
     planned.forEach((dial) => clearTimeout(dial.timer));
     planned.clear();
+    directChecks.forEach((timer) => clearTimeout(timer));
+    directChecks.clear();
     lastDial = undefined;
     retryCounts.clear();
     connectedAt.clear();
@@ -488,6 +581,8 @@ export function startRemoteAutoRecovery(): () => void {
     reconnecting.clear();
     requested.clear();
     lastAttemptAt.clear();
+    dialStarted.clear();
+    pendingWake.clear();
     reconnectListeners.forEach((listener) => listener());
     stopRecovery = undefined;
   };

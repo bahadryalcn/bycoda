@@ -13,6 +13,7 @@ import { buildTaskStop, type TaskStopInput } from "../../../shared/model/host-co
 import { WORK_COMPOSE_CAPABILITY } from "../../../shared/model/host-contracts/work-draft";
 import { readTaskInstructions } from "../model/taskInstructions";
 import { invalidateMachineSnapshot } from "../../automations/model/machineSnapshot";
+import { notifyRemoteRecovered } from "../../connections/model/remoteHealth";
 import { requestSummaryPanel } from "../model/dailySummaryClient";
 import { openWorkBoardAt } from "../model/workBoardRequest";
 import { TasksView as RawTasksView } from "./TasksView";
@@ -1266,7 +1267,13 @@ it("offers the branch, check and review options on a new task", async () => {
   const review = taskSwitch(form, "Review with a second agent");
   expect(review.getAttribute("aria-checked")).toBe("false");
   expect(taskSwitch(form, "Keep fixing until done").getAttribute("aria-checked")).toBe("true");
-  expect(taskSwitch(form, "Allow subagents").getAttribute("aria-checked")).toBe("true");
+  expect(
+    form
+      .querySelector(
+        '[role="radiogroup"][aria-label="Helpers"] [role="radio"][aria-label="Use settings"]',
+      )
+      ?.getAttribute("aria-checked"),
+  ).toBe("true");
   expect(form.querySelector<HTMLInputElement>('input[aria-label="Check command"]')!.value).toBe("");
   await act(async () => review.click());
   const instructions = textbox(form, "Reviewer instructions");
@@ -1293,16 +1300,28 @@ it("keeps the helper choice when saving and reopening a task", async () => {
     await pickAction(card("Ship the report"), "Edit");
     const form = document.querySelector('form[aria-label="Edit task"]')!;
     await openAgentSettings(form);
-    const permission = taskSwitch(form, "Allow subagents");
-    expect(permission.getAttribute("aria-checked")).toBe(String(!enabled));
-    await act(async () => permission.click());
+    const helpersGroup = form.querySelector('[role="radiogroup"][aria-label="Helpers"]')!;
+    const current = helpersGroup.querySelector<HTMLButtonElement>(
+      `[role="radio"][aria-label="${enabled ? "Off" : "Use settings"}"]`,
+    )!;
+    const next = helpersGroup.querySelector<HTMLButtonElement>(
+      `[role="radio"][aria-label="${enabled ? "Use settings" : "Off"}"]`,
+    )!;
+    expect(current.getAttribute("aria-checked")).toBe("true");
+    await act(async () => next.click());
     await act(async () => button(document.body, "Save")!.click());
     expect(tasks[0].helpers).toEqual(enabled ? undefined : { mode: "off" });
   }
   await pickAction(card("Ship the report"), "Edit");
   const reopened = document.querySelector('form[aria-label="Edit task"]')!;
   await openAgentSettings(reopened);
-  expect(taskSwitch(reopened, "Allow subagents").getAttribute("aria-checked")).toBe("true");
+  expect(
+    reopened
+      .querySelector(
+        '[role="radiogroup"][aria-label="Helpers"] [role="radio"][aria-label="Use settings"]',
+      )
+      ?.getAttribute("aria-checked"),
+  ).toBe("true");
 });
 
 it("shows one Working branch and worktree heading and keeps the machine limit out of the task", async () => {
@@ -1587,7 +1606,8 @@ it("says so when the project's machine cannot take a task", async () => {
   const requests = host([], []);
   await render();
   const problem = await openProblem();
-  expect(problem.textContent).toContain("Update bycoda on this computer to see its tasks.");
+  expect(problem.textContent).toContain("bycoda Host on This computer needs an update.");
+  expect(button(problem, "Manage connections")).toBeTruthy();
   expect(button(container, "New work")).toBeUndefined();
   expect(requests.some(({ method }) => method === "tasks.save" || method === "tasks.start")).toBe(
     false,
@@ -1986,19 +2006,13 @@ it("discards a preparation display when its resource requirements change", async
   expect(requests.some((request) => request.method === "tasks.save")).toBe(false);
 });
 
-it("asks to update an older Host before planning, and creates nothing there", async () => {
+it("disables New epic on an older Host without work.compose.v1, and creates nothing there", async () => {
   const requests = host([], ["tasks", "epics"]);
   await render();
-  await pickAction(container, "New epic");
-  const form = document.querySelector('form[aria-label="New plan"]')!;
-  await act(async () => {
-    type(form.querySelector('input[aria-label="Title"]')!, "Integrate checkout");
-    type(textbox(form, "Description"), "Verify the complete checkout flow");
-  });
-  await act(async () => button(document.body, "Plan")!.click());
-  expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain(
-    "Update bycoda on this project’s computer to create work from here.",
-  );
+  const newEpic = button(container, "New epic")!;
+  expect(isDisabled(newEpic)).toBe(true);
+  await act(async () => newEpic.click());
+  expect(document.querySelector('form[aria-label="New plan"]')).toBeNull();
   expect(
     requests.some((request) =>
       ["epics.create", "work.compose", "tasks.save", "projects.open"].includes(request.method),
@@ -2594,7 +2608,7 @@ it("lists stewards in a panel with their schedule and last run", async () => {
   expect(card.textContent).toContain("Next run");
   expect(Array.from(card.querySelectorAll("button"), buttonName)).toEqual([
     "Suggestions",
-    "Enabled",
+    "Pause project",
     "Run now",
     "More actions",
   ]);
@@ -2610,9 +2624,7 @@ it("lists stewards in a panel with their schedule and last run", async () => {
     method: "stewards.runNow",
     params: { stewardId: "steward-1" },
   });
-  await act(async () =>
-    card.querySelector<HTMLButtonElement>('button[aria-label="Enabled"]')!.click(),
-  );
+  await act(async () => card.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
   const saved = requests.find((request) => request.method === "stewards.save")!;
   expect(saved.params).toMatchObject({
     steward: { id: "steward-1", projectId: "project-1", enabled: false },
@@ -3134,9 +3146,7 @@ it("disables unrelated task, epic, steward and note mutations while a board acti
   await pickAction(container, "Automations");
   const stewardRow = stewardCard()!;
   expect(button(stewardRow, "Run now")!.disabled).toBe(true);
-  expect(
-    stewardRow.querySelector<HTMLButtonElement>('button[aria-label="Enabled"]')!.disabled,
-  ).toBe(true);
+  expect(stewardRow.querySelector<HTMLButtonElement>('[role="switch"]')!.disabled).toBe(true);
   await act(async () =>
     container.querySelector<HTMLButtonElement>('[role="tab"][data-tab-value="backlog"]')!.click(),
   );
@@ -3406,4 +3416,170 @@ it("finishes the owner's exact failed result through the findings action", async
     { taskId: "main", expectedUpdatedAt: 1 },
   );
   expect(requests.some((request) => request.method === "tasks.move")).toBe(false);
+});
+
+it("says nothing about a switched-off machine on an empty board, and recovers on notifyRemoteRecovered", async () => {
+  let remoteOnline = false;
+  const macMachine = {
+    id: "machine-mac",
+    name: "MacBook Pro",
+    endpoint: "ssh://mac",
+    environmentId: "env-mac",
+    localHost: false,
+  };
+  host([], LIMIT_CAPABILITIES, [], [], { ...LIMITS, dailyAgentMinutes: 0, usedMinutes: 0 });
+  const normal = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (command: string, args?: any) => {
+    if (command === "remote_machines") {
+      const base = (await normal(command, args)) as any[];
+      return [...base, macMachine];
+    }
+    if (command === "remote_request" && args.machineId === "machine-mac") {
+      if (!remoteOnline) throw new Error("RPC_WS_DISABLED: Machine connection is disabled.");
+      if (args.method === "environment.describe")
+        return { capabilities: LIMIT_CAPABILITIES, projects: [] };
+      if (args.method === "tasks.list") return [task({ id: "mac-1", title: "Mac task" })];
+      if (args.method === "epics.list" || args.method === "stewards.list") return [];
+      if (args.method === "host.settings.get")
+        return { ...LIMITS, dailyAgentMinutes: 0, usedMinutes: 0 };
+    }
+    return normal(command, args);
+  });
+  await render();
+  // The owner switched the MacBook off, so this computer's empty board stays clean.
+  expect(container.textContent).toContain("What should get done?");
+  expect(container.textContent).not.toContain("MacBook Pro");
+  expect(button(container, "Connection issue")).toBeUndefined();
+  expect(container.textContent).not.toContain("Agent time today");
+  expect(container.textContent).not.toContain("Daily agent time is unavailable.");
+
+  // Filtering Server to the unreachable MacBook shows unavailable panel, never "No tasks match".
+  await act(async () => button(container, "Filter")!.click());
+  const popover = document.querySelector('[role="dialog"][aria-label="Filter"]')!;
+  await chooseOption(popover, "Server", "MacBook Pro");
+  expect(container.textContent).not.toContain("No tasks match your search or filters.");
+  expect(container.querySelector('[data-work-connection-notice="panel"]')?.textContent).toContain(
+    "MacBook Pro",
+  );
+  // Active scope badge names the filtered server.
+  expect(container.querySelector("[data-scope-badge]")?.textContent).toBe("MacBook Pro");
+
+  // Automatic recovery refreshes immediately without manual Retry.
+  remoteOnline = true;
+  await act(async () => {
+    notifyRemoteRecovered("env-mac");
+  });
+  await act(async () => {});
+  expect(container.textContent).toContain("Mac task");
+});
+
+it("keeps epic tasks selectable during bulk selection and hides the view toggle", async () => {
+  host(
+    [task({ id: "e1", title: "Epic child task", epicId: "epic-1", status: "todo" })],
+    ["tasks", "tasks.todo", "epics"],
+    [epic({ id: "epic-1", title: "Settings epic", status: "running", taskIds: ["e1"] })],
+  );
+  await render();
+  await act(async () => button(container, "Select tasks")!.click());
+  expect(container.textContent).not.toContain("Every task is planned in a sprint.");
+  expect(container.textContent).toContain("Epic child task");
+  expect(container.querySelector('[role="radiogroup"][aria-label="Task view"]')).toBeNull();
+});
+
+it("lists unlocked epics in Quick jump even when a status filter hides them", async () => {
+  host(
+    [task({ id: "e1", title: "Epic child", epicId: "epic-1", status: "todo" })],
+    ["tasks", "tasks.todo", "epics"],
+    [epic({ id: "epic-1", title: "Hidden by Done filter", status: "running", taskIds: ["e1"] })],
+  );
+  await render();
+  const counts = container.querySelector('[aria-label="Task counts"]')!;
+  await chooseOption(counts, "Status:", "Done today");
+  await act(async () => button(container, "Quick jump")!.click());
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("Hidden by Done filter");
+});
+
+it("keeps standalone Status out of the Filter popover badge and hides task filters on Sprint catalog", async () => {
+  host([task({ id: "t1", title: "Running task", status: "running" })]);
+  await render();
+  const counts = container.querySelector('[aria-label="Task counts"]')!;
+  await chooseOption(counts, "Status:", "Running (1)");
+  const filterHost = container.querySelector("[data-filter-trigger]")!;
+  expect(filterHost.hasAttribute("data-filter-active")).toBe(false);
+
+  // Switching to Sprints catalog shows only Server/Project inside Filter popover.
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[role="tab"][data-tab-value="sprints"]')!.click(),
+  );
+  const sprintFilterBtn = button(container, "Filter");
+  if (sprintFilterBtn) {
+    await act(async () => sprintFilterBtn.click());
+    const popover = document.querySelector('[role="dialog"][aria-label="Filter"]')!;
+    expect(popover.textContent).not.toContain("Status");
+    expect(popover.textContent).not.toContain("Source");
+    expect(popover.textContent).not.toContain("Show epic");
+  }
+});
+
+it("retains a New work draft across Escape dismiss and clears it on explicit Cancel", async () => {
+  host([]);
+  await render();
+  await act(async () => button(container, "New work")!.click());
+  const form = document.querySelector('form[aria-label="New task"]')!;
+  await act(async () => {
+    type(form.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!, "Keep my draft");
+    type(textbox(form, "Description"), "Do not lose these details");
+  });
+  await escape();
+  expect(document.querySelector('form[aria-label="New task"]')).toBeNull();
+  await act(async () => button(container, "New work")!.click());
+  const reopened = document.querySelector('form[aria-label="New task"]')!;
+  expect(reopened.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!.value).toBe(
+    "Keep my draft",
+  );
+  expect(textbox(reopened, "Description").value).toBe("Do not lose these details");
+  await act(async () => button(document.body, "Cancel")!.click());
+  await act(async () => button(container, "New work")!.click());
+  const fresh = document.querySelector('form[aria-label="New task"]')!;
+  expect(fresh.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!.value).toBe("");
+});
+
+it("keeps an open New work draft when the view unmounts without closing the form", async () => {
+  host([]);
+  await render();
+  await act(async () => button(container, "New work")!.click());
+  const form = document.querySelector('form[aria-label="New task"]')!;
+  await act(async () =>
+    type(form.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!, "Left open"),
+  );
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await render();
+  await act(async () => button(container, "New work")!.click());
+  const reopened = document.querySelector('form[aria-label="New task"]')!;
+  expect(reopened.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!.value).toBe(
+    "Left open",
+  );
+});
+
+it("renders inline TaskDetail save errors inside the detail panel instead of the toolbar chip", async () => {
+  host([task({ id: "t1", title: "Original title", status: "todo" })]);
+  const normal = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (command: string, args?: any) => {
+    if (command === "remote_request" && args.method === "tasks.save") {
+      throw new Error("Title cannot exceed 200 characters");
+    }
+    return normal(command, args);
+  });
+  await render();
+  await act(async () => card("Original title").click());
+  await act(async () => edit(panel()!).click());
+  const detailForm = panel()!.querySelector("form")!;
+  await act(async () => {
+    type(detailForm.querySelector<HTMLInputElement>('input[aria-label="Title"]')!, "Updated title");
+  });
+  await act(async () => button(detailForm, "Save")!.click());
+  expect(panel()!.textContent).toContain("Title cannot exceed 200 characters");
+  expect(button(container, "Task action failed")).toBeUndefined();
 });

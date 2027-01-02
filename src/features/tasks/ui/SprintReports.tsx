@@ -18,6 +18,7 @@ import {
   type SprintTotals,
 } from "../model/hostSprints";
 import type { SprintBoardController } from "../model/sprintClient";
+import { sprintDateEndOfDay } from "../model/sprintDates";
 import { SprintDataTable, SprintKpi } from "./SprintReportParts";
 import { SprintStatusBadge } from "./SprintStatusBadge";
 import { useMinuteNow } from "../../../shared/hooks/useMinuteNow";
@@ -84,6 +85,7 @@ export function SprintReports({
     key: string;
     history: SprintReport[];
     error: string | null;
+    failed: boolean;
   } | null>(null);
   const frozenCache = useRef<{
     scopeKey: string;
@@ -126,7 +128,8 @@ export function SprintReports({
   const completed = board.sprints
     .filter(
       (sprint) =>
-        (sprint.state === "completed" || sprint.state === "archived") &&
+        (sprint.state === "completed" ||
+          (sprint.state === "archived" && sprint.completedAt !== undefined)) &&
         sprint.projects.some(
           (project) =>
             allowed.has(sprintProjectKey(project)) &&
@@ -254,6 +257,7 @@ export function SprintReports({
         key: historyKey,
         history: loaded,
         error: firstError,
+        failed: results.length > 0 && loaded.length === 0,
       });
     });
     return () => {
@@ -266,6 +270,7 @@ export function SprintReports({
   const scopedHistory = historyAnswer?.scopeKey === scopeKey ? historyAnswer : null;
   const history = scopedHistory?.history ?? NO_REPORTS;
   const historyError = scopedHistory?.error ?? null;
+  const historyFailed = scopedHistory?.failed ?? false;
   const historyLoading =
     board.supported && velocityOpen && completed.length > 0 && historyAnswer?.key !== historyKey;
   const error = current?.error ?? null;
@@ -280,9 +285,9 @@ export function SprintReports({
     );
   const totals = report ? totalsFor(report) : null;
   const visibleTasks = report?.tasks.filter((task) => visibleKey(sprintProjectKey(task))) ?? [];
-  const partial = !!report?.sprint.projects.some(
-    (project) => !allowed.has(sprintProjectKey(project)),
-  );
+  const partial =
+    Boolean(report?.sprint.partial) ||
+    !!report?.sprint.projects.some((project) => !allowed.has(sprintProjectKey(project)));
   const incompleteSources =
     !!report &&
     !report.frozen &&
@@ -323,7 +328,16 @@ export function SprintReports({
       .filter((entry) => entry.totals !== null) ?? [];
   const start = report?.sprint.startedAt ?? report?.sprint.startsAt;
   const end = report?.sprint.endsAt;
-  const baseline = scopedLedger.find((entry) => entry.kind === "start")?.totals?.remainingPoints;
+  const effectiveEnd = end === undefined ? undefined : sprintDateEndOfDay(end);
+  const startEntry = scopedLedger.find((entry) => entry.kind === "start");
+  const baseline = startEntry?.totals?.remainingPoints;
+  const showIdeal = Boolean(
+    start !== undefined &&
+    effectiveEnd !== undefined &&
+    effectiveEnd > start &&
+    baseline !== undefined &&
+    !historyMissing,
+  );
   const availableFrom = Math.max(
     0,
     ...(report?.sources.map((source) => source.historyAvailableFrom ?? 0) ?? []),
@@ -333,7 +347,11 @@ export function SprintReports({
     report?.sprint.startedAt === undefined
       ? []
       : scopedLedger
-          .filter((entry) => entry.at >= Math.max(availableFrom, report.sprint.startedAt ?? 0))
+          .filter(
+            (entry) =>
+              entry.at >= Math.max(availableFrom, report.sprint.startedAt ?? 0) &&
+              (startEntry ? entry.sequence >= startEntry.sequence : true),
+          )
           .map((entry, index, entries) => ({
             key: String(entry.sequence),
             label: timestamp(entry.at),
@@ -344,10 +362,11 @@ export function SprintReports({
                 : axisDay(entry.at),
             values: {
               remaining: entry.totals!.remainingPoints,
-              ...(start && end && end > start && baseline !== undefined && !historyMissing
+              ...(showIdeal
                 ? {
                     ideal:
-                      baseline * Math.max(0, Math.min(1, 1 - (entry.at - start) / (end - start))),
+                      baseline! *
+                      Math.max(0, Math.min(1, 1 - (entry.at - start!) / (effectiveEnd! - start!))),
                   }
                 : {}),
             },
@@ -541,7 +560,7 @@ export function SprintReports({
                 data={chart}
                 series={[
                   { key: "remaining", label: t("Remaining points"), area: true },
-                  ...(start && end && !historyMissing
+                  ...(showIdeal
                     ? [
                         {
                           key: "ideal",
@@ -612,9 +631,14 @@ export function SprintReports({
         >
           {velocityOpen ? (
             <>
-              {historyError ? (
+              {historyLoading && !velocity.length ? (
+                <Text as="p" size="caption" tone="muted">
+                  {t("Loading…")}
+                </Text>
+              ) : null}
+              {historyError || (!historyLoading && !velocity.length && historyFailed) ? (
                 <InlineError
-                  details={historyError}
+                  details={historyError ?? t("Could not load sprint velocity.")}
                   retry={{
                     onRetry: () => {
                       manualVelocityRead.current = true;

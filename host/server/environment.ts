@@ -12,6 +12,7 @@ import {
   AUTOMATION_NO_ELIGIBLE_MODEL_CAPABILITY,
   AUTOMATION_POST_EVENTS_CAPABILITY,
 } from "../../src/shared/model/host-contracts/automations";
+import { WORKFLOW_DETAILS_CAPABILITY } from "../../src/shared/model/host-contracts/epics";
 import { CREW_MESSAGE_TRUNCATION_CAPABILITY } from "../../src/shared/model/host-contracts/crews";
 import {
   HOST_PROTOCOL_VERSION,
@@ -327,6 +328,7 @@ export function createEnvironmentRuntime(
         "crews.v1",
         "crews.tasks.v1",
         "crews.delete.v1",
+        "crews.agent.delete-revision.v1",
         "crews.run-delete.v1",
         "crews.agent-groups.v1",
         "crews.agent-group-update.v1",
@@ -394,6 +396,8 @@ export function createEnvironmentRuntime(
         "automations.project-tasks",
         "automations.project-scan",
         "automations.recipes",
+        "automations.decision-guard",
+        WORKFLOW_DETAILS_CAPABILITY,
         "automations.titles.v1",
         "automations.triggers.v1",
         "automations.events.v1",

@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { QueryProvider } from "../../../src/app/QueryProvider";
 import { CrewsPage } from "../../../src/features/crews/ui/page/CrewsPage";
+import { adoptRemoteMachineInventory } from "../../../src/features/connections/model/connections";
+import { setMachineEnabled } from "../../../src/features/connections/model/machineEnabled";
 import { CrewManagementDialog, CrewSidebar } from "../../../src/features/crews/ui/CrewSessions";
 import { useProjectCrews } from "../../../src/features/crews/model/crewClient";
 import {
@@ -538,6 +540,17 @@ const machine = {
   environmentId: "fixture",
   endpoint: "http://127.0.0.1:1",
 };
+const harbor = {
+  ...machine,
+  id: "harbor",
+  name: "Harbor",
+  localHost: false,
+  environmentId: "harbor",
+};
+if (params.has("disabledRemote")) {
+  adoptRemoteMachineInventory([harbor]);
+  setMachineEnabled("harbor", false);
+}
 // The shared settings reach this computer's Host, which answers only inside the desktop app.
 if (params.has("shared-settings-fixture")) Object.assign(globalThis, { isTauri: true });
 mockIPC(async (command, args) => {
@@ -546,7 +559,8 @@ mockIPC(async (command, args) => {
   if (command === "session_list_drafts") return [];
   if (command === "session_checkpoint_status") return { files: [] };
   if (command === "local_host_connect") return machine;
-  if (command === "remote_machines") return [machine];
+  if (command === "remote_machines")
+    return params.has("disabledRemote") ? [harbor, machine] : [machine];
   if (command === "remote_request") {
     const p = args?.params as Record<string, unknown>;
     operationCalls.push(String(args?.method));
@@ -1037,7 +1051,8 @@ function Fixture() {
           ) : view === "page" ? (
             <div className="flex h-[600px] min-w-0 flex-col border border-(--ui-pane-border)">
               <CrewsPage
-                cwd={cwd}
+                embedded={params.has("embedded")}
+                cwd={params.has("disabledRemote") ? "remote://harbor/project" : cwd}
                 onOpenSession={openSession}
                 renderCoordinator={
                   params.has("work-model")

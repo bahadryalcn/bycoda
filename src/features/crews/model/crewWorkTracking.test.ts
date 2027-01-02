@@ -131,6 +131,25 @@ const budget = (overrides: Record<string, unknown>) => ({
 });
 
 describe("crewRunUsage", () => {
+  it("counts reported zero but marks totals as lower bounds when attempts lack reports", () => {
+    const missing = { tokens: null, reportedTokens: 0 };
+    const usage = (attempts: number, known?: number) =>
+      crewRunUsage(
+        run({
+          assignments: ["a", "b"].map((taskId) => ({ taskId, memberId: "dev" })),
+          tasks: [
+            task({ id: "a", budgetUsage: budget({ ...missing, attempts }) }),
+            ...(known === undefined
+              ? []
+              : [task({ id: "b", budgetUsage: budget({ tokens: known, reportedTokens: known }) })]),
+          ],
+        } as never),
+      );
+    expect(usage(1, 500).total).toMatchObject({ tokens: 500, tokensExact: false });
+    expect(usage(1, 0).perMember.dev).toMatchObject({ tokens: 0, tokensExact: false });
+    expect(usage(0, 0).total.tokensExact).toBe(true);
+    expect(usage(1).total.tokens).toBeUndefined();
+  });
   const tasks = [
     task({ id: "t1", budgetUsage: budget({}) }),
     task({
@@ -197,6 +216,16 @@ describe("crewRunSummary", () => {
 });
 
 describe("owner action payloads", () => {
+  it("requires explicit integration consent for the final multi-task slot", () => {
+    const work = run();
+    work.definition.policy = { maxAssignments: 2 } as typeof work.definition.policy;
+    const input = { memberId: "dev", title: "Finish", prompt: "Check", requestId: "last" };
+    expect(planAssignment(work, input).ok).toBe(false);
+    expect(planAssignment(work, { ...input, integration: true })).toMatchObject({
+      ok: true,
+      params: { integration: true, dependsOn: ["t1"] },
+    });
+  });
   it("assigns only to specialists and advisors of an active work", () => {
     expect(assignableMembers(run()).map((a) => a.id)).toEqual(["dev", "adv"]);
     expect(assignableMembers(run({ status: "paused" }))).toEqual([]);

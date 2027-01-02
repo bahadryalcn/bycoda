@@ -9,9 +9,19 @@ import {
   type AutomationRun,
 } from "../model/automations";
 import * as hostAutomationClient from "../model/hostAutomationClient";
+import * as machineSnapshot from "../model/machineSnapshot";
 import { AutomationsView as RawAutomationsView } from "./AutomationsView";
 import { AutomationInspector } from "./AutomationInspector";
+import { AutomationList } from "./AutomationList";
+import { AutomationMoreOptions } from "./AutomationMoreOptions";
+import { AutomationProposalDialog } from "./AutomationProposalDialog";
+import { HostRepeatDetail } from "./HostRepeatDetail";
 import { EventTriggerSentence } from "./TriggerEditor";
+import { WorkflowsStewardsProvider } from "./workflowsStewardsContext";
+import { WorkflowsConnectionProvider } from "../../tasks/public/WorkConnectionNotice";
+import { closeAutomationProposal, openAutomationProposal } from "../model/automationProposalStore";
+import { newSession } from "../../sessions/public/session";
+import { draftFromAutomation } from "../model/automations";
 import { TRIGGER_EVENTS } from "../model/automationTriggerCatalog";
 import { withQueryClient } from "../../../../tests/browser/support/queryTest";
 import { resetRetainedState } from "../../../shared/hooks/useRetainedState";
@@ -57,29 +67,62 @@ function hostRow(overrides: Partial<Automation> = {}): Automation {
 }
 
 /** The fake Host's state: what it lists and what each run read answers. */
-const fake = { rows: [] as Automation[], runs: [] as unknown[], runsError: undefined as unknown };
+const fake = {
+  machines: [LOCAL_MACHINE] as (typeof LOCAL_MACHINE)[],
+  capabilities: [
+    "automations",
+    "automations.triggers.v1",
+    "automations.events.v1",
+    "automations.project-scan",
+    "automations.room.v1",
+    "automations.project-tasks",
+    "automations.recipes",
+    "work.session.v1",
+  ] as string[],
+  rows: [] as Automation[],
+  runs: [] as unknown[],
+  runsError: undefined as unknown,
+};
 
 /** Stands in for this computer's Host: lists `rows`, answers run history and accepts writes. */
 function installFakeHost(rows: Automation[]) {
+  fake.machines = [LOCAL_MACHINE];
+  fake.capabilities = [
+    "automations",
+    "automations.triggers.v1",
+    "automations.events.v1",
+    "automations.project-scan",
+    "automations.room.v1",
+    "automations.project-tasks",
+    "automations.recipes",
+    "work.session.v1",
+  ];
   fake.rows = rows;
   fake.runs = [];
   fake.runsError = undefined;
-  vi.spyOn(hostAutomationClient, "probeMachines").mockResolvedValue({
-    capable: [LOCAL_MACHINE],
-    outdated: [],
-    unreachable: [],
-    unreachableMachines: [],
-    unreachableErrors: {},
-  });
-  vi.spyOn(hostAutomationClient, "listHostAutomationResults").mockImplementation(async () => [
-    {
-      machineId: LOCAL_HOST.machineId,
-      machineName: LOCAL_HOST.machineName,
-      status: "ok" as const,
-      stale: false,
-      data: fake.rows,
-    },
-  ]);
+  vi.spyOn(machineSnapshot, "machineCapabilities").mockImplementation(
+    async () => fake.capabilities,
+  );
+  vi.spyOn(machineSnapshot, "invalidateMachineSnapshot").mockImplementation(() => undefined);
+  vi.spyOn(hostAutomationClient, "listHostAutomationResults").mockImplementation(
+    async (capable, down = []) =>
+      [...capable, ...down].map((machine) => {
+        const isDown = down.includes(machine);
+        const machineRows =
+          fake.machines.length === 1
+            ? fake.rows
+            : fake.rows.filter(
+                (row) => (row.host?.machineId ?? LOCAL_HOST.machineId) === machine.id,
+              );
+        return {
+          machineId: machine.id,
+          machineName: machine.localHost ? "this computer" : machine.name,
+          status: isDown ? ("error" as const) : ("ok" as const),
+          stale: isDown && machineRows.length > 0,
+          data: machineRows,
+        };
+      }),
+  );
   vi.spyOn(hostAutomationClient, "listHostAutomationRuns").mockImplementation(async () => {
     if (fake.runsError) throw fake.runsError;
     return fake.runs as AutomationRun[];
@@ -101,6 +144,8 @@ function installFakeHost(rows: Automation[]) {
       }),
     enable: vi.spyOn(hostAutomationClient, "setHostAutomationEnabled").mockResolvedValue(undefined),
     run: vi.spyOn(hostAutomationClient, "runHostAutomationNow").mockResolvedValue(undefined),
+    stopRun: vi.spyOn(hostAutomationClient, "stopHostAutomationRun").mockResolvedValue(undefined),
+    decide: vi.spyOn(hostAutomationClient, "decideHostAutomationRun").mockResolvedValue(undefined),
     remove: vi.spyOn(hostAutomationClient, "deleteHostAutomation").mockResolvedValue(undefined),
   };
 }
@@ -231,18 +276,31 @@ it("retries the same reveal after refreshed rows arrive without selecting a same
   }
 });
 
-it("keeps creation available when one remote machine is offline and retries without losing a draft", async () => {
-  const probe = vi.spyOn(hostAutomationClient, "probeMachines").mockResolvedValue({
-    capable: [],
-    outdated: [],
-    unreachable: ["tailm"],
-    unreachableMachines: [],
+it("shows a panel connection notice when all machines are down, and preserves creation and drafts during partial outage (2-5)", async () => {
+  const offlineMachine = {
+    id: "offline",
+    name: "tailm",
+    endpoint: "http://tailm.invalid:3774",
+    environmentId: "env-tailm",
+    localHost: false,
+  };
+  let remoteDown = true;
+  fake.machines = [LOCAL_MACHINE, offlineMachine];
+  const capSpy = vi.spyOn(machineSnapshot, "machineCapabilities").mockImplementation(async (m) => {
+    if (m.id === "offline" && remoteDown) throw new Error("Pairing refused by host");
+    return fake.capabilities;
   });
   const lists = vi
     .spyOn(hostAutomationClient, "listHostAutomationResults")
-    .mockResolvedValue([
-      { machineId: "offline", machineName: "tailm", status: "error", stale: false, data: [] },
-    ]);
+    .mockImplementation(async (capable, down = []) =>
+      [...capable, ...down].map((m) => ({
+        machineId: m.id,
+        machineName: m.localHost ? "this computer" : m.name,
+        status: down.includes(m) ? ("error" as const) : ("ok" as const),
+        stale: false,
+        data: [],
+      })),
+    );
   try {
     await act(async () =>
       root.render(
@@ -257,38 +315,40 @@ it("keeps creation available when one remote machine is offline and retries with
     );
     await vi.waitFor(() => expect(container.textContent).toContain("tailm"));
     expect(container.textContent).not.toContain("Automations unavailable");
-    expect(container.textContent).not.toContain("Create your first automation");
     const create = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
       (button) =>
         (button.getAttribute("aria-label") ?? button.textContent?.trim()) === "New automation",
     )!;
     expect(create).toBeDefined();
-    // The editor opens directly: no template page in between.
     await act(async () => create.click());
     const name = document.querySelector<HTMLInputElement>(
       '[role="dialog"] [aria-label="Automation name"]',
     )!;
     await changeInput(name, "Offline-safe draft");
-    lists.mockResolvedValue([]);
-    const retry = Array.from(
-      document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
-    ).find((button) => button.textContent === "Retry")!;
+    // The form runs on this computer, so the other machine's outage stays out of it.
+    expect(name.closest('[role="dialog"]')!.textContent).not.toContain("tailm");
+    remoteDown = false;
+    const retry = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+      (button) => button.textContent === "Retry",
+    )!;
     await act(async () => retry.click());
     await vi.waitFor(() => expect(document.body.textContent).not.toContain("tailm"));
-    expect(probe).toHaveBeenLastCalledWith("automations", true);
+    expect(capSpy).toHaveBeenCalledWith(offlineMachine, true);
     expect(name.value).toBe("Offline-safe draft");
     expect(fakeHost.save).not.toHaveBeenCalled();
     expect(fakeHost.run).not.toHaveBeenCalled();
   } finally {
-    probe.mockRestore();
+    capSpy.mockRestore();
     lists.mockRestore();
   }
 });
 
 it("shows an initial Host-read failure instead of claiming there are no automations", async () => {
-  vi.spyOn(hostAutomationClient, "probeMachines").mockRejectedValue(
-    new Error("Host read failed\n    at probeMachines (host.ts:12:3)"),
-  );
+  invoke.mockImplementation(async (command: string) => {
+    if (command === "remote_machines")
+      throw new Error("Host read failed\n    at probeMachines (host.ts:12:3)");
+    return command.endsWith("_status") ? { connected: false } : [];
+  });
   await act(async () => root.render(createElement(AutomationsView, props())));
   await vi.waitFor(() => expect(container.textContent).toContain("Automations unavailable"));
   // The raw Host text sits behind the shared Details view.
@@ -457,10 +517,11 @@ beforeEach(() => {
   });
   fakeHost = installFakeHost([]);
   invoke.mockReset();
-  // Provider connection reads still go through native commands; none is connected here.
-  invoke.mockImplementation(async (command: string) =>
-    command.endsWith("_status") ? { connected: false } : [],
-  );
+  // Provider connection reads and machine inventory go through native commands.
+  invoke.mockImplementation(async (command: string) => {
+    if (command === "remote_machines") return fake.machines;
+    return command.endsWith("_status") ? { connected: false } : [];
+  });
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -474,9 +535,14 @@ afterEach(async () => {
 });
 
 it("reports an unreadable automation list as unavailable with a retry instead of first use", async () => {
-  const probe = vi
-    .spyOn(hostAutomationClient, "probeMachines")
-    .mockRejectedValue(new Error("Host list is locked"));
+  let failInventory = true;
+  invoke.mockImplementation(async (command: string) => {
+    if (command === "remote_machines") {
+      if (failInventory) throw new Error("Host list is locked");
+      return [LOCAL_MACHINE];
+    }
+    return command.endsWith("_status") ? { connected: false } : [];
+  });
   await act(async () => root.render(createElement(AutomationsView, props("/work/project"))));
   await vi.waitFor(() => expect(container.textContent).toContain("Automations unavailable"));
   expect(container.textContent).not.toContain("Create your first automation");
@@ -484,13 +550,7 @@ it("reports an unreadable automation list as unavailable with a retry instead of
   expect(container.textContent).not.toContain("Automations could not be read.");
   expect(container.textContent).not.toContain("Show details");
   expect(container.textContent?.match(/Host list is locked/g)).toHaveLength(1);
-  probe.mockResolvedValue({
-    capable: [LOCAL_MACHINE],
-    outdated: [],
-    unreachable: [],
-    unreachableMachines: [],
-    unreachableErrors: {},
-  });
+  failInventory = false;
   const retry = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
     (node) => node.textContent?.trim() === "Try again",
   )!;
@@ -522,9 +582,15 @@ it("keeps an edited automation draft and saves the edited values", async () => {
 });
 
 /** Opens a recipe automation on the fake Host so its inline page shows the run history. */
-async function openHistory(name: string, runs: unknown[] = [], runsError?: unknown) {
+async function openHistory(
+  name: string,
+  runs: unknown[] = [],
+  runsError?: unknown,
+  capabilities?: string[],
+) {
   const automation = hostRow({ id: "history-automation", name, cwd: "/work/history-project" });
   fakeHost = installFakeHost([automation]);
+  if (capabilities) fake.capabilities = capabilities;
   fake.runs = runs;
   fake.runsError = runsError;
   await act(async () => root.render(createElement(AutomationsView, props(automation.cwd))));
@@ -993,17 +1059,26 @@ it("keeps same-ID local and host automations independent and preserves the host 
     host: { machineId: "host-b", machineName: "Host B", projectId: "project-b" },
   };
   let hosts = [hostRow(), base, other];
+  fake.machines = [
+    {
+      id: "host-a",
+      name: "Host A",
+      endpoint: "http://127.0.0.1:3774",
+      environmentId: "env-a",
+      localHost: true,
+    },
+  ];
   const lists = vi
     .spyOn(hostAutomationClient, "listHostAutomationResults")
-    .mockImplementation(async () =>
-      hosts.map((automation) => ({
-        machineId: automation.host!.machineId,
-        machineName: automation.host!.machineName,
-        data: [automation],
+    .mockImplementation(async () => [
+      {
+        machineId: "host-a",
+        machineName: "Host A",
+        data: hosts,
         status: "ok" as const,
         stale: false,
-      })),
-    );
+      },
+    ]);
   const history = vi.spyOn(hostAutomationClient, "listHostAutomationRuns").mockResolvedValue([]);
   const save = vi
     .spyOn(hostAutomationClient, "saveHostAutomation")
@@ -1016,22 +1091,6 @@ it("keeps same-ID local and host automations independent and preserves the host 
   const remove = vi
     .spyOn(hostAutomationClient, "deleteHostAutomation")
     .mockResolvedValue(undefined);
-  // Host A is this computer's Host, connected, so the composer can save to it.
-  const probe = vi.spyOn(hostAutomationClient, "probeMachines").mockResolvedValue({
-    capable: [
-      {
-        id: "host-a",
-        name: "Host A",
-        endpoint: "http://127.0.0.1:3774",
-        environmentId: "env-a",
-        localHost: true,
-      },
-    ],
-    outdated: [],
-    unreachable: [],
-    unreachableMachines: [],
-    unreachableErrors: {},
-  });
   try {
     await act(async () => root.render(createElement(AutomationsView, props("/work/controls"))));
     const open = async (name: string) =>
@@ -1096,7 +1155,6 @@ it("keeps same-ID local and host automations independent and preserves the host 
     save.mockRestore();
     run.mockRestore();
     remove.mockRestore();
-    probe.mockRestore();
   }
 });
 
@@ -1248,6 +1306,7 @@ it("opens epic-only plan runs in history and inspector for the run's specific ma
     name: "Mac Studio",
     endpoint: "https://mac.example",
     environmentId: "env-remote",
+    localHost: false,
   };
   const planConfig = (id: string, name: string, projectId: string) => ({
     id,
@@ -1336,13 +1395,7 @@ it("opens epic-only plan runs in history and inspector for the run's specific ma
   };
 
   installFakeHost([primaryPlan, remotePlan]);
-  vi.spyOn(hostAutomationClient, "probeMachines").mockResolvedValue({
-    capable: [LOCAL_MACHINE, remoteMachine],
-    outdated: [],
-    unreachable: [],
-    unreachableMachines: [],
-    unreachableErrors: {},
-  });
+  fake.machines = [LOCAL_MACHINE, remoteMachine];
   vi.spyOn(hostAutomationClient, "listHostAutomationRuns").mockImplementation(
     async (automation) => runsByAutomation[automation.id] ?? [],
   );
@@ -1495,3 +1548,442 @@ it("jumps to a matching automation from the command dialog", async () => {
   expect(document.querySelector("[data-automation-command-dialog]")).toBeNull();
   expect(shownName()).toBe("Filler 0");
 });
+
+it("suppresses Next:/Next run for event-triggered automations in List, Inspector and HostRepeatDetail (9-1)", async () => {
+  const future = Date.UTC(2027, 4, 10, 9, 0, 0);
+  const eventRow: Automation = {
+    ...hostRow({
+      id: "pr-event",
+      name: "Review PRs",
+      hostTrigger: { kind: "event", event: "github.pull_request_opened" },
+      workRecipe: undefined,
+      enabled: true,
+      nextRunAt: future,
+    }),
+  };
+
+  await act(async () =>
+    root.render(
+      createElement(AutomationList, {
+        automations: [eventRow],
+        loading: false,
+        filtered: false,
+        selectedId: null,
+        groupLabels: {},
+        isPending: () => false,
+        isDisabled: () => false,
+        runningId: null,
+        dirtyId: null,
+        onInspect: vi.fn(),
+        onSelect: vi.fn(),
+        onEdit: vi.fn(),
+        onToggle: vi.fn(),
+        onRun: vi.fn(),
+      }),
+    ),
+  );
+  expect(container.textContent).toContain("Pull request opened");
+  expect(container.textContent).not.toContain("Next:");
+
+  await act(async () =>
+    root.render(
+      createElement(HostRepeatDetail, {
+        editing: false,
+        onEditingChange: vi.fn(),
+        draft: draftFromAutomation(eventRow),
+        automation: eventRow,
+        projectLabel: "controls",
+        machines: [],
+        recents: [],
+        runs: [],
+        historyLoading: false,
+        historyError: null,
+        onRefreshHistory: vi.fn(),
+        saving: false,
+        running: false,
+        deleteDisabled: false,
+        onSave: vi.fn(async () => true),
+        onOpenSession: vi.fn(),
+      }),
+    ),
+  );
+  expect(container.textContent).not.toContain("Next run");
+
+  const WrappedInspector = withQueryClient(AutomationInspector);
+  await act(async () =>
+    root.render(
+      createElement(WrappedInspector, {
+        automation: eventRow,
+        projectLabel: "controls",
+        selectedRuns: [],
+        isSelected: true,
+        queryVisible: true,
+        running: false,
+        disabled: false,
+        hasDraft: false,
+        onClose: vi.fn(),
+        onRun: vi.fn(),
+        onEdit: vi.fn(),
+      }),
+    ),
+  );
+  expect(document.body.textContent).not.toContain("Next run");
+});
+
+it("disables Enable switch when dirty or stale, and allows inspecting non-selected rows (9-6, 9-14, 2-15)", async () => {
+  const rowA = hostRow({
+    id: "a",
+    name: "Alpha",
+    host: { ...LOCAL_HOST, stale: true },
+  });
+  const rowB = hostRow({ id: "b", name: "Beta" });
+  const onToggle = vi.fn();
+  const onInspect = vi.fn();
+  await act(async () =>
+    root.render(
+      createElement(AutomationList, {
+        automations: [rowA, rowB],
+        loading: false,
+        filtered: false,
+        selectedId: JSON.stringify([LOCAL_HOST.machineId, "b"]),
+        groupLabels: {},
+        isPending: () => false,
+        isDisabled: () => false,
+        runningId: null,
+        dirtyId: JSON.stringify([LOCAL_HOST.machineId, "b"]),
+        onInspect,
+        onSelect: vi.fn(),
+        onEdit: vi.fn(),
+        onToggle,
+        onRun: vi.fn(),
+      }),
+    ),
+  );
+  const switches = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="switch"]'));
+  expect(switches[0]!.disabled).toBe(true); // stale
+  expect(switches[1]!.disabled).toBe(true); // dirty draft
+  await act(async () => switches[0]!.click());
+  await act(async () => switches[1]!.click());
+  expect(onToggle).not.toHaveBeenCalled();
+
+  // Inspect button exists on the non-selected row too (9-14).
+  const inspectAlpha = container.querySelector<HTMLButtonElement>('[aria-label="Inspect Alpha"]')!;
+  expect(inspectAlpha).not.toBeNull();
+  await act(async () => inspectAlpha.click());
+  expect(onInspect).toHaveBeenCalledWith(rowA);
+});
+
+it("renders Stopping status, Needs input text, and Stop run confirmation calling automations.stopRun (9-2, 9-22)", async () => {
+  await openHistory("Active history", [
+    {
+      id: "run-stopping",
+      automationId: "history-automation",
+      trigger: "scheduled",
+      scheduledFor: 1,
+      createdAt: 1,
+      status: "running",
+      cancellationRequested: true,
+    },
+    {
+      id: "run-waiting",
+      automationId: "history-automation",
+      trigger: "scheduled",
+      scheduledFor: 2,
+      createdAt: 2,
+      status: "running",
+      needsInput: true,
+    },
+    {
+      id: "run-active",
+      automationId: "history-automation",
+      trigger: "manual",
+      scheduledFor: 3,
+      createdAt: 3,
+      status: "pending",
+    },
+  ]);
+
+  expect(container.textContent).toContain("Stopping");
+  expect(container.textContent).toContain("Needs input");
+  const stopButtons = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).filter(
+    (btn) => btn.textContent?.trim() === "Stop run" && !btn.disabled,
+  );
+  expect(stopButtons.length).toBeGreaterThanOrEqual(1);
+  await act(async () => stopButtons[stopButtons.length - 1]!.click());
+  const confirmStop = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+  ).find((btn) => btn.textContent?.trim() === "Stop run")!;
+  expect(confirmStop).toBeDefined();
+  await act(async () => confirmStop.click());
+  await vi.waitFor(() => expect(fakeHost.stopRun).toHaveBeenCalledTimes(1));
+  expect(fakeHost.stopRun).toHaveBeenCalledWith(
+    LOCAL_HOST.machineId,
+    "history-automation",
+    "run-active",
+  );
+});
+
+it("shows custom limit values with readable units in AutomationMoreOptions (9-15)", async () => {
+  const draft = {
+    ...newAutomationDraft("/work/app", "claude", "claude:sonnet"),
+    missedRunGraceMinutes: 60,
+    maxRunMinutes: 45,
+    maxRunsPerDay: 2,
+  };
+  await act(async () =>
+    root.render(createElement(AutomationMoreOptions, { draft, onChange: vi.fn() })),
+  );
+  const summary = container.querySelector("summary")!;
+  expect(summary.textContent).toContain("1 hour");
+  expect(summary.textContent).toContain("45 minutes");
+  await act(async () => summary.click());
+  const timeBtn = container.querySelector<HTMLButtonElement>(
+    'button[aria-label^="Run time limit"]',
+  )!;
+  await act(async () => timeBtn.click());
+  const options = Array.from(document.querySelectorAll('[role="option"]')).map(
+    (o) => o.textContent,
+  );
+  expect(options).toContain("45 minutes");
+});
+
+it("hides empty toolbar header and filter badge when no automations exist (2-10, 9-13)", async () => {
+  await act(async () =>
+    root.render(
+      createElement(AutomationsView, {
+        ...props("/work/project"),
+        onLaunchAssistant: vi.fn(),
+      }),
+    ),
+  );
+  await vi.waitFor(() => expect(container.textContent).toContain("New automation"));
+  expect(container.querySelector(".automation-page-header")).toBeNull();
+  expect(container.querySelector('button[aria-label="Filter automations"]')).toBeNull();
+});
+
+it("shows panel WorkConnectionNotice instead of empty state when all machines are down (2-5)", async () => {
+  const downMachine = {
+    id: "m-down",
+    name: "MacBook Pro",
+    endpoint: "http://mac.invalid:3774",
+    environmentId: "env-mac",
+    localHost: false,
+  };
+  fake.machines = [downMachine];
+  vi.spyOn(machineSnapshot, "machineCapabilities").mockRejectedValue(
+    new Error("Pairing refused by host"),
+  );
+  await act(async () => root.render(createElement(AutomationsView, props("/work/project"))));
+  await vi.waitFor(() => expect(container.textContent).toContain("MacBook Pro"));
+  expect(container.querySelector('[data-work-connection-notice="panel"]')).not.toBeNull();
+  expect(container.querySelector('[data-work-start="repeat"]')).toBeNull();
+});
+
+it("suppresses duplicate top connection banner when embedded inside WorkflowsConnectionProvider (2-6)", async () => {
+  const downMachine = {
+    id: "m-down",
+    name: "MacBook Pro",
+    endpoint: "http://mac.invalid:3774",
+    environmentId: "env-mac",
+    localHost: false,
+  };
+  const row = hostRow();
+  fake.machines = [LOCAL_MACHINE, downMachine];
+  fake.rows = [row];
+  vi.spyOn(machineSnapshot, "machineCapabilities").mockImplementation(async (m) => {
+    if (m.id === "m-down") throw new Error("Pairing refused by host");
+    return fake.capabilities;
+  });
+  await act(async () =>
+    root.render(
+      createElement(WorkflowsConnectionProvider, {
+        headerNoticeOwned: true,
+        children: createElement(AutomationsView, props("/work/controls")),
+      }),
+    ),
+  );
+  await vi.waitFor(() => expect(container.textContent).toContain("Controls review"));
+  expect(container.querySelector('[data-work-connection-notice="inline"]')).toBeNull();
+});
+
+it("deduplicates project-scan rows already shown by WorkflowsStewardsProvider (9-7)", async () => {
+  const scan = hostRow({
+    id: "scan-1",
+    name: "Project scan row",
+    hostTemplate: { kind: "project-scan", sourceStewardId: "steward-1" },
+  });
+  const regular = hostRow({ id: "regular-1", name: "Regular row" });
+  fake.rows = [scan, regular];
+  await act(async () =>
+    root.render(
+      createElement(WorkflowsStewardsProvider, {
+        shownStewardIds: new Set([`${LOCAL_HOST.machineId}:steward-1`]),
+        children: createElement(AutomationsView, props("/work/controls")),
+      }),
+    ),
+  );
+  await vi.waitFor(() => expect(container.textContent).toContain("Regular row"));
+  expect(container.textContent).not.toContain("Project scan row");
+});
+
+it("formats AutomationProposalDialog Host with machineDisplayName and General for room output (9-20)", async () => {
+  invoke.mockImplementation(async (command: string, args?: unknown) => {
+    if (command === "remote_machines")
+      return [{ ...LOCAL_MACHINE, name: "This computer (local sync)" }];
+    const req = args as { method?: string } | undefined;
+    if (command === "remote_request" && req?.method === "environment.describe")
+      return { capabilities: ["automations", "automations.room.v1", "automations.propose.v1"] };
+    if (command === "remote_request" && req?.method === "projects.list")
+      return [{ id: "p1", cwd: "/work/project", name: "project" }];
+    if (command === "remote_request" && req?.method === "automations.propose") {
+      const params = (args as { params?: { operationId?: string } } | undefined)?.params;
+      return {
+        operationId: params?.operationId ?? "op-1",
+        projectId: "p1",
+        name: "Room digest",
+        instruction: "Summarize updates",
+        schedule: { scheduleKind: "daily", minute: 0, time: "09:00", dayOfWeek: 1 },
+        timeZone: "UTC",
+        outputTarget: "room",
+        confirmationRequired: true,
+        preview: { timeZone: "UTC", nextRunAt: Date.UTC(2027, 4, 10, 9, 0, 0) },
+      };
+    }
+    return [];
+  });
+  await act(async () => root.render(createElement(AutomationProposalDialog)));
+  await act(async () => {
+    openAutomationProposal(newSession("claude", "/work/project"), "Summarize daily");
+  });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Room digest"));
+  expect(document.body.textContent).not.toContain("(local sync)");
+  expect(document.body.textContent).toContain("General");
+  expect(document.body.textContent).not.toContain("/work/project");
+  await act(async () => closeAutomationProposal());
+});
+
+it("preserves dismissed edits in HostRepeatDetail across re-renders until updatedAt changes (9-21)", async () => {
+  const row = hostRow({
+    id: "repeat-1",
+    name: "Nightly check",
+    workRecipe: undefined,
+    updatedAt: 100,
+  });
+  let editing = false;
+  const WrappedDetail = withQueryClient(HostRepeatDetail);
+  const renderDetail = (automation: Automation, isEditing: boolean) =>
+    act(async () =>
+      root.render(
+        createElement(WrappedDetail, {
+          editing: isEditing,
+          onEditingChange: (next) => {
+            editing = next;
+          },
+          draft: draftFromAutomation(automation),
+          automation,
+          projectLabel: "controls",
+          machines: [LOCAL_MACHINE],
+          recents: [],
+          runs: [],
+          historyLoading: false,
+          historyError: null,
+          onRefreshHistory: vi.fn(),
+          saving: false,
+          running: false,
+          deleteDisabled: false,
+          onSave: vi.fn(async () => true),
+          onOpenSession: vi.fn(),
+        }),
+      ),
+    );
+
+  await renderDetail(row, true);
+  const titleInput = document.querySelector<HTMLInputElement>(
+    '[role="dialog"] input[aria-label="Title"]',
+  )!;
+  expect(titleInput).not.toBeNull();
+  await changeInput(titleInput, "Dismissed edit");
+  // Dismiss without saving, re-render with a fresh draft object (same updatedAt), then reopen.
+  await renderDetail({ ...row }, false);
+  await renderDetail({ ...row }, true);
+  const reopened = document.querySelector<HTMLInputElement>(
+    '[role="dialog"] input[aria-label="Title"]',
+  )!;
+  expect(reopened.value).toBe("Dismissed edit");
+  expect(editing).toBe(false);
+
+  // Advancing updatedAt resets the seed on next open.
+  await renderDetail({ ...row, name: "Updated remotely", updatedAt: 200 }, false);
+  await renderDetail({ ...row, name: "Updated remotely", updatedAt: 200 }, true);
+  const refreshed = document.querySelector<HTMLInputElement>(
+    '[role="dialog"] input[aria-label="Title"]',
+  )!;
+  expect(refreshed.value).toBe("Updated remotely");
+});
+
+it.each([
+  { label: "guarded Host on first decision", guarded: true, cursor: 0, expectedStepId: "d1" },
+  { label: "older Host on first decision", guarded: false, cursor: 0, expectedStepId: undefined },
+  { label: "older Host on second decision", guarded: false, cursor: 1, expectedStepId: "d2" },
+])(
+  "sends stepId per automations.decision-guard on $label (8-2)",
+  async ({ guarded, cursor, expectedStepId }) => {
+    const steps = [
+      { id: "d1", kind: "decision" as const, title: "First gate", question: "Continue?" },
+      { id: "d2", kind: "decision" as const, title: "Second gate", question: "Deploy?" },
+    ];
+    const results =
+      cursor === 0
+        ? [{ stepId: "d1", status: "awaiting" as const, at: 1 }]
+        : [
+            { stepId: "d1", status: "succeeded" as const, at: 1 },
+            { stepId: "d2", status: "awaiting" as const, at: 2 },
+          ];
+    const caps = guarded
+      ? ["automations", "automations.recipes", "automations.decision-guard"]
+      : ["automations", "automations.recipes"];
+    await openHistory(
+      "Recipe gates",
+      [
+        {
+          id: "recipe-run",
+          automationId: "history-automation",
+          trigger: "manual",
+          scheduledFor: 1,
+          createdAt: 1,
+          status: "running",
+          needsInput: true,
+          recipe: {
+            version: 1,
+            steps,
+            config: {
+              projectId: "project",
+              harness: "codex",
+              model: "model",
+              modelSettings: {},
+              runtimeMode: "auto",
+              maxRunMinutes: 0,
+            },
+            results,
+          },
+        },
+      ],
+      undefined,
+      caps,
+    );
+
+    const approveBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+      (btn) => btn.textContent?.trim() === "Approve",
+    )!;
+    expect(approveBtn).toBeDefined();
+    await act(async () => approveBtn.click());
+    await vi.waitFor(() => expect(fakeHost.decide).toHaveBeenCalledTimes(1));
+    expect(fakeHost.decide).toHaveBeenCalledWith(
+      LOCAL_HOST.machineId,
+      "history-automation",
+      "recipe-run",
+      true,
+      expectedStepId,
+    );
+  },
+);

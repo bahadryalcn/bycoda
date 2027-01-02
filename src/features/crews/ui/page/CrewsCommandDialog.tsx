@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { t, useLocale } from "../../../../shared/i18n";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { ListBullet, Play, Plus, UserRound, UsersRound } from "../../../../shared/ui/icons";
@@ -74,6 +74,12 @@ export function CrewsCommandDialog({
   const groups = filterCrewJumpGroups(items, query);
   const flatItems = groups.flatMap((group) => group.items);
   const clampedIndex = flatItems.length ? Math.min(activeIndex, flatItems.length - 1) : -1;
+  const listId = useId();
+  const activeId = clampedIndex < 0 ? undefined : listId + "-" + clampedIndex;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keeps the list's DOM scroll position on the highlighted result while focus stays in the input.
+  useLayoutEffect(() => {
+    if (activeId) document.getElementById(activeId)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeId, query]);
 
   const runItem = (item: CrewJumpItem) => {
     if (item.disabled) return;
@@ -116,13 +122,18 @@ export function CrewsCommandDialog({
           placeholder={t("Search teams, members, runs, or actions…")}
           aria-label={t("Jump to…")}
           data-crews-command-search=""
+          aria-controls={listId}
+          aria-activedescendant={activeId}
           onChange={(event) => {
             setQuery(event.target.value);
             setActiveIndex(0);
           }}
           onKeyDown={handleSearchKeyDown}
         />
-        <div className="flex max-h-[min(24rem,55dvh)] min-h-0 min-w-0 flex-col gap-3 overflow-y-auto">
+        <div
+          id={listId}
+          className="flex max-h-[min(24rem,55dvh)] min-h-0 min-w-0 flex-col gap-3 overflow-y-auto"
+        >
           {groups.length > 0 ? (
             groups.map((group) => (
               <div
@@ -139,6 +150,7 @@ export function CrewsCommandDialog({
                   return (
                     <ListRow
                       key={item.id}
+                      id={listId + "-" + index}
                       active={index === clampedIndex}
                       disabled={item.disabled}
                       icon={itemIcon(item)}
@@ -149,7 +161,7 @@ export function CrewsCommandDialog({
                           </Text>
                         ) : undefined
                       }
-                      onMouseEnter={() => setActiveIndex(index)}
+                      onMouseMove={() => setActiveIndex(index)}
                       onClick={() => runItem(item)}
                     >
                       <span className="flex min-w-0 flex-auto items-center gap-2">

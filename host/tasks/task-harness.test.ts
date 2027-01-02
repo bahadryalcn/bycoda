@@ -10,6 +10,8 @@ import { HostTasks } from "./service";
 import { finishedRunElapsed } from "../execution/run-duration";
 import { taskPreflightResourceKey } from "../../src/features/tasks/model/taskPreflight";
 import * as time from "../../src/shared/lib/time/timestamps";
+import * as shell from "../execution/shell";
+import type { TaskContext } from "./context";
 if (process.platform === "win32") vi.setConfig({ testTimeout: 60000 });
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -31,12 +33,13 @@ async function setup() {
   const turns: Array<{
     input: SendTurnInput;
     finish: () => void;
+    fail: (error: Error) => void;
   }> = [];
   const provider: HostProvider = {
     send: vi.fn(
       (input) =>
-        new Promise<void>((finish) => {
-          turns.push({ input, finish });
+        new Promise<void>((finish, fail) => {
+          turns.push({ input, finish, fail });
         }),
     ),
     cancel: vi.fn(async (sessionId) => {
@@ -198,6 +201,105 @@ it("schedules a newly accepted queued task after its originating project permit 
   expect(current.runId).toBeTruthy();
   expect(current.model).toBe("claude:test");
 });
+it.each([true, false])("keeps Stop during worker accounting with review=%s", async (review) => {
+  const s = await setup();
+  const worker = await s.start({ review, verifyCommand: "echo ok" });
+  const check = vi.spyOn(shell, "runHostShell");
+  const record = s.tasks.limits.recordRun.bind(s.tasks.limits);
+  vi.spyOn(s.tasks.limits, "recordRun").mockImplementationOnce(async (...args) => {
+    const result = await record(...args);
+    await s.tasks.move(worker.id, "blocked");
+    return result;
+  });
+  await s.finish();
+  expect(await s.task()).toMatchObject({ status: "blocked", stop: { code: "owner_stopped" } });
+  expect(check).not.toHaveBeenCalled();
+  expect(s.turns).toHaveLength(1);
+});
+
+it.each([true, false])(
+  "keeps reviewer sign-in failures out of defect repair with advisor=%s",
+  async (advisor) => {
+    const s = await setup();
+    const consult = vi.fn(async () => ({
+      runId: "advisor",
+      status: "succeeded",
+      result: "Check evidence.",
+    }));
+    if (advisor) s.tasks.repairDelegation = { call: consult };
+    const worker = await s.start({ review: true });
+    await s.finish();
+    await vi.waitFor(() => expect(s.turns).toHaveLength(2), { timeout: 10000 });
+    const reviewer = s.turns[1];
+    reviewer.fail(new Error("Not signed in"));
+    await vi.waitFor(
+      async () => expect((await s.store.session(reviewer.input.sessionId)).status).toBe("idle"),
+      { timeout: 10000 },
+    );
+    await s.tick();
+    await s.tick();
+    const task = await s.task();
+    expect(task).toMatchObject({
+      status: "blocked",
+      sessionId: worker.sessionId,
+      reviewer: { sessionId: reviewer.input.sessionId },
+      stop: { code: "permission_required", phase: "review" },
+      error: "Not signed in",
+    });
+    expect(task.repairAttempts).toBeUndefined();
+    expect(task.verification?.review).toBeUndefined();
+    expect(consult).not.toHaveBeenCalled();
+    expect(s.turns).toHaveLength(2);
+  },
+);
+
+const acceptancePrompt = JSON.stringify({
+  schema: "bycoda.task.v1",
+  objective: "Verify report",
+  deliverables: ["report.txt"],
+  acceptance: ["Report is complete"],
+  constraints: [],
+  verification: [],
+});
+
+it("refuses to dispatch acceptance review without a snapshot", async () => {
+  const s = await setup();
+  vi.spyOn(s.tasks as unknown as TaskContext, "acceptanceFingerprint").mockResolvedValue(undefined);
+  await s.start({ review: true, prompt: acceptancePrompt });
+  await s.finish();
+  expect(await s.task()).toMatchObject({
+    status: "blocked",
+    stop: { code: "preparation_failed", phase: "review" },
+  });
+  expect(s.turns).toHaveLength(1);
+});
+
+it("requests a new reviewer after a missing final snapshot, even when the same contents return", async () => {
+  const s = await setup();
+  vi.spyOn(s.tasks as unknown as TaskContext, "acceptanceFingerprint")
+    .mockResolvedValueOnce("contents")
+    .mockResolvedValueOnce(undefined)
+    .mockResolvedValue("contents");
+  await s.start({ review: true, prompt: acceptancePrompt });
+  await s.finish();
+  await vi.waitFor(() => expect(s.turns).toHaveLength(2), { timeout: 10000 });
+  const first = (await s.task()).reviewer!.sessionId;
+  const pass =
+    '```json\n{"schema":"bycoda.acceptance.v1","criteria":[{"criterionIndex":0,"verdict":"verified","evidence":["report.txt:1"]}]}\n```\nVERDICT: PASS';
+  await s.finish(pass);
+  await s.tick();
+  const pending = await s.task();
+  expect(pending.status).toBe("verifying");
+  expect(pending.reviewer?.sessionId).toBeTruthy();
+  expect(pending.reviewer?.sessionId).not.toBe(first);
+  await vi.waitFor(() => expect(s.turns).toHaveLength(3), { timeout: 10000 });
+  await s.finish(pass);
+  expect(await s.task()).toMatchObject({
+    status: "done",
+    verification: { acceptance: { workspaceFingerprint: "contents" } },
+  });
+});
+
 describe("task harness preparation and aggregate budgets", () => {
   it("blocks a missing required source before any provider send", async () => {
     const s = await setup();

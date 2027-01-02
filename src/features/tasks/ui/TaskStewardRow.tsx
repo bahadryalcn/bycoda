@@ -64,7 +64,11 @@ export function StewardRow({
             name !== project && project,
             automationScheduleLabel(steward),
             machine,
-            steward.enabled && status !== "running" && nextRunPreview(steward.nextRunAt),
+            steward.enabled &&
+              !steward.stale &&
+              status !== "running" &&
+              steward.nextRunAt > 0 &&
+              nextRunPreview(steward.nextRunAt),
           ]}
         />
         {status ? (
@@ -74,7 +78,7 @@ export function StewardRow({
               <MetaLine
                 items={[
                   steward.lastRunAt
-                    ? t(" {p0} ago", { p0: formatTaskSpan(now - steward.lastRunAt) })
+                    ? t("{p0} ago", { p0: formatTaskSpan(now - steward.lastRunAt) })
                     : null,
                   status === "succeeded" && !!steward.lastProposed
                     ? steward.lastProposed === 1
@@ -106,7 +110,9 @@ export function StewardRow({
           {t("Suggestions")}
         </InlineTextAction>
         <Switch
-          aria-label={t("Enabled")}
+          aria-label={
+            steward.enabled ? t("Pause {p0}", { p0: name }) : t("Enable {p0}", { p0: name })
+          }
           checked={steward.enabled}
           disabled={unavailable}
           onCheckedChange={() => onToggle(steward)}

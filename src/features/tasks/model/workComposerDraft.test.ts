@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { parseWorkDraft } from "../../../shared/model/host-contracts/work-draft";
-import { newAutomationDraft, type AutomationDraft } from "../../automations/public/repeatDraft";
+import {
+  applyTriggers,
+  newAutomationDraft,
+  type AutomationDraft,
+} from "../../automations/public/repeatDraft";
 import type { BoardEpic } from "./epicClient";
 import { newTaskDraft } from "./taskClient";
 import {
@@ -11,6 +15,7 @@ import {
   composerDroppedFields,
   epicSettingsFromComposer,
   newComposerDraft,
+  repeatTriggerIssue,
   withComposerChoice,
   workDraftFromComposer,
   type WorkComposerDraft,
@@ -153,6 +158,16 @@ describe("Host automation edit", () => {
     );
     expect(task.hostAction).toBeUndefined();
     expect(task.hostReview).toBe(false);
+  });
+
+  it("clears attachments when draft.attachments is removed as undefined", () => {
+    const withFiles = composerDraftFromAutomation({
+      ...automation(),
+      attachments: [{ id: "f1", name: "a.png", kind: "image", mimeType: "image/png", size: 10 }],
+    });
+    expect(
+      automationDraftFromComposer({ ...withFiles, attachments: undefined }).attachments,
+    ).toEqual([]);
   });
 });
 
@@ -318,13 +333,15 @@ describe("workDraftFromComposer", () => {
     expect(plan).not.toHaveProperty("workflow");
   });
 
-  it("puts a plan in the current sprint, but never a task or a repeat (K12)", () => {
+  it("puts a plan or task in the current sprint, but never a repeat (K12)", () => {
     const sprintIntent = { environmentId: "env-1", sprintId: "sprint-1" };
     const draft = { ...base(), sprintIntent };
     const plan = workDraftFromComposer(withComposerChoice(draft, { shape: "plan" }), ["p1"], "r1");
     expect(() => parseWorkDraft(plan)).not.toThrow();
     expect(plan.sprintIntent).toEqual(sprintIntent);
-    expect(workDraftFromComposer(draft, ["p1"], "r2")).not.toHaveProperty("sprintIntent");
+    const task = workDraftFromComposer(draft, ["p1"], "r2");
+    expect(() => parseWorkDraft(task)).not.toThrow();
+    expect(task.sprintIntent).toEqual(sprintIntent);
     const repeat = workDraftFromComposer(
       withComposerChoice(draft, { shape: "plan", when: "repeat" }),
       ["p1"],
@@ -332,6 +349,87 @@ describe("workDraftFromComposer", () => {
     );
     expect(() => parseWorkDraft(repeat)).not.toThrow();
     expect(repeat).not.toHaveProperty("sprintIntent");
+  });
+
+  it("rejects a triggerless repeat or invalid continuous gap instead of fabricating a schedule", () => {
+    const draft = withComposerChoice(base(), { when: "repeat" });
+    const triggerless = { ...draft, repeat: applyTriggers(draft.repeat!, []) };
+    expect(repeatTriggerIssue(triggerless.repeat)).toBe(
+      "Choose one schedule or event to continue.",
+    );
+    expect(() => workDraftFromComposer(triggerless, ["p1"], "r-no-trigger")).toThrow(
+      /schedule or event/,
+    );
+    expect(
+      repeatTriggerIssue({
+        ...draft.repeat!,
+        triggers: [],
+        hostTrigger: { kind: "continuous", minimumGapMinutes: 0 },
+      }),
+    ).toMatch(/minimum gap/i);
+    expect(
+      repeatTriggerIssue({
+        ...draft.repeat!,
+        triggers: [],
+        hostTrigger: { kind: "continuous", minimumGapMinutes: 10_081 },
+      }),
+    ).toMatch(/minimum gap/i);
+    expect(
+      repeatTriggerIssue({
+        ...draft.repeat!,
+        triggers: [],
+        hostTrigger: { kind: "continuous", minimumGapMinutes: 1.5 },
+      }),
+    ).toMatch(/minimum gap/i);
+    expect(
+      repeatTriggerIssue({
+        ...draft.repeat!,
+        triggers: [],
+        hostTrigger: { kind: "continuous", minimumGapMinutes: 15 },
+      }),
+    ).toBeUndefined();
+    expect(
+      repeatTriggerIssue({ ...draft.repeat!, triggers: [], hostRunAt: 1_800_000_000_000 }),
+    ).toBeUndefined();
+  });
+
+  it("omits task branchName on plans and warns in composerDroppedFields", () => {
+    const draft = withComposerChoice(
+      { ...base(), isolate: true, workspace: { baseBranch: "main", branchName: "mc/feat" } },
+      { shape: "plan" },
+    );
+    expect(composerDroppedFields(draft)).toContain("Task branch name");
+    const wire = workDraftFromComposer(draft, ["p1"], "r-plan-branch");
+    expect(wire.workspace?.targets?.p1).toEqual({ baseBranch: "main" });
+    const branchOnly = withComposerChoice(
+      { ...base(), isolate: true, workspace: { branchName: "mc/only" } },
+      { shape: "plan" },
+    );
+    expect(
+      workDraftFromComposer(branchOnly, ["p1"], "r-plan-only").workspace?.targets,
+    ).toBeUndefined();
+  });
+
+  it("omits project-only fields for a projectless repeating task (K10)", () => {
+    const draft = withComposerChoice(
+      {
+        ...base(),
+        cwd: "",
+        isolate: true,
+        helpers: { mode: "off" },
+        executor: { kind: "auto" },
+      },
+      { when: "repeat" },
+    );
+    expect(composerDroppedFields(draft)).toEqual(
+      expect.arrayContaining(["Execution mode", "Helpers", "Run with"]),
+    );
+    const wire = workDraftFromComposer(draft, [], "r-projectless");
+    expect(() => parseWorkDraft(wire)).not.toThrow();
+    expect(wire.projectIds).toEqual([]);
+    expect(wire).not.toHaveProperty("workspace");
+    expect(wire).not.toHaveProperty("helpers");
+    expect(wire).not.toHaveProperty("executor");
   });
 
   it("sends every project of a plan, the lead first", () => {

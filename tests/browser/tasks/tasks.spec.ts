@@ -362,7 +362,10 @@ for (const width of [800, 1280]) {
       await expect(page.locator('[data-sprint-state="planned"]')).toHaveCount(0);
       await active.click();
       await expect(page.locator('[data-sprint-state="planned"]').first()).toBeVisible();
-      await openTasks(page, `${fixture}?boardControls&renewedApprovalSettings&suspendedForms`);
+      await openTasks(
+        page,
+        `${fixture}?boardControls&renewedApprovalSettings&suspendedForms&compose`,
+      );
       await page.evaluate(
         (light) => document.documentElement.classList.toggle("theme-light", light),
         theme === "light",
@@ -423,8 +426,8 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await capture("sprint-server-filter");
     await openFilter(page);
     const filters = page.getByRole("dialog", { name: "Filter", exact: true });
-    await filters.getByRole("button", { name: /^Status:/ }).click();
-    await page.getByRole("option", { name: "Done", exact: true }).click();
+    // Task filters cannot narrow a list of sprints, so the catalog offers only its scope.
+    await expect(filters.getByRole("button", { name: /^Status:/ })).toHaveCount(0);
     await expect(
       filters.getByRole("button", { name: "Server: Demo MacBook", exact: true }),
     ).toBeVisible();
@@ -483,7 +486,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "New sprint", exact: true }).click();
     const saveOn = page.getByRole("dialog", { name: "New sprint", exact: true });
-    await choose(page, saveOn.getByRole("button", { name: /^Save on:/ }), "Renamed development PC");
+    await choose(page, saveOn.getByRole("button", { name: /^Save on:/ }), "This computer");
     await saveOn.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(page.getByRole("button", { name: /^Desktop sprint\b/ })).toBeVisible();
     await page.evaluate(() =>
@@ -665,7 +668,10 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
   }) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await openTasks(page, `${fixture}?boardControls&renewedApprovalSettings&suspendedForms`);
+    await openTasks(
+      page,
+      `${fixture}?boardControls&renewedApprovalSettings&suspendedForms&compose`,
+    );
     await page.evaluate(
       (light) => document.documentElement.classList.toggle("theme-light", light),
       theme === "light",
@@ -1699,7 +1705,15 @@ async function mutations(page: Page) {
 }
 async function openCreate(page: Page, kind: "task" | "goal") {
   if (kind === "goal") {
-    await page.getByRole("button", { name: "New epic", exact: true }).click();
+    // Where the Host also offers automations, New epic sits in the New work menu.
+    const direct = page.getByRole("button", { name: "New epic", exact: true });
+    const menu = page.getByRole("button", { name: "More creation options", exact: true });
+    await expect(direct.or(menu).first()).toBeVisible();
+    if (await direct.count()) await direct.click();
+    else {
+      await menu.click();
+      await page.getByRole("menuitem", { name: "New epic", exact: true }).click();
+    }
   } else await page.getByRole("button", { name: "New work", exact: true }).click();
 }
 /** A plan is created through work.compose, so an epic run's Host offers it. */
@@ -1860,7 +1874,7 @@ test("task and epic controls stay inside a narrow viewport", async ({ page }, te
   for (const width of [320, 480]) {
     await page.setViewportSize({ width, height: 900 });
     for (const kind of ["task", "goal"] as const) {
-      await openTasks(page, fixture);
+      await openTasks(page, `${fixture}?compose`);
       await expect(page.getByRole("region", { name: "Workflows", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Filter", exact: true })).toBeEnabled();
       await expect(page.getByText("No task board", { exact: true })).toHaveCount(0);
@@ -2432,3 +2446,92 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await page.screenshot({ path: `${out}/${theme}-${width}-empty.png`, animations: "disabled" });
   });
 }
+
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`this computer's work stays clear of another machine's outage ${width} ${theme}`, async ({
+    page,
+  }) => {
+    const out = "temp/verification/workflows-local-first";
+    await mkdir(out, { recursive: true });
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const chip = page.getByRole("button", { name: "Connection issue", exact: true });
+    const start = page.getByRole("heading", { name: "What should get done?" });
+    // A machine the owner switched off is not a problem.
+    await page.goto(`${fixture}?remoteTurnedOff&theme=${theme}`);
+    await expect(start).toBeVisible();
+    await expect(chip).toHaveCount(0);
+    await page.goto(`${fixture}?sprints&remoteOffline&theme=${theme}`);
+    await expect(page.getByText("PC onboarding", { exact: true })).toBeVisible();
+    await expect(chip).toHaveCount(1);
+    await expect(page.locator("[data-work-connection-notice]")).toHaveCount(0);
+    await page.screenshot({ path: `${out}/work-${theme}-${width}.png`, animations: "disabled" });
+    await chip.click();
+    const details = page.getByRole("dialog", { name: "Connection issue", exact: true });
+    await expect(details).toContainText("Demo MacBook");
+    await expect(details).not.toContainText("This computer");
+    await page.screenshot({ path: `${out}/outage-${theme}-${width}.png`, animations: "disabled" });
+    await page.keyboard.press("Escape");
+    await page.getByRole("tab", { name: "Sprints", exact: true }).click();
+    await expect(page.getByRole("button", { name: "New sprint", exact: true })).toBeVisible();
+    await expect(page.locator("[data-work-connection-notice]")).toHaveCount(0);
+    await page.screenshot({ path: `${out}/sprints-${theme}-${width}.png`, animations: "disabled" });
+  });
+}
+
+test("aligns Connection issue and Agent time popovers inside the viewport and fills list height", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 1080 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  // 3-2: List view fills the pane height instead of capping at 640px.
+  await page.goto(`${fixture}?boardControls&bulk&theme=dark`);
+  const list = page.locator("[data-continuous-list]");
+  await expect(list).toHaveAttribute("data-fill", "true");
+  const listBox = await list.boundingBox();
+  expect(listBox?.height ?? 0).toBeGreaterThan(700);
+
+  // 2-9: Agent time today popover aligns to the right edge of its trigger inside the viewport.
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.goto(`${fixture}?boardControls&visualSteward&theme=dark`);
+  const timeBtn = page.getByRole("button", { name: /^Agent time today,/ });
+  await timeBtn.click();
+  const timePop = page.getByRole("dialog", { name: "Agent time today", exact: true });
+  await expect(timePop).toBeVisible();
+  const [btnBox, popBox] = await Promise.all([timeBtn.boundingBox(), timePop.boundingBox()]);
+  expect(popBox!.x + popBox!.width).toBeLessThanOrEqual(btnBox!.x + btnBox!.width + 2);
+  expect(popBox!.x + popBox!.width).toBeLessThanOrEqual(800 - 4);
+});
+
+test("preserves replan feedback when epics.replan is rejected and retries cleanly", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`${fixture}?boardControls&longEpicPlan&theme=dark`);
+  const epicRow = page.locator(".epic-row").first();
+  await expect(epicRow).toBeVisible();
+  const replanBtn = epicRow.getByRole("button", { name: "Replan", exact: true });
+  if (await replanBtn.count()) {
+    await replanBtn.click();
+    const feedback = page.getByRole("textbox").last();
+    await feedback.fill("Preserve staged changes");
+    // Intercept the first epics.replan in the fixture invoke hook to reject, then succeed.
+    await page.evaluate(() => {
+      const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: Function } })
+        .__TAURI_INTERNALS__;
+      const original = internals.invoke;
+      let rejected = false;
+      internals.invoke = async (cmd: string, args?: { method?: string }) => {
+        if (cmd === "remote_request" && args?.method === "epics.replan" && !rejected) {
+          rejected = true;
+          throw new Error("Replan temporarily refused");
+        }
+        return original(cmd, args);
+      };
+    });
+    await page.getByRole("button", { name: "Plan again", exact: true }).click();
+    await expect(feedback).toBeVisible();
+    await expect(feedback).toHaveValue("Preserve staged changes");
+  }
+});

@@ -8,12 +8,13 @@ export async function candidateObservations(
   store: HostStore,
   tasks: Pick<HostTasks, "list">,
   projectId: string,
+  definitionId: string,
   memberId: string,
   candidate: CrewCandidate,
 ) {
   const ids = new Set(
     (await readCrewState(store)).runs
-      .filter((run) => run.projectId === projectId)
+      .filter((run) => run.projectId === projectId && run.definition.id === definitionId)
       .flatMap((run) =>
         run.assignments
           .filter(

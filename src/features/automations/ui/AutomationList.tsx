@@ -1,7 +1,7 @@
 import { MetaLine } from "../../../shared/ui/MetaLine";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { formatDate, t, useLocale } from "../../../shared/i18n";
-import { ActionHost } from "../../../shared/ui/ActionHost";
+import { ActionHost, actionContentAttributes } from "../../../shared/ui/ActionHost";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { StatusText } from "../../../shared/ui/StatusText";
@@ -176,7 +176,10 @@ function AutomationCard({
   const stale = automation.host?.stale;
   const status = automation.lastRunStatus;
   const nextRun =
-    automation.enabled && !stale && automation.nextRunAt > 0
+    automation.enabled &&
+    !stale &&
+    automation.hostTrigger?.kind !== "event" &&
+    automation.nextRunAt > 0
       ? t("Next: {p0}", {
           p0: formatDate(automation.nextRunAt, {
             month: "short",
@@ -236,24 +239,24 @@ function AutomationCard({
             <span
               className={
                 active && nextRun && !activity
-                  ? "@min-[640px]/automations:hidden"
-                  : "automation-list-row-metadata"
+                  ? "automation-list-row-metadata flex-wrap @min-[640px]/automations:hidden"
+                  : "automation-list-row-metadata flex-wrap"
               }
             >
-              {activity || !timing ? (
-                <MetaLine items={context} />
-              ) : (
-                <Text size="caption" tone="secondary" truncate>
-                  {timing}
-                </Text>
-              )}
+              <MetaLine items={[...context, !activity && timing ? timing : ""]} />
               {activity}
             </span>
           </span>
         </span>
       </Button>
       <div className="automation-list-row-actions">
-        {active && (
+        <span
+          {...actionContentAttributes({
+            phase: active ? "always" : "interaction",
+            hide: "display",
+            display: "inline-flex",
+          })}
+        >
           <Button
             iconOnly
             size="xs"
@@ -262,7 +265,7 @@ function AutomationCard({
             startIcon={<Eye className="icon-sm" />}
             onClick={onInspect}
           />
-        )}
+        </span>
         {/* The open detail owns edit and run while both panes are visible. */}
         <span className={active ? "contents @min-[640px]/automations:hidden" : "contents"}>
           <Button
@@ -271,6 +274,8 @@ function AutomationCard({
             label={t("Edit {p0}", { p0: automation.name })}
             variant="ghost"
             startIcon={<Pencil className="icon-sm" />}
+            disabled={disabled || stale}
+            disabledReason={stale ? t("Unavailable while this machine is offline.") : undefined}
             onClick={onEdit}
           />
           <Button
@@ -284,7 +289,7 @@ function AutomationCard({
             disabled={disabled || pending || anotherRunPending || hasDraft || stale}
             disabledReason={
               stale
-                ? t("Unavailable")
+                ? t("Unavailable while this machine is offline.")
                 : hasDraft
                   ? t("Save or reset your changes before running.")
                   : t("Wait for the current operation to finish")
@@ -295,10 +300,10 @@ function AutomationCard({
         <Switch
           aria-label={label}
           checked={automation.enabled}
-          disabled={disabled}
+          disabled={disabled || hasDraft || stale}
           busy={pending}
           onCheckedChange={(value) => {
-            if (!pending && !disabled) onToggle(value);
+            if (!pending && !disabled && !hasDraft && !stale) onToggle(value);
           }}
           compact
         />

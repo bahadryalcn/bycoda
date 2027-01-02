@@ -90,12 +90,15 @@ export class ConversationTaskQueueTools {
     if (action === "tasks.queue.pause") {
       if (tasks[0].status !== "queued" || tasks[0].sessionId || tasks[0].startedAt)
         throw new Error("Only a never-started queued task can be paused.");
-      return await this.tasks.move(tasks[0].id, "todo");
+      return await this.tasks.move(tasks[0].id, "todo", tasks[0]);
     }
     if (action === "tasks.reorder") {
       if (tasks.some((task) => task.status !== "todo" && task.status !== "queued"))
         throw new Error("Only To do and queued tasks can be reordered.");
-      return await this.tasks.reorder(tasks.map((task) => task.id));
+      return await this.tasks.reorder(
+        tasks.map((task) => task.id),
+        Object.fromEntries(tasks.map((task) => [task.id, task.updatedAt])),
+      );
     }
     throw new Error("Unknown task queue action");
   }

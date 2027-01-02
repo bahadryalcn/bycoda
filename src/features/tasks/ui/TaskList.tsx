@@ -227,8 +227,9 @@ export function TaskList({
     );
   };
   return (
-    <div className="grid min-w-0 content-start">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
       <ContinuousList
+        fill
         items={items}
         itemKey={(item) => item.key}
         stateKey={stateKey}

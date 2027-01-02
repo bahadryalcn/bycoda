@@ -85,7 +85,10 @@ export class GithubAutomationEvents {
       .exec(
         `CREATE TABLE IF NOT EXISTS automation_github_cursors (project_id TEXT NOT NULL,
           source TEXT NOT NULL, started_at INTEGER NOT NULL, read_at INTEGER NOT NULL,
-          PRIMARY KEY(project_id,source))`,
+          PRIMARY KEY(project_id,source));
+          CREATE TABLE IF NOT EXISTS automation_github_openings (
+            item_id TEXT PRIMARY KEY, kind TEXT NOT NULL, opened_at INTEGER NOT NULL);
+          CREATE INDEX IF NOT EXISTS automation_github_openings_time ON automation_github_openings(opened_at)`,
       )
       .catch((error) => {
         this.prepared = undefined;
@@ -169,37 +172,91 @@ export class GithubAutomationEvents {
     if (cursor) {
       const { cwd } = await this.store.project(projectId);
       const since = Math.max(Number(cursor.started_at), Number(cursor.read_at) - OVERLAP_MS);
-      const items = parseItems(
-        await this.gh(cwd, [
-          source,
-          "list",
-          "--state",
-          "open",
-          "--limit",
-          String(PAGE),
-          "--json",
-          `number,title,url,createdAt,author${source === "pr" ? ",isDraft,headRefName,isCrossRepository" : ""}`,
-        ]),
-      );
+      // gh list paginates newest first. Widen the window through timestamp ties
+      // before recording anything or advancing the durable cursor.
+      let items: Item[];
+      for (let limit = PAGE; ; limit *= 2) {
+        items = parseItems(
+          await this.gh(cwd, [
+            source,
+            "list",
+            "--state",
+            "open",
+            "--limit",
+            String(limit),
+            "--json",
+            `number,title,url,createdAt,author${source === "pr" ? ",isDraft,headRefName,isCrossRepository" : ""}`,
+          ]),
+        );
+        if (items.length < limit || items.some((item) => item.createdAt < since)) break;
+      }
+      const projects = [
+        projectId,
+        ...this.store.mergedProjects(projectId).map((project) => project.id),
+      ];
+      const hasHistory =
+        source === "pr" &&
+        (await this.store.db
+          .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='automation_events'")
+          .get());
       for (const item of items) {
         if (item.createdAt < since || (await this.fromAutomation(cwd, item))) continue;
-        const kind =
+        let kind: HostAutomationEvent =
           source === "issue"
             ? "github.issue_opened"
             : item.draft
               ? "github.draft_opened"
               : "github.pull_request_opened";
-        const id = (project: string) =>
-          `${kind}:${createHash("sha256").update(`${project}\0${item.url}`).digest("hex")}`;
+        const keys = projects.map((project) =>
+          createHash("sha256").update(`${project}\0${item.url}`).digest("hex"),
+        );
+        if (source === "pr") {
+          const known = await this.store.db
+            .prepare(
+              "SELECT kind FROM automation_github_openings WHERE item_id IN (SELECT value FROM json_each(?)) LIMIT 1",
+            )
+            .get(JSON.stringify(keys));
+          const legacy =
+            !known && hasHistory
+              ? await this.store.db
+                  .prepare(
+                    "SELECT kind FROM automation_events WHERE event_id IN (SELECT value FROM json_each(?)) ORDER BY rowid LIMIT 1",
+                  )
+                  .get(
+                    JSON.stringify(
+                      keys.flatMap((key) => [
+                        `github.draft_opened:${key}`,
+                        `github.pull_request_opened:${key}`,
+                      ]),
+                    ),
+                  )
+              : undefined;
+          const original = known?.kind ?? legacy?.kind;
+          if (original === "github.draft_opened" || original === "github.pull_request_opened")
+            kind = original;
+          if (!known) {
+            // Concurrent polls must both use the first committed classification.
+            const opening = await this.store.db
+              .prepare(`INSERT INTO automation_github_openings VALUES (?,?,?)
+                ON CONFLICT(item_id) DO UPDATE SET kind=kind RETURNING kind`)
+              .get(keys[0], kind, item.createdAt);
+            if (
+              opening?.kind !== "github.draft_opened" &&
+              opening?.kind !== "github.pull_request_opened"
+            )
+              throw new Error("Could not read the pull request opening.");
+            kind = opening.kind;
+          }
+        }
         await this.record(
           {
-            id: id(projectId),
+            id: `${kind}:${keys[0]}`,
             kind,
             projectId,
             at: item.createdAt,
             data: { number: item.number, title: item.title, url: item.url },
           },
-          this.store.mergedProjects(projectId).map((project) => id(project.id)),
+          keys.slice(1).map((key) => `${kind}:${key}`),
         );
       }
     }
@@ -209,5 +266,10 @@ export class GithubAutomationEvents {
           ON CONFLICT(project_id,source) DO UPDATE SET read_at=excluded.read_at`,
       )
       .run(projectId, source, now, now);
+    // No configured missed-run grace exceeds 30 days.
+    if (source === "pr")
+      await this.store.db
+        .prepare("DELETE FROM automation_github_openings WHERE opened_at < ?")
+        .run(now - 43_200 * 60_000);
   }
 }

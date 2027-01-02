@@ -27,7 +27,7 @@ function renewedApprovalDetail(): string {
 export function taskDisplayStatus(task: HostTask): TaskStatusLine {
   const status = taskStatusLine(task);
   return taskWorkspaceState(task).needsRenewedApproval && !task.mergeError
-    ? { ...status, label: t("Review changes"), detail: renewedApprovalDetail() }
+    ? { ...status, tone: "warning", label: t("Review changes"), detail: renewedApprovalDetail() }
     : status;
 }
 

@@ -68,6 +68,7 @@ vi.mock("./useTaskTargetMachine", () => ({
 
 vi.mock("../../automations/model/hostAutomationClient", () => ({
   backgroundMachineFor: () => machine,
+  previewHostAutomation: async () => null,
 }));
 
 const machine: RemoteMachine = {

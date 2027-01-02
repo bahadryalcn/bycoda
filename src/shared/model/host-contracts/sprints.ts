@@ -32,6 +32,8 @@ export const HostSprintSchema = SprintFieldsSchema.extend({
   updatedAt: SafeCounterSchema,
   startedAt: SafeCounterSchema.optional(),
   completedAt: SafeCounterSchema.optional(),
+  /** Some of its projects are hidden from this request, so it cannot be managed. */
+  partial: z.boolean().optional(),
 });
 export const SprintCommandSchema = z.strictObject({
   requestId: z.string(),

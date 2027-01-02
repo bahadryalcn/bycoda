@@ -965,5 +965,22 @@
   "Inbox is hidden. Turn it on in Settings → Files and navigation.": "La opción «Bandeja de entrada» está oculta. Actívala en Configuración → Archivos y navegación.",
   "Workflows is hidden. Turn it on in Settings → Files and navigation.": "La opción «Flujos de trabajo» está oculta. Actívala en Configuración → Archivos y navegación.",
   "Screen": "Pantalla",
-  "Heard, not answered": "Escuchado, sin responder"
+  "Heard, not answered": "Escuchado, sin responder",
+  "Unavailable while this machine is offline.": "No disponible mientras esta computadora está sin conexión.",
+  "Enter a whole number from {p0} to {p1}.": "Ingresa un número entero del {p0} al {p1}.",
+  "No Tailscale adapter detected on this computer. Check Tailscale here.": "No se detectó ningún adaptador de Tailscale en esta computadora. Revisa Tailscale aquí.",
+  "Couldn’t reach the Host over Tailscale. Check Tailscale on both computers.": "No se pudo acceder al Host a través de Tailscale. Revisa Tailscale en ambas computadoras.",
+  "Added {p0} ago": "Agregada hace {p0}",
+  "Choose a minimum gap between 1 and 10,080 minutes.": "Elige un intervalo mínimo entre 1 y 10,080 minutos.",
+  "{p0} is turned off on this computer.": "{p0} está desactivado en esta computadora.",
+  "{p0} isn’t added on this computer.": "{p0} no está agregado en esta computadora.",
+  "Add it in Settings → Devices & sharing.": "Agrégalo en Configuración → Dispositivos y uso compartido.",
+  "{p0} no longer accepts this computer’s pairing.": "{p0} ya no acepta la vinculación de esta computadora.",
+  "Pair it again in Settings → Devices & sharing.": "Vuélvelo a vincular en Configuración → Dispositivos y uso compartido.",
+  "Check its settings in Settings → Devices & sharing.": "Revisa su configuración en Configuración → Dispositivos y uso compartido.",
+  "Start bycoda Host there; bycoda keeps checking.": "Inicia bycoda Host allí; bycoda sigue verificando.",
+  "Machines unavailable": "Computadoras no disponibles",
+  "Enter a whole or half point value up to 100,000.": "Ingresa un valor de puntos entero o medio de hasta 100,000.",
+  "Check the concurrent tasks limit.": "Revisa el límite de tareas simultáneas.",
+  "Check the run budget limits.": "Revisa los límites del presupuesto de ejecución."
 }

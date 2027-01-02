@@ -42,6 +42,47 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const project = remotePath("env", "/Users/me/repo");
 const down = "Machine is unreachable. Check the host and SSH tunnel, then reconnect.";
 
+it("a late changes failure and its pane echo cannot undo a newer answer", () => {
+  const eof = "The host request did not complete [RPC_HOST_UNAVAILABLE] (machine.changes).";
+  recordRemoteConnection("env", undefined, { startedAt: 50 });
+  recordRemoteConnection("env", eof, { startedAt: 1 });
+  reportRemoteLoad(project, "changes", eof);
+  expect(readRemoteConnection("env").status).toBe("connected");
+  expect(isBackgroundPollingSuspended("env")).toBe(false);
+  recordRemoteConnection("env", eof, { startedAt: 51 });
+  expect(readRemoteConnection("env").status).toBe("unreachable");
+  recordRemoteConnection("env", "RPC_WS_IDENTITY: refused", { startedAt: 2 });
+  expect(readRemoteConnection("env").status).toBe("identity-mismatch");
+});
+
+it("does not suppress a later independent pane failure with the same text", () => {
+  recordRemoteConnection("env", undefined, { startedAt: 50 });
+  recordRemoteConnection("env", down, { startedAt: 1 });
+  vi.advanceTimersByTime(10_000);
+  reportRemoteLoad(project, "files", down);
+  expect(readRemoteConnection("env").status).toBe("unreachable");
+});
+
+it("checks the current route once on an isolated changes EOF and preserves the rejection", async () => {
+  const { invoke } = await import("@tauri-apps/api/core");
+  const request = vi.mocked(invoke);
+  adoptRemoteMachineInventory([{ id: "changes-m", environmentId: "changes-env" } as RemoteMachine]);
+  recordRemoteConnection("changes-env");
+  const failure = "The host request did not complete [RPC_HOST_UNAVAILABLE] (machine.changes).";
+  request
+    .mockClear()
+    .mockRejectedValueOnce(failure)
+    .mockResolvedValueOnce({ environmentId: "changes-env" });
+  await expect(remoteRequest("changes-m", "machine.changes", { projects: ["repo"] })).rejects.toBe(
+    failure,
+  );
+  expect(request).toHaveBeenCalledWith(
+    "remote_request",
+    expect.objectContaining({ method: "environment.describe", allowConnect: false }),
+  );
+  expect(readRemoteConnection("changes-env").status).toBe("connected");
+});
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(0);

@@ -19,6 +19,7 @@ import type { HostProvider } from "../providers/providers";
 import type { SendTurnInput } from "../../src/integrations/harness/core/types";
 import { routingRun } from "./model-routing";
 import { createWork } from "./work-request";
+import * as shell from "../execution/shell";
 
 const routing = vi.hoisted(() => ({ resolve: vi.fn(), get: vi.fn() }));
 vi.mock("../model-routing/runtime", () => ({ hostModelRoutingService: () => routing }));
@@ -171,6 +172,60 @@ it.each([undefined, { kind: "fixed" }, { kind: "default" }])(
   },
 );
 
+it.each([true, false])(
+  "lets ready work use a single slot with a quota wait (already known=%s)",
+  async (known) => {
+    order();
+    eligible = false;
+    const f = await fixture();
+    await f.tasks.limits.save({ maxRunningTasks: 1 });
+    await f.tasks.save(f.input({ modelChoice: { kind: "order" } }));
+    if (known) await f.tick();
+    await f.tasks.save(
+      f.input({ id: "ready", model: "claude:other", modelChoice: { kind: "fixed" } }),
+    );
+    await f.tick();
+    expect(await f.tasks.get("item")).toMatchObject({
+      status: "queued",
+      wait: { code: "model_quota", retryAt: 2000 },
+    });
+    expect(await f.tasks.get("ready")).toMatchObject({ status: "running" });
+    eligible = true;
+    f.setNow(2000);
+    await f.tick();
+    expect((await f.tasks.get("item"))?.status).toBe("queued");
+    expect((await f.tasks.get("ready"))?.status).toBe("running");
+  },
+);
+
+it("retains the reviewer quota wait without repeating checks before the reset", async () => {
+  order();
+  eligible = false;
+  const f = await fixture();
+  const check = vi
+    .spyOn(shell, "runHostShell")
+    .mockResolvedValue({ exitCode: 0, timedOut: false, output: "ok" });
+  const task = await f.tasks.save(
+    f.input({ modelChoice: { kind: "order" }, review: true, verifyCommand: "echo ok" }),
+  );
+  await (f.tasks as unknown as TaskContext).write({ ...task, status: "verifying" });
+  await f.tick();
+  const calls = routing.resolve.mock.calls.length;
+  f.setNow(1998);
+  await f.tick();
+  expect((await f.tasks.list())[0]).toMatchObject({
+    status: "verifying",
+    wait: { code: "model_quota", retryAt: 2000 },
+  });
+  expect(routing.resolve).toHaveBeenCalledTimes(calls);
+  expect(check).toHaveBeenCalledTimes(1);
+  eligible = true;
+  await f.tick();
+  const reviewing = await f.tasks.get("item");
+  expect(reviewing?.wait).toBeUndefined();
+  expect(reviewing?.reviewer?.sessionId).toBeTruthy();
+});
+
 it("holds exhausted routing without session or permanent failure, then retries reset", async () => {
   order();
   eligible = false;
@@ -259,13 +314,14 @@ it("routes epic planner and final review separately and copies epic choice into 
   expect((await f.store.session(epic.plannerSessionId!)).session.model).toBe("claude:planner");
   expect(routingRun(epic).plannerTarget?.model).toBe("claude:planner");
   const internal = f.epics as unknown as {
-    start(epic: unknown, now: number): Promise<unknown>;
+    start(epic: unknown, now: number, reviewed: unknown): Promise<unknown>;
     finalReviewOwnsSession(epic: unknown): Promise<boolean>;
     finalWorkspaceFingerprint(): Promise<string>;
   };
+  const reviewed = (await f.epics.read(epic.id))!;
   await internal.start(
     {
-      ...epic,
+      ...reviewed,
       plan: {
         tasks: [
           {
@@ -288,6 +344,7 @@ it("routes epic planner and final review separately and copies epic choice into 
       },
     },
     1001,
+    reviewed,
   );
   const child = (await f.tasks.list())[0];
   expect(routingRun(child).modelChoice).toEqual({ kind: "default" });

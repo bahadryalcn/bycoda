@@ -5,16 +5,34 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setConnectionErrorGate } from "../../../shared/ui/connectionErrorGate";
 import type { RemoteMachine } from "../../connections/public/protocol";
+import { applyTriggers } from "../../automations/public/repeatDraft";
 import { newTaskDraft } from "../model/taskClient";
-import { newComposerDraft, type WorkComposerDraft } from "../model/workComposerDraft";
+import {
+  newComposerDraft,
+  withComposerChoice,
+  type WorkComposerDraft,
+} from "../model/workComposerDraft";
 import { WorkComposer } from "./WorkComposer";
+
+const routingRoleMock = vi.hoisted(() => ({ last: undefined as string | undefined }));
+const workspaceMock = vi.hoisted(() => ({
+  valid: true,
+  branchName: undefined as boolean | undefined,
+}));
 
 vi.mock("../../automations/model/machineSnapshot", () => ({
   machineCapabilities: async () => [],
 }));
 vi.mock("../../model-routing/public/choice", () => ({
-  ModelChoiceField: (props: { fixed: unknown }) => props.fixed,
+  ModelChoiceField: (props: { routingRole?: string; fixed: unknown }) => {
+    routingRoleMock.last = props.routingRole;
+    return props.fixed;
+  },
   useModelRouting: () => ({ state: undefined }),
+}));
+vi.mock("../../model-routing/public/delegation", () => ({
+  DelegationLayerRows: (props: { values: Record<string, string> }) =>
+    createElement("div", { "data-delegation-rows": JSON.stringify(props.values) }),
 }));
 vi.mock("../../sessions/public/ModelPicker", () => ({ ModelPicker: () => null }));
 vi.mock("../../sessions/public/AccessPicker", () => ({ AccessPicker: () => null }));
@@ -22,9 +40,12 @@ vi.mock("./TaskAccountPicker", () => ({ TaskAccountPicker: () => null }));
 vi.mock("./TaskBudgetControls", () => ({ TaskBudgetControls: () => null }));
 vi.mock("./TaskWorkspacePicker", () => ({
   useWorkspaceChecks: () => [{}, vi.fn()],
-  isWorkspaceValid: () => true,
+  isWorkspaceValid: () => workspaceMock.valid,
   taskWorkspaceScope: () => "host:/project",
-  TaskWorkspacePicker: () => null,
+  TaskWorkspacePicker: (props: { branchName?: boolean }) => {
+    workspaceMock.branchName = props.branchName;
+    return null;
+  },
 }));
 const crewsState = vi.hoisted(() => ({
   current: { isFetching: false, error: null } as Record<string, unknown>,
@@ -60,6 +81,9 @@ let root: Root;
 let client: QueryClient;
 let container: HTMLDivElement;
 beforeEach(() => {
+  routingRoleMock.last = undefined;
+  workspaceMock.valid = true;
+  workspaceMock.branchName = undefined;
   crewsState.current = { isFetching: false, error: null, refetch: vi.fn() };
   setConnectionErrorGate(null);
   notifyManager.setScheduler((callback) => callback());
@@ -80,9 +104,11 @@ afterEach(() => {
 
 function Composer({
   seed,
+  offered = { plan: true, repeat: true },
   onSubmit,
 }: {
   seed: WorkComposerDraft;
+  offered?: { plan: boolean; repeat: boolean };
   onSubmit: (draft: WorkComposerDraft) => void;
 }) {
   const [draft, setDraft] = useState(seed);
@@ -91,7 +117,7 @@ function Composer({
     recents: [],
     machines: [machine],
     machine: "Host",
-    offered: { plan: true, repeat: true },
+    offered,
     saving: false,
     onChange: setDraft,
     onCancel: vi.fn(),
@@ -106,13 +132,18 @@ const seed = (patch: Partial<WorkComposerDraft> = {}) => ({
   }),
   ...patch,
 });
-const render = (draft: WorkComposerDraft, onSubmit = vi.fn()) =>
+let renderKey = 0;
+const render = (
+  draft: WorkComposerDraft,
+  onSubmit = vi.fn(),
+  offered?: { plan: boolean; repeat: boolean },
+) =>
   act(async () =>
     root.render(
       createElement(
         QueryClientProvider,
         { client },
-        createElement(Composer, { seed: draft, onSubmit }),
+        createElement(Composer, { key: ++renderKey, seed: draft, offered, onSubmit }),
       ),
     ),
   );
@@ -219,7 +250,7 @@ it("keeps a repeat edit on its kind, with only the trigger editable", async () =
   await render(seed({ id: "nightly", title: "Nightly", when: "repeat", shape: "plan" }));
   expect(container.querySelector('form[aria-label="Edit repeat"]')).not.toBeNull();
   expect(container.querySelector('[aria-label^="How:"]')).toBeNull();
-  expect(container.querySelector('[role="radio"]')).toBeNull();
+  expect(container.querySelector('[aria-label="When"]')).toBeNull();
   expect(primary().textContent).toBe("Save");
 });
 
@@ -356,5 +387,175 @@ it("does not prompt to replace the crew when a stale empty cache fails to refres
   await act(async () => primary().click());
   expect(submit).toHaveBeenCalledWith(
     expect.objectContaining({ executor: { kind: "crew", crewDefinitionId: "crew-1" } }),
+  );
+});
+
+it("keeps incompatible controls visible when a crew is chosen and blocks multi-project crew plans", async () => {
+  crewsState.current = {
+    data: {
+      machine: { id: "host" },
+      taskExecutionSupported: true,
+      definitions: [{ id: "crew-1", name: "Alpha Crew" }],
+    },
+    error: null,
+    isFetching: false,
+    refetch: vi.fn(),
+  };
+  const submit = vi.fn();
+  await render(
+    seed({
+      continueUntilDone: true,
+      review: true,
+      executor: { kind: "crew", crewDefinitionId: "crew-1" },
+    }),
+    submit,
+  );
+  expect(primary().disabled).toBe(true);
+  const reviewSwitch = container.querySelector<HTMLButtonElement>(
+    '[aria-label="Review with a second agent"]',
+  )!;
+  const keepFixingSwitch = container.querySelector<HTMLButtonElement>(
+    '[aria-label="Keep fixing until done"]',
+  )!;
+  expect(reviewSwitch).not.toBeNull();
+  expect(keepFixingSwitch).not.toBeNull();
+  await act(async () => reviewSwitch.click());
+  await act(async () => keepFixingSwitch.click());
+  expect(primary().disabled).toBe(false);
+  await act(async () => primary().click());
+  expect(submit).toHaveBeenCalledOnce();
+
+  await render(
+    seed({
+      shape: "plan",
+      planCwds: ["/api"],
+      continueUntilDone: false,
+      review: false,
+      executor: { kind: "crew", crewDefinitionId: "crew-1" },
+    }),
+  );
+  expect(primary().disabled).toBe(true);
+  expect(container.textContent).toContain("A crew epic must use one project and a valid crew.");
+});
+
+it("disables repeat submission when trigger is removed or continuous gap is invalid", async () => {
+  const repeatSeed = withComposerChoice(seed(), { when: "repeat" });
+  const triggerless = { ...repeatSeed, repeat: applyTriggers(repeatSeed.repeat!, []) };
+  await render(triggerless);
+  expect(primary().disabled).toBe(true);
+  expect(container.textContent).toContain("Choose one schedule or event to continue.");
+
+  await render({
+    ...repeatSeed,
+    repeat: {
+      ...repeatSeed.repeat!,
+      triggers: [],
+      hostTrigger: { kind: "continuous", minimumGapMinutes: 0 },
+    },
+  });
+  expect(primary().disabled).toBe(true);
+  expect(container.textContent).toContain("Choose a minimum gap between 1 and 10,080 minutes.");
+});
+
+it("blocks plan and repeat submission when the target Host lacks work.compose", async () => {
+  const submit = vi.fn();
+  await render(withComposerChoice(seed(), { shape: "plan" }), submit, {
+    plan: false,
+    repeat: false,
+  });
+  expect(primary().disabled).toBe(true);
+  expect(container.textContent).toContain(
+    "Update bycoda on this project’s computer to create work from here.",
+  );
+  await act(async () => primary().click());
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it("hides task branchName on plans and ignores workspace branch invalidity on repeats", async () => {
+  await render(withComposerChoice(seed({ isolate: true }), { shape: "plan" }));
+  expect(workspaceMock.branchName).toBe(false);
+
+  workspaceMock.valid = false;
+  await render(
+    withComposerChoice(seed({ workspace: { baseBranch: "feature/no-worktree" } }), {
+      when: "repeat",
+    }),
+  );
+  expect(primary().disabled).toBe(false);
+  expect(container.textContent).not.toContain("Check the selected working copy.");
+});
+
+it("resets stale plan validity on switch to Repeat and explains missing project or model", async () => {
+  await render(seed());
+  await choose("Plan first");
+  const concurrency = container.querySelector<HTMLInputElement>(
+    'input[aria-label="Concurrent tasks in this epic"]',
+  )!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      concurrency,
+      "",
+    );
+    concurrency.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(primary().disabled).toBe(true);
+  expect(container.textContent).toContain("Check the concurrent tasks limit.");
+  await choose("Repeat");
+  expect(primary().disabled).toBe(false);
+
+  await render(seed({ cwd: "~" }));
+  expect(primary().disabled).toBe(true);
+  expect(container.textContent).toContain("Choose a project first.");
+
+  await render(seed({ model: "" }));
+  expect(primary().disabled).toBe(true);
+  expect(container.textContent).toContain("Choose a model first.");
+});
+
+it("allows projectless repeating tasks (K10) and blocks event triggers or attachments without a project", async () => {
+  const baseRepeat = withComposerChoice(seed({ cwd: "" }), { when: "repeat" });
+  await render(baseRepeat);
+  expect(primary().disabled).toBe(false);
+
+  await render({
+    ...baseRepeat,
+    repeat: {
+      ...baseRepeat.repeat!,
+      triggers: [],
+      hostTrigger: { kind: "event", event: "task.finished" },
+    },
+  });
+  expect(primary().disabled).toBe(true);
+  expect(container.textContent).toContain("An event trigger needs a project.");
+
+  await render({
+    ...baseRepeat,
+    attachments: [{ id: "f1", name: "a.png", kind: "image", mimeType: "image/png", size: 10 }],
+  });
+  expect(primary().disabled).toBe(true);
+  expect(container.textContent).toContain(
+    "Choose a project to run an automation with attachments.",
+  );
+});
+
+it("previews the automation routing role for repeats and task.worker otherwise", async () => {
+  await render(seed());
+  expect(routingRoleMock.last).toBe("task.worker");
+  await choose("Repeat");
+  expect(routingRoleMock.last).toBe("automation");
+});
+
+it("supports Helpers Use mode in More options and preserves custom helper settings across toggles", async () => {
+  const submit = vi.fn();
+  await render(seed({ helpers: { mode: "use", maxEffort: "low" } }), submit);
+  const rows = () => container.querySelector("[data-delegation-rows]");
+  expect(rows()?.getAttribute("data-delegation-rows")).toContain("low");
+  await choose("Off");
+  expect(rows()).toBeNull();
+  await choose("Use");
+  expect(rows()?.getAttribute("data-delegation-rows")).toContain("low");
+  await act(async () => primary().click());
+  expect(submit).toHaveBeenCalledWith(
+    expect.objectContaining({ helpers: { mode: "use", maxEffort: "low" } }),
   );
 });

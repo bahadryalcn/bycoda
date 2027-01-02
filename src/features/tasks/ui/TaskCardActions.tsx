@@ -34,6 +34,7 @@ import {
   X,
 } from "../../../shared/ui/icons";
 import { isStewardProposal } from "../model/stewardClient";
+import { canReturnToTodo } from "../model/taskRules";
 import { taskGroup } from "../model/taskGroups";
 import "./task-board.css";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
@@ -83,6 +84,7 @@ type TaskAction = {
   icon: ReactNode;
   run: () => void;
   disabled?: boolean;
+  disabledReason?: string;
   loading?: boolean;
   danger?: boolean;
 };
@@ -130,6 +132,13 @@ function useTaskActionPlan(
 ): TaskActionPlan {
   const [reviewPending, setReviewPending] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const stale = Boolean(task.stale);
+  const mutateDisabled = busy || stale;
+  const mutateDisabledReason = stale
+    ? t("Unavailable while this machine is offline.")
+    : busy
+      ? t("Wait for the current operation to finish")
+      : undefined;
   const can = (to: TaskStatus) => canMoveTask(task.status, to, task.crewRunId ?? workCrewId(task));
   const actions: TaskAction[] = [];
   if (task.branch || taskWorkspaceState(task).workspaceId)
@@ -154,7 +163,8 @@ function useTaskActionPlan(
       label: t("Start now"),
       icon: <Play className="icon-xs" />,
       run: onStart,
-      disabled: busy,
+      disabled: mutateDisabled,
+      disabledReason: mutateDisabledReason,
     });
   if (can("done"))
     actions.push({
@@ -166,7 +176,8 @@ function useTaskActionPlan(
           : t("Approve"),
       icon: <Check className="icon-xs" />,
       run: () => onMove("done"),
-      disabled: busy,
+      disabled: mutateDisabled,
+      disabledReason: mutateDisabledReason,
     });
   if (can("queued") && !taskRequiresInstructions(task) && !canTakeOverBlockedTask(task))
     actions.push({
@@ -184,7 +195,8 @@ function useTaskActionPlan(
           <Play className="icon-xs" />
         ),
       run: () => onMove("queued"),
-      disabled: busy,
+      disabled: mutateDisabled,
+      disabledReason: mutateDisabledReason,
     });
   if (can("blocked"))
     actions.push({
@@ -192,7 +204,8 @@ function useTaskActionPlan(
       label: t("Stop"),
       icon: <Square className="icon-xs" />,
       run: () => onMove("blocked"),
-      disabled: busy,
+      disabled: mutateDisabled,
+      disabledReason: mutateDisabledReason,
     });
   if (canEditTask(task.status))
     actions.push({
@@ -200,7 +213,8 @@ function useTaskActionPlan(
       label: taskRequiresInstructions(task) ? t("Update instructions") : t("Edit"),
       icon: <Pencil className="icon-xs" />,
       run: onEdit,
-      disabled: busy,
+      disabled: mutateDisabled,
+      disabledReason: mutateDisabledReason,
     });
   if (task.status === "review" && hasUnmergedBranch(task) && task.workspaceControlsSupported) {
     actions.push({
@@ -208,7 +222,8 @@ function useTaskActionPlan(
       label: t("Choose delivery target"),
       icon: <GitBranch className="icon-xs" />,
       run: onDelivery,
-      disabled: busy,
+      disabled: mutateDisabled,
+      disabledReason: mutateDisabledReason,
     });
     if (task.autoMerge || task.deliveryRequested)
       actions.push({
@@ -216,7 +231,8 @@ function useTaskActionPlan(
         label: t("Pause automatic merge"),
         icon: <Square className="icon-xs" />,
         run: onPauseMerge,
-        disabled: busy,
+        disabled: mutateDisabled,
+        disabledReason: mutateDisabledReason,
       });
   }
   if (
@@ -232,7 +248,8 @@ function useTaskActionPlan(
       label: t("Recheck review"),
       icon: <RefreshCw className="icon-xs" />,
       run: onRecheckReview,
-      disabled: busy,
+      disabled: mutateDisabled,
+      disabledReason: mutateDisabledReason,
     });
   if (task.finishWithFindingsSupported && onFinishWithFindings && canFinishTaskWithFindings(task))
     actions.push({
@@ -240,7 +257,8 @@ function useTaskActionPlan(
       label: t("Finish with findings"),
       icon: <Check className="icon-xs" />,
       run: onFinishWithFindings,
-      disabled: busy,
+      disabled: mutateDisabled,
+      disabledReason: mutateDisabledReason,
     });
   if (onOpenSession)
     actions.push({
@@ -266,7 +284,8 @@ function useTaskActionPlan(
       label: t("Move earlier"),
       icon: <ChevronUp className="icon-xs" />,
       run: onEarlier,
-      disabled: busy,
+      disabled: mutateDisabled,
+      disabledReason: mutateDisabledReason,
     });
   if (onLater)
     actions.push({
@@ -274,7 +293,8 @@ function useTaskActionPlan(
       label: t("Move later"),
       icon: <ChevronDown className="icon-xs" />,
       run: onLater,
-      disabled: busy,
+      disabled: mutateDisabled,
+      disabledReason: mutateDisabledReason,
     });
   if (onAddToSprint)
     actions.push({
@@ -282,7 +302,8 @@ function useTaskActionPlan(
       label: t("Add to sprint"),
       icon: <CalendarDays className="icon-xs" />,
       run: onAddToSprint,
-      disabled: busy,
+      disabled: mutateDisabled,
+      disabledReason: mutateDisabledReason,
     });
   if (onRepeat && task.status === "done")
     actions.push({
@@ -290,7 +311,8 @@ function useTaskActionPlan(
       label: t("Make it repeat"),
       icon: <RefreshCw className="icon-xs" />,
       run: onRepeat,
-      disabled: busy,
+      disabled: mutateDisabled,
+      disabledReason: mutateDisabledReason,
     });
   if (onPlan)
     actions.push({
@@ -298,15 +320,17 @@ function useTaskActionPlan(
       label: t("Plan this"),
       icon: <CheckList className="icon-xs" />,
       run: onPlan,
-      disabled: busy,
+      disabled: mutateDisabled,
+      disabledReason: mutateDisabledReason,
     });
-  if (can("todo"))
+  if (can("todo") && canReturnToTodo(task))
     actions.push({
       id: "todo",
       label: task.status === "done" ? t("Reopen") : t("Move to To do"),
       icon: <Undo2 className="icon-xs" />,
       run: () => onMove("todo"),
-      disabled: busy,
+      disabled: mutateDisabled,
+      disabledReason: mutateDisabledReason,
     });
   if (isStewardProposal(task))
     actions.push({
@@ -314,7 +338,8 @@ function useTaskActionPlan(
       label: t("Decline"),
       icon: <X className="icon-xs" />,
       run: onDecline,
-      disabled: busy,
+      disabled: mutateDisabled,
+      disabledReason: mutateDisabledReason,
       danger: true,
     });
   else if (task.status !== "running" && task.status !== "verifying")
@@ -323,7 +348,8 @@ function useTaskActionPlan(
       label: t("Delete"),
       icon: <Trash2 className="icon-xs" />,
       run: onDelete,
-      disabled: busy,
+      disabled: mutateDisabled,
+      disabledReason: mutateDisabledReason,
       danger: true,
     });
   const lead = leadOrder(task)
@@ -364,7 +390,7 @@ export function TaskActions({
     disabled: secondary.disabled,
     disabledReason:
       secondary.disabled && !secondary.loading
-        ? t("Wait for the current operation to finish")
+        ? (secondary.disabledReason ?? t("Wait for the current operation to finish"))
         : undefined,
     onClick: secondary.run,
     children: secondary.icon,
@@ -396,7 +422,7 @@ export function TaskActions({
           disabled={lead.disabled}
           disabledReason={
             lead.disabled && !lead.loading
-              ? t("Wait for the current operation to finish")
+              ? (lead.disabledReason ?? t("Wait for the current operation to finish"))
               : undefined
           }
           onClick={lead.run}

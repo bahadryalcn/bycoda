@@ -3,7 +3,7 @@ import { runtimeLogsBridge } from "./runtimeLogsBridge";
 import { conversationToolsBridge } from "./conversationToolsBridge";
 import type { HarnessId } from "../../../features/sessions/model/session";
 import { mcpCliCommand } from "./mcpTransport";
-import { bycodaToolGuidance, BYWIRE } from "../../../shared/model/bycoda-tool-guidance";
+import { bycodaToolGuidance } from "../../../shared/model/bycoda-tool-guidance";
 import { delegationGuidance } from "./delegationGuidance";
 import type { HarnessEvent } from "./types";
 import { COMPACTION_STATUS_KEY } from "../../../shared/model/compactionStatus";
@@ -100,27 +100,6 @@ function cliFallback(
   return `If MCP is absent, use ${commands.join(" or ")} <group> --help. Groups: ${groups.join(", ")}.`;
 }
 
-/** Claude Code defers MCP tools behind ToolSearch; name the exact gateway tools so it loads them directly. */
-function claudeDeferredHint(
-  harness: HarnessId | undefined,
-  role: "owner" | "child" | "advisor",
-  groups: { conversation: boolean; social: boolean; runtimeLogs: boolean },
-): string {
-  if (harness !== "claude") return "";
-  const server = groups.conversation
-    ? "bycoda-conversation"
-    : groups.social
-      ? "bycoda-social"
-      : groups.runtimeLogs
-        ? "bycoda-runtime-logs"
-        : "";
-  if (!server) return "";
-  const bywire = groups.conversation ? BYWIRE : "";
-  if (role !== "owner")
-    return `ToolSearch: mcp__${server}__conversation_tools_search, _call${bywire && `, ${bywire}`}.`;
-  return `ToolSearch: mcp__${server}__conversation_tools_search, mcp__${server}__conversation_tools_call${bywire && `, mcp__${server}__${bywire}`}.`;
-}
-
 /** One capability-discovery contract for desktop and headless turns. */
 export async function harnessRuntimeHints(
   sessionId: string,
@@ -156,11 +135,6 @@ export async function harnessRuntimeHints(
       !advisor && selection && selection !== "[]" ? await capabilities?.("child") : undefined;
     return [
       bycodaToolGuidance({ conversation: true }, advisor ? "advisor" : "child"),
-      claudeDeferredHint(thread?.harness, advisor ? "advisor" : "child", {
-        conversation: true,
-        social: false,
-        runtimeLogs: false,
-      }),
       selection && selection !== "[]" && !advisor && available?.subagents !== false
         ? "Discover selected subagents with conversation:agents.options. Your children cannot delegate."
         : "",
@@ -185,11 +159,6 @@ export async function harnessRuntimeHints(
       : undefined;
   return [
     bycodaToolGuidance({ conversation: !!conversation, social: !!social, runtimeLogs: !!logs }),
-    claudeDeferredHint(thread?.harness, "owner", {
-      conversation: !!conversation,
-      social: !!social,
-      runtimeLogs: !!logs,
-    }),
     conversation ? delegationGuidance(modelSettings, thread, available) : "",
     cliFallback(
       thread?.harness,

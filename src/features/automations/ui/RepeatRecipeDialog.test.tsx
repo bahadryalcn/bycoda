@@ -536,3 +536,67 @@ it("keeps uncertain state while a new manual run is still pending and never star
   await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(runSpy).toHaveBeenCalledTimes(1);
 });
+
+it("preserves maxRunMinutes, guards synchronous double-submit, and blocks incompatible crew steps (4-14, 4-17)", async () => {
+  vi.spyOn(hostAutomationClient, "backgroundMachines").mockResolvedValue([LOCAL_MACHINE]);
+  let resolveSave!: (value: unknown) => void;
+  const saveSpy = vi.spyOn(hostAutomationClient, "saveHostAutomation").mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resolveSave = resolve;
+      }) as never,
+  );
+  const onClose = vi.fn();
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: makeClient() },
+        createElement(RepeatRecipeDialog, {
+          task: { ...sampleTask, maxRunMinutes: 45 },
+          onClose,
+        }),
+      ),
+    ),
+  );
+  await vi.waitFor(() =>
+    expect(findButton("Save recipe")?.getAttribute("aria-disabled")).not.toBe("true"),
+  );
+
+  // Synchronous double-click fires only one saveHostAutomation call.
+  await act(async () => {
+    const btn = findButton("Save recipe")!;
+    btn.click();
+    btn.click();
+  });
+  expect(saveSpy).toHaveBeenCalledTimes(1);
+  expect(saveSpy.mock.calls[0]![1].maxRunMinutes).toBe(45);
+
+  await act(async () => {
+    resolveSave(makeSavedAutomation("saved-1", "Nightly audit"));
+  });
+  await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+
+  // Incompatible crew + worktree isolation disables saving.
+  act(() => root.render(null));
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: makeClient() },
+        createElement(RepeatRecipeDialog, {
+          task: {
+            ...sampleTask,
+            isolate: true,
+            executor: { kind: "crew", crewDefinitionId: "crew-1" },
+          },
+          onClose: vi.fn(),
+        }),
+      ),
+    ),
+  );
+  await flush();
+  expect(findButton("Save recipe")?.getAttribute("aria-disabled")).toBe("true");
+  expect(findButton("Save and run")?.getAttribute("aria-disabled")).toBe("true");
+});

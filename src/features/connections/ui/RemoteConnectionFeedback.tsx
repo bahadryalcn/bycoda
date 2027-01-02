@@ -22,6 +22,7 @@ import {
 import { setConnectionErrorGate } from "../../../shared/ui/connectionErrorGate";
 import { parseRemotePath } from "../model/remoteProjects";
 import { readRemoteDownSince } from "../model/remoteHealth";
+import { useExpectedRestart, useDirectDetails } from "../model/machineIssue";
 import { formatDate, t, useLocale } from "../../../shared/i18n";
 import { useRemoteConnection } from "../model/useRemoteConnection";
 import { useMachineFocus } from "../hooks/useMachineFocus";
@@ -92,6 +93,7 @@ export function useRemoteConnectionFeedback(
   const [key] = useState(() => Symbol("remote-connection-consumer"));
   const kind = failure && isConnectionFailure(failure) ? failure.kind : undefined;
   const message = kind ? failure?.message : undefined;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keep the shared notice registry in sync with this pane until unmount
   useEffect(() => {
     if (!register || !environmentId) return;
     register(key, {
@@ -124,6 +126,7 @@ export function RemoteConnectionNotice({
   const registerOwner = feedback?.registerOwner;
   // An open session is work in this machine: check and redial it at the full pace.
   useMachineFocus(environmentId);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- register this mounted session as a notice owner before sibling panes paint
   useLayoutEffect(() => {
     if (!registerOwner || !environmentId) return;
     registerOwner(ownerKey, environmentId);
@@ -184,6 +187,8 @@ function MachineConnectionNotice({
 }) {
   useLocale();
   const { status, error, reconnecting, lastSeen } = useRemoteConnection(environmentId);
+  const restarting = useExpectedRestart(environmentId);
+  const routes = useDirectDetails(environmentId);
   const autoReconnect = useSyncExternalStore(
     subscribeRemoteAutoReconnect,
     loadRemoteAutoReconnect,
@@ -217,7 +222,7 @@ function MachineConnectionNotice({
   const firstFailureAt = downSince ?? seenFailureAt;
   const [now, setNow] = useState(Date.now);
   const [dismissed, setDismissed] = useState(false);
-  // Start one outage clock per mounted machine, retaining it across pane failures.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- reset the outage timer and dismissal only when the machine changes availability
   useEffect(() => {
     const timer = setTimeout(() => {
       setFirstFailureAt((previous) => (active ? (previous ?? Date.now()) : undefined));
@@ -225,7 +230,7 @@ function MachineConnectionNotice({
     }, 0);
     return () => clearTimeout(timer);
   }, [active]);
-  // Re-render when a short outage becomes visible and again when it escalates.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- schedule the next notice visibility deadline and cancel it on recovery
   useEffect(() => {
     if (!active || !transient || !autoReconnect || reconnecting || firstFailureAt === undefined)
       return;
@@ -275,7 +280,14 @@ function MachineConnectionNotice({
     <div className="shrink-0 px-2 py-1">
       <RemoteLoadError
         cwd={environmentId}
-        failure={{ ...displayedFailure, message: `${displayedFailure.message}${since}` }}
+        failure={{
+          ...displayedFailure,
+          message: [transient && routes, `${displayedFailure.message}${since}`]
+            .filter(Boolean)
+            .join(" "),
+        }}
+        restarting={transient && restarting}
+        routeDetails={transient ? routes : undefined}
         compact
         stale={stale}
         coordinated={false}

@@ -63,12 +63,16 @@ export function shownRoutes({ routes, active }: MachineRoutes): ShownRoute[] {
     (route) =>
       route.source !== "direct" ||
       !routes.some(
-        (other) => other.source !== "direct" && hosts(other).includes(hostOf(route.address)),
+        (other) =>
+          other.enabled &&
+          other.source !== "direct" &&
+          hosts(other).includes(hostOf(route.address)),
       ),
   );
   return listed.map((route) => ({
     ...route,
     inUse:
+      route.enabled &&
       inUse !== undefined &&
       (route === inUse ||
         (!listed.includes(inUse) && hosts(route).includes(hostOf(inUse.address)))),

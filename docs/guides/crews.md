@@ -181,6 +181,9 @@ that follows the tab: **New crew** or **New member**. It opens on **Teams**, whi
 lists members working elsewhere. Crew work lives on the Work board: **View team work**
 opens it filtered to crew work. Use **Crew work** on a team to open its work.
 
+The page opens on this computer. With more than one computer, choose another one in the
+machine picker beside the project name.
+
 **Teams** lists saved crews as cards. A card shows the crew seated around a table;
 the props on the table show whether the crew is idle, working, needs a decision or
 is blocked. Use **Filter crews**, **All statuses**, or the **Cards** / **List**

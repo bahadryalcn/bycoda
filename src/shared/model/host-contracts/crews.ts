@@ -407,6 +407,7 @@ export const CrewsAgentSaveParamsSchema = z.union([
 export const CrewsAgentDeleteParamsSchema = z.strictObject({
   ...project,
   agentId: text,
+  ...revision,
 });
 /**
  * Renames or removes one library group on every member in a single Host transaction.

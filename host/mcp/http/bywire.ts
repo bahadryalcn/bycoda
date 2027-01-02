@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
 import {
+  ALWAYS_LOADED,
   BYWIRE,
   BYWIRE_RESOURCE_TOOL_PREFIX,
   bywireHasPlanOperators,
@@ -120,6 +121,7 @@ export const bywireTool = {
     },
     additionalProperties: false,
   },
+  _meta: ALWAYS_LOADED,
 };
 
 function listReads(reads?: readonly string[]) {

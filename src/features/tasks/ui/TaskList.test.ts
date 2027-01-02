@@ -327,3 +327,100 @@ it("names a sprint the task could not join on its row, with a retry", async () =
   await act(async () => retry.click());
   expect(onRetry).toHaveBeenCalledOnce();
 });
+
+it("fills its bounded flex pane instead of capping list height at 640px", async () => {
+  const task = {
+    ...base,
+    id: "t",
+    projectId: "p",
+    title: "Fill height",
+    status: "todo",
+  } as BoardTask;
+  await draw([task]);
+  const scroller = container.querySelector<HTMLElement>("[data-continuous-list]")!;
+  expect(scroller.hasAttribute("data-fill")).toBe(true);
+});
+
+it("hides Move to To do for a queued task that already started or has an unmerged branch", async () => {
+  const handlers = {
+    busy: false,
+    onStart: vi.fn(),
+    onDelivery: vi.fn(),
+    onPauseMerge: vi.fn(),
+    onMove: vi.fn(),
+    onReviewWorkspace: async () => {},
+    onEdit: vi.fn(),
+    onDelete: vi.fn(),
+    onDecline: vi.fn(),
+    openingWorkerSession: false,
+    openingReviewSession: false,
+    isOpeningSession: () => false,
+    onReadNotes: vi.fn(),
+    onResolveNote: vi.fn(),
+    onOpenReview: vi.fn(),
+    onRecheckReview: vi.fn(),
+  } satisfies TaskActionHandlers;
+  const startedQueued = {
+    ...base,
+    id: "q-started",
+    projectId: "p",
+    title: "Already started",
+    status: "queued",
+    startedAt: 1000,
+    workspaceControlsSupported: true,
+  } as BoardTask;
+  await draw([startedQueued], { actionsFor: () => handlers });
+  const more = container.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!;
+  await act(async () => more.click());
+  const labels = [...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent);
+  expect(labels).not.toContain("Move to To do");
+});
+
+it("disables mutating actions on stale offline tasks while keeping session inspection enabled", async () => {
+  const onOpenSession = vi.fn();
+  const handlers = {
+    busy: false,
+    onStart: vi.fn(),
+    onDelivery: vi.fn(),
+    onPauseMerge: vi.fn(),
+    onMove: vi.fn(),
+    onReviewWorkspace: async () => {},
+    onEdit: vi.fn(),
+    onDelete: vi.fn(),
+    onDecline: vi.fn(),
+    onOpenSession,
+    openingWorkerSession: false,
+    openingReviewSession: false,
+    isOpeningSession: () => false,
+    onReadNotes: vi.fn(),
+    onResolveNote: vi.fn(),
+    onOpenReview: vi.fn(),
+    onRecheckReview: vi.fn(),
+  } satisfies TaskActionHandlers;
+  const staleTask = {
+    ...base,
+    id: "stale-1",
+    projectId: "p",
+    title: "Offline machine task",
+    status: "todo",
+    stale: true,
+  } as BoardTask;
+  await draw([staleTask], { actionsFor: () => handlers });
+  const startBtn = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent === "Start",
+  )!;
+  expect(startBtn.disabled || startBtn.getAttribute("aria-disabled") === "true").toBe(true);
+  await act(async () => startBtn.click());
+  expect(handlers.onMove).not.toHaveBeenCalled();
+  const more = container.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!;
+  await act(async () => more.click());
+  const menuItems = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+  const editItem = menuItems.find((item) => item.textContent === "Edit")!;
+  const deleteItem = menuItems.find((item) => item.textContent === "Delete")!;
+  const sessionItem = menuItems.find((item) => item.textContent === "Open worker session")!;
+  expect(editItem.disabled || editItem.getAttribute("aria-disabled") === "true").toBe(true);
+  expect(deleteItem.disabled || deleteItem.getAttribute("aria-disabled") === "true").toBe(true);
+  expect(sessionItem.disabled || sessionItem.getAttribute("aria-disabled") === "true").toBe(false);
+  await act(async () => sessionItem.click());
+  expect(onOpenSession).toHaveBeenCalledOnce();
+});

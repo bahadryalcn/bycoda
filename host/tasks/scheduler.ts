@@ -14,7 +14,10 @@ import {
 } from "../../src/features/tasks/model/hostTasks";
 import { hostGitRepositoryKey } from "../git/git-mutations";
 import { errorMessage, sessionRunState } from "../sessions/sessionRuns";
-import { sameWait } from "./stop-reasons";
+import { sameWait, taskWaitDue, type BlockReason } from "./stop-reasons";
+import { blockedTask, cleanupBlockedWorkspaceActivity } from "./recovery";
+import { sessionUsageLimit } from "./usage-limit";
+import { deletedDependency } from "./storage";
 import { taskAwaitsRestart, type TaskWait } from "../../src/shared/model/host-contracts/task-stop";
 import { TICK_MS } from "./constants";
 import { TASK_HISTORY_RETAINED } from "./constants";
@@ -198,11 +201,17 @@ export async function work(context: TaskContext): Promise<void> {
     maintenance.push(operation);
     return operation;
   };
-  const unfinishedDependency = async (task: HostTask): Promise<HostTask | undefined> => {
-    const unfinished: HostTask[] = [];
+  type Dependency = Pick<HostTask, "id" | "title" | "status" | "stop">;
+  const unfinishedDependency = async (task: HostTask): Promise<Dependency | undefined> => {
+    const unfinished: Dependency[] = [];
     for (const id of task.dependsOn ?? []) {
       const dependency = await context.scheduledTask(id);
-      if (dependency && (dependency.status !== "done" || hasUnmergedBranch(dependency)))
+      if (!dependency) {
+        if (!(await deletedDependency(context, id)))
+          unfinished.push({ id, title: id, status: "todo" });
+      } else if (dependency.status === "blocked" && dependency.stop?.code === "owner_stopped")
+        return dependency;
+      else if (dependency.status !== "done" || hasUnmergedBranch(dependency))
         unfinished.push(dependency);
     }
     // A stopped dependency explains the wait better than one that is merely unfinished.
@@ -210,26 +219,40 @@ export async function work(context: TaskContext): Promise<void> {
   };
   const hasUnfinishedDependencies = async (task: HostTask) =>
     (await unfinishedDependency(task)) !== undefined;
-  /** Record why a queued task is not starting; written once per reason. */
-  const hold = async (task: HostTask, wait: TaskWait): Promise<HostTask> => {
-    if (task.status !== "queued" || sameWait(task.wait, wait)) return task;
-    const written = await context.write({ ...task, wait, error: undefined, updatedAt: now });
-    byId.set(written.id, written);
-    return written;
+  // Decisions can outlive the row they describe. Only the original queued
+  // revision may receive a wait, a cleared wait or a scheduling stop.
+  const hold = async (task: HostTask, wait?: TaskWait, stop?: BlockReason, parent?: Dependency) => {
+    if (!stop && sameWait(task.wait, wait)) return task;
+    const result = await context.store.transaction(async () => {
+      const current = await context.unchangedTask(task.id, JSON.stringify(task));
+      if (current?.status !== "queued") return;
+      if (parent) {
+        const latest = await context.taskValue(parent.id);
+        if (!latest || latest !== JSON.stringify(parent)) return;
+      }
+      return context.write(
+        stop
+          ? blockedTask(current, stop, now)
+          : { ...current, wait, error: undefined, updatedAt: now },
+      );
+    });
+    if (stop && result?.workspaceActivityId)
+      return cleanupBlockedWorkspaceActivity(context, result, JSON.stringify(result), now);
+    return result;
   };
   /** A queued task waits on its unfinished dependency; one the owner stopped stops it too. */
-  const holdOnDependency = async (task: HostTask, dependency: HostTask): Promise<void> => {
+  const holdOnDependency = async (task: HostTask, dependency: Dependency): Promise<void> => {
     if (dependency.status === "blocked" && dependency.stop?.code === "owner_stopped") {
-      const stopped = await context.block(
+      await hold(
         task,
+        undefined,
         {
           code: "dependency_stopped",
           phase: "scheduling",
           message: `Dependency ${dependency.title} was stopped. Restart or remove it before this task can run.`,
         },
-        now,
+        dependency,
       );
-      byId.set(stopped.id, stopped);
       return;
     }
     await hold(task, {
@@ -258,12 +281,15 @@ export async function work(context: TaskContext): Promise<void> {
         (activeStatus && epicId ? (await context.owningEpic(epicId))?.budget : undefined);
       if (activeStatus && configuredBudget && task.budgetUsage?.measuredAt !== now) {
         const usage = await context.budgets.read({ taskId: task.id });
-        const fresh = await context.unchangedTask(task.id, maintenanceRows.get(task.id));
-        if (!fresh) continue;
         if (budgetUsageChanged(task.budgetUsage, usage)) {
           // Owner edits made by onChange still invalidate the queued operation.
-          task = await context.write(fresh, maintenanceRows);
-        }
+          const refreshed = await context.store.transaction(async () => {
+            const fresh = await context.unchangedTask(task.id, maintenanceRows.get(task.id));
+            if (fresh) return context.write(fresh, maintenanceRows);
+          });
+          if (!refreshed) continue;
+          task = refreshed;
+        } else if (!(await context.unchangedTask(task.id, maintenanceRows.get(task.id)))) continue;
       }
       const budgetReason = activeStatus ? await context.budgetReason(task) : undefined;
       const budgetRun = task.status === "verifying" && task.reviewer ? task.reviewer : task;
@@ -305,15 +331,11 @@ export async function work(context: TaskContext): Promise<void> {
         continue;
       const cycle = task.status === "queued" ? context.dependencyCycle(task.id, byId) : undefined;
       if (cycle)
-        await context.block(
-          task,
-          {
-            code: "dependency_cycle",
-            phase: "scheduling",
-            message: `Task dependency cycle: ${cycle.join(" -> ")}. Edit the dependencies before requeuing.`,
-          },
-          now,
-        );
+        await hold(task, undefined, {
+          code: "dependency_cycle",
+          phase: "scheduling",
+          message: `Task dependency cycle: ${cycle.join(" -> ")}. Edit the dependencies before requeuing.`,
+        });
       else if (
         task.status === "blocked" &&
         task.stop?.code === "host_interrupted" &&
@@ -352,11 +374,6 @@ export async function work(context: TaskContext): Promise<void> {
   } catch (error) {
     console.error("Could not update epics:", errorMessage(error));
   }
-  const clearWait = async (task: HostTask): Promise<HostTask> => {
-    const written = await context.write({ ...task, wait: undefined, updatedAt: now });
-    byId.set(written.id, written);
-    return written;
-  };
   const launchQueued = async () => {
     if (context.closing || byId.size === 0) return;
     const tasks = Array.from(byId.values()).sort(
@@ -364,16 +381,26 @@ export async function work(context: TaskContext): Promise<void> {
     );
     // Coordinators wait for their workers; counting them as a worker slot
     // deadlocks a team on hosts configured to run one task at a time.
-    const active = tasks.filter(
-      (task) => !workCrewId(task) && (task.status === "running" || task.status === "verifying"),
-    );
+    const active: HostTask[] = [];
+    for (const task of tasks) {
+      if (workCrewId(task) || (task.status !== "running" && task.status !== "verifying")) continue;
+      if (
+        task.status === "running" &&
+        task.wait?.code === "usage_limit" &&
+        (await sessionUsageLimit(context, task))?.resumeAtReset
+      )
+        continue;
+      active.push(task);
+    }
     // Logical crew parents can wait idle after their coordinator turn retires.
     // Bound only preparations in this pass; shared Work enforces physical capacity.
     const teams: HostTask[] = [];
     const { maxRunningTasks } = await context.limits.settings();
-    const launches: Promise<void>[] = [];
-    for (const candidate of tasks) {
-      if (context.closing) return;
+    let dailyLimit: boolean | undefined;
+    const limited = async () => (dailyLimit ??= await context.limits.reached());
+    const launches = new Set<Promise<void>>();
+    candidates: for (const candidate of tasks) {
+      if (context.closing) break;
       // An awaited launch may have allowed edits/deletions to later tasks.
       let task = byId.get(candidate.id);
       if (!task || context.jobs.has(task.id)) continue;
@@ -392,30 +419,43 @@ export async function work(context: TaskContext): Promise<void> {
           await holdOnDependency(task, dependency);
           continue;
         }
-        if (task.wait?.code === "dependency") task = await clearWait(task);
+        if (task.wait?.code === "dependency") {
+          task = await hold(task);
+          if (!task) continue;
+        }
       } else if (
         takeoverCandidates.has(task.id) &&
         canTakeOverBlockedTask(task) &&
         (await hasUnfinishedDependencies(task))
       )
         continue;
-      if (
-        (workCrewId(task) ? teams : active).length +
-          (workCrewId(task)
+      if (task.wait?.code === "daily_limit" && !(await limited())) {
+        task = await hold(task);
+        if (!task) continue;
+      }
+      if (!taskWaitDue(task, now)) continue;
+      const slots = workCrewId(task) ? teams : active;
+      // A pending launch can resolve to a wait without using its reserved slot.
+      // Recheck capacity for this candidate as reservations settle.
+      for (;;) {
+        const external =
+          slots === teams
             ? 0
             : (await Promise.all(context.externalRunSources.map((source) => source()))).reduce(
                 (sum, value) => sum + value,
                 0,
-              )) >=
-        maxRunningTasks
-      )
-        continue;
+              );
+        if (slots.length + external < maxRunningTasks) break;
+        if (!launches.size) continue candidates;
+        await Promise.race(launches);
+      }
+      if (context.closing) break;
       if (
         takeoverCandidates.has(task.id) &&
         canTakeOverBlockedTask(task) &&
         (await context.takeoverEpicActive(task))
       ) {
-        if ((await context.limits.reached()) || (await hasUnfinishedDependencies(task))) continue;
+        if ((await limited()) || (await hasUnfinishedDependencies(task))) continue;
         task = await context.queueTakeover(task, now);
       }
       if (task.status !== "queued") continue;
@@ -442,60 +482,61 @@ export async function work(context: TaskContext): Promise<void> {
       if (epicId) {
         const epic = await context.owningEpic(epicId);
         if (epic?.status === "cancelled") continue;
-        if (
+        while (
           epic?.maxRunningTasks &&
           active.filter((item) => item.epicId === epicId).length >= epic.maxRunningTasks
-        )
-          continue;
+        ) {
+          if (!launches.size) continue candidates;
+          await Promise.race(launches);
+        }
       }
       if (taskRequiresInstructions(task)) {
-        await context.block(
-          task,
-          { code: "input_required", phase: "scheduling", message: TASK_INPUT_REQUIRED },
-          now,
-        );
+        await hold(task, undefined, {
+          code: "input_required",
+          phase: "scheduling",
+          message: TASK_INPUT_REQUIRED,
+        });
         continue;
       }
       // Used-up daily time holds queued work back; running work finishes.
-      if (await context.limits.reached()) {
+      if (await limited()) {
         const daily: TaskWait = {
           code: "daily_limit",
           message: "The daily agent-time limit is reached. Queued work starts once it resets.",
         };
         // Every queued task that is not already waiting on something more specific.
         for (const queued of byId.values())
-          if (queued.status === "queued" && queued.wait?.code !== "dependency")
-            await hold(queued, daily);
+          if (queued.status === "queued" && !queued.wait) await hold(queued, daily);
         break;
       }
-      if (task.wait?.code === "daily_limit") task = await clearWait(task);
       // A task waits for every task it depends on to be merged, and then
       // starts from the project as it is, with their work in it.
       if (await hasUnfinishedDependencies(task)) continue;
-      if (task.wait && ["dependency", "crew_capacity", "assistant_hold"].includes(task.wait.code))
-        task = await clearWait(task);
+      if (task.wait && ["dependency", "crew_capacity", "assistant_hold"].includes(task.wait.code)) {
+        task = await hold(task);
+        if (!task) continue;
+      }
       // Reserve policy capacity before any asynchronous preparation. Independent
       // work may prepare concurrently; dependencies and final revision checks stay
       // inside launch, and fallback shared checkouts retain their ordered gate.
       const reserved = task;
-      const slots = workCrewId(task) ? teams : active;
       slots.push(reserved);
-      launches.push(
-        context
-          .launch(task, now, active)
-          .then((started) => {
-            const index = slots.indexOf(reserved);
-            if (index < 0) return;
-            if (started.status === "running" || started.status === "verifying")
-              slots[index] = started;
-            else slots.splice(index, 1);
-          })
-          .catch((error) => {
-            const index = slots.indexOf(reserved);
-            if (index >= 0) slots.splice(index, 1);
-            console.error("Could not start a task:", errorMessage(error));
-          }),
-      );
+      const launch = context
+        .launch(task, now, active)
+        .then((started) => {
+          const index = slots.indexOf(reserved);
+          if (index < 0) return;
+          if (started.status === "running" || started.status === "verifying")
+            slots[index] = started;
+          else slots.splice(index, 1);
+        })
+        .catch((error) => {
+          const index = slots.indexOf(reserved);
+          if (index >= 0) slots.splice(index, 1);
+          console.error("Could not start a task:", errorMessage(error));
+        })
+        .finally(() => launches.delete(launch));
+      launches.add(launch);
     }
     await Promise.all(launches);
   };

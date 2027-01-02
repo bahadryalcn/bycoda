@@ -32,12 +32,24 @@ import {
   pushChannel,
   REMINDER_PUSH_TEXT,
   type PushDeviceStore,
+  type PushPlatform,
   type PushRecipient,
 } from "./push-store";
 
 /** A desktop window counts as in use for this long after its last active report. */
 export const DESKTOP_PRESENCE_MS = 20_000;
 const POLL_MS = 4_000;
+/**
+ * How often an unchanged widget is sent again. iOS wakes an app for only a few background pushes an hour,
+ * and a heartbeat spends the same allowance as real news, so an iPhone gets one before its widget gives
+ * up on old content (two hours) and no more.
+ */
+const WIDGET_HEARTBEAT_MS: Record<PushPlatform, number> = {
+  ios: 90 * 60_000,
+  android: 4 * 60_000,
+};
+/** A held-back update is still worth showing for this long; the phone refuses older ones. */
+const WIDGET_TTL_S = 60 * 60;
 /** At most this many pushes reach one phone per tick; the rest wait for later ticks. */
 const MAX_PER_TICK = 3;
 /** Events one phone is still owed beyond its per-tick cap; past this, the oldest are dropped with a warning. */
@@ -170,7 +182,7 @@ type Dependencies = {
 export class PushNotifications {
   private snapshot: PushSnapshot | undefined;
   private widgetIdentity = "";
-  private widgetSentAt = 0;
+  private widgetSentAt: Record<PushPlatform, number> = { ios: 0, android: 0 };
   private presence = new Map<string, number>();
   /** Events waiting for a phone's later ticks, keyed by the phone's device hash. Memory only. */
   private backlog = new Map<string, QueuedEvent[]>();
@@ -273,9 +285,9 @@ export class PushNotifications {
       this.approvalDelivery.clear();
       return;
     }
-    const widgetRecipients = recipients.filter(
-      (r) => r.widgetUpdates === true && (r.events.finished || r.events.input || r.events.failed),
-    );
+    // Widget updates are silent, so the banner choices do not decide them. Turning notifications off on the
+    // phone, or muting this computer there, removes its registration and ends them too.
+    const widgetRecipients = recipients.filter((r) => r.widgetUpdates === true);
     const away = !this.desktopActive();
     if (!away && widgetRecipients.length === 0) {
       // Nothing needs the session list: conversation pushes are suppressed while the desktop is in use and
@@ -290,11 +302,16 @@ export class PushNotifications {
     const widget = widgetPushPayload(sessions, (this.deps.wallNow ?? Date.now)());
     const widgetIdentity = `${widgetPushIdentity(widget)}:${JSON.stringify(widgetRecipients.map((r) => [r.deviceHash, r.pushToken]).sort())}`;
     const widgetChanged = widgetIdentity !== this.widgetIdentity;
-    if (widgetChanged || widget.at - this.widgetSentAt >= 4 * 60_000) {
-      // Data-only delivery reaches headless tasks. Existing registration and event consent gates apply.
+    const widgetDue = widgetRecipients.filter(
+      (r) =>
+        widgetChanged ||
+        widget.at - this.widgetSentAt[r.platform] >= WIDGET_HEARTBEAT_MS[r.platform],
+    );
+    if (widgetChanged || widgetDue.length > 0) {
+      // Data-only delivery reaches headless tasks. The registration itself is the consent.
       // An unchanged heartbeat only refreshes the widget's expiry, so it goes at normal priority: Android
       // Doze batches it instead of waking the phone. iOS background pushes must use apns-priority 5.
-      const messages = widgetRecipients.map((r): ExpoPushMessage => ({
+      const messages = widgetDue.map((r): ExpoPushMessage => ({
         to: r.pushToken,
         data: {
           kind: "widget",
@@ -304,14 +321,14 @@ export class PushNotifications {
         priority: widgetChanged && r.platform === "android" ? "high" : "normal",
         _contentAvailable: true,
         collapseId: `bycoda-widget-${this.deps.environmentId}`,
-        ttl: 600,
+        ttl: WIDGET_TTL_S,
       }));
       try {
         // A throttled phone or a failed request leaves the identity uncommitted, so the next tick sends the
         // widget again. Replay is safe here: the message is data-only and its collapseId replaces a duplicate.
         if ((await this.deliver(messages)).length === 0) {
           this.widgetIdentity = widgetIdentity;
-          this.widgetSentAt = widget.at;
+          for (const { platform } of widgetDue) this.widgetSentAt[platform] = widget.at;
         }
       } catch {
         hostWarnDeduped("Widget push delivery unavailable; session notifications remain active.");

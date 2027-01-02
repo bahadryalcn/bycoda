@@ -731,7 +731,7 @@ pub(crate) fn install_running(base: &Path) -> bool {
 
 /// Whether an installer this app did not start is changing this computer's Host: another
 /// computer updating it over SSH. The Windows script keeps `install.lock` open without
-/// sharing for as long as it runs; the shell script takes no lock.
+/// sharing for as long as it runs. Unix SSH upgrades share app-install.lock.
 #[cfg(windows)]
 pub(crate) fn remote_install_running(base: &Path) -> bool {
     const ERROR_SHARING_VIOLATION: i32 = 32;

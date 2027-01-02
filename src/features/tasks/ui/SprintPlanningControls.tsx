@@ -34,6 +34,19 @@ export function SprintPlanningControls({
   const [batchTotal, setBatchTotal] = useState(0);
   const pending = useRef(false);
   const [results, setResults] = useState<{ id: string; title: string; error?: string }[]>([]);
+  const selectionKey =
+    layout === "bar"
+      ? tasks.map((task) => `${task.machineId}:${task.projectId}:${task.id}`).join("\0")
+      : "";
+  const [seenSelection, setSeenSelection] = useState(selectionKey);
+  if (layout === "bar" && seenSelection !== selectionKey) {
+    setSeenSelection(selectionKey);
+    if (results.length) setResults([]);
+    if (!tasks.length) {
+      if (target) setTarget("");
+      if (points !== "keep") setPoints("keep");
+    }
+  }
   const eligible = board.sprints.filter(
     (sprint) =>
       (sprint.state === "planned" || sprint.state === "active") &&
@@ -48,13 +61,14 @@ export function SprintPlanningControls({
         );
       }),
   );
-  const single = tasks.length === 1;
+  const single = layout === "panel" && tasks.length === 1;
   const run = async (nextTarget: string, nextPoints: string) => {
     if (pending.current || disabled || !tasks.length) return;
     pending.current = true;
     setBusy(true);
     setResults([]);
     setBatchTotal(tasks.length);
+    let failedCount = 0;
     try {
       for (const task of tasks) {
         try {
@@ -74,6 +88,7 @@ export function SprintPlanningControls({
             { id: JSON.stringify([task.machineId, task.projectId, task.id]), title: task.title },
           ]);
         } catch (reason) {
+          failedCount++;
           setResults((rows) => [
             ...rows,
             {
@@ -84,17 +99,28 @@ export function SprintPlanningControls({
           ]);
         }
       }
+      if (!single && failedCount === 0) {
+        setTarget("");
+        setPoints("keep");
+      }
     } finally {
       pending.current = false;
       setBusy(false);
     }
   };
   const failures = results.filter((row) => row.error);
-  const firstRef = tasks.length === 1 ? board.taskRef(tasks[0]) : undefined;
+  const firstRef = single ? board.taskRef(tasks[0]) : undefined;
   const current = firstRef ? board.planning.get(sprintTaskKey(firstRef)) : undefined;
-  // One task: the selects show its real sprint and points and save on change. Several tasks keep
-  // "keep current" choices and one Apply button that only appears once something differs.
+  // One task in detail panel: the selects show its real sprint and points and save on change.
+  // Bulk bar always keeps "keep current" choices and one explicit Apply button.
   const currentSprint = board.sprints.find((sprint) => sprint.id === current?.sprintId);
+  const frozenSprint = Boolean(
+    single &&
+    currentSprint &&
+    (currentSprint.state === "completed" || currentSprint.state === "archived"),
+  );
+  const controlsDisabled = busy || disabled || !board.supported || !tasks.length;
+  const noSelectionReason = !tasks.length ? t("Select tasks first.") : undefined;
   const sprintOptions = [
     ...(single
       ? [{ value: "backlog", label: t("Backlog") }]
@@ -137,7 +163,8 @@ export function SprintPlanningControls({
             value={sprintValue}
             options={sprintOptions}
             onChange={(value) => (single ? void run(value, "keep") : setTarget(value))}
-            disabled={busy || disabled || !board.supported}
+            disabled={controlsDisabled}
+            tooltip={noSelectionReason}
           />
         </div>
         <div className="sprint-planning-field">
@@ -148,10 +175,15 @@ export function SprintPlanningControls({
             value={pointsValue}
             options={pointOptions}
             onChange={(value) => (single ? void run("", value) : setPoints(value))}
-            disabled={busy || disabled || !board.supported}
+            disabled={controlsDisabled || frozenSprint}
+            tooltip={
+              frozenSprint
+                ? t("Move this task out of a completed sprint to change its points.")
+                : noSelectionReason
+            }
           />
         </div>
-        {!single && changed ? (
+        {!single && changed && tasks.length > 0 ? (
           <Button
             variant="secondary"
             onClick={() => void run(target, points)}
@@ -161,7 +193,9 @@ export function SprintPlanningControls({
               board.supported ? undefined : t("Reconnect or update the selected planning Host.")
             }
           >
-            {t("Apply to {p0} tasks", { p0: tasks.length })}
+            {tasks.length === 1
+              ? t("Apply to 1 task")
+              : t("Apply to {p0} tasks", { p0: tasks.length })}
           </Button>
         ) : null}
       </div>

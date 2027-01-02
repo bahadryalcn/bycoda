@@ -1221,6 +1221,15 @@ export class HostCrews {
         dependencies.some((id) => !run.assignments.some((a) => a.taskId === id))
       )
         throw new Error("Dependencies must be task IDs in this crew");
+      if (
+        run.assignments.length > 0 &&
+        run.assignments.length + 1 === run.definition.policy.maxAssignments &&
+        (input.integration !== true ||
+          run.assignments.some((a) => !dependencies.includes(a.taskId)))
+      )
+        throw new Error(
+          "The final slot requires an integration assignment depending on every prior task.",
+        );
       const taskId = randomUUID();
       const assignment = {
         id,
@@ -1397,7 +1406,14 @@ export class HostCrews {
       const candidates = await Promise.all(
         agent.candidates.map(async (c) => ({
           ...c,
-          observations: await candidateObservations(this.store, this.tasks, projectId, agent.id, c),
+          observations: await candidateObservations(
+            this.store,
+            this.tasks,
+            projectId,
+            definition.id,
+            agent.id,
+            c,
+          ),
           imageGeneration: this.probe
             ? await this.probeCapability(c, "image-generation")
             : undefined,
@@ -1418,6 +1434,8 @@ export class HostCrews {
           throw new Error("Agents may only save project agent definitions");
         const state = await this.read();
         const previous = state.agents?.find((a) => a.id === agent.id);
+        if (!previous && input.expectedUpdatedAt !== undefined)
+          throw new Error("This agent was deleted");
         if (
           previous &&
           (previous.projectId !== scope || previous.updatedAt !== input.expectedUpdatedAt)
@@ -1513,6 +1531,7 @@ export class HostCrews {
           message(input.agentId, 200),
           projectId,
           this.now,
+          input.expectedUpdatedAt as number | undefined,
         );
         await this.write(state);
         this.store.afterCommit(() =>
@@ -1679,6 +1698,7 @@ export class HostCrews {
         this.lead(run, principal);
         const entry = run.messages.find((m) => m.id === input.requestId);
         if (!entry) throw new Error("Unknown crew request");
+        if (entry.resolvedAt !== undefined) return entry;
         entry.resolvedAt = this.now();
         await this.update(run);
         return entry;
@@ -1794,6 +1814,7 @@ export class HostCrews {
       return this.store.transaction(async () => {
         const run = await this.run(String(input.runId), projectId);
         this.lead(run, principal);
+        if (run.status === "finished") return run;
         const tasks = await this.tasks.list(projectId);
         if (run.sourceTaskId) {
           const source = tasks.find((t) => t.id === run.sourceTaskId);

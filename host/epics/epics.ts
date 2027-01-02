@@ -55,6 +55,7 @@ import {
 import { hasUnmergedBranch, orderTasksForDeletion } from "../../src/features/tasks/model/taskRules";
 const FEEDBACK_LIMIT = 8000;
 const MAX_PLANNER_FORMAT_REPAIRS = 2;
+const MISSING_EPIC_TASK = "An epic task was deleted. Create a new epic to plan the missing work.";
 const EPIC_WORK_KINDS = ["goal.planner", "goal.finalReview"];
 /** An owner decision made on an older read of the epic is refused; callers that did not
  * send a version (older desktops, mobile) keep the unguarded behavior. */
@@ -223,13 +224,8 @@ export class HostEpics {
   async create(raw: unknown): Promise<HostEpic> {
     await this.ready;
     const epic = await this.newEpic(raw);
-    const writeFirst = (raw as { expectedAbsent?: unknown }).expectedAbsent === true;
-    if (!writeFirst && !epic.id.startsWith("assistant-")) return this.plan(epic);
-    const admitted = await this.store.transaction(async () => {
-      if (await this.find(epic.id)) throw new Error("This epic already exists.");
-      return this.write(epic);
-    });
-    return this.plan(admitted, admitted);
+    const admitted = await this.store.transaction(() => this.write(epic, "insert"));
+    return this.plan(admitted);
   }
   /**
    * Adds an epic and starts nothing. It may join the caller's transaction. After the commit the
@@ -238,7 +234,7 @@ export class HostEpics {
   async admit(raw: unknown): Promise<HostEpic> {
     await this.ready;
     return this.store.transaction(async () => {
-      const epic = await this.write(await this.newEpic(raw));
+      const epic = await this.write(await this.newEpic(raw), "insert");
       this.store.afterCommit(this.wake);
       return epic;
     });
@@ -329,6 +325,9 @@ export class HostEpics {
         continueUntilDone: parsed.continueUntilDone,
         maxRunningTasks: parsed.maxRunningTasks,
         maxRunMinutes: parsed.maxRunMinutes,
+        runLimitExplicit:
+          (parsed.maxRunMinutes === 0 && (epic.maxRunMinutes !== 0 || epic.runLimitExplicit)) ||
+          undefined,
         budget: parsed.budget,
         budgetStop: undefined,
         updatedAt: Math.max(now, epic.updatedAt + 1),
@@ -399,7 +398,7 @@ export class HostEpics {
         status: "planning",
         updatedAt: this.now(),
       },
-      reviewed ? epic : undefined,
+      epic,
     );
   }
   /** Stops the epic: its planner, its running tasks as Stop does, and its
@@ -702,14 +701,19 @@ export class HostEpics {
       return epic;
     });
   }
-  private async write(epic: HostEpic, reviewed?: HostEpic): Promise<HostEpic> {
+  private async write(epic: HostEpic, reviewed?: HostEpic | "insert"): Promise<HostEpic> {
     if (epic.autoMerge) epic = { ...epic, autoMerge: undefined, deliveryApprovalRequired: true };
     return await this.store.db.scope(async () => {
       // Nested scope reuse does not repeat FIFO admission. Recheck after any
       // awaited reconciliation/preparation before this concrete write as well.
       await this.store.db.checkAuthorization();
       const current = await this.find(epic.id);
-      if (reviewed && !isDeepStrictEqual(current, JSON.parse(JSON.stringify(reviewed))))
+      if (reviewed === "insert" && current) throw new Error("This epic already exists.");
+      if (
+        reviewed &&
+        reviewed !== "insert" &&
+        !isDeepStrictEqual(current, JSON.parse(JSON.stringify(reviewed)))
+      )
         throw new Error("Epic changed after planning admission. Read it again.");
       if (epic.id.startsWith("assistant-")) {
         if (
@@ -720,20 +724,27 @@ export class HostEpics {
             "The original assistant epic was deleted or awaits an explicit owner restart.",
           );
       }
+      if (reviewed === "insert") {
+        await this.store.db
+          .prepare("INSERT INTO goals(id,value) VALUES(?,?)")
+          .run(epic.id, JSON.stringify(epic));
+        return epic;
+      }
+      if (!current || current.createdAt !== epic.createdAt) throw new Error("Epic not found.");
       // A cancel can land while the scheduler works from an older copy. The cancel always wins.
-      if (current?.status === "cancelled" && epic.status !== "cancelled") return current;
+      if (current.status === "cancelled" && epic.status !== "cancelled") return current;
+      epic = { ...epic, updatedAt: Math.max(epic.updatedAt, current.updatedAt + 1) };
       await this.store.db
-        .prepare(
-          "INSERT INTO goals VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
-        )
-        .run(epic.id, JSON.stringify(epic));
+        .prepare("UPDATE goals SET value=? WHERE id=?")
+        .run(JSON.stringify(epic), epic.id);
       return epic;
     });
   }
   /** Checked before each automatic launch: no run starts for a cancelled epic. */
   private async mayLaunch(id: string): Promise<boolean> {
+    const current = await this.find(id);
     return (
-      (await this.find(id))?.status !== "cancelled" && (await this.tasks.epicExecutionAllowed(id))
+      !!current && current.status !== "cancelled" && (await this.tasks.epicExecutionAllowed(id))
     );
   }
   /** A cancel that landed during a launch did not know this run. Returns whether it stopped it. */
@@ -787,25 +798,12 @@ export class HostEpics {
     if (!(await this.tasks.epicExecutionAllowed(epic.id))) return epic;
     if (this.assistantPlanning.has(epic.id)) return (await this.find(epic.id)) ?? epic;
     this.assistantPlanning.add(epic.id);
-    let admitted: HostEpic | undefined;
     try {
-      if (reviewed) admitted = await this.store.transaction(() => this.write(epic, reviewed));
-      else if (epic.id.startsWith("assistant-")) {
-        // Later writes spread `goal`; keep the admitted planning status in it.
-        epic = { ...epic, status: "planning" };
-        await this.store.transaction(async () => {
-          const current = await this.find(epic.id);
-          if (
-            this.tasks.isAssistantDeletionHeld(epic.id) ||
-            current?.awaitingOwnerRestart ||
-            current?.status === "cancelled"
-          )
-            throw new Error("The original assistant epic is held or awaits an owner restart.");
-          await this.write(epic);
-        }, "critical");
-      }
-      admitted ??= await this.find(epic.id);
-      if (admitted?.status === "cancelled") return admitted;
+      // New epics already have an insert-only admission. A replan replaces its reviewed version.
+      if (reviewed) epic = await this.store.transaction(() => this.write(epic, reviewed));
+      if (this.tasks.isAssistantDeletionHeld(epic.id) || epic.awaitingOwnerRestart)
+        throw new Error("The original assistant epic is held or awaits an owner restart.");
+      let admitted = epic;
       const now = this.now();
       const budget = await this.tasks.budgets.evaluate({ epicId: epic.id }, epic.budget, {
         starting: true,
@@ -861,9 +859,8 @@ export class HostEpics {
         },
         admitted,
       );
-      if (admitted) admitted = epic;
+      admitted = epic;
       const checkAdmission = async () => {
-        if (!admitted) return;
         const current = await this.find(epic.id);
         assertExpectedConfiguration({ expectedConfiguration: admitted }, current, parseHostEpic);
         if (
@@ -904,10 +901,9 @@ export class HostEpics {
             return this.tasks.epicExecutionAllowed(epic.id);
           },
         );
-      const started =
-        admitted && this.engine.withCommandAdmission
-          ? await this.engine.withCommandAdmission({ check: checkAdmission }, launch)
-          : await launch();
+      const started = this.engine.withCommandAdmission
+        ? await this.engine.withCommandAdmission({ check: checkAdmission }, launch)
+        : await launch();
       if (started.deferred) {
         await checkAdmission();
         return epic;
@@ -940,7 +936,7 @@ export class HostEpics {
           );
         return await this.write(planning, admitted);
       } catch (error) {
-        if (admitted && started.sessionId && started.runId)
+        if (started.sessionId && started.runId)
           return retireReviewedPlanner(
             this.store,
             this.engine,
@@ -993,14 +989,17 @@ export class HostEpics {
     now: number,
     formatRepair = false,
   ): Promise<void> {
-    const pending = await this.write({
-      ...epic,
-      status: "planning",
-      planError: error,
-      plannerRecoveryPending: true,
-      plannerRepairAttempts: (epic.plannerRepairAttempts ?? 0) + Number(formatRepair),
-      updatedAt: now,
-    });
+    const pending = await this.write(
+      {
+        ...epic,
+        status: "planning",
+        planError: error,
+        plannerRecoveryPending: true,
+        plannerRepairAttempts: (epic.plannerRepairAttempts ?? 0) + Number(formatRepair),
+        updatedAt: now,
+      },
+      epic,
+    );
     await this.resumePlanner(pending, now);
   }
   /** Retain the conversation and its inspected evidence. Daily limits delay
@@ -1100,7 +1099,7 @@ export class HostEpics {
     const outcome = await sessionRunState(this.store, run, epic.maxRunMinutes, now);
     if (outcome.state === "running") return;
     if (outcome.state === "overLimit") {
-      await this.write({ ...epic, planError: outcome.error });
+      await this.write({ ...epic, planError: outcome.error }, epic);
       await cancelSessionRun(this.engine, run);
       return;
     }
@@ -1135,6 +1134,7 @@ export class HostEpics {
           ? STOPPED_BY_USER
           : `The planner failed: ${outcome.error ?? "its run failed."}`,
         now,
+        epic,
       );
       return;
     }
@@ -1159,7 +1159,7 @@ export class HostEpics {
         await this.queuePlannerRecovery(epic, errorMessage(error), now, true);
         return;
       }
-      await this.blockPlanning(epic, errorMessage(error), now);
+      await this.blockPlanning(epic, errorMessage(error), now, epic);
       return;
     }
     const planned: HostEpic = {
@@ -1175,11 +1175,11 @@ export class HostEpics {
       updatedAt: now,
     };
     if (epicPlanNeedsApproval(planned))
-      await this.write({ ...planned, status: "awaiting-approval" });
-    else await this.start(planned, now);
+      await this.write({ ...planned, status: "awaiting-approval" }, epic);
+    else await this.start(planned, now, epic);
   }
   /** Creates a task on the board for every task of the plan. */
-  private async start(epic: HostEpic, now: number): Promise<HostEpic> {
+  private async start(epic: HostEpic, now: number, reviewed = epic): Promise<HostEpic> {
     const planned = epic.plan?.tasks ?? [];
     let missingProject: string | undefined;
     try {
@@ -1195,7 +1195,9 @@ export class HostEpics {
       // The caller read the epic before this transaction; an owner cancel, a
       // replan or another start may have landed since, and must stay as it is.
       const current = await this.get(epic.id);
-      if (current.status !== epic.status) return current;
+      if (current.status === "cancelled" || current.taskIds.length) return current;
+      if (!isDeepStrictEqual(current, reviewed))
+        throw new Error("This epic changed. Review the plan again before deciding.");
       if (missingProject) return await this.blockPlanning(epic, missingProject, now);
       for (const task of planned) {
         await this.store.db.checkAuthorization();
@@ -1217,7 +1219,9 @@ export class HostEpics {
           modelSettings: epic.modelSettings,
           runtimeMode: epic.runtimeMode,
           // Zero is the Host default, which an omitted limit inherits; an explicit 0 is unlimited.
-          ...(epic.maxRunMinutes ? { maxRunMinutes: epic.maxRunMinutes } : {}),
+          ...(epic.maxRunMinutes || epic.runLimitExplicit
+            ? { maxRunMinutes: epic.maxRunMinutes }
+            : {}),
           ...(epic.isolate !== undefined ? { isolate: epic.isolate } : {}),
           ...(epic.workspaces?.[projectId] ? { workspace: epic.workspaces[projectId] } : {}),
           ...(epic.manualStart ? { status: "todo" } : {}),
@@ -1265,6 +1269,22 @@ export class HostEpics {
       if (epicPlanReviews(epic).final && state.status === "done") {
         const fingerprint = finalTaskFingerprint(epic, tasks);
         const final = epic.finalAcceptance;
+        if (final?.status !== "running" && epic.taskIds.some((id) => !tasks.has(id))) {
+          if (final?.missingTask && epic.status === "blocked") return epic;
+          return this.blockFinalReview(
+            {
+              ...epic,
+              finalAcceptance: {
+                ...final,
+                status: "failed",
+                taskFingerprint: fingerprint,
+                missingTask: true,
+              },
+            },
+            MISSING_EPIC_TASK,
+            now,
+          );
+        }
         if (final?.taskFingerprint === fingerprint && final.status === "passed") {
           return await this.write({ ...epic, status: "done", error: undefined, updatedAt: now });
         } else if (
@@ -1342,6 +1362,7 @@ export class HostEpics {
     )
       throw new Error("Only a completed or failed final epic review can be rechecked.");
     const tasks = await this.tasks.taskIndex(epic.taskIds);
+    if (epic.taskIds.some((id) => !tasks.has(id))) throw new Error(MISSING_EPIC_TASK);
     if (
       epic.taskIds.length === 0 ||
       epic.taskIds.some((taskId) => tasks.get(taskId)?.status !== "done")
@@ -1430,6 +1451,10 @@ export class HostEpics {
     });
   }
   private async blockFinalReview(epic: HostEpic, note: string, now: number): Promise<HostEpic> {
+    const missingTask =
+      epic.finalAcceptance?.missingTask ||
+      (await this.tasks.taskIndex(epic.taskIds)).size < epic.taskIds.length;
+    if (missingTask) note = MISSING_EPIC_TASK;
     return await this.write({
       ...epic,
       status: "blocked",
@@ -1437,6 +1462,7 @@ export class HostEpics {
       finalAcceptance: {
         ...epic.finalAcceptance!,
         status: "failed",
+        missingTask: missingTask || undefined,
         note,
         completedAt: now,
         recoveryPending: undefined,
@@ -1487,7 +1513,7 @@ export class HostEpics {
     if (epic.taskIds.some((id) => tasks.get(id)?.status !== "done")) {
       await this.blockFinalReview(
         epic,
-        "An epic task is missing or no longer delivered. Recheck the current result.",
+        "Finish and deliver all epic tasks before rechecking final acceptance.",
         now,
       );
       return;

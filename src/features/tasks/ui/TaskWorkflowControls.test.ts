@@ -95,17 +95,50 @@ it("saves, versions and removes a template from the menu", async () => {
   await click("Save");
   const first = loadTaskWorkflows(scope)[0];
   expect(first).toMatchObject({ createdAt: 1000, updatedAt: 1000, draft: { prompt: objective } });
-  await click("Save as template");
+  await click("Update template");
   await typeName("Same-clock revision");
   await click("Save");
   expect(loadTaskWorkflows(scope)[0]).toMatchObject({ id: first.id, updatedAt: 1001 });
   clock.mockReturnValue(900);
-  await click("Save as template");
+  await click("Update template");
   await typeName("After clock rollback");
   await click("Save");
   expect(loadTaskWorkflows(scope)[0]).toMatchObject({ id: first.id, updatedAt: 1002 });
   await click("Remove template");
   expect(loadTaskWorkflows(scope)).toEqual([]);
+});
+
+it("creates a distinct template with Save as new template and clears selection on remove", async () => {
+  const onClearTemplate = vi.fn();
+  function TestMenu() {
+    const [templateId, setTemplateId] = useState<string>();
+    return createElement(TaskTemplateMenu, {
+      scope,
+      busy: false,
+      draft: { prompt: objective },
+      templateId,
+      onApply(_draft, profile) {
+        setTemplateId(profile.id);
+      },
+      onClearTemplate() {
+        setTemplateId(undefined);
+        onClearTemplate();
+      },
+    });
+  }
+  await act(async () => root.render(createElement(TestMenu)));
+  await click("Template");
+  await click("Save as template");
+  await typeName("First");
+  await click("Save");
+  expect(loadTaskWorkflows(scope)).toHaveLength(1);
+  await click("Save as new template");
+  await typeName("Second");
+  await click("Save");
+  expect(loadTaskWorkflows(scope).map((entry) => entry.name)).toEqual(["First", "Second"]);
+  await click("Remove template");
+  expect(onClearTemplate).toHaveBeenCalledOnce();
+  expect(button("Template")).toBeDefined();
 });
 
 it("preserves concurrent edits and the typed template name on reopen", async () => {
@@ -117,7 +150,7 @@ it("preserves concurrent edits and the typed template name on reopen", async () 
   const original = loadTaskWorkflows(scope)[0];
   const concurrent = { ...original, name: "Another window's revision" };
   saveTaskWorkflows(scope, [concurrent]);
-  await click("Save as template");
+  await click("Update template");
   await typeName("Keep this name");
   await click("Save");
   expect(document.querySelector('[role="alert"]')?.textContent).toContain(
@@ -129,7 +162,7 @@ it("preserves concurrent edits and the typed template name on reopen", async () 
   expect(loadTaskWorkflows(scope)).toEqual([concurrent]);
   await click("Template: Original");
   await click("Template: Original");
-  await click("Save as template");
+  await click("Update template");
   expect(nameInput().value).toBe("Keep this name");
 });
 

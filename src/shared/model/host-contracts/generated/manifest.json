@@ -6437,7 +6437,8 @@
         "properties": {
           "approve": { "type": "boolean" },
           "automationId": { "type": "string" },
-          "runId": { "type": "string" }
+          "runId": { "type": "string" },
+          "stepId": { "minLength": 1, "type": "string" }
         },
         "required": ["automationId", "runId", "approve"],
         "type": "object"
@@ -18330,7 +18331,8 @@
             "minItems": 1,
             "type": "array"
           },
-          "workAttachments": { "const": true, "type": "boolean" }
+          "workAttachments": { "const": true, "type": "boolean" },
+          "workflowDetails": { "const": true, "type": "boolean" }
         },
         "required": [
           "environmentId",
@@ -19865,7 +19867,11 @@
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "properties": { "agentId": { "type": "string" }, "projectId": { "type": "string" } },
+        "properties": {
+          "agentId": { "type": "string" },
+          "expectedUpdatedAt": { "type": "number" },
+          "projectId": { "type": "string" }
+        },
         "required": ["projectId", "agentId"],
         "type": "object"
       },
@@ -43364,6 +43370,7 @@
               "formatRepairPending": { "type": "boolean" },
               "freshnessUnknown": { "type": "boolean" },
               "invalidatedTaskFingerprint": { "type": "string" },
+              "missingTask": { "type": "boolean" },
               "note": { "type": "string" },
               "recoveryPending": { "type": "boolean" },
               "requestId": { "type": "string" },
@@ -43433,6 +43440,7 @@
                 "formatRepairPending": { "type": "boolean" },
                 "freshnessUnknown": { "type": "boolean" },
                 "invalidatedTaskFingerprint": { "type": "string" },
+                "missingTask": { "type": "boolean" },
                 "note": { "type": "string" },
                 "recoveryPending": { "type": "boolean" },
                 "requestId": { "type": "string" },
@@ -43737,6 +43745,7 @@
           "projectIds": { "items": { "type": "string" }, "type": "array" },
           "prompt": { "type": "string" },
           "providerAccountId": { "type": "string" },
+          "runLimitExplicit": { "type": "boolean" },
           "runtimeMode": {
             "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
             "type": "string"
@@ -44181,6 +44190,7 @@
               "formatRepairPending": { "type": "boolean" },
               "freshnessUnknown": { "type": "boolean" },
               "invalidatedTaskFingerprint": { "type": "string" },
+              "missingTask": { "type": "boolean" },
               "note": { "type": "string" },
               "recoveryPending": { "type": "boolean" },
               "requestId": { "type": "string" },
@@ -44250,6 +44260,7 @@
                 "formatRepairPending": { "type": "boolean" },
                 "freshnessUnknown": { "type": "boolean" },
                 "invalidatedTaskFingerprint": { "type": "string" },
+                "missingTask": { "type": "boolean" },
                 "note": { "type": "string" },
                 "recoveryPending": { "type": "boolean" },
                 "requestId": { "type": "string" },
@@ -44554,6 +44565,7 @@
           "projectIds": { "items": { "type": "string" }, "type": "array" },
           "prompt": { "type": "string" },
           "providerAccountId": { "type": "string" },
+          "runLimitExplicit": { "type": "boolean" },
           "runtimeMode": {
             "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
             "type": "string"
@@ -45568,6 +45580,7 @@
               "formatRepairPending": { "type": "boolean" },
               "freshnessUnknown": { "type": "boolean" },
               "invalidatedTaskFingerprint": { "type": "string" },
+              "missingTask": { "type": "boolean" },
               "note": { "type": "string" },
               "recoveryPending": { "type": "boolean" },
               "requestId": { "type": "string" },
@@ -45637,6 +45650,7 @@
                 "formatRepairPending": { "type": "boolean" },
                 "freshnessUnknown": { "type": "boolean" },
                 "invalidatedTaskFingerprint": { "type": "string" },
+                "missingTask": { "type": "boolean" },
                 "note": { "type": "string" },
                 "recoveryPending": { "type": "boolean" },
                 "requestId": { "type": "string" },
@@ -45941,6 +45955,7 @@
           "projectIds": { "items": { "type": "string" }, "type": "array" },
           "prompt": { "type": "string" },
           "providerAccountId": { "type": "string" },
+          "runLimitExplicit": { "type": "boolean" },
           "runtimeMode": {
             "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
             "type": "string"
@@ -46413,6 +46428,7 @@
               "formatRepairPending": { "type": "boolean" },
               "freshnessUnknown": { "type": "boolean" },
               "invalidatedTaskFingerprint": { "type": "string" },
+              "missingTask": { "type": "boolean" },
               "note": { "type": "string" },
               "recoveryPending": { "type": "boolean" },
               "requestId": { "type": "string" },
@@ -46482,6 +46498,7 @@
                 "formatRepairPending": { "type": "boolean" },
                 "freshnessUnknown": { "type": "boolean" },
                 "invalidatedTaskFingerprint": { "type": "string" },
+                "missingTask": { "type": "boolean" },
                 "note": { "type": "string" },
                 "recoveryPending": { "type": "boolean" },
                 "requestId": { "type": "string" },
@@ -46786,6 +46803,7 @@
           "projectIds": { "items": { "type": "string" }, "type": "array" },
           "prompt": { "type": "string" },
           "providerAccountId": { "type": "string" },
+          "runLimitExplicit": { "type": "boolean" },
           "runtimeMode": {
             "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
             "type": "string"
@@ -47257,6 +47275,7 @@
                 "formatRepairPending": { "type": "boolean" },
                 "freshnessUnknown": { "type": "boolean" },
                 "invalidatedTaskFingerprint": { "type": "string" },
+                "missingTask": { "type": "boolean" },
                 "note": { "type": "string" },
                 "recoveryPending": { "type": "boolean" },
                 "requestId": { "type": "string" },
@@ -47326,6 +47345,7 @@
                   "formatRepairPending": { "type": "boolean" },
                   "freshnessUnknown": { "type": "boolean" },
                   "invalidatedTaskFingerprint": { "type": "string" },
+                  "missingTask": { "type": "boolean" },
                   "note": { "type": "string" },
                   "recoveryPending": { "type": "boolean" },
                   "requestId": { "type": "string" },
@@ -47637,6 +47657,7 @@
             "projectIds": { "items": { "type": "string" }, "type": "array" },
             "prompt": { "type": "string" },
             "providerAccountId": { "type": "string" },
+            "runLimitExplicit": { "type": "boolean" },
             "runtimeMode": {
               "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
               "type": "string"
@@ -48087,6 +48108,7 @@
               "formatRepairPending": { "type": "boolean" },
               "freshnessUnknown": { "type": "boolean" },
               "invalidatedTaskFingerprint": { "type": "string" },
+              "missingTask": { "type": "boolean" },
               "note": { "type": "string" },
               "recoveryPending": { "type": "boolean" },
               "requestId": { "type": "string" },
@@ -48156,6 +48178,7 @@
                 "formatRepairPending": { "type": "boolean" },
                 "freshnessUnknown": { "type": "boolean" },
                 "invalidatedTaskFingerprint": { "type": "string" },
+                "missingTask": { "type": "boolean" },
                 "note": { "type": "string" },
                 "recoveryPending": { "type": "boolean" },
                 "requestId": { "type": "string" },
@@ -48460,6 +48483,7 @@
           "projectIds": { "items": { "type": "string" }, "type": "array" },
           "prompt": { "type": "string" },
           "providerAccountId": { "type": "string" },
+          "runLimitExplicit": { "type": "boolean" },
           "runtimeMode": {
             "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
             "type": "string"
@@ -48928,6 +48952,7 @@
               "formatRepairPending": { "type": "boolean" },
               "freshnessUnknown": { "type": "boolean" },
               "invalidatedTaskFingerprint": { "type": "string" },
+              "missingTask": { "type": "boolean" },
               "note": { "type": "string" },
               "recoveryPending": { "type": "boolean" },
               "requestId": { "type": "string" },
@@ -48997,6 +49022,7 @@
                 "formatRepairPending": { "type": "boolean" },
                 "freshnessUnknown": { "type": "boolean" },
                 "invalidatedTaskFingerprint": { "type": "string" },
+                "missingTask": { "type": "boolean" },
                 "note": { "type": "string" },
                 "recoveryPending": { "type": "boolean" },
                 "requestId": { "type": "string" },
@@ -49301,6 +49327,7 @@
           "projectIds": { "items": { "type": "string" }, "type": "array" },
           "prompt": { "type": "string" },
           "providerAccountId": { "type": "string" },
+          "runLimitExplicit": { "type": "boolean" },
           "runtimeMode": {
             "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
             "type": "string"
@@ -74465,6 +74492,7 @@
           "goal": { "type": "string" },
           "id": { "type": "string" },
           "name": { "type": "string" },
+          "partial": { "type": "boolean" },
           "projectCapacities": {
             "additionalProperties": { "type": "number" },
             "propertyNames": { "type": "string" },
@@ -74552,6 +74580,7 @@
           "goal": { "type": "string" },
           "id": { "type": "string" },
           "name": { "type": "string" },
+          "partial": { "type": "boolean" },
           "projectCapacities": {
             "additionalProperties": { "type": "number" },
             "propertyNames": { "type": "string" },
@@ -74660,6 +74689,7 @@
           "goal": { "type": "string" },
           "id": { "type": "string" },
           "name": { "type": "string" },
+          "partial": { "type": "boolean" },
           "projectCapacities": {
             "additionalProperties": { "type": "number" },
             "propertyNames": { "type": "string" },
@@ -74772,6 +74802,7 @@
               "goal": { "type": "string" },
               "id": { "type": "string" },
               "name": { "type": "string" },
+              "partial": { "type": "boolean" },
               "projectCapacities": {
                 "additionalProperties": { "type": "number" },
                 "propertyNames": { "type": "string" },
@@ -75076,6 +75107,7 @@
                 "goal": { "type": "string" },
                 "id": { "type": "string" },
                 "name": { "type": "string" },
+                "partial": { "type": "boolean" },
                 "projectCapacities": {
                   "additionalProperties": { "type": "number" },
                   "propertyNames": { "type": "string" },
@@ -75317,6 +75349,7 @@
               "goal": { "type": "string" },
               "id": { "type": "string" },
               "name": { "type": "string" },
+              "partial": { "type": "boolean" },
               "projectCapacities": {
                 "additionalProperties": { "type": "number" },
                 "propertyNames": { "type": "string" },
@@ -75453,6 +75486,7 @@
           "goal": { "type": "string" },
           "id": { "type": "string" },
           "name": { "type": "string" },
+          "partial": { "type": "boolean" },
           "projectCapacities": {
             "additionalProperties": { "type": "number" },
             "propertyNames": { "type": "string" },
@@ -75565,6 +75599,7 @@
           "goal": { "type": "string" },
           "id": { "type": "string" },
           "name": { "type": "string" },
+          "partial": { "type": "boolean" },
           "projectCapacities": {
             "additionalProperties": { "type": "number" },
             "propertyNames": { "type": "string" },
@@ -100044,7 +100079,7 @@
                 "maxItems": 8,
                 "type": "array"
               },
-              "request": { "maxLength": 256000, "minLength": 1, "type": "string" },
+              "request": { "maxLength": 256000, "type": "string" },
               "requestId": { "maxLength": 200, "minLength": 1, "type": "string" },
               "review": {
                 "additionalProperties": false,
@@ -115560,7 +115595,11 @@
             "method": { "const": "crews.agent.delete", "type": "string" },
             "params": {
               "additionalProperties": false,
-              "properties": { "agentId": { "type": "string" }, "projectId": { "type": "string" } },
+              "properties": {
+                "agentId": { "type": "string" },
+                "expectedUpdatedAt": { "type": "number" },
+                "projectId": { "type": "string" }
+              },
               "required": ["projectId", "agentId"],
               "type": "object"
             }
@@ -117212,7 +117251,8 @@
                   "minItems": 1,
                   "type": "array"
                 },
-                "workAttachments": { "const": true, "type": "boolean" }
+                "workAttachments": { "const": true, "type": "boolean" },
+                "workflowDetails": { "const": true, "type": "boolean" }
               },
               "required": [
                 "environmentId",
@@ -121310,7 +121350,8 @@
               "properties": {
                 "approve": { "type": "boolean" },
                 "automationId": { "type": "string" },
-                "runId": { "type": "string" }
+                "runId": { "type": "string" },
+                "stepId": { "minLength": 1, "type": "string" }
               },
               "required": ["automationId", "runId", "approve"],
               "type": "object"
@@ -122945,7 +122986,7 @@
                       "maxItems": 8,
                       "type": "array"
                     },
-                    "request": { "maxLength": 256000, "minLength": 1, "type": "string" },
+                    "request": { "maxLength": 256000, "type": "string" },
                     "requestId": { "maxLength": 200, "minLength": 1, "type": "string" },
                     "review": {
                       "additionalProperties": false,
@@ -137857,5 +137898,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "fe26b9eddb88a149263989c270e409d3d7956911a68b6f83d3cd4eb8a0b53d53"
+  "schemaHash": "8c2ad732c099087d385c6f1e49dffa3c407570a8d12fba9b555a98a2d85aca3e"
 }

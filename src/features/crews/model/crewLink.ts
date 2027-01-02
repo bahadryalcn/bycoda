@@ -12,6 +12,7 @@ const SYNCED = [
   "groups",
   "avatar",
   "handle",
+  "tools",
   "pool",
 ] as const;
 
@@ -37,6 +38,7 @@ export function libraryVersionPatch(profile: SavedCrewAgent): Partial<CrewAgent>
     groups: copy.groups,
     avatar: copy.avatar,
     handle: copy.handle,
+    tools: copy.tools,
     source: { id: profile.id, updatedAt: profile.updatedAt },
     customized: undefined,
   };

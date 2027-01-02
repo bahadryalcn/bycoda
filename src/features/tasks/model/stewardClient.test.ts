@@ -3,6 +3,7 @@ import { remoteRequest } from "../../connections/public/connections";
 import { machineProjects } from "../../automations/model/machineSnapshot";
 import { LOCAL_SYNC_MACHINE_NAME } from "../../connections/model/localSync";
 import type { RemoteMachine } from "../../connections/model/protocol";
+import { StewardConfigurationSchema } from "../../../shared/model/host-contracts/stewards";
 import type { HostSteward, HostStewardInput } from "./hostStewards";
 import {
   boardStewardsFromHost,
@@ -358,5 +359,33 @@ describe("confirmed steward mutation results", () => {
     vi.mocked(remoteRequest).mockRejectedValue(new Error("Host unavailable"));
     await expect(setStewardEnabled(current, false)).rejects.toThrow("Host unavailable");
     expect(current.enabled).toBe(true);
+  });
+
+  it("strips pendingRefresh from hostStewardSnapshot and preserves isolate across edits and toggles", async () => {
+    const [base] = boardStewardsFromHost(
+      local,
+      [{ id: "p-app", cwd: "/work/app", name: "app" }],
+      [{ ...stored, isolate: true }],
+    );
+    const pendingSteward = { ...base, stale: true, pendingRefresh: true };
+    const snapshot = hostStewardSnapshot(pendingSteward);
+    expect("pendingRefresh" in snapshot).toBe(false);
+    expect(StewardConfigurationSchema.safeParse(snapshot).success).toBe(true);
+
+    const draft = draftFromSteward(pendingSteward);
+    expect(draft.isolate).toBe(true);
+    expect(hostStewardFromDraft(draft, pendingSteward.id, pendingSteward.projectId).isolate).toBe(
+      true,
+    );
+
+    vi.mocked(remoteRequest).mockResolvedValue({ ...stored, isolate: true, enabled: false });
+    await setStewardEnabled(pendingSteward, false);
+    const payload = vi.mocked(remoteRequest).mock.calls[0][2] as {
+      steward: HostStewardInput & { expectedConfiguration?: HostSteward };
+    };
+    expect(payload.steward.isolate).toBe(true);
+    expect(
+      StewardConfigurationSchema.safeParse(payload.steward.expectedConfiguration).success,
+    ).toBe(true);
   });
 });

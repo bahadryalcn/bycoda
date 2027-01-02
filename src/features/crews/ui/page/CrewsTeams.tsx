@@ -1,4 +1,5 @@
 import type { useTeamFilters } from "./useCrewsFilters";
+import { foldSearchText } from "../../../../shared/lib/searchFold";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { t } from "../../../../shared/i18n";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
@@ -46,9 +47,9 @@ export function CrewsTeams({
 }) {
   const { layout, setLayout, query, setQuery, status, setStatus } = filters;
   const [error, setError] = useState("");
-  const needle = query.trim().toLocaleLowerCase();
+  const needle = foldSearchText(query.trim());
   const crews = data.definitions
-    .filter((crew) => crew.name.toLocaleLowerCase().includes(needle))
+    .filter((crew) => foldSearchText(crew.name).includes(needle))
     .map((crew) => ({ crew, runs: activeCrewRuns(data.runs, crew.id) }))
     .filter(({ runs }) => {
       switch (status) {

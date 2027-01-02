@@ -1,5 +1,6 @@
 import { t, useLocale } from "../../../shared/i18n";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
+import { Text } from "../../../shared/ui/Text";
 import { NumberField } from "../../../shared/ui/NumberField";
 import { Switch } from "../../../shared/ui/Switch";
 import type { CrewPolicy } from "../model/crew";
@@ -56,6 +57,11 @@ export function CrewWorkingSettings({
           onChange={(event) => onPolicyChange({ maxRunMinutes: Number(event.target.value) })}
         />
       </div>
+      {policy.maxAssignments > 1 ? (
+        <Text size="secondary" tone="secondary">
+          {t("The last assignment is reserved for integrating all previous tasks.")}
+        </Text>
+      ) : null}
       <div className="flex min-w-0 items-center gap-2">
         <Switch
           label={t("Coordinator answers permission requests")}

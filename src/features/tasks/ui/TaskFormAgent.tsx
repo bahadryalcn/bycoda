@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { useT } from "../../../shared/i18n";
 import { carryCrossDelegation } from "../../../shared/model/host-contracts/delegation";
+import type { ModelRoutingRole } from "../../../shared/model/host-contracts/model-routing";
 import { WorkflowPrompt } from "../public/WorkflowPrompt";
 import {
   isRemoteProvider,
@@ -29,6 +30,7 @@ export const TaskFormAgent = memo(function TaskFormAgent({
   onChange,
   target,
   routingSupported,
+  routingRole = "task.worker",
   localAccounts,
   defaultAccountFor,
 }: {
@@ -37,13 +39,14 @@ export const TaskFormAgent = memo(function TaskFormAgent({
   onChange: (patch: Partial<TaskDraft>) => void;
   target?: RemoteMachine;
   routingSupported: boolean;
+  routingRole?: ModelRoutingRole;
   localAccounts: boolean;
   defaultAccountFor: (harness: HarnessId) => string | undefined;
 }) {
   return (
     <TaskModelChoiceField
       machine={target}
-      routingRole="task.worker"
+      routingRole={routingRole}
       value={draft.modelChoice}
       supported={routingSupported}
       onChange={(choice) => update("modelChoice", choice)}

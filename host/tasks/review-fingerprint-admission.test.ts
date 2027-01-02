@@ -45,7 +45,10 @@ function fixture() {
   const context = {
     jobs: new Map(),
     limits: { recordRun: vi.fn() },
-    store: { session: async () => ({ session: { blocks: [] } }) },
+    store: {
+      session: async () => ({ session: { blocks: [] } }),
+      transaction: (work: () => Promise<unknown>) => work(),
+    },
     workspaceFingerprint: workspace,
     acceptanceFingerprint: acceptance,
     find: async () => {
@@ -125,6 +128,44 @@ it("reviews again, at most twice, when the working copy changes during an accept
     code: "working_copy_changed",
     message: expect.stringContaining("working copy changed during acceptance review"),
   });
+});
+
+it.each(["initial", "final"])(
+  "requires a fresh review when the %s acceptance snapshot is missing",
+  async (missing) => {
+    const a = fixture();
+    f.acceptance = true;
+    const task = {
+      ...a.task,
+      reviewer: {
+        ...a.task.reviewer!,
+        workspaceFingerprint: missing === "initial" ? undefined : "reviewed",
+      },
+    };
+    const write = vi.fn(async (row: HostTask) => row);
+    const context = {
+      ...a.context,
+      find: async () => task,
+      write,
+      acceptanceFingerprint: async () => (missing === "final" ? undefined : "reviewed"),
+    } as unknown as TaskContext;
+    await settleVerification(context, task, 2);
+    expect(write.mock.calls[0][0]).toMatchObject({ status: "verifying", reviewer: undefined });
+    expect(write.mock.calls[0][0].verification?.review).toBeUndefined();
+  },
+);
+
+it("keeps an owner stop while discarding an unbound acceptance verdict", async () => {
+  const a = fixture();
+  f.acceptance = true;
+  const write = vi.fn();
+  const find = vi
+    .fn()
+    .mockResolvedValueOnce(a.task)
+    .mockResolvedValue({ ...a.task, status: "blocked" });
+  const context = { ...a.context, find, write } as unknown as TaskContext;
+  await settleVerification(context, a.task, 2);
+  expect(write).not.toHaveBeenCalled();
 });
 
 it("holds an acceptance review while another worker writes in the same shared checkout", async () => {

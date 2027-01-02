@@ -30,6 +30,10 @@ export type TaskToolbarFilterProps = {
   sprints: readonly { id: string; name: string }[];
   /** Crew definitions work on the board runs with. */
   crews: readonly { id: string; name: string }[];
+  /** Show task-only filters (Status, Source, Team, Show epic). False on the Sprint catalog. */
+  showTaskFilters?: boolean;
+  /** Show the Sprint selector inside the Filter popover. False on the Sprints tab. */
+  showSprintFilter?: boolean;
   onSource: (value: string) => void;
   onCrew: (value: string) => void;
   onProject: (value: string) => void;
@@ -49,6 +53,8 @@ export function TaskToolbarFilters({
   epics,
   sprints,
   crews,
+  showTaskFilters = true,
+  showSprintFilter = true,
   onSource,
   onCrew,
   onProject,
@@ -104,7 +110,7 @@ export function TaskToolbarFilters({
               options={projects}
               onChange={onProject}
             />
-            {values.status !== undefined ? (
+            {showTaskFilters && values.status !== undefined ? (
               <SearchableSelect
                 label={t("Status")}
                 layer={LAYER.submenu}
@@ -122,7 +128,7 @@ export function TaskToolbarFilters({
                 onChange={onStatus}
               />
             ) : null}
-            {sprints.length > 0 || values.sprint ? (
+            {showSprintFilter && (sprints.length > 0 || values.sprint) ? (
               <SearchableSelect
                 label={t("Sprint")}
                 layer={LAYER.submenu}
@@ -135,48 +141,52 @@ export function TaskToolbarFilters({
                 onChange={onSprint}
               />
             ) : null}
-            <SearchableSelect
-              label={t("Source")}
-              layer={LAYER.submenu}
-              searchable={false}
-              value={values.source}
-              options={[
-                { value: "all", label: t("All sources") },
-                ...WORK_SOURCES.map((source) => ({
-                  value: source,
-                  label: workSourceLabel(source),
-                })),
-              ]}
-              onChange={onSource}
-            />
-            {crews.length > 0 || values.crew !== "all" ? (
-              <SearchableSelect
-                label={t("Team")}
-                layer={LAYER.submenu}
-                value={values.crew}
-                options={[
-                  { value: "all", label: t("All teams"), pinned: true },
-                  ...crews.map((crew) => ({ value: crew.id, label: crew.name })),
-                  ...(values.crew !== "all" && !crews.some((crew) => crew.id === values.crew)
-                    ? [{ value: values.crew, label: values.crew }]
-                    : []),
-                ]}
-                onChange={onCrew}
-              />
+            {showTaskFilters ? (
+              <>
+                <SearchableSelect
+                  label={t("Source")}
+                  layer={LAYER.submenu}
+                  searchable={false}
+                  value={values.source}
+                  options={[
+                    { value: "all", label: t("All sources") },
+                    ...WORK_SOURCES.map((source) => ({
+                      value: source,
+                      label: workSourceLabel(source),
+                    })),
+                  ]}
+                  onChange={onSource}
+                />
+                {crews.length > 0 || values.crew !== "all" ? (
+                  <SearchableSelect
+                    label={t("Team")}
+                    layer={LAYER.submenu}
+                    value={values.crew}
+                    options={[
+                      { value: "all", label: t("All teams"), pinned: true },
+                      ...crews.map((crew) => ({ value: crew.id, label: crew.name })),
+                      ...(values.crew !== "all" && !crews.some((crew) => crew.id === values.crew)
+                        ? [{ value: values.crew, label: values.crew }]
+                        : []),
+                    ]}
+                    onChange={onCrew}
+                  />
+                ) : null}
+                <SearchableSelect
+                  label={t("Show epic")}
+                  layer={LAYER.submenu}
+                  value={values.epic}
+                  options={[
+                    { value: ALL_EPICS, label: t("All tasks") },
+                    ...epics.map((epic) => ({
+                      value: epicKey(epic.machineId, epic.id),
+                      label: epic.title,
+                    })),
+                  ]}
+                  onChange={onEpic}
+                />
+              </>
             ) : null}
-            <SearchableSelect
-              label={t("Show epic")}
-              layer={LAYER.submenu}
-              value={values.epic}
-              options={[
-                { value: ALL_EPICS, label: t("All tasks") },
-                ...epics.map((epic) => ({
-                  value: epicKey(epic.machineId, epic.id),
-                  label: epic.title,
-                })),
-              ]}
-              onChange={onEpic}
-            />
           </div>
         </Popover>
       ) : null}

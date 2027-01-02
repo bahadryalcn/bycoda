@@ -61,6 +61,8 @@ export const ConnectionHelloParamsSchema = z.strictObject({
   crewMessageTruncation: z.literal(true).optional(),
   /** This phone reads `no_eligible_model` on automation run reasons. */
   automationNoEligibleModelReason: z.literal(true).optional(),
+  /** This phone reads the newer epic and sprint keys (`WORKFLOW_DETAIL_KEYS`). */
+  workflowDetails: z.literal(true).optional(),
 });
 export type ConnectionHelloParams = z.infer<typeof ConnectionHelloParamsSchema>;
 export const ConnectionHelloResultSchema = z.strictObject({

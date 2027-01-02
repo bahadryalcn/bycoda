@@ -1,4 +1,5 @@
 import { t } from "../../../shared/i18n";
+import { foldSearchText } from "../../../shared/lib/searchFold";
 import { isImeComposition } from "../../../shared/lib/keyboard";
 import { isProjectLockedIn, type LockSnapshot } from "../../group-lock/public/lockState";
 import type { ProjectCrews } from "./crewClient";
@@ -172,10 +173,10 @@ export function filterCrewJumpGroups(
   items: readonly CrewJumpItem[],
   query: string,
 ): CrewJumpGroup[] {
-  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const terms = foldSearchText(query.trim()).split(/\s+/).filter(Boolean);
   const matches = (item: CrewJumpItem) => {
     if (terms.length === 0) return true;
-    const haystack = `${item.label}\n${item.meta ?? ""}\n${item.keywords}`.toLocaleLowerCase();
+    const haystack = foldSearchText(`${item.label}\n${item.meta ?? ""}\n${item.keywords}`);
     return terms.every((term) => haystack.includes(term));
   };
 

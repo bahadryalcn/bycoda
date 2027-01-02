@@ -618,7 +618,11 @@ export class ConversationThreadWorkTools {
         );
       }
       if (action === "tasks.reorder") {
-        await this.tasks.reorder((current as Task[]).map((item) => item.id));
+        const reviewed = current as Task[];
+        await this.tasks.reorder(
+          reviewed.map((item) => item.id),
+          Object.fromEntries(reviewed.map((item) => [item.id, item.updatedAt])),
+        );
         return { status: "completed", action, targetId: id };
       }
       if (!task) throw new Error("Task not found.");
@@ -634,7 +638,7 @@ export class ConversationThreadWorkTools {
       if (action === "tasks.queue.pause") {
         if (task.status !== "queued" || task.sessionId || task.startedAt)
           throw new Error("Only a never-started queued task can be paused.");
-        return this.tasks.move(id, "todo");
+        return this.tasks.move(id, "todo", task);
       }
       if (task.autoMerge || task.continueUntilDone)
         throw new Error("Use the owner UI for work with delivery or continuous execution enabled.");

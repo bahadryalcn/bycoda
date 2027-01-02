@@ -13,12 +13,15 @@ import {
 import {
   HOST_SPRINTS,
   HOST_TASK_HISTORY,
+  sprintTaskKey,
   type HostSprint,
   type SprintFields,
   type SprintProjectRef,
 } from "./hostSprints";
+import { notifyRemoteRecovered } from "../../connections/model/remoteHealth";
 import type { RemoteMachine } from "../../connections/model/protocol";
 import type { BoardTask } from "./taskClient";
+import { resetRetainedState } from "../../../shared/hooks/useRetainedState";
 
 const mocks = vi.hoisted(() => ({ request: vi.fn(), capabilities: vi.fn() }));
 vi.mock("../../connections/model/connections", () => ({ remoteRequest: mocks.request }));
@@ -60,7 +63,7 @@ function Harness({
   return null;
 }
 beforeEach(() => {
-  localStorage.clear();
+  resetRetainedState();
   focusManager.setFocused(true);
   mocks.capabilities.mockReset().mockResolvedValue([HOST_SPRINTS]);
   mocks.request.mockReset().mockImplementation(async (_id, method) => {
@@ -317,6 +320,8 @@ describe("sprint planning authority", () => {
   });
   it("uses stable environment identity and never falls back from a missing chosen Host", () => {
     expect(planningCoordinator([local, remote], "")).toEqual(local);
+    expect(planningCoordinator([remote, local], "")).toEqual(local);
+    expect(planningCoordinator([remote], "")).toEqual(remote);
     expect(planningCoordinator([local, remote], "missing")).toBeUndefined();
     expect(
       planningTaskRef({ machineId: "remote", projectId: "same-id", id: "task" }, [local, remote]),
@@ -334,16 +339,17 @@ describe("sprint planning authority", () => {
     expect(mocks.request).toHaveBeenCalledWith("local", "sprints.list");
     expect(board.supported).toBe(true);
   });
-  it("retains a saved unavailable authority without creating a second local board", async () => {
-    localStorage.setItem("bycoda.tasks.planning-environment.v1", "missing");
+  it("retains a chosen unavailable authority without creating a second local board", async () => {
     await act(async () => root!.render(createElement(Harness, {})));
+    mocks.request.mockClear();
+    await act(async () => board.setCoordinatorEnvironmentId("missing"));
     expect(board.coordinator).toBeUndefined();
     expect(board.coordinatorEnvironmentId).toBe("missing");
     expect(mocks.request).not.toHaveBeenCalled();
   });
   it("pins the first local authority even if the local machine is replaced", async () => {
     await act(async () => root!.render(createElement(Harness, {})));
-    expect(localStorage.getItem("bycoda.tasks.planning-environment.v1")).toBe("windows");
+    expect(board.coordinatorEnvironmentId).toBe("windows");
     mocks.request.mockClear();
     await act(async () =>
       root!.render(
@@ -723,5 +729,156 @@ describe("sprint planning authority", () => {
     expect(
       mocks.request.mock.calls.some((call) => call[0] === "local" && call[1] === "sprints.start"),
     ).toBe(true);
+  });
+  it("clears intentFailures locally when board.plan succeeds (7-8)", async () => {
+    const project = { environmentId: "windows", projectId: "a", cwd: "C:/a", name: "A" };
+    const task = {
+      id: "t1",
+      machineId: "local",
+      projectId: "a",
+      title: "Task 1",
+      stale: false,
+    } as BoardTask;
+    const failure = {
+      environmentId: "windows",
+      projectId: "a",
+      taskId: "t1",
+      sprintId: "s-closed",
+      reason: "sprint_closed" as const,
+    };
+    const now = Date.now();
+    mocks.capabilities.mockResolvedValue([HOST_SPRINTS, HOST_TASK_HISTORY]);
+    mocks.request.mockImplementation(async (_id, method) => {
+      if (method === "sprints.list")
+        return {
+          sprints: [],
+          planning: [],
+          sources: [
+            { environmentId: "windows", cursor: 1, syncedAt: now, visibleProjectIds: ["a"] },
+          ],
+          intentFailures: [failure],
+        };
+      if (method === "tasks.events") return { cursor: 1, events: [], hasMore: false };
+      if (method === "sprints.ingest") return {};
+      if (method === "sprints.plan")
+        return {
+          environmentId: "windows",
+          projectId: "a",
+          taskId: "t1",
+          sprintId: null,
+          storyPoints: null,
+          revision: 1,
+        };
+      throw new Error(`Unexpected ${method}`);
+    });
+    await act(async () =>
+      root!.render(createElement(Harness, { projects: [project], tasks: [task] })),
+    );
+    const key = sprintTaskKey({ environmentId: "windows", projectId: "a", taskId: "t1" });
+    expect(board.intentFailures.get(key)).toEqual(failure);
+    await act(async () => {
+      await board.plan(task, null);
+    });
+    expect(board.intentFailures.has(key)).toBe(false);
+  });
+  it("awaits capability verification on target coordinator instead of rejecting immediately during Save on switch (7-16)", async () => {
+    const project = { environmentId: "mac", projectId: "b", cwd: "/b", name: "B" };
+    const saved = {
+      id: "created-mac",
+      name: "Mac Sprint",
+      state: "planned",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      projects: [project],
+      capacityPoints: null,
+      projectCapacities: {},
+    } as HostSprint;
+    const macCaps = Promise.withResolvers<string[]>();
+    mocks.capabilities.mockImplementation(async (machine: RemoteMachine) =>
+      machine.id === "remote" ? macCaps.promise : [HOST_SPRINTS],
+    );
+    mocks.request.mockImplementation(async (id, method) => {
+      if (method === "sprints.list") return { sprints: [], planning: [], sources: [] };
+      if (method === "sprints.create") {
+        expect(id).toBe("remote");
+        return saved;
+      }
+      throw new Error(`Unexpected ${method}`);
+    });
+    await act(async () => root!.render(createElement(Harness, {})));
+    let createPromise!: Promise<HostSprint>;
+    await act(async () => {
+      createPromise = board.create(
+        { name: "Mac Sprint", projects: [project], capacityPoints: null, projectCapacities: {} },
+        "mac",
+      );
+    });
+    await act(async () => {
+      macCaps.resolve([HOST_SPRINTS]);
+      const result = await createPromise;
+      expect(result.id).toBe("created-mac");
+    });
+    expect(board.coordinatorEnvironmentId).toBe("mac");
+  });
+  it("rejects starting a Host-narrowed partial sprint (7-1)", async () => {
+    const project = { environmentId: "windows", projectId: "a", cwd: "C:/a", name: "A" };
+    const partialSprint: HostSprint = {
+      id: "partial-1",
+      name: "Partial",
+      state: "planned",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      projects: [project],
+      capacityPoints: null,
+      projectCapacities: {},
+      partial: true,
+    };
+    await act(async () => root!.render(createElement(Harness, { projects: [project] })));
+    await expect(board.command(partialSprint, "start")).rejects.toThrow(
+      "Unlock all sprint projects before changing its lifecycle.",
+    );
+  });
+  it("wakes immediately and clears source backoff when notifyRemoteRecovered fires (2-7)", async () => {
+    vi.useFakeTimers();
+    const project = { environmentId: "mac", projectId: "b", cwd: "/b", name: "B" };
+    let macOnline = false;
+    let macEventCalls = 0;
+    mocks.capabilities.mockResolvedValue([HOST_SPRINTS, HOST_TASK_HISTORY]);
+    mocks.request.mockImplementation(async (id, method) => {
+      if (method === "sprints.list")
+        return {
+          sprints: [],
+          planning: [],
+          sources: [
+            { environmentId: "mac", cursor: 1, syncedAt: Date.now(), visibleProjectIds: ["b"] },
+          ],
+        };
+      if (method === "tasks.events" && id === "remote") {
+        macEventCalls++;
+        if (!macOnline) throw new Error("Offline");
+        return { cursor: 1, events: [], hasMore: false };
+      }
+      if (method === "sprints.ingest") return {};
+      throw new Error(`Unexpected ${method}`);
+    });
+    try {
+      await act(async () => root!.render(createElement(Harness, { projects: [project] })));
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      expect(macEventCalls).toBe(1);
+      expect(board.syncFailures.mac).toContain("Offline");
+
+      // Source recovers: notifyRemoteRecovered wakes it immediately without waiting for backoff.
+      macOnline = true;
+      await act(async () => {
+        notifyRemoteRecovered("mac");
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(macEventCalls).toBe(2);
+      expect(board.syncFailures.mac).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

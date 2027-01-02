@@ -19,9 +19,9 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("../../tasks/public/taskCreation", () => ({
-  newTaskDraft: (cwd: string) => {
-    h.newDraft();
-    return { cwd, model: "", modelSettings: {} };
+  newTaskDraft: (cwd: string, harness?: string, model?: string) => {
+    h.newDraft(cwd, harness, model);
+    return { cwd, model: model ?? "", modelSettings: {} };
   },
   saveTask: h.saveTask,
   startTask: h.startTask,
@@ -228,6 +228,26 @@ it("leaves the crew choice to the form when several crews exist and none was nam
   try {
     render();
     expect(button("submit")?.getAttribute("data-preselected")).toBe("false");
+  } finally {
+    h.data.definitions = [];
+  }
+});
+
+it("supplies a non-empty fallback model when a crew coordinator has no fixed candidates", () => {
+  h.data.definitions = [
+    {
+      id: "pool-crew",
+      agents: [{ role: "coordinator", candidates: [] }],
+      policy: { runtimeMode: "supervised" },
+    },
+  ] as never;
+  try {
+    render(vi.fn(), "pool-crew");
+    expect(h.newDraft).toHaveBeenCalledWith(
+      "/repo",
+      expect.any(String),
+      expect.stringMatching(/.+/),
+    );
   } finally {
     h.data.definitions = [];
   }

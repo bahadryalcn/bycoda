@@ -33,6 +33,10 @@ import {
   releaseConflictStop,
 } from "./conflict-recovery";
 import { workCrewId } from "../../src/shared/model/host-contracts/work-executor";
+
+// Shared by all boards on this store. The writer serializes reservation and
+// dependency admission, but stays free for the duration of workspace removal.
+const discarding = new WeakMap<TaskContext["store"], Set<string>>();
 export function taskMessage<T>(
   context: TaskContext,
   task: HostTask,
@@ -83,6 +87,12 @@ export async function save(context: TaskContext, raw: unknown): Promise<HostTask
       throw new Error("A new task starts as to do or queued.");
     const now = context.now();
     const previous = await context.find(input.id);
+    const reserved = discarding.get(context.store);
+    if (
+      reserved &&
+      input.dependsOn?.some((id) => reserved.has(id) && !previous?.dependsOn?.includes(id))
+    )
+      throw new Error("A prerequisite is being deleted. Refresh the task before saving.");
     if ((raw as { expectedAbsent?: unknown }).expectedAbsent === true && previous)
       throw new Error("Task ID already exists. Choose a new ID.");
     assertExpectedWorkEdit(raw, previous, parseHostTask);
@@ -223,7 +233,8 @@ export async function move(
     assertExpectedConfiguration({ expectedConfiguration: reviewed }, task, parseHostTask);
     if (reviewed.status !== task.status)
       throw new Error("Task changed after review. Read it again.");
-    if (to !== "queued") throw new Error("Reviewed task admission only queues work.");
+    if (to !== "queued" && !(to === "todo" && reviewed.status === "queued"))
+      throw new Error("Reviewed task admission only queues work or pauses an unstarted task.");
   }
   if (!isTaskStatus(to)) throw new Error("Invalid task status");
   if (task.artifactDeliveryPending && ["todo", "queued", "done"].includes(to))
@@ -286,10 +297,28 @@ export async function move(
   }
   if (to === "queued" && taskRequiresInstructions(task)) throw new Error(TASK_INPUT_REQUIRED);
   if (to === "todo" && task.status === "queued") {
-    // Only a task nothing has run for can be pulled back.
-    if (task.sessionId || task.startedAt || hasUnmergedBranch(task))
-      throw new Error("This task already started, so it cannot go back to To do.");
-    const saved = await context.write({ ...task, status: "todo", updatedAt: now });
+    const saved = await context.store.transaction(async () => {
+      const current = await context.unchangedTask(id, JSON.stringify(task));
+      if (
+        !current ||
+        current.status !== "queued" ||
+        (reviewed &&
+          (reviewed.id !== id ||
+            reviewed.updatedAt !== current.updatedAt ||
+            reviewed.workInvocationId !== current.workInvocationId ||
+            reviewed.projectId !== current.projectId))
+      )
+        throw new Error("Task changed after review. Read it again.");
+      if (
+        current.sessionId ||
+        current.startedAt !== undefined ||
+        current.runId ||
+        current.crewExecutionId ||
+        hasUnmergedBranch(current)
+      )
+        throw new Error("This task already started, so it cannot go back to To do.");
+      return context.write({ ...current, status: "todo", updatedAt: now });
+    });
     // A to-do task launches nothing; queueing it again starts a new invocation.
     retireAbandonedTaskWork(context.store, id, async () => {
       const latest = await context.find(id);
@@ -690,14 +719,26 @@ export async function deleteTask(
   if (task && expectedUpdatedAt !== undefined && task.updatedAt !== expectedUpdatedAt)
     throw new Error("This task changed. Refresh it before deleting.");
   if (task) await context.deletionHold?.(task);
+  if (!task || expected === undefined) return;
+  const completed = task.status === "done" && !hasUnmergedBranch(task);
+  const dependencyError = "Other unfinished tasks depend on this task. Remove those tasks first.";
   if (
-    task &&
-    task.status !== "done" &&
+    !completed &&
     (await context.list()).some(
       (other) => other.id !== id && other.status !== "done" && other.dependsOn?.includes(id),
     )
   )
-    throw new Error("Other unfinished tasks depend on this task. Remove those tasks first.");
+    throw new Error(dependencyError);
+  const checkDependents = async () => {
+    if (
+      !completed &&
+      (await context.store.db
+        .prepare(`SELECT 1 FROM tasks AS t, json_each(t.value, '$.dependsOn') AS dependency
+        WHERE t.id<>? AND json_extract(t.value,'$.status')<>'done' AND dependency.value=? LIMIT 1`)
+        .get(id, id))
+    )
+      throw new Error(dependencyError);
+  };
   if (context.jobs.has(id))
     throw new Error("The previous verification is still stopping. Retry after it finishes.");
   if (await hasShellPhysicalOwner(context.store, "task", id))
@@ -706,44 +747,61 @@ export async function deleteTask(
     );
   if (task?.status === "running" || task?.status === "verifying")
     throw new Error("Stop this task before deleting it.");
-  if (task && hasUnmergedBranch(task)) {
-    if (context.delivering.has(id)) throw new Error("This task is being merged.");
-    if (!discard)
-      throw new Error(
-        `This task’s work is on ${task.branch} and was never merged. Deleting it discards that branch.`,
-      );
-    await context.discard(task);
-    workspaceCleanupCompleted = true;
+  let reservation: Set<string> | undefined;
+  try {
+    if (hasUnmergedBranch(task)) {
+      if (context.delivering.has(id)) throw new Error("This task is being merged.");
+      if (!discard)
+        throw new Error(
+          `This task’s work is on ${task.branch} and was never merged. Deleting it discards that branch.`,
+        );
+      await context.store.transaction(async () => {
+        if ((await context.taskValue(id)) !== expected)
+          throw new Error("Task changed. Refresh before deleting.");
+        await checkDependents();
+        const holds = discarding.get(context.store) ?? new Set<string>();
+        if (holds.has(id)) throw new Error("This task is already being deleted.");
+        discarding.set(context.store, holds);
+        holds.add(id);
+        reservation = holds;
+      });
+      await context.discard(task);
+      workspaceCleanupCompleted = true;
+    }
+    await context.transaction(async () => {
+      await context.store.db.checkAuthorization();
+      await checkDependents();
+      const deleted = await context.store.db
+        .prepare("DELETE FROM tasks WHERE id=? AND value=?")
+        .run(id, expected);
+      if (Number(deleted.changes) !== 1)
+        throw Object.assign(
+          new Error(
+            workspaceCleanupCompleted
+              ? "Task changed during workspace cleanup. Cleanup completed, but the updated task was retained. Refresh before retrying."
+              : "Task changed. The updated task was retained; refresh before deleting.",
+          ),
+          {
+            code: "TASK_REVISION_CONFLICT",
+            taskId: id,
+            workspaceCleanupCompleted,
+          },
+        );
+      context.store.afterCommit(() => {
+        context.invalidateAssistantGeneration(task);
+        context.onDelete?.({ id, projectId: task.projectId });
+        context.onChange?.();
+        context.schedulerTasks?.delete(id);
+        context.registeredBudgetRuns.delete(id);
+      });
+      context.listCache = undefined;
+      context.projectListCache.clear();
+    });
+    // A deleted task launches nothing again; its undispatched Work must not wait forever.
+    retireAbandonedTaskWork(context.store, id, () => context.find(id));
+  } finally {
+    reservation?.delete(id);
   }
-  if (expected === undefined) return;
-  await context.store.db.checkAuthorization();
-  const deleted = await context.store.db
-    .prepare("DELETE FROM tasks WHERE id=? AND value=?")
-    .run(id, expected);
-  if (Number(deleted.changes) !== 1)
-    throw Object.assign(
-      new Error(
-        workspaceCleanupCompleted
-          ? "Task changed during workspace cleanup. Cleanup completed, but the updated task was retained. Refresh before retrying."
-          : "Task changed. The updated task was retained; refresh before deleting.",
-      ),
-      {
-        code: "TASK_REVISION_CONFLICT",
-        taskId: id,
-        workspaceCleanupCompleted,
-      },
-    );
-  context.store.afterCommit(() => {
-    context.invalidateAssistantGeneration(task!);
-    context.onDelete?.({ id, projectId: task!.projectId });
-    context.onChange?.();
-  });
-  // A deleted task launches nothing again; its undispatched Work must not wait forever.
-  retireAbandonedTaskWork(context.store, id, () => context.find(id));
-  context.listCache = undefined;
-  context.projectListCache.clear();
-  context.schedulerTasks?.delete(id);
-  context.registeredBudgetRuns.delete(id);
 }
 
 export async function validateTransfer(

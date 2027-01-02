@@ -1,5 +1,6 @@
 import { useT } from "../../../shared/i18n";
 import { InlineError } from "../../../shared/ui/InlineError";
+import { isLocalSyncMachine } from "../../connections/public/localSync";
 import type { SprintBoardController } from "../model/sprintClient";
 import "./sprints.css";
 
@@ -13,6 +14,7 @@ export function sprintServerChoice(
     "machines" | "coordinator" | "coordinatorEnvironmentId" | "setCoordinatorEnvironmentId"
   >,
   unavailableLabel: string,
+  thisComputerLabel: string,
 ) {
   const machines = [
     ...new Map(board.machines.map((machine) => [machine.environmentId, machine])).values(),
@@ -25,7 +27,10 @@ export function sprintServerChoice(
       ...(missing
         ? [{ value: board.coordinatorEnvironmentId, label: unavailableLabel, disabled: true }]
         : []),
-      ...machines.map((machine) => ({ value: machine.environmentId, label: machine.name })),
+      ...machines.map((machine) => ({
+        value: machine.environmentId,
+        label: isLocalSyncMachine(machine) ? thisComputerLabel : machine.name,
+      })),
     ],
     onChange: board.setCoordinatorEnvironmentId,
   };

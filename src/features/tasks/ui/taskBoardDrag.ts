@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { createStore } from "../../../shared/lib/store";
 import { canMoveTask, TASK_COLUMNS, taskColumn, type TaskColumn } from "../model/hostTasks";
+import { canReturnToTodo } from "../model/taskRules";
 import type { BoardTask } from "../model/taskClient";
 import { workCrewId } from "../../../shared/model/host-contracts/work-executor";
 
@@ -58,12 +59,24 @@ export function useTaskBoardDrag<T extends string | number | boolean | null>(
   );
 }
 
-/** A card of a manually ordered column can be dropped inside its own column. */
-export function canReorderInColumn(task: BoardTask, column: TaskColumn): boolean {
+/** A card of a manually ordered column can be dropped inside its own column, before a same-machine peer. */
+export function canReorderInColumn(
+  task: BoardTask,
+  column: TaskColumn,
+  before?: BoardTask,
+): boolean {
+  if (
+    taskColumn(task.status) !== column ||
+    !task.workspaceControlsSupported ||
+    (column !== "todo" && column !== "queued")
+  )
+    return false;
+  if (!before) return true;
   return (
-    taskColumn(task.status) === column &&
-    Boolean(task.workspaceControlsSupported) &&
-    (column === "todo" || column === "queued")
+    before.id !== task.id &&
+    before.machineId === task.machineId &&
+    before.status === task.status &&
+    !before.stale
   );
 }
 
@@ -71,19 +84,12 @@ export function canReorderInColumn(task: BoardTask, column: TaskColumn): boolean
 export function canDropOnColumn(task: BoardTask, column: TaskColumn): boolean {
   return (
     canReorderInColumn(task, column) ||
-    canMoveTask(task.status, column, task.crewRunId ?? workCrewId(task))
+    (canMoveTask(task.status, column, task.crewRunId ?? workCrewId(task)) &&
+      (column !== "todo" || canReturnToTodo(task)))
   );
 }
 
 /** Whether a card can start a drag at all. */
 export function taskDraggable(task: BoardTask, acting: string | null): boolean {
-  return (
-    !acting &&
-    !task.stale &&
-    (task.status === "todo" ||
-      task.status === "queued" ||
-      TASK_COLUMNS.some((column) =>
-        canMoveTask(task.status, column, task.crewRunId ?? workCrewId(task)),
-      ))
-  );
+  return !acting && !task.stale && TASK_COLUMNS.some((column) => canDropOnColumn(task, column));
 }

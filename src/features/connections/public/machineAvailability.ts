@@ -11,3 +11,5 @@ export {
   type MachineUnavailableReason,
 } from "../model/machineAvailability";
 export { useMachineReasons } from "../model/useMachineReasons";
+export { readMachineIssue, useMachineIssue, type MachineIssue } from "../model/machineIssue";
+export { subscribeMachineSwitch } from "../model/machineEnabled";

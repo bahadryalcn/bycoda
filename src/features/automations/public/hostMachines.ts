@@ -5,7 +5,10 @@ export {
   hostProjectCwd,
   hostProjectFor,
   invalidateHostAutomationReads,
+  probeMachines,
+  type MachineReach,
 } from "../model/hostAutomationClient";
+export { HOST_AUTOMATIONS_QUERY_KEY } from "../hooks/useHostAutomations";
 export {
   invalidateMachineSnapshot,
   machineCapabilities,

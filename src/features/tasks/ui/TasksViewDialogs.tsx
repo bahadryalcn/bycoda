@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { useFormat, useT } from "../../../shared/i18n";
 import { Alert } from "../../../shared/ui/Alert";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
+import { InlineMessage } from "../../../shared/ui/InlineError";
 import { Button } from "../../../shared/ui/Button";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import { Disclosure } from "../../../shared/ui/Disclosure";
@@ -11,6 +12,12 @@ import { Popover } from "../../../shared/ui/Popover";
 import { TriangleAlert } from "../../../shared/ui/icons";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { LocalHostStartButton } from "../../connections/public/LocalHostDownNotice";
+import {
+  summarizeWorkMachineIssues,
+  WorkConnectionNotice,
+  type WorkConnectionSubject,
+  type WorkMachineIssueInput,
+} from "../public/WorkConnectionNotice";
 import type { BoardTask } from "../model/taskClient";
 import type { TaskWorkspace } from "../model/taskWorkspace";
 import type { RemoteMachine } from "../../connections";
@@ -37,20 +44,31 @@ export function TaskMetricsDialog({
 export type TaskBoardProblemProps = {
   label: string;
   message: string;
+  /** Independent action error shown alongside machine issues when both exist. */
+  actionMessage?: string | null;
+  machines?: readonly WorkMachineIssueInput[];
+  subject?: WorkConnectionSubject;
   details?: string | null;
   updatedAt?: number | null;
+  verifiedAt?: number | null;
   hostStopped: boolean;
   retrying: boolean;
+  retryFeedback?: string;
   onRetry: () => void;
 };
 
 export function TaskBoardProblem({
   label,
   message,
+  actionMessage,
+  machines,
+  subject = "workflows",
   details,
   updatedAt,
+  verifiedAt,
   hostStopped,
   retrying,
+  retryFeedback,
   onRetry,
 }: TaskBoardProblemProps) {
   const t = useT();
@@ -58,6 +76,19 @@ export function TaskBoardProblem({
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [startError, setStartError] = useState<string>();
+  const hasMachineIssues = Boolean(machines && machines.length > 0);
+  const tooltipText = hasMachineIssues
+    ? summarizeWorkMachineIssues(machines!, subject, t)
+    : message;
+  const statusLine = updatedAt
+    ? t("Last verified {p0}", {
+        p0: formatDate(updatedAt, { dateStyle: "medium", timeStyle: "short" }),
+      })
+    : verifiedAt
+      ? t("Last verified {p0}", {
+          p0: formatDate(verifiedAt, { dateStyle: "medium", timeStyle: "short" }),
+        })
+      : t("No verified data yet.");
   return (
     <>
       <Button
@@ -67,6 +98,7 @@ export function TaskBoardProblem({
         tone="warning"
         size="sm"
         startIcon={<TriangleAlert className="icon-sm" />}
+        tooltip={tooltipText}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
@@ -76,6 +108,7 @@ export function TaskBoardProblem({
       {open ? (
         <Popover
           anchor={trigger}
+          align="end"
           kind="dialog"
           aria-label={label}
           width={320}
@@ -84,37 +117,56 @@ export function TaskBoardProblem({
           onDismiss={() => setOpen(false)}
           className="task-board-status-details"
         >
-          <Text as="p" wrap="anywhere">
-            {message}
-          </Text>
-          <Text as="p" size="caption" tone="secondary">
-            {updatedAt
-              ? t("Last verified {p0}", {
-                  p0: formatDate(updatedAt, { dateStyle: "medium", timeStyle: "short" }),
-                })
-              : t("No verified task data yet.")}
-          </Text>
-          <div className="task-status-actions">
-            <Button variant="primary" size="sm" loading={retrying} onClick={onRetry}>
-              {t("Retry")}
-            </Button>
-            {hostStopped ? (
-              <LocalHostStartButton onStarted={onRetry} onError={setStartError} />
-            ) : null}
-          </div>
-          {startError ? (
-            <ErrorNotice title={t("Could not start the local Host.")} detail={startError} />
-          ) : null}
-          {details ? (
-            <Disclosure variant="compact" summary={t("Technical details")}>
-              <div className="task-board-status-details">
-                <CopyButton size="sm" label={t("Copy")} text={details} resetKeys={[details]} />
-                <OutputBlock aria-label={t("Error details")} frame="filled" size="caption">
-                  {details}
-                </OutputBlock>
+          {hasMachineIssues ? (
+            <>
+              {actionMessage ? (
+                <Text as="p" wrap="anywhere">
+                  {actionMessage}
+                </Text>
+              ) : null}
+              <WorkConnectionNotice
+                variant="popover"
+                subject={subject}
+                machines={machines!}
+                statusLine={updatedAt ? statusLine : undefined}
+                onRetry={onRetry}
+                retrying={retrying}
+                retryFeedback={retryFeedback}
+                details={details}
+              />
+            </>
+          ) : (
+            <>
+              <Text as="p" wrap="anywhere">
+                {message}
+              </Text>
+              <Text as="p" size="caption" tone="secondary">
+                {statusLine}
+              </Text>
+              {retryFeedback ? <InlineMessage tone="warning">{retryFeedback}</InlineMessage> : null}
+              <div className="task-status-actions">
+                <Button variant="primary" size="sm" loading={retrying} onClick={onRetry}>
+                  {t("Retry")}
+                </Button>
+                {hostStopped ? (
+                  <LocalHostStartButton onStarted={onRetry} onError={setStartError} />
+                ) : null}
               </div>
-            </Disclosure>
-          ) : null}
+              {startError ? (
+                <ErrorNotice title={t("Could not start the local Host.")} detail={startError} />
+              ) : null}
+              {details ? (
+                <Disclosure variant="compact" summary={t("Technical details")}>
+                  <div className="task-board-status-details">
+                    <CopyButton size="sm" label={t("Copy")} text={details} resetKeys={[details]} />
+                    <OutputBlock aria-label={t("Error details")} frame="filled" size="caption">
+                      {details}
+                    </OutputBlock>
+                  </div>
+                </Disclosure>
+              ) : null}
+            </>
+          )}
         </Popover>
       ) : null}
     </>

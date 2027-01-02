@@ -26,10 +26,7 @@ export function CrewDialogHost({
   setDialog: Dispatch<SetStateAction<CrewDialog | null>>;
 }) {
   const data = state.data;
-  const deleting =
-    data && dialog?.kind === "delete"
-      ? data.definitions.find((definition) => definition.id === dialog.crewId)
-      : undefined;
+  const deleting = dialog?.kind === "delete" ? dialog.crew : undefined;
   return (
     <>
       {dialog?.kind === "edit" ? (
@@ -53,6 +50,9 @@ export function CrewDialogHost({
         <CrewDeleteDialog
           state={state}
           crew={deleting}
+          changed={
+            data.definitions.find((d) => d.id === deleting.id)?.updatedAt !== deleting.updatedAt
+          }
           activeWork={
             data.runs.filter((run) => run.definition.id === deleting.id && run.status === "active")
               .length

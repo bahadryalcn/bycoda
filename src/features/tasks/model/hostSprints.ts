@@ -34,7 +34,36 @@ export type HostSprint = SprintFields & {
   updatedAt: number;
   startedAt?: number;
   completedAt?: number;
+  /** True when the Host narrowed this sprint to exclude locked or inaccessible projects. */
+  partial?: boolean;
 };
+/** True when at least one open sprint includes the task's machine and project. */
+export function hasEligibleOpenSprint(
+  sprints: readonly HostSprint[],
+  ref: Pick<SprintProjectRef, "environmentId" | "projectId"> | undefined,
+): boolean {
+  if (!ref) return false;
+  const target = sprintProjectKey(ref);
+  return sprints.some(
+    (sprint) =>
+      (sprint.state === "planned" || sprint.state === "active") &&
+      sprint.projects.some((project) => sprintProjectKey(project) === target),
+  );
+}
+/** True when an epic can be assigned to an open sprint on its machine, or cleared from its current sprint. */
+export function canAssignEpicToSprint(
+  sprints: readonly HostSprint[],
+  environmentId: string | undefined,
+  currentSprintId?: string | null,
+): boolean {
+  if (!environmentId) return false;
+  if (currentSprintId) return true;
+  return sprints.some(
+    (sprint) =>
+      (sprint.state === "planned" || sprint.state === "active") &&
+      sprint.projects.some((project) => project.environmentId === environmentId),
+  );
+}
 /** Where a closing sprint's unfinished work goes by default: the earliest planned
  * sprint holding every task's project, else the backlog (`null`). The Host applies
  * it to an omitted rollover and the completion dialog preselects it. */

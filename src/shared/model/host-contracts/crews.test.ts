@@ -363,7 +363,7 @@ it("roundtrips all20 complete params without defaults, coercions or request-fing
       agentId: "profile",
       expectedUpdatedAt: 1,
     }).success,
-  ).toBe(false);
+  ).toBe(true);
   const { targetRunId: _target, ...withoutTarget } = params["crews.respond"];
   expect(dto.CrewsRespondParamsSchema.parse(withoutTarget)).toStrictEqual(withoutTarget);
 });

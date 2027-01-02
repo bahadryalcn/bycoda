@@ -7,6 +7,7 @@ import type { HostProvider } from "../providers/providers";
 import { HostEngine } from "../engine";
 import { HostStore } from "../store";
 import { HostTasks } from "./service";
+import type { TaskContext } from "./context";
 
 if (process.platform === "win32") vi.setConfig({ testTimeout: 60000 });
 const cleanups: Array<() => Promise<void>> = [];
@@ -75,6 +76,127 @@ async function setup() {
 const gate = () => Promise.withResolvers<void>();
 
 describe("task scheduler wake-ups", () => {
+  it.each(["pause", "delete", "edit"])(
+    "does not undo a concurrent %s during a capacity check",
+    async (action) => {
+      const s = await setup();
+      const task = await s.tasks.save(s.input());
+      s.tasks.crewCanStart = async () => {
+        if (action === "pause") await s.tasks.move(task.id, "todo");
+        if (action === "delete") await s.tasks.delete(task.id);
+        if (action === "edit") await s.tasks.save(s.input({ title: "Revised" }));
+        return false;
+      };
+      await s.tasks.tick();
+      s.tasks.crewCanStart = async () => true;
+      await s.tasks.tick();
+      const latest = await s.task();
+      if (action === "delete") expect(latest).toBeUndefined();
+      else if (action === "pause") expect(latest.status).toBe("todo");
+      else expect(latest).toMatchObject({ status: "running", title: "Revised" });
+      if (action !== "edit") expect(s.turns).toHaveLength(0);
+    },
+  );
+
+  it("clears the old daily wait at midnight even when another run fills the last slot", async () => {
+    let now = new Date("2026-12-31T23:59:45").getTime();
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const s = await setup();
+    await s.tasks.save(s.input());
+    const other = await s.tasks.save(s.input({ id: "other" }));
+    const context = s.tasks as unknown as TaskContext;
+    const wait = {
+      code: "model_quota" as const,
+      retryAt: now + 3600000,
+      message: "No model available",
+    };
+    await context.write({ ...other, wait });
+    vi.spyOn(s.tasks.limits, "reached").mockResolvedValueOnce(true).mockResolvedValue(false);
+    await s.tasks.tick();
+    expect((await s.task()).wait?.code).toBe("daily_limit");
+    expect((await s.task("other")).wait).toEqual(wait);
+    now += 30000;
+    s.tasks.trackExternalRuns(() => 100);
+    await s.tasks.tick();
+    expect((await s.task()).wait).toBeUndefined();
+    expect((await s.task("other")).wait).toEqual(wait);
+    expect(s.turns).toHaveLength(0);
+  });
+
+  it("waits for a forward reference, then starts after the prerequisite finishes", async () => {
+    const s = await setup();
+    await s.tasks.save(s.input({ dependsOn: ["future"] }));
+    await s.tasks.tick();
+    expect(await s.task()).toMatchObject({
+      status: "queued",
+      wait: { code: "dependency", waitsOn: { taskId: "future" } },
+    });
+    expect(s.turns).toHaveLength(0);
+    await s.tasks.save(s.input({ id: "future", status: "todo" }));
+    await s.tasks.move("future", "done");
+    await s.tasks.tick();
+    expect((await s.task()).status).toBe("running");
+  });
+
+  it.each(["reopen", "redeliver", "unmerged"])(
+    "defers a worker if its prerequisite changes during preparation (%s)",
+    async (change) => {
+      const s = await setup();
+      await s.tasks.save(s.input({ id: "parent", status: "todo" }));
+      const parent = await s.tasks.move("parent", "done");
+      await s.tasks.save(s.input({ dependsOn: ["parent"] }));
+      const context = s.tasks as unknown as TaskContext;
+      const prepare = context.workingCopy.bind(context);
+      vi.spyOn(context, "workingCopy").mockImplementationOnce(async (task) => {
+        const ready = await prepare(task);
+        if (change === "reopen") await s.tasks.move("parent", "todo");
+        else if (change === "redeliver")
+          await context.write({ ...parent, deliveredCommit: "new-head" });
+        else await context.write({ ...parent, branch: "pending", merged: false });
+        return ready;
+      });
+      await s.tasks.tick();
+      expect((await s.task()).status).toBe("queued");
+      expect(s.turns).toHaveLength(0);
+    },
+  );
+
+  it("rechecks a reopened prerequisite at provider dispatch and retries after completion", async () => {
+    const s = await setup();
+    await s.tasks.save(s.input({ id: "parent", status: "todo" }));
+    await s.tasks.move("parent", "done");
+    await s.tasks.save(s.input({ dependsOn: ["parent"] }));
+    const context = s.tasks as unknown as TaskContext;
+    const admit = context.admitCommand!;
+    let reopened = false;
+    context.admitCommand = (admission, work) =>
+      admit(
+        {
+          ...admission,
+          check: async (stage) => {
+            if (!reopened && stage.phase === "provider") {
+              reopened = true;
+              await s.tasks.move("parent", "todo");
+            }
+            await admission.check(stage);
+          },
+        },
+        work,
+      );
+    await s.tasks.tick();
+    await vi.waitFor(
+      async () => {
+        expect(reopened).toBe(true);
+        expect(await s.task()).toMatchObject({ status: "queued", wait: { code: "dependency" } });
+      },
+      { timeout: 10000 },
+    );
+    expect(s.turns).toHaveLength(0);
+    await s.tasks.move("parent", "done");
+    await s.tasks.tick();
+    await vi.waitFor(() => expect(s.turns).toHaveLength(1), { timeout: 10000 });
+  });
+
   it("runs exactly one more pass for ticks requested while a pass is running", async () => {
     const s = await setup();
     await s.tasks.ready;

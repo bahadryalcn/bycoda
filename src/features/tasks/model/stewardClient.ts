@@ -75,6 +75,8 @@ export type StewardDraft = {
   autoStart: boolean;
   /** Merge the tasks it creates once their checks pass. */
   autoMerge: boolean;
+  /** Omitted inherits the execution Host project policy. */
+  isolate?: boolean;
   enabled: boolean;
 };
 
@@ -118,6 +120,7 @@ export function hostStewardSnapshot(steward: BoardSteward): HostSteward {
     machineName: _machineName,
     cwd: _cwd,
     stale: _stale,
+    pendingRefresh: _pendingRefresh,
     ...host
   } = steward;
   return structuredClone(host);
@@ -144,6 +147,7 @@ export function draftFromSteward(steward: BoardSteward): StewardDraft {
     maxOpen: steward.maxOpen,
     autoStart: steward.autoStart,
     autoMerge: steward.autoMerge === true,
+    ...(typeof steward.isolate === "boolean" ? { isolate: steward.isolate } : {}),
     enabled: steward.enabled,
   };
 }
@@ -176,6 +180,7 @@ export function hostStewardFromDraft(
     maxOpen: draft.maxOpen,
     autoStart: draft.autoStart,
     ...(draft.autoMerge ? { autoMerge: true } : {}),
+    ...(typeof draft.isolate === "boolean" ? { isolate: draft.isolate } : {}),
   };
 }
 

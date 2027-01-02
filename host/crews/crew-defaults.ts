@@ -20,6 +20,7 @@ export type CrewDefaultsState = {
   defaultInstructionHashes?: Record<string, string>;
   /** Set once `migrateLinkedMembers` normalized member links to the library. */
   membershipLinked?: boolean;
+  membershipScoped?: boolean;
 };
 
 /** Immutable fingerprints of the original seed, before revision tracking existed. */

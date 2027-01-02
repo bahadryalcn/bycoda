@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { t } from "../../../shared/i18n";
 import { taskMatchesProject } from "../model/taskBoardScope";
 import type { RemoteMachine } from "../../connections";
@@ -46,6 +46,7 @@ export function useTaskEpics({
   const [editing, setEditing] = useState<BoardEpic | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [sessionsFor, setSessionsFor] = useState<BoardEpic | null>(null);
+  const savingRef = useRef(false);
   const epics = useMemo(
     () =>
       stored.filter(
@@ -116,7 +117,8 @@ export function useTaskEpics({
   };
 
   const saveSettings = async (settings: EpicSettings) => {
-    if (saving || !editing) return;
+    if (savingRef.current || saving || !editing) return;
+    savingRef.current = true;
     setSaving(true);
     setSettingsError(null);
     try {
@@ -127,6 +129,7 @@ export function useTaskEpics({
       setSettingsError(presentRemoteError(reason, { explicit: true }));
       refresh().catch(report);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };

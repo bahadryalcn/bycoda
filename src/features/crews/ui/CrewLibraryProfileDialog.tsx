@@ -36,7 +36,7 @@ export function CrewLibraryProfileDialog({
   cwd,
   state,
   data,
-  saved,
+  saved: opened,
   onClose,
 }: {
   cwd: string;
@@ -47,6 +47,9 @@ export function CrewLibraryProfileDialog({
   onClose: () => void;
 }) {
   useLocale();
+  const [saved] = useState(opened);
+  const stale =
+    !!saved && data.agents.find((a) => a.id === saved.id)?.updatedAt !== saved.updatedAt;
   const [agent, setAgent] = useState<CrewAgent>(() => {
     if (saved) {
       const { projectId: _scope, updatedAt: _updated, ...profile } = structuredClone(saved);
@@ -106,7 +109,8 @@ export function CrewLibraryProfileDialog({
       setShowIssues(true);
       return;
     }
-    const projectId = (copy ? "global" : scope) === "project" ? data.project.id : undefined;
+    const projectId =
+      (copy && !stale ? "global" : scope) === "project" ? data.project.id : undefined;
     if (copy && !copyId.current) copyId.current = crypto.randomUUID();
     const profile = {
       ...agent,
@@ -137,7 +141,7 @@ export function CrewLibraryProfileDialog({
       onClose={requestClose}
       footer={
         <>
-          {saved && data.deleteSupported ? (
+          {saved && data.deleteSupported && !stale ? (
             <ConfirmMorph
               label={t("Delete")}
               icon={<Trash2 aria-hidden className="icon-sm" />}
@@ -150,7 +154,25 @@ export function CrewLibraryProfileDialog({
                 setPendingAction("delete");
                 setError("");
                 try {
-                  await state.call("crews.agent.delete", { agentId: saved.id });
+                  if (!data.agentDeleteRevisionSupported) {
+                    const latest = await state.refetch();
+                    if (latest.error) throw latest.error;
+                    if (
+                      latest.data?.agents.find((a) => a.id === saved.id)?.updatedAt !==
+                      saved.updatedAt
+                    )
+                      throw new Error(
+                        t(
+                          "This member changed or was removed. Review the latest version or save a copy.",
+                        ),
+                      );
+                  }
+                  await state.call("crews.agent.delete", {
+                    agentId: saved.id,
+                    ...(data.agentDeleteRevisionSupported
+                      ? { expectedUpdatedAt: saved.updatedAt }
+                      : {}),
+                  });
                   onClose();
                 } catch (reason) {
                   setError(presentRemoteError(reason, { explicit: true }));
@@ -163,14 +185,14 @@ export function CrewLibraryProfileDialog({
             />
           ) : null}
           <span className="min-w-0 flex-1" />
-          {saved?.projectId ? (
+          {saved?.projectId || stale ? (
             <Button
               variant="ghost"
               loading={pendingAction === "copy"}
               disabled={pending}
               onClick={() => save(true)}
             >
-              {t("Copy to all projects")}
+              {stale ? t("Save a copy") : t("Copy to all projects")}
             </Button>
           ) : null}
           {!saved ? (
@@ -181,7 +203,12 @@ export function CrewLibraryProfileDialog({
           <Button
             variant="primary"
             loading={pendingAction === "save"}
-            disabled={pending}
+            disabled={pending || stale}
+            disabledReason={
+              stale
+                ? t("This member changed or was removed. Review the latest version or save a copy.")
+                : undefined
+            }
             onClick={() => save(false)}
           >
             {t("Save")}
@@ -192,6 +219,13 @@ export function CrewLibraryProfileDialog({
       <FieldGroup variant="bare" disabled={pending}>
         <div className="flex min-w-0 flex-col gap-3">
           {error ? <InlineError details={error} /> : null}
+          {stale && !error ? (
+            <InlineError
+              details={t(
+                "This member changed or was removed. Review the latest version or save a copy.",
+              )}
+            />
+          ) : null}
           <CrewMemberForm
             cwd={cwd}
             agent={agent}

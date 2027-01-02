@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { HostStore } from "../store";
 import { HostEngine } from "../engine";
 import { HostTasks } from "./service";
+import type { TaskContext } from "./context";
 const stores: HostStore[] = [];
 afterEach(async () => {
   for (const store of await stores.splice(0)) await store.close();
@@ -27,6 +28,46 @@ async function setup() {
   return { store, tasks, input };
 }
 describe("task dependency cycles", () => {
+  it("recognizes a deleted completed dependency without satisfying other missing IDs", async () => {
+    const { tasks, input } = await setup();
+    await tasks.save({ ...input("parent"), status: "todo" });
+    await tasks.move("parent", "done");
+    await tasks.save(input("child", ["parent", "future"]));
+    await tasks.delete("parent");
+    await tasks.tick();
+    expect(await tasks.get("child")).toMatchObject({
+      dependsOn: ["parent", "future"],
+      wait: { code: "dependency", waitsOn: { taskId: "future" } },
+    });
+  });
+  it.each([true, false])(
+    "prioritizes an owner stop regardless of dependency order (stopped first=%s)",
+    async (first) => {
+      const { tasks, input } = await setup();
+      const parent = await tasks.save(input("setup"));
+      await (tasks as unknown as TaskContext).block(
+        parent,
+        { code: "preparation_failed", message: "Missing tool" },
+        1000,
+      );
+      await tasks.save(input("stopped"));
+      await tasks.cancel("stopped", "Stopped by owner");
+      await tasks.save(input("child", first ? ["stopped", "setup"] : ["setup", "stopped"]));
+      await tasks.tick();
+      expect(await tasks.get("child")).toMatchObject({
+        status: "blocked",
+        stop: { code: "dependency_stopped" },
+      });
+      await tasks.move("stopped", "todo");
+      await tasks.move("stopped", "done");
+      await tasks.move("child", "queued");
+      await tasks.tick();
+      expect(await tasks.get("child")).toMatchObject({
+        status: "queued",
+        wait: { waitsOn: { taskId: "setup" } },
+      });
+    },
+  );
   it("hydrates a shared unfinished dependency once and skips admission reads", async () => {
     const { store, tasks, input } = await setup();
     const hold = await tasks.save({ ...input("hold"), status: "todo" });

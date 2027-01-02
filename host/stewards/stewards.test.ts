@@ -58,7 +58,7 @@ async function setup() {
   });
   /** What the automation does when a project-scan run finishes: hand the
    * agent's last reply to the steward, which turns it into to-do tasks. */
-  const complete = async (text: string, id = "steward") => {
+  const sendReply = async (text: string) => {
     await f.engine.command({
       type: "send",
       commandId: `scan-${f.turns.length}`,
@@ -73,10 +73,66 @@ async function setup() {
     await vi.waitFor(async () => expect((await f.store.session(f.id)).status).toBe("idle"), {
       timeout: 30000,
     });
+  };
+  const complete = async (text: string, id = "steward") => {
+    await sendReply(text);
     await automations.projectScan!.completed(id, f.id);
   };
-  return { ...f, clock, tasks, automations, stewards, input, steward, taskInput, complete };
+  return {
+    ...f,
+    clock,
+    tasks,
+    automations,
+    stewards,
+    input,
+    steward,
+    taskInput,
+    complete,
+    sendReply,
+  };
 }
+
+it("settles malformed scans once and accepts a valid empty follow-up", async () => {
+  const f = await setup();
+  await f.stewards.save(f.input());
+  const id = projectScanAutomationId("steward");
+  for (const text of ["No block", "```json\n{broken\n```", reply([])]) {
+    const run = await f.automations.runNow(id);
+    expect(run.taskId).toBeTruthy();
+    await f.sendReply(text);
+    await f.store.db
+      .prepare(
+        "UPDATE tasks SET value=json_set(value,'$.status','done','$.sessionId',?) WHERE id=?",
+      )
+      .run(f.id, run.taskId!);
+    await f.automations.tick();
+    expect((await f.automations.runs(id))[0]).toMatchObject({
+      sessionId: f.id,
+      status: text === reply([]) ? "succeeded" : "failed",
+    });
+    f.clock.now += 30000;
+  }
+});
+
+it("retains the overdue scan through a focus edit and both concurrent exclusions", async () => {
+  const f = await setup();
+  const first = await f.stewards.save(f.input());
+  f.clock.now = first.nextRunAt + 20000;
+  for (const id of ["one", "two"])
+    await f.tasks.save(f.taskInput({ id, title: id, source: "steward", stewardId: "steward" }));
+  await Promise.all([
+    f.stewards.decline("one"),
+    f.stewards.save(f.input({ focus: "New focus" })),
+    f.stewards.decline("two"),
+  ]);
+  const updated = await f.steward();
+  expect(updated.declined.sort()).toEqual(["one", "two"]);
+  expect(updated).toMatchObject({ focus: "New focus", nextRunAt: first.nextRunAt });
+  expect(updated.updatedAt).toBeGreaterThan(first.updatedAt);
+  expect((await f.stewards.save(f.input({ time: "11:00" }))).nextRunAt).toBeGreaterThan(
+    f.clock.now,
+  );
+});
 
 describe("host stewards", () => {
   it("preserves scan and task files on older clients and accepts an explicit removal", async () => {

@@ -20,7 +20,10 @@ export function EpicItem({
   tasks: readonly BoardTask[];
   acting: string | null;
   onOpenTask: (task: BoardTask) => void;
-} & Pick<ComponentProps<typeof EpicCard>, "layout" | "open" | "onToggle">) {
+} & Pick<
+  ComponentProps<typeof EpicCard>,
+  "layout" | "open" | "onToggle" | "sprintName" | "onSprint"
+>) {
   const key = epicKey(epic.machineId, epic.id);
   return (
     <EpicCard

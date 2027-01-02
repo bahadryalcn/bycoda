@@ -3,7 +3,10 @@ import { useAnimatedReorder } from "../../../shared/hooks/useAnimatedReorder";
 import { t, useLocale } from "../../../shared/i18n";
 import type { ModelRoutingItemChoice } from "../../../shared/model/host-contracts/model-routing";
 import { Divider } from "../../../shared/ui/Divider";
-import { crewIncompatibility } from "../../../shared/model/host-contracts/work-executor";
+import {
+  crewIncompatibility,
+  type WorkExecutor,
+} from "../../../shared/model/host-contracts/work-executor";
 import { Button } from "../../../shared/ui/Button";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import {
@@ -34,6 +37,8 @@ export type RecipeStepDefaults = {
   harness: Parameters<typeof WorkExecutorFields>[0]["harness"];
   modelSettings: Record<string, string>;
   modelChoice: ModelRoutingItemChoice | undefined;
+  /** Recipe-level executor; task steps inherit it unless they override `step.executor`. */
+  executor?: WorkExecutor;
   /** Whether each step's task runs isolated; a crew step cannot. */
   isolate?: boolean;
 };
@@ -51,6 +56,23 @@ function filled(step: RecipeStep) {
 
 export function recipeStepsValid(steps: readonly RecipeStep[]): boolean {
   return steps.length > 0 && steps.every(filled);
+}
+
+/** First crew incompatibility across any task step, matching the Host's recipe save check. */
+export function recipeStepsCrewIssue(
+  steps: readonly RecipeStep[],
+  defaults: Pick<RecipeStepDefaults, "executor" | "isolate" | "modelChoice">,
+): string | undefined {
+  for (const step of steps) {
+    if (step.kind !== "task") continue;
+    if ((step.executor ?? defaults.executor)?.kind !== "crew") continue;
+    const conflict = crewIncompatibility({
+      isolate: defaults.isolate,
+      modelChoice: step.modelChoice ?? defaults.modelChoice,
+    });
+    if (conflict) return conflict.reason;
+  }
+  return undefined;
 }
 
 function TaskStepOverrides({
@@ -75,7 +97,7 @@ function TaskStepOverrides({
         onExecutorChange={(executor) => onChange({ ...step, executor })}
         // The same check the Host applies when the recipe is saved.
         executorIssue={
-          step.executor?.kind === "crew"
+          (step.executor ?? defaults.executor)?.kind === "crew"
             ? crewIncompatibility({
                 isolate: defaults.isolate,
                 modelChoice: step.modelChoice ?? defaults.modelChoice,

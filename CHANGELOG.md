@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The page check can report the requests a page makes and count the external ones, so an agent can show that a page loads nothing from outside without an own browser script.
+
+### Changed
+
+- The Host bundles Bykit 0.4.40.
+- Claude sessions have the Bycoda tools from the start and no longer search for them before the first page check or server start.
+- In a page check, clicks, keys, fields and waits run in the order the agent writes them. Before, a click always ran before a key, so Escape came too late to close a dialog.
+- Workflows opens on the computer you use. New work, sprints, automations and crews start there, and another computer is used only when you choose it.
+- A computer that does not answer is named once in Workflows, with the reason and what to do. A computer you turned off yourself is not reported as a problem.
+
+### Fixed
+
+- A failed step of a page check no longer fails the next ones: a dialog it left open over their target is closed, and the result says so.
+- Phone widgets stay current while the app is closed: they now include sessions that wait for their subagents or a pull request, sessions with an unsent draft and sessions that hit a usage limit, with the time the work started. They also update when the finished, waiting and failed notifications are switched off.
+- iPhone widgets show a change sooner: the computer no longer spends the few background updates iOS allows an hour on messages without news, and an update that iOS delivers late is shown with its own time instead of being dropped.
+- A computer that comes back is reached again sooner, also after a network change, and its work returns in Workflows without **Retry**.
+- One slow or unreachable computer no longer holds back the work, sprints, automations and crews of the others.
+- Drafts of work, automations and crews stay when a computer stops answering or the page is left.
+- Many smaller faults in tasks, epics, sprints, automations and crews are fixed, such as missed or repeated runs, wrong limits and times, and actions that failed without a message.
+
 ## [0.7.115]
 
 ### Added

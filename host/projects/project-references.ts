@@ -60,6 +60,7 @@ export const PROJECT_REFERENCES: Readonly<Record<string, ProjectColumns>> = {
   // Automations
   automations: value,
   automation_runs: value,
+  automation_dispatches: { json: ["definition"] },
   automation_proposals: { json: ["input", "result"] },
   automation_events: { ids: ["project_id"], json: ["data"] },
   automation_event_outbox: { ids: ["project_id"], json: ["data"] },

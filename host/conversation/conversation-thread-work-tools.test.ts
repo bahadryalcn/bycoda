@@ -555,7 +555,11 @@ it("reviews task deletion, transfer, queue pause, review recheck and reorder lik
   await run("tasks.transfer", { taskId: "a", targetProjectId: "q", expectedUpdatedAt: 3 }, "r2");
   expect(extra.transfer).toHaveBeenCalledWith("a", "q", 3);
   await run("tasks.queue.pause", { taskId: "a", expectedUpdatedAt: 3 }, "r3");
-  expect(extra.move).toHaveBeenCalledWith("a", "todo");
+  expect(extra.move).toHaveBeenCalledWith(
+    "a",
+    "todo",
+    expect.objectContaining({ id: "a", updatedAt: 3 }),
+  );
   await run("tasks.review.recheck", { taskId: "a" }, "r4");
   expect(extra.recheckReview).toHaveBeenCalledWith("a");
   await run(
@@ -568,7 +572,7 @@ it("reviews task deletion, transfer, queue pause, review recheck and reorder lik
     },
     "r5",
   );
-  expect(extra.reorder).toHaveBeenCalledWith(["b", "a"]);
+  expect(extra.reorder).toHaveBeenCalledWith(["b", "a"], { b: 4, a: 3 });
   expect(f.approve).toHaveBeenCalledTimes(5);
   await expect(
     run("tasks.delete", { taskId: "other", expectedUpdatedAt: 1 }, "r6"),

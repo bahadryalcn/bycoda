@@ -228,3 +228,47 @@ it("derives the stored name from the first instruction line unless one is given"
     }),
   ).toBe("Proceed?");
 });
+
+it("clears workRecipe when applying a template in steps mode", () => {
+  const stepsDraft = draft({
+    workRecipe: {
+      version: 1,
+      steps: [{ id: "step-1", kind: "task", title: "Step 1", request: "Do work" }],
+    },
+  });
+  const next = withTemplate(stepsDraft, {
+    id: "review-pull-requests",
+    name: "Review pull requests",
+    prompt: "Review open PRs.",
+    trigger: { kind: "github", event: "pull_request_opened" },
+  });
+  expect(next.workRecipe).toBeUndefined();
+  expect(next.hostTrigger).toEqual({ kind: "event", event: "github.pull_request_opened" });
+});
+
+it("validates continuous minimumGapMinutes bounds in backgroundTriggerReady", () => {
+  expect(
+    backgroundTriggerReady(draft({ hostTrigger: { kind: "continuous", minimumGapMinutes: 0 } })),
+  ).toBe(false);
+  expect(
+    backgroundTriggerReady(draft({ hostTrigger: { kind: "continuous", minimumGapMinutes: 1 } })),
+  ).toBe(true);
+  expect(
+    backgroundTriggerReady(
+      draft({ hostTrigger: { kind: "continuous", minimumGapMinutes: 10_080 } }),
+    ),
+  ).toBe(true);
+  expect(
+    backgroundTriggerReady(
+      draft({ hostTrigger: { kind: "continuous", minimumGapMinutes: 10_081 } }),
+    ),
+  ).toBe(false);
+  expect(
+    backgroundTriggerReady(draft({ hostTrigger: { kind: "continuous", minimumGapMinutes: 1.5 } })),
+  ).toBe(false);
+  expect(
+    backgroundTriggerReady(
+      draft({ hostTrigger: { kind: "continuous", minimumGapMinutes: Number.NaN } }),
+    ),
+  ).toBe(false);
+});

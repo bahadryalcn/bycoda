@@ -217,7 +217,11 @@ export async function updateEpicSettings(
           : {}),
         // Do not shorten a run that is already in progress.
         ...(!active && settings.maxRunMinutes !== undefined
-          ? { maxRunMinutes: settings.maxRunMinutes }
+          ? {
+              maxRunMinutes: settings.maxRunMinutes,
+              inheritMaxRunMinutes: undefined,
+              runtimeLimitResolvedAt: undefined,
+            }
           : {}),
         ...(task.status === "blocked" &&
         changedContinue &&

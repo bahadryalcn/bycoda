@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type { RemoteMachine } from "../../connections";
 import { t } from "../../../shared/i18n";
 import {
@@ -27,6 +28,7 @@ import { columnLabel } from "../model/taskColumnLabel";
 import type { PlanningRecovery, useTaskBoardOperations } from "./useTaskBoardOperations";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 import { workCrewId } from "../../../shared/model/host-contracts/work-executor";
+import { canReturnToTodo } from "../model/taskRules";
 import { saveBoardTask } from "../model/workComposeClient";
 
 /** The board's task mutations: move, reorder, save, delete and edit, each writing the
@@ -56,6 +58,7 @@ export function useTaskMutations({
 }) {
   const { setError, reportError, saving, setSaving, acting, act, refresh, confirm } = ops;
   const { task: putTask, tasks: putTasks, remove: removeTask } = put;
+  const savingRef = useRef(false);
   const report = (reason: unknown) => reportError(reason);
 
   const actOnTask = (task: BoardTask, action: () => Promise<BoardTask>) =>
@@ -102,7 +105,11 @@ export function useTaskMutations({
   const onTaskDrop = async (task: BoardTask, column: TaskColumn, before?: BoardTask) => {
     if (acting || task.stale) return;
     if (taskColumn(task.status) !== column) {
-      if (!canMoveTask(task.status, column, task.crewRunId ?? workCrewId(task))) return;
+      if (
+        !canMoveTask(task.status, column, task.crewRunId ?? workCrewId(task)) ||
+        (column === "todo" && !canReturnToTodo(task))
+      )
+        return;
       if (
         (column === "blocked" ||
           (column === "done" && hasUnmergedBranch(task)) ||
@@ -135,7 +142,8 @@ export function useTaskMutations({
 
   /** `queued` starts a new task right away; `save` keeps an edited task's status. */
   const onSave = async (mode: "todo" | "queued" | "save", draft: TaskDraft) => {
-    if (saving) return;
+    if (savingRef.current || saving) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       let saved = await saveBoardTask(machines, draft, mode === "todo" ? "todo" : "queued");
@@ -168,6 +176,7 @@ export function useTaskMutations({
       // The form keeps its draft; the board shows what the other client saved.
       if (isConfigurationConflict(reason)) refresh().catch(report);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -197,22 +206,21 @@ export function useTaskMutations({
     setDraft(draftFromTask(task));
   };
 
-  /** Saves a new title and description from the detail panel; true when saved. */
+  /** Saves a new title and description from the detail panel; returns inline error on failure. */
   const onSaveDetails = async (
     task: BoardTask,
     title: string,
     prompt: string,
-  ): Promise<boolean> => {
+  ): Promise<{ ok: true } | { ok: false; error: string }> => {
     try {
       const saved = await saveTask(machines, { ...draftFromTask(task), title, prompt });
       putTask(saved);
       setError(null);
       refresh().catch(report);
-      return true;
+      return { ok: true };
     } catch (reason: unknown) {
-      setError(presentRemoteError(reason, { explicit: true }));
       if (isConfigurationConflict(reason)) refresh().catch(report);
-      return false;
+      return { ok: false, error: presentRemoteError(reason, { explicit: true }) };
     }
   };
 

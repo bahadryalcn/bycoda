@@ -309,14 +309,22 @@ export class HostSprints {
         updatedAt: this.now(),
       };
       const planning = await this.all<SprintPlanItem>("sprint_planning");
-      if (
-        planning.some(
-          (item) =>
-            item.sprintId === id &&
-            !next.projects.some((project) => sprintProjectKey(project) === sprintProjectKey(item)),
+      for (const item of planning) {
+        if (
+          item.sprintId !== id ||
+          next.projects.some((project) => sprintProjectKey(project) === sprintProjectKey(item))
         )
-      )
-        throw new Error("Remove this project's tasks before removing the project.");
+          continue;
+        const key = sprintTaskKey(item);
+        if (!(await this.read<Snapshot>("sprint_task_snapshots", key))?.deleted)
+          throw new Error("Remove this project's tasks before removing the project.");
+        // A deleted task cannot be unplanned through the board. Retain its planning revision.
+        await this.write("sprint_planning", key, {
+          ...item,
+          sprintId: null,
+          revision: item.revision + 1,
+        });
+      }
       await this.write("sprints", id, next);
       await this.record(id, "update");
       return next;
@@ -423,7 +431,31 @@ export class HostSprints {
   async archive(id: string, input: SprintCommand): Promise<HostSprint> {
     return this.command(input.requestId, ["archive", id, input], async () => {
       const sprint = await this.current(id, input.expectedRevision);
-      if (sprint.state !== "completed") throw new Error("Complete the sprint before archiving it.");
+      if (sprint.state === "planned" && sprint.startedAt === undefined) {
+        // Keep the last plan for inspection, without recording a completion or velocity.
+        const report = await this.liveReport(id);
+        await this.write("sprint_reports", id, { ...report, frozen: true });
+        for (const { environmentId, projectId, taskId, storyPoints, revision } of report.tasks) {
+          const item = {
+            environmentId,
+            projectId,
+            taskId,
+            storyPoints,
+            revision: revision + 1,
+            sprintId: null,
+          };
+          await this.write("sprint_planning", sprintTaskKey(item), item);
+        }
+        for (const context of await this.all<SprintEpicContext>("sprint_goal_contexts")) {
+          if (context.sprintId !== id) continue;
+          await this.write(
+            "sprint_goal_contexts",
+            JSON.stringify([context.environmentId, context.epicId]),
+            { ...context, sprintId: null, revision: context.revision + 1 },
+          );
+        }
+      } else if (sprint.state !== "completed")
+        throw new Error("Complete the sprint before archiving it.");
       const next: HostSprint = {
         ...sprint,
         state: "archived",
@@ -543,6 +575,7 @@ export class HostSprints {
             storyPoints: null,
             revision: 1,
           });
+          await this.clearIntentFailure(taskKey);
           await this.record(sprint.id, "scope", taskKey);
         }
       }

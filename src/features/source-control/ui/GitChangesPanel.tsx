@@ -2015,16 +2015,19 @@ function GitTaskComposerDialog({
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const aliveRef = useRef(true);
+  const savingRef = useRef(false);
   const saveSeqRef = useRef(0);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Drops in-flight task-save callbacks after cancel or unmount.
   useEffect(() => {
     aliveRef.current = true;
     return () => {
       aliveRef.current = false;
+      savingRef.current = false;
       saveSeqRef.current += 1;
     };
   }, []);
   const handleClose = () => {
+    savingRef.current = false;
     saveSeqRef.current += 1;
     onClose();
   };
@@ -2037,17 +2040,21 @@ function GitTaskComposerDialog({
       notice={notice}
       onClose={handleClose}
       onSaveTask={(mode, nextDraft) => {
+        if (savingRef.current) return;
+        savingRef.current = true;
         const seq = ++saveSeqRef.current;
         setSaving(true);
         setNotice(null);
-        void saveTask(machines, nextDraft, mode === "todo" ? "todo" : "queued").then(
+        return saveTask(machines, nextDraft, mode === "todo" ? "todo" : "queued").then(
           (saved) => {
             if (!aliveRef.current || saveSeqRef.current !== seq) return;
+            savingRef.current = false;
             setSaving(false);
             onSaved(saved.title);
           },
           (error) => {
             if (!aliveRef.current || saveSeqRef.current !== seq) return;
+            savingRef.current = false;
             setSaving(false);
             setNotice(presentRemoteError(error, { explicit: true }) ?? errorText(error));
           },

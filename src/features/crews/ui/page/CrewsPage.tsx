@@ -24,6 +24,10 @@ import type { OpenCrewSession } from "../CrewWorkManager";
 import { CrewsActive } from "./CrewsActive";
 import { CrewsLoadState } from "./CrewsLoadState";
 import { CrewsTeams } from "./CrewsTeams";
+import { useCrewsPageScope } from "./useCrewsPageScope";
+import { crewMachineLabel } from "../../model/crewActionError";
+import { SearchableSelect } from "../../../../shared/ui/SearchableSelect";
+import { WorkConnectionNotice } from "../../../tasks/public/WorkConnectionNotice";
 
 type CrewsTab = "teams" | "members";
 
@@ -51,7 +55,7 @@ export type CrewsPageProps = {
 
 /** Full-page Crews: saved teams and the member library; their work lives on the Work board. */
 export function CrewsPage({
-  cwd,
+  cwd: openedCwd,
   embedded = false,
   chromeInset,
   leading,
@@ -62,6 +66,8 @@ export function CrewsPage({
 }: CrewsPageProps) {
   useLocale();
   const lock = useLockSnapshot();
+  const scope = useCrewsPageScope(openedCwd);
+  const cwd = scope.cwd;
   const locked = isProjectLockedIn(lock, cwd);
   const state = useProjectCrews(cwd, !locked);
   const overview = state.data && !locked ? computeCrewOverview(state.data) : undefined;
@@ -93,7 +99,8 @@ export function CrewsPage({
     null,
   );
 
-  const runCwd = run?.cwd ?? cwd;
+  // A run link without a project belongs to the opened project, not to the machine shown here.
+  const runCwd = run?.cwd ?? openedCwd;
   const runLocked = !!run && isProjectLockedIn(lock, runCwd);
   const linkedRunCwd = !runLocked && runCwd !== cwd ? runCwd : "";
   const linkedRunState = useProjectCrews(linkedRunCwd, !!linkedRunCwd);
@@ -106,7 +113,7 @@ export function CrewsPage({
     if (request.tab) setPicked(request.tab);
     if (request.runId) {
       setRun(
-        isProjectLockedIn(lock, request.cwd ?? cwd)
+        isProjectLockedIn(lock, request.cwd ?? openedCwd)
           ? null
           : { cwd: request.cwd, definitionId: request.definitionId, runId: request.runId },
       );
@@ -230,41 +237,79 @@ export function CrewsPage({
           )}
         >
           <TabList label={t("Crews sections")} items={crewsTabs(overview)} />
+          {state.data || scope.machines.length > 1 ? (
+            <div className="flex min-w-0 items-center gap-2">
+              {scope.machines.length > 1 ? (
+                <SearchableSelect
+                  hideLabel
+                  label={t("Machine")}
+                  value={scope.machineId ?? ""}
+                  options={scope.machines.map((machine) => ({
+                    value: machine.id,
+                    label: crewMachineLabel(machine),
+                  }))}
+                  onChange={scope.choose}
+                />
+              ) : null}
+              {state.data ? (
+                <Text size="secondary" tone="secondary" truncate className="min-w-0">
+                  {state.data.project.name}
+                </Text>
+              ) : null}
+            </div>
+          ) : null}
           {embedded ? <div className="flex items-center gap-2">{actions}</div> : null}
         </div>
         <TabPanel className="flex min-h-0 w-full max-w-336 flex-1 flex-col self-center overflow-y-auto">
           {tab === "teams" ? <CrewsActive known={known} onOpenSession={onOpenSession} /> : null}
-          <CrewsLoadState state={state} noProject={noProject} variant={tab}>
-            {(data) =>
-              tab === "teams" ? (
-                <CrewsTeams
-                  filters={teams}
-                  overview={overview}
-                  onStatus={(status) => showTeams(status, teams.query)}
-                  cwd={cwd}
-                  data={data}
-                  onCreate={header.onClick}
-                  setDialog={setDialog}
-                  onOpenRun={(selected) =>
-                    setRun({ cwd, definitionId: selected.definition.id, runId: selected.id })
-                  }
-                  onOpenSession={onOpenSession}
-                />
-              ) : (
-                <div className={empty ? "flex flex-1 flex-col" : "settings-topics flex-1 p-4"}>
-                  <CrewLibrary
-                    filters={members}
+          {scope.failure && scope.machine ? (
+            <WorkConnectionNotice
+              variant="panel"
+              subject="crews"
+              machines={[
+                {
+                  machineName: crewMachineLabel(scope.machine),
+                  machineId: scope.machine.id,
+                  environmentId: scope.machine.environmentId,
+                  failure: scope.failure,
+                },
+              ]}
+              onRetry={scope.retry}
+              retrying={scope.retrying}
+            />
+          ) : (
+            <CrewsLoadState state={state} noProject={noProject && !scope.pending} variant={tab}>
+              {(data) =>
+                tab === "teams" ? (
+                  <CrewsTeams
+                    filters={teams}
+                    overview={overview}
+                    onStatus={(status) => showTeams(status, teams.query)}
                     cwd={cwd}
-                    state={state}
                     data={data}
-                    newMemberOpen={newMemberOpen}
-                    onNewMember={header.onClick}
-                    onNewMemberClose={() => setNewMemberOpen(false)}
+                    onCreate={header.onClick}
+                    setDialog={setDialog}
+                    onOpenRun={(selected) =>
+                      setRun({ cwd, definitionId: selected.definition.id, runId: selected.id })
+                    }
+                    onOpenSession={onOpenSession}
                   />
-                </div>
-              )
-            }
-          </CrewsLoadState>
+                ) : (
+                  <div className={empty ? "flex flex-1 flex-col" : "settings-topics flex-1 p-4"}>
+                    <CrewLibrary
+                      filters={members}
+                      cwd={cwd}
+                      state={state}
+                      data={data}
+                      newMemberOpen={newMemberOpen}
+                      onNewMember={header.onClick}
+                      onNewMemberClose={() => setNewMemberOpen(false)}
+                    />
+                  </div>
+                )
+              }
+            </CrewsLoadState>
+          )}
         </TabPanel>
       </Tabs>
       {search ? (

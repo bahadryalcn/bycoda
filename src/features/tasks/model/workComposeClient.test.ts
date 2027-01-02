@@ -323,3 +323,52 @@ it("checks an uncertain tasks.save under its own id before composing", async () 
   await expect(composeWork([local], draft)).rejects.toThrow(taskClientErrors.creationUnchecked());
   expect(calls("work.compose")).toHaveLength(0);
 });
+
+it("does not force a fixed modelChoice when saving a crew task without model routing", async () => {
+  const draft = {
+    ...taskDraft(),
+    executor: { kind: "crew" as const, crewDefinitionId: "crew-1" },
+    continueUntilDone: false,
+    review: false,
+    modelChoice: undefined,
+  };
+  const id = await workRecordId(draft.creation!.id);
+  vi.mocked(remoteRequest).mockImplementation(async (_machine, method) => {
+    if (method === "work.compose") return { kind: "task", id };
+    if (method === "tasks.list") return [hostTask(id)];
+    throw new Error(`unexpected ${method}`);
+  });
+  await saveBoardTask([local], draft, "queued");
+  const [[, , params]] = calls("work.compose");
+  expect(
+    (params as { draft: { execution: { modelChoice?: unknown } } }).draft.execution,
+  ).not.toHaveProperty("modelChoice");
+});
+
+it("creates a projectless repeating task without requiring a project on the Host (K10)", async () => {
+  const remote: RemoteMachine = {
+    id: "remote-1",
+    environmentId: "remote-env",
+    name: "Studio",
+    endpoint: "http://10.0.0.2:3776",
+  };
+  vi.mocked(remoteRequest).mockResolvedValue({ kind: "automation", id: "auto-1" });
+  const draft = withComposerChoice(
+    newComposerDraft({
+      ...newTaskDraft("", "codex", "gpt-5"),
+      machineId: "remote-1",
+      prompt: "Check daily summary.",
+    }),
+    { when: "repeat" },
+  );
+  const res = await composeWork([local, remote], draft);
+  expect(res).toMatchObject({
+    kind: "automation",
+    id: "auto-1",
+    automationTarget: { id: "auto-1", machineId: "remote-1", projectId: "" },
+  });
+  expect(machineProjects).not.toHaveBeenCalled();
+  const [[machineId, , params]] = calls("work.compose");
+  expect(machineId).toBe("remote-1");
+  expect(params).toMatchObject({ draft: { projectIds: [], shape: "task" } });
+});

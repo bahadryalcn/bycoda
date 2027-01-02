@@ -21,6 +21,7 @@ import { teamTraits } from "../model/memberAvatars";
 import {
   blankMember,
   rememberCrewDraft,
+  unsavedCrewDrafts,
   emptyCrew,
   forgetCrewDraft,
   forgetSentCrewDraft,
@@ -143,8 +144,8 @@ function ConnectedCrewEditor({
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep the recoverable crew draft in sync with this project across dialog closes.
   useEffect(() => {
     if (!draft) return;
-    rememberCrewDraft(draftKey, draft, data.definitions, !!copyOf);
-  }, [draftKey, draft, data.definitions, copyOf]);
+    rememberCrewDraft(draftKey, draft, data.definitions, copyOf, crewId);
+  }, [draftKey, draft, data.definitions, copyOf, crewId]);
 
   usePageFocus(page.kind, body);
 
@@ -220,6 +221,16 @@ function ConnectedCrewEditor({
     );
 
   const { livePicked, unfinished } = liveAdditions(data, additions);
+  const scopedData = draft.projectId
+    ? data
+    : { ...data, agents: data.agents.filter((a) => !a.projectId) };
+  const localProfile = (agent: CrewAgent) =>
+    !draft.projectId &&
+    agent.source &&
+    data.agents.some((a) => a.id === agent.source?.id && a.projectId);
+  const independentCopies = draft.agents.some(localProfile);
+  const forScope = (agent: CrewAgent) =>
+    localProfile(agent) ? { ...agent, source: undefined } : agent;
   const update = (
     patch: Partial<CrewDefinition> | ((current: CrewDefinition) => Partial<CrewDefinition>),
   ) => {
@@ -247,7 +258,11 @@ function ConnectedCrewEditor({
     }
     void act("save", async () => {
       const definition = await state.call<CrewDefinition>("crews.save", {
-        definition: looks.forCreate({ ...draft, name: draft.name.trim() }),
+        definition: looks.forCreate({
+          ...draft,
+          name: draft.name.trim(),
+          agents: draft.agents.map(forScope),
+        }),
       });
       looks.afterCreate(definition);
       forgetCrewDraft(draftKey, draft.id);
@@ -287,7 +302,7 @@ function ConnectedCrewEditor({
     const agent = draft.agents.find((a) => a.id === id);
     if (!agent) return;
     // Save to library starts in the profile's own scope, so it updates rather than copies.
-    const source = agent.source && data.agents.find((saved) => saved.id === agent.source!.id);
+    const source = agent.source && scopedData.agents.find((saved) => saved.id === agent.source!.id);
     setMemberScope((source ? !!source.projectId : !!draft.projectId) ? "project" : "global");
   };
   const saveToLibrary = (agent: CrewAgent) =>
@@ -299,7 +314,10 @@ function ConnectedCrewEditor({
         agent,
       );
       member(agent.id, {
-        source: { id: saved.id, updatedAt: saved.updatedAt },
+        source:
+          saved.projectId && !draft.projectId
+            ? undefined
+            : { id: saved.id, updatedAt: saved.updatedAt },
         customized: undefined,
       });
     });
@@ -358,7 +376,7 @@ function ConnectedCrewEditor({
       ) : null}
       <CrewMemberTable
         cwd={cwd}
-        data={data}
+        data={scopedData}
         agents={draft.agents}
         issues={issues}
         sections={sections}
@@ -377,9 +395,11 @@ function ConnectedCrewEditor({
         }
         renderDetail={(agent) => (
           <CrewMemberDetail
+            key={JSON.stringify([draft.id, agent.id])}
+            definitionId={latest?.id}
             cwd={cwd}
             state={state}
-            data={data}
+            data={scopedData}
             traits={teamTraits(draft.agents).get(agent.id)}
             handleError={handleErrors[agent.id]}
             agent={agent}
@@ -471,6 +491,14 @@ function ConnectedCrewEditor({
                 : undefined
             }
           />
+          {!draft.projectId &&
+          (independentCopies || (page.kind === "add" && data.agents.some((a) => a.projectId))) ? (
+            <Alert tone="info">
+              {t(
+                "Project members are copied without a library link. Later profile changes won’t sync.",
+              )}
+            </Alert>
+          ) : null}
           {page.kind === "add" ? (
             <CrewEditorAddPage
               cwd={cwd}
@@ -480,6 +508,24 @@ function ConnectedCrewEditor({
             />
           ) : (
             <>
+              {createScope && isNew
+                ? unsavedCrewDrafts(draftKey)
+                    .filter((other) => other.id !== draft.id)
+                    .map((other) => (
+                      <Button
+                        key={other.id}
+                        variant="ghost"
+                        onClick={() => {
+                          setDraft(other);
+                          setExpandedId(null);
+                          setSelected([]);
+                          looks.seedFrom(other.id);
+                        }}
+                      >
+                        {t("Resume draft: {p0}", { p0: other.name || t("New crew") })}
+                      </Button>
+                    ))
+                : null}
               <CrewEditorHeader
                 draft={draft}
                 projectId={data.project.id}

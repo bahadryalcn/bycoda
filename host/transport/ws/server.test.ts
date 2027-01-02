@@ -443,6 +443,79 @@ describe("native WebSocket upgrade and negotiation", () => {
     }
   });
 
+  it("sends the newer epic and sprint keys only to a phone that reads them", async () => {
+    const replies: Record<string, unknown> = {
+      "epics.list": [
+        {
+          id: "e",
+          title: "Epic",
+          prompt: "Do it",
+          projectIds: ["p"],
+          leadProjectId: "p",
+          harness: "codex",
+          model: "m",
+          modelSettings: {},
+          runtimeMode: "auto",
+          maxRunMinutes: 0,
+          runLimitExplicit: true,
+          verifyDefaults: { review: true },
+          approvePlan: true,
+          status: "blocked",
+          finalAcceptance: { status: "failed", taskFingerprint: "t", missingTask: true },
+          taskIds: [],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      "sprints.list": {
+        sprints: [
+          {
+            id: "s",
+            name: "Sprint",
+            projects: [],
+            capacityPoints: null,
+            projectCapacities: {},
+            state: "planned",
+            revision: 1,
+            createdAt: 1,
+            updatedAt: 1,
+            partial: true,
+          },
+        ],
+        planning: [],
+        sources: [],
+      },
+    };
+    const host = await fixture({
+      methods: Object.keys(replies),
+      dispatch: async (method) => replies[method],
+    });
+    for (const [clientKind, workflowDetails, keeps] of [
+      ["mobile", false, false],
+      ["mobile", true, true],
+      ["desktop", false, true],
+    ] as const) {
+      const client = host.connect();
+      await client.opened;
+      await client.request("hello", "connection.hello", {
+        environmentId: ENVIRONMENT,
+        supportedWireVersions: [WS_WIRE_VERSION],
+        supportedSchemaVersions: [HOST_SCHEMA_VERSION],
+        clientId: `${clientKind}-${workflowDetails}`,
+        clientKind,
+        ...(workflowDetails ? { workflowDetails: true } : {}),
+      });
+      for (const method of Object.keys(replies)) {
+        const reply = await client.request(`r-${method}`, method);
+        expect(reply).toHaveProperty("result");
+        const wire = JSON.stringify(reply);
+        expect(/missingTask|runLimitExplicit|partial/.test(wire), `${clientKind} ${method}`).toBe(
+          keeps,
+        );
+      }
+    }
+  });
+
   it("strips CrewMessage truncation flags only for older mobile clients across crew RPCs", async () => {
     const message = {
       id: "m1",

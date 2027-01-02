@@ -48,6 +48,22 @@ describe("memberLink", () => {
 });
 
 describe("libraryVersionPatch", () => {
+  it("restores and clears tools and only rebases untouched members", () => {
+    const tools = { preset: "read-only" as const };
+    const original = member("a", { source: { id: "lib", updatedAt: 4 } });
+    const restored = { ...original, ...libraryVersionPatch({ ...profile, tools }) };
+    expect(restored.tools).toEqual(tools);
+    expect({ ...restored, ...libraryVersionPatch(profile) }.tools).toBeUndefined();
+    const base = crew([original], 1);
+    const latest = crew([{ ...original, tools, source: restored.source }], 2);
+    expect(rebaseOntoSync(base, { ...base, name: "New" }, latest)).toEqual({
+      ...latest,
+      name: "New",
+    });
+    expect(
+      rebaseOntoSync(base, crew([{ ...original, instructions: "mine" }], 1), latest),
+    ).toBeUndefined();
+  });
   it("takes the synced fields and clears customized", () => {
     const edited = member("a", {
       name: "Mine",

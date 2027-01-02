@@ -33,6 +33,7 @@ import {
   BYCODA_HUB_SEARCH as HUB_SEARCH,
   BYCODA_HUB_DESCRIBE as HUB_DESCRIBE,
   BYCODA_HUB_CALL as HUB_CALL,
+  ALWAYS_LOADED,
   bywireInstead,
 } from "../../src/shared/model/bycoda-tool-guidance";
 import {
@@ -118,6 +119,7 @@ const hubTool = (
   description,
   inputSchema: { type: "object", properties, required, additionalProperties: false },
   ...(readOnly ? { annotations: { readOnlyHint: true } } : {}),
+  _meta: ALWAYS_LOADED,
 });
 
 const HUB_CORE = [
@@ -145,7 +147,7 @@ const HUB_CORE = [
   ),
   hubTool(
     HUB_CALL,
-    'Call Bycoda {id:"…",input:{}}. Stop on denial.',
+    'Call Bycoda {id:"…",input:{}}. IDs whose inputs your instructions list need no search first. Stop on denial.',
     {
       id: { type: "string", maxLength: 1024 },
       input: { type: "object" },

@@ -7,7 +7,7 @@ import {
 } from "../../../shared/hooks/useQueryVisible";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import type { RemoteMachine } from "../../connections";
-import { isLocalSyncMachine } from "../../connections/public/localSync";
+import { isLocalSyncMachine, thisComputerFirst } from "../../connections/public/localSync";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
 import { hostProjectCwd } from "../../automations/model/hostAutomationClient";
 import { projectDisplayName } from "../../projects/model/projectNames";
@@ -39,10 +39,14 @@ import { WORK_COMPOSE_CAPABILITY } from "../../../shared/model/host-contracts/wo
 import { HOST_STEWARDS } from "./hostStewards";
 import { HOST_SETTINGS } from "./hostSettings";
 import { describeRemoteError } from "../../connections/public/remoteFailure";
+import { subscribeMachineSwitch } from "../../connections/public/machineAvailability";
+import { subscribeRemoteRecovered } from "../../connections/public/remoteHealth";
 import {
   classifyFailureLifetime,
   useGracedFailure,
 } from "../../connections/public/transientFailure";
+import { t } from "../../../shared/i18n";
+import type { WorkMachineIssueInput } from "../public/WorkConnectionNotice";
 
 const EMPTY_MACHINES: RemoteMachine[] = [];
 const TASK_BOARD_QUERY_KEY = ["task-board"] as const;
@@ -113,7 +117,7 @@ export function useTaskBoardQueries(
     queryFn: async () => {
       const result = await invoke<RemoteMachine[]>("remote_machines");
       if (!Array.isArray(result)) throw new Error("The machine inventory could not be read.");
-      return result;
+      return thisComputerFirst(result);
     },
     enabled: visible,
     staleTime: 15_000,
@@ -236,11 +240,39 @@ export function useTaskBoardQueries(
     },
   );
   const subscriptionKey = JSON.stringify(machines.map(identity));
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Invalidate the task board immediately when saved machines change, a machine switch toggles, or a remote machine recovers.
   useEffect(() => {
     const changed = () => void client.invalidateQueries({ queryKey: ["task-board"] });
+    const invalidateEnv = (environmentId?: string) => {
+      const targets = environmentId
+        ? catalogMachines.filter((machine) => machine.environmentId === environmentId)
+        : catalogMachines;
+      for (const machine of targets) {
+        invalidateMachineSnapshot(machine.id);
+        forceCapabilities.current.add(machine.id);
+        forceTasks.current.add(machine.id);
+      }
+      if (!environmentId || targets.length === 0) {
+        void client.invalidateQueries({ queryKey: ["task-board"] });
+        return;
+      }
+      const ids = new Set(targets.map((machine) => machine.id));
+      void client.invalidateQueries({
+        predicate: (query) =>
+          query.queryKey[0] === "task-board" &&
+          typeof query.queryKey[1] === "string" &&
+          ids.has(query.queryKey[1]),
+      });
+    };
+    const stopRecovered = subscribeRemoteRecovered((environmentId) => invalidateEnv(environmentId));
+    const stopSwitch = subscribeMachineSwitch(() => invalidateEnv());
     window.addEventListener("bycoda:remote-machines", changed);
-    return () => window.removeEventListener("bycoda:remote-machines", changed);
-  }, [client]);
+    return () => {
+      stopRecovered();
+      stopSwitch();
+      window.removeEventListener("bycoda:remote-machines", changed);
+    };
+  }, [client, catalogMachines]);
   const refresh = useCallback(
     async (force = false, machineId?: string) => {
       const selected = machines.filter((machine) => !machineId || machine.id === machineId);
@@ -402,12 +434,10 @@ export function useTaskBoardQueries(
       if (detail) problems.push(`${machines[index].name}: ${detail}`);
     });
     const limitErrors = limits.flatMap((result, index) => {
-      const error = message(
-        result.error ??
-          (descriptions[index]?.data?.capabilities.includes(HOST_SETTINGS)
-            ? descriptions[index]?.data?.error
-            : undefined),
-      );
+      // Whole-machine outages are already reported via `machineIssues` / Connection issue.
+      // Only report an independent daily-limit error when the machine itself is reachable.
+      if (descriptions[index]?.data?.error != null) return [];
+      const error = message(result.error);
       return error
         ? [{ machineId: machines[index].id, machineName: machines[index].name, error }]
         : [];
@@ -416,6 +446,44 @@ export function useTaskBoardQueries(
     projects.forEach((result, index) => {
       const detail = message(result.error);
       if (detail) problems.push(`${catalogMachines[index].name}: ${detail}`);
+    });
+    const labelFor = (machine: RemoteMachine) =>
+      isLocalSyncMachine(machine) ? t("This computer") : machine.name;
+    const machineIssues: WorkMachineIssueInput[] = [];
+    const answeredMachineIds: string[] = [];
+    machines.forEach((machine, index) => {
+      const desc = descriptions[index]?.data;
+      const machineTask = taskResults.find((entry) => entry.machineId === machine.id);
+      const machineFailed = failedResults.find((entry) => entry.machineId === machine.id);
+      const hasCachedData = results.some(
+        (entry) => entry.machineId === machine.id && entry.stale && entry.data.length > 0,
+      );
+      if (machineTask?.status === "ok") answeredMachineIds.push(machine.id);
+      if (desc?.error && message(desc.error)) {
+        machineIssues.push({
+          machineId: machine.id,
+          environmentId: machine.environmentId,
+          machineName: labelFor(machine),
+          failure: desc.error,
+          hasCachedData,
+        });
+      } else if (desc && !desc.error && !desc.capabilities.includes(HOST_TASKS)) {
+        machineIssues.push({
+          machineId: machine.id,
+          environmentId: machine.environmentId,
+          machineName: labelFor(machine),
+          outdated: true,
+          hasCachedData: false,
+        });
+      } else if (machineFailed) {
+        machineIssues.push({
+          machineId: machine.id,
+          environmentId: machine.environmentId,
+          machineName: labelFor(machine),
+          failure: resultFailure(machineFailed),
+          hasCachedData,
+        });
+      }
     });
     const taskError =
       message(inventory.error) ||
@@ -441,6 +509,8 @@ export function useTaskBoardQueries(
       taskError,
       pending,
       error,
+      machineIssues,
+      answeredMachineIds,
       hasTaskAnswer: taskResults.some((result) => result.status === "ok" || result.data.length > 0),
       notice: missingMachinesNotice(
         {

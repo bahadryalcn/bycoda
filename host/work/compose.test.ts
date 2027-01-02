@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { HostStore } from "../store";
 import { HostEngine } from "../engine";
 import { HostTasks } from "../tasks/service";
@@ -116,10 +116,24 @@ describe("composeWork routing", () => {
     });
   });
 
-  it("task later saves a to-do item", async () => {
+  it("task later saves a to-do item, including a title-only reminder", async () => {
     const { ports, tasks, draft } = await setup();
     const result = await composeWork(ports, draft({ when: { kind: "later" } }));
     expect((await tasks.get(result.id))?.status).toBe("todo");
+    const titledOnly = await composeWork(
+      ports,
+      draft({
+        requestId: "req-empty-todo",
+        when: { kind: "later" },
+        title: "Reminder",
+        request: "",
+      }),
+    );
+    expect(await tasks.get(titledOnly.id)).toMatchObject({
+      status: "todo",
+      title: "Reminder",
+      prompt: "",
+    });
   });
 
   it("plan now creates an epic that plans at once", async () => {
@@ -318,14 +332,40 @@ describe("composeWork idempotency", () => {
     expect(await tasks.list()).toHaveLength(1);
   });
 
-  it("never makes a deleted task again under its id", async () => {
-    const { ports, tasks, draft } = await setup();
-    await composeWork(ports, draft());
-    const save = vi.fn();
-    const gone = { ...ports, tasks: { ready: tasks.ready, get: async () => undefined, save } };
+  it("never makes a deleted task again under its id or lets another shape hijack it", async () => {
+    const { ports, tasks, epics, draft } = await setup();
+    const first = await composeWork(ports, draft());
+    await tasks.delete(first.id);
     for (let attempt = 0; attempt < 2; attempt++)
-      await expect(composeWork(gone, draft())).rejects.toThrow(WORK_REQUEST_USED.gone);
-    expect(save).not.toHaveBeenCalled();
+      await expect(composeWork(ports, draft())).rejects.toThrow(WORK_REQUEST_USED.gone);
+    // The consumed receipt stays intact so another shape cannot reuse the deleted task's requestId.
+    await expect(composeWork(ports, draft({ shape: "plan" }))).rejects.toThrow(
+      WORK_REQUEST_USED.different,
+    );
+    expect(epics).toHaveLength(0);
+  });
+
+  it("never re-creates a deleted epic or automation on requestId replay", async () => {
+    const { ports, epics, automations, draft } = await setup();
+    const epicDraft = draft({ requestId: "req-deleted-epic", shape: "plan" });
+    await composeWork(ports, epicDraft);
+    expect(epics).toHaveLength(1);
+    epics.length = 0;
+    await expect(composeWork(ports, epicDraft)).rejects.toThrow(WORK_REQUEST_USED.gone);
+    expect(epics).toHaveLength(0);
+
+    const autoDraft = draft({
+      requestId: "req-deleted-auto",
+      when: {
+        kind: "repeat",
+        schedule: { scheduleKind: "daily", minute: 0, time: "09:00", dayOfWeek: 1 },
+      },
+    });
+    await composeWork(ports, autoDraft);
+    expect(automations).toHaveLength(1);
+    automations.length = 0;
+    await expect(composeWork(ports, autoDraft)).rejects.toThrow(WORK_REQUEST_USED.gone);
+    expect(automations).toHaveLength(0);
   });
 });
 

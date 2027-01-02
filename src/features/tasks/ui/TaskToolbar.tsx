@@ -2,6 +2,7 @@ import { useAutomationAttentionCount } from "../../automations";
 import type { ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
 import { ShortcutKeys } from "../../../shared/ui/ShortcutKbd";
+import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { Heading } from "../../../shared/ui/Heading";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
@@ -92,6 +93,8 @@ type TaskToolbarProps = {
   search: { visible: boolean; value: string; onChange: (value: string) => void };
   view: { visible: boolean; list: boolean; onList: (list: boolean) => void };
   newReviewNotes: number;
+  /** Compact active server/project scope label when narrowed in the filter popover. */
+  scopeLabel?: string;
   filters: TaskToolbarFilterProps & { visible: boolean };
   select: { visible: boolean; active: boolean; disabled: boolean; onToggle: () => void };
   menu: { onPick: (id: string) => void };
@@ -155,6 +158,7 @@ export function TaskToolbar({
   search,
   view,
   newReviewNotes,
+  scopeLabel,
   filters,
   select,
   menu,
@@ -288,6 +292,11 @@ export function TaskToolbar({
             />
           ) : null}
           {statusControl}
+          {scopeLabel ? (
+            <Badge tone="neutral" size="sm" data-scope-badge="">
+              {scopeLabel}
+            </Badge>
+          ) : null}
           {filters.visible ? <TaskToolbarFilters {...filters} /> : null}
           {view.visible ? (
             <SegmentedControl

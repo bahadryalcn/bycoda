@@ -96,6 +96,15 @@ export function hasUnmergedBranch(task: Pick<HostTask, "branch" | "merged">): bo
   return Boolean(task.branch) && !task.merged;
 }
 
+/** A queued task can only return to To do before anything has run or created a branch for it. */
+export function canReturnToTodo(
+  task: Pick<HostTask, "status" | "sessionId" | "startedAt" | "branch" | "merged">,
+): boolean {
+  return (
+    task.status !== "queued" || (!task.sessionId && !task.startedAt && !hasUnmergedBranch(task))
+  );
+}
+
 /** Remove dependents before their prerequisites, within one host's explicit selection. */
 export function orderTasksForDeletion<T extends Pick<HostTask, "id" | "dependsOn">>(
   tasks: readonly T[],

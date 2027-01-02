@@ -1,6 +1,9 @@
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Text } from "../../../shared/ui/Text";
-import { useRef, useState } from "react";
+import { useState } from "react";
+import { create } from "zustand";
+import { Checkbox } from "../../../shared/ui/Checkbox";
+import { Alert } from "../../../shared/ui/Alert";
 import type { RemoteMachine } from "../../connections/public/protocol";
 import type { Attachment } from "../../sessions/public/attachments";
 import { withWorkFiles } from "../../tasks/public/workFiles";
@@ -15,6 +18,7 @@ import type { CrewRunView } from "../model/crewClient";
 import { composerCanAssign, composerDefaultMember, composerTitle } from "../model/crewComposer";
 import {
   noteMembers,
+  assignmentSlot,
   ownerRequestId,
   planAssignment,
   planNote,
@@ -33,6 +37,15 @@ export type CrewOwnerTools = {
 };
 
 const message = (reason: unknown) => presentRemoteError(reason, { explicit: true });
+
+type OwnerDraft = {
+  memberId: string;
+  text: string;
+  attachments: Attachment[];
+  choice: "assign" | "note";
+  integration: boolean;
+};
+const useDrafts = create<Record<string, OwnerDraft>>(() => ({}));
 
 /** Runs one owner action; a failure keeps its request ID, so retrying the same input cannot duplicate. */
 function useOwnerAction() {
@@ -62,31 +75,37 @@ function useOwnerAction() {
  */
 function Composer({ run, tools }: { run: CrewRunView; tools: CrewOwnerTools }) {
   const members = noteMembers(run);
-  const [memberId, setMemberId] = useState(() => composerDefaultMember(run));
+  const scope = JSON.stringify([tools.machineId, run.projectId, run.id]);
+  const draft: OwnerDraft = useDrafts((state) => state[scope]) ?? {
+    memberId: composerDefaultMember(run),
+    text: "",
+    attachments: [],
+    choice: "assign",
+    integration: false,
+  };
+  const { memberId, text, attachments, choice, integration } = draft;
+  const change = (patch: Partial<OwnerDraft>) =>
+    useDrafts.setState((state) => ({ [scope]: { ...(state[scope] ?? draft), ...patch } }));
+  const slot = assignmentSlot(run);
   const member = members.find((agent) => agent.id === memberId);
-  const [text, setText] = useState("");
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [readingFiles, setReadingFiles] = useState(false);
-  const [choice, setChoice] = useState<"assign" | "note">("assign");
   const action = useOwnerAction();
   const mode = composerCanAssign(run, member) ? choice : "note";
   const title = composerTitle(text);
   const assignKey = JSON.stringify([
     "assign",
-    run.id,
+    scope,
+    integration ? run.assignments.map((a) => a.taskId) : null,
     memberId,
     title,
     text.trim(),
     ...attachments.map((file) => file.id),
   ]);
-  const noteKey = JSON.stringify(["note", run.id, memberId, text.trim()]);
+  const noteKey = JSON.stringify(["note", scope, memberId, text.trim()]);
   const key = mode === "assign" ? assignKey : noteKey;
-  const draftIdentity = JSON.stringify([key, text]);
-  const currentDraft = useRef(draftIdentity);
-  currentDraft.current = draftIdentity;
   const plan =
     mode === "assign"
-      ? planAssignment(run, { memberId, title, prompt: text, requestId: "" })
+      ? planAssignment(run, { memberId, title, prompt: text, requestId: "", integration })
       : planNote(run, { memberId, note: text, requestId: "" });
   if (!members.length) return null;
   const send = () =>
@@ -97,6 +116,7 @@ function Composer({ run, tools }: { run: CrewRunView; tools: CrewOwnerTools }) {
             memberId,
             title,
             prompt: text,
+            integration,
             requestId: ownerRequestId(key),
           });
           if (!built.ok) return Promise.reject(new Error("Invalid input"));
@@ -113,18 +133,33 @@ function Composer({ run, tools }: { run: CrewRunView; tools: CrewOwnerTools }) {
           : Promise.reject(new Error("Invalid input"));
       })
       .then((ok) => {
-        if (!ok || currentDraft.current !== draftIdentity) return;
-        if (mode === "assign") setAttachments([]);
-        setText((current) => (current === text ? "" : current));
+        if (!ok || useDrafts.getState()[scope] !== draft) return;
+        change({ text: "", ...(mode === "assign" ? { attachments: [], integration: false } : {}) });
       });
   return (
     <div className="mt-3 flex min-w-0 max-w-184 flex-col gap-2">
+      {mode === "assign" && slot === "full" ? (
+        <Alert tone="warning">
+          {t(
+            "Assignment limit reached. If integration is missing, stop this work and start a new run.",
+          )}
+        </Alert>
+      ) : null}
+      {mode === "assign" && slot === "integration" ? (
+        <Checkbox
+          checked={integration}
+          onChange={(event) => change({ integration: event.target.checked })}
+          label={t(
+            "Use the last slot to integrate all previous tasks. This allows changes to any project file.",
+          )}
+        />
+      ) : null}
       <WorkflowPrompt
         files={
           mode === "assign" && tools.machine
             ? {
                 value: attachments,
-                onChange: setAttachments,
+                onChange: (files) => change({ attachments: files }),
                 reading: readingFiles,
                 onReading: setReadingFiles,
               }
@@ -134,7 +169,7 @@ function Composer({ run, tools }: { run: CrewRunView; tools: CrewOwnerTools }) {
         placeholder={t("Write a message")}
         minRows={2}
         value={text}
-        onChange={setText}
+        onChange={(value) => change({ text: value })}
         toolbar={
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {members.length > 1 ? (
@@ -145,7 +180,7 @@ function Composer({ run, tools }: { run: CrewRunView; tools: CrewOwnerTools }) {
                   fieldVariant="compact"
                   value={memberId}
                   options={members.map((agent) => ({ value: agent.id, label: agent.name }))}
-                  onValueChange={setMemberId}
+                  onValueChange={(value) => change({ memberId: value })}
                 />
               </div>
             ) : null}
@@ -158,7 +193,7 @@ function Composer({ run, tools }: { run: CrewRunView; tools: CrewOwnerTools }) {
                   { value: "assign", label: t("Assign") },
                   { value: "note", label: t("Note") },
                 ]}
-                onValueChange={(value) => setChoice(value === "note" ? "note" : "assign")}
+                onValueChange={(value) => change({ choice: value === "note" ? "note" : "assign" })}
               />
             ) : null}
             <Button
@@ -167,7 +202,7 @@ function Composer({ run, tools }: { run: CrewRunView; tools: CrewOwnerTools }) {
               variant="primary"
               disabled={!plan.ok || readingFiles}
               disabledReason={
-                !plan.ok
+                !plan.ok && !(mode === "assign" && slot !== "ordinary" && text.trim())
                   ? mode === "assign"
                     ? t("Write a message first.")
                     : text.trim()

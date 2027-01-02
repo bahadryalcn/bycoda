@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { HostStore } from "../store";
 import { HostSprints } from "./sprints";
+import { createSprintView } from "../domains/sprints/visibility";
+import { createWorkAccess } from "../domains/projects/work-visibility";
 import {
   sprintProjectKey,
   type SprintCreateInput,
@@ -55,6 +57,107 @@ async function setup() {
 }
 
 describe("HostSprints", () => {
+  it("identifies a read-only partial sprint without disclosing its other project", async () => {
+    const { sprints, input } = await setup();
+    const sprint = await sprints.create(input);
+    const access = createWorkAccess(
+      async () => ({ projectIds: new Set<string>(), folders: new Set<string>() }),
+      { authorized: async () => true },
+    );
+    await access.admit();
+    const view = createSprintView({ environmentId: "mac" }, access);
+    const board = await view.board(await sprints.list());
+    expect(board.sprints).toMatchObject([{ partial: true, projects: [input.projects[0]] }]);
+    expect((await view.report(await sprints.report("one"))).sprint).toEqual(board.sprints[0]);
+    expect(() => view.requireWhole(sprint)).toThrow();
+  });
+  it("allows removing a project only after its last planned task was deleted", async () => {
+    const { sprints, input } = await setup();
+    await sprints.create(input);
+    await sprints.plan({
+      environmentId: "mac",
+      projectId: "b",
+      taskId: "same",
+      sprintId: "one",
+      expectedRevision: 0,
+      requestId: "plan",
+    });
+    const update = { projects: [input.projects[0]], expectedRevision: 1, requestId: "remove" };
+    await expect(sprints.update("one", update)).rejects.toThrow("Remove this project's tasks");
+    await sprints.ingest({
+      environmentId: "mac",
+      cursor: 1,
+      events: [
+        {
+          sequence: 1,
+          projectId: "b",
+          taskId: "same",
+          status: "todo",
+          deleted: true,
+          effectiveAt: 1100,
+        },
+      ],
+    });
+    expect((await sprints.update("one", update)).projects).toEqual(update.projects);
+    expect((await sprints.report("one")).tasks).toEqual([]);
+  });
+  it("archives an unstarted plan once, preserving estimates and releasing epic context", async () => {
+    const { sprints, input } = await setup();
+    await sprints.create(input);
+    await sprints.plan({
+      environmentId: "pc",
+      projectId: "a",
+      taskId: "same",
+      sprintId: "one",
+      storyPoints: 5,
+      expectedRevision: 0,
+      requestId: "plan",
+    });
+    await sprints.setEpicContext({
+      environmentId: "pc",
+      epicId: "goal",
+      sprintId: "one",
+      expectedRevision: 0,
+      requestId: "epic",
+    });
+    const command = { requestId: "archive", expectedRevision: 1 };
+    const archived = await sprints.archive("one", command);
+    expect(archived.state).toBe("archived");
+    expect(archived.completedAt).toBeUndefined();
+    expect(await sprints.archive("one", command)).toEqual(archived);
+    expect(await sprints.list()).toMatchObject({
+      planning: [{ sprintId: null, storyPoints: 5, revision: 2 }],
+      contexts: [{ sprintId: null, revision: 2 }],
+    });
+    expect(await sprints.report("one")).toMatchObject({
+      frozen: true,
+      tasks: [{ storyPoints: 5 }],
+    });
+  });
+  it("preserves UTC calendar days and distinguishes the start baseline from same-time scope changes", async () => {
+    const { sprints, input } = await setup();
+    const dates = { startsAt: Date.UTC(2026, 11, 28), endsAt: Date.UTC(2027, 0, 1) };
+    await sprints.create({ ...input, ...dates });
+    await sprints.plan({
+      environmentId: "pc",
+      projectId: "a",
+      taskId: "same",
+      sprintId: "one",
+      storyPoints: 5,
+      expectedRevision: 0,
+      requestId: "plan",
+    });
+    await sprints.start("one", { expectedRevision: 1, requestId: "start" });
+    const report = await sprints.report("one");
+    expect(report.sprint).toMatchObject(dates);
+    const scope = report.ledger.find((entry) => entry.kind === "scope")!;
+    const start = report.ledger.find((entry) => entry.kind === "start")!;
+    expect(scope.at).toBe(start.at);
+    expect(scope.sequence).toBeLessThan(start.sequence);
+    await expect(
+      sprints.archive("one", { requestId: "archive", expectedRevision: 2 }),
+    ).rejects.toThrow("Complete");
+  });
   it("requires exact source cursor to recover a history gap and marks reseeded history incomplete", async () => {
     const { sprints, input, task, advance } = await setup();
     await sprints.create(input);
@@ -675,6 +778,28 @@ describe("HostSprints", () => {
         task: { ...task(id, "a"), sprintIntent },
       },
     ],
+  });
+  it("clears an earlier failed intent when the epic puts the task in a sprint", async () => {
+    const { store, sprints, input, task } = await setup();
+    await sprints.create(input);
+    await sprints.ingest(
+      created((id, projectId) => ({ ...task(id, projectId), epicId: "goal" }), "child", {
+        environmentId: store.environmentId,
+        sprintId: "missing",
+      }),
+    );
+    expect((await sprints.list()).intentFailures).toHaveLength(1);
+    await sprints.setEpicContext({
+      environmentId: "pc",
+      epicId: "goal",
+      sprintId: "one",
+      expectedRevision: 0,
+      requestId: "context",
+    });
+    expect(await sprints.list()).toMatchObject({
+      planning: [{ taskId: "child", sprintId: "one" }],
+      intentFailures: [],
+    });
   });
   it("applies a created task's sprint intent on ingest, once", async () => {
     const { store, sprints, input, task } = await setup();

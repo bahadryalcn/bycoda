@@ -1,8 +1,11 @@
 import { errorText } from "../../../shared/lib/errors";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryVisible } from "../../../shared/hooks/useQueryVisible";
+import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { remoteRequest } from "../../connections/public/connections";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
+import { subscribeMachineSwitch } from "../../connections/public/machineAvailability";
+import { subscribeRemoteRecovered } from "../../connections/public/remoteHealth";
 import type { RemoteMachine } from "../../connections";
 import { machineCapabilities } from "../../automations/public/hostMachines";
 import {
@@ -106,14 +109,15 @@ export function planningTaskRef(
     : undefined;
 }
 
-/** Saved authority is never replaced because a machine is unavailable. */
+/** A chosen authority is never replaced because its machine is unavailable. Without a choice it
+ * is this computer, then the first other server. */
 export function planningCoordinator(
   machines: readonly RemoteMachine[],
   environmentId: string,
 ): RemoteMachine | undefined {
   return environmentId
     ? machines.find((entry) => entry.environmentId === environmentId)
-    : machines.find(isLocalSyncMachine);
+    : (machines.find(isLocalSyncMachine) ?? machines[0]);
 }
 
 export function useSprintBoard(
@@ -124,13 +128,8 @@ export function useSprintBoard(
 ) {
   const visible = useQueryVisible();
   const visibleRef = useRef(visible);
-  const [environmentId, setEnvironmentId] = useState(() => {
-    try {
-      return localStorage.getItem(COORDINATOR_KEY) ?? "";
-    } catch {
-      return "";
-    }
-  });
+  // Kept for this window only: every start begins with this computer, not with the last server.
+  const [environmentId, setCoordinatorEnvironmentId] = useRetainedState(COORDINATOR_KEY, "");
   const [loadingState, setLoadingState] = useState({ key: "", value: false });
   const generation = useRef(0);
   const latestSync = useRef<{
@@ -159,8 +158,6 @@ export function useSprintBoard(
   const knownTasks = useRef(new Set<string>());
   const refs = useRef({ machines, tasks, allowedProjects, onRead });
   const coordinator = planningCoordinator(machines, environmentId);
-  // The first planning Host becomes the stored choice; the state follows it during render.
-  if (!environmentId && coordinator) setEnvironmentId(coordinator.environmentId);
   const coordinatorId = coordinator?.id;
   const effectiveEnvironment = environmentId || coordinator?.environmentId || "";
   const boardKey = boardKeyOf(coordinatorId, effectiveEnvironment);
@@ -191,8 +188,8 @@ export function useSprintBoard(
   );
   const loadingKey = JSON.stringify([boardKey, projectScope, routeScope]);
   const loading = loadingState.key === loadingKey && loadingState.value;
-  const requestId = (signature: string) => {
-    const key = `${effectiveEnvironment}:${signature}`;
+  const requestId = (signature: string, environment = effectiveEnvironment) => {
+    const key = `${environment}:${signature}`;
     let id = requests.current.get(key);
     if (!id) {
       id = crypto.randomUUID();
@@ -573,22 +570,30 @@ export function useSprintBoard(
     },
     [read],
   );
-  const setCoordinatorEnvironmentId = useCallback((value: string) => {
-    try {
-      localStorage.setItem(COORDINATOR_KEY, value);
-    } catch {
-      /* Memory selection still works. */
-    }
-    setEnvironmentId(value);
-  }, []);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Wake the coordinator and backed-off sources as soon as a remote machine recovers or is switched back on.
   useEffect(() => {
-    if (!environmentId) return;
-    try {
-      localStorage.setItem(COORDINATOR_KEY, environmentId);
-    } catch {
-      /* Memory selection still works. */
-    }
-  }, [environmentId]);
+    const recover = (recoveredEnvironmentId?: string) => {
+      if (recoveredEnvironmentId) sourceBackoff.current.delete(recoveredEnvironmentId);
+      else sourceBackoff.current.clear();
+      scheduler.current?.resetBackoff();
+      if (visibleRef.current) void refresh(true);
+    };
+    const stopRecovered = subscribeRemoteRecovered((recoveredEnvironmentId) => {
+      recover(recoveredEnvironmentId);
+    });
+    const stopSwitch = subscribeMachineSwitch(() => {
+      recover();
+    });
+    return () => {
+      stopRecovered();
+      stopSwitch();
+    };
+  }, [refresh]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Pin this computer once it answers, so a short local outage cannot move planning to another server.
+  useEffect(() => {
+    if (!environmentId && coordinator && isLocalSyncMachine(coordinator))
+      setCoordinatorEnvironmentId(coordinator.environmentId);
+  }, [environmentId, coordinator, setCoordinatorEnvironmentId]);
   const planning = useMemo(
     () => new Map(data.planning.map((item) => [sprintTaskKey(item), item])),
     [data.planning],
@@ -641,14 +646,20 @@ export function useSprintBoard(
       });
       if (epoch === generation.current) {
         publication.current++;
+        const savedKey = sprintTaskKey(saved);
         const next = {
           ...dataRef.current,
           planning: [
-            ...dataRef.current.planning.filter(
-              (item) => sprintTaskKey(item) !== sprintTaskKey(saved),
-            ),
+            ...dataRef.current.planning.filter((item) => sprintTaskKey(item) !== savedKey),
             saved,
           ],
+          ...(dataRef.current.intentFailures
+            ? {
+                intentFailures: dataRef.current.intentFailures.filter(
+                  (item) => sprintTaskKey(item) !== savedKey,
+                ),
+              }
+            : {}),
         };
         dataRef.current = next;
         setBoardState((state) => patchedBoardState(state, boardKey, { data: next }));
@@ -661,20 +672,35 @@ export function useSprintBoard(
       throw reason;
     }
   };
-  const create = async (fields: SprintFields) => {
-    const id = requireCoordinator();
+  const create = async (fields: SprintFields, targetEnvironmentId?: string) => {
+    const targetMachine = targetEnvironmentId
+      ? planningCoordinator(refs.current.machines, targetEnvironmentId)
+      : coordinator;
+    if (!targetMachine) throw new Error("Reconnect or update the selected planning Host.");
+    const targetEnv = targetMachine.environmentId;
+    if (targetMachine.id !== coordinatorId || !supported) {
+      let caps: string[];
+      try {
+        caps = await machineCapabilities(targetMachine);
+      } catch {
+        throw new Error("Reconnect or update the selected planning Host.");
+      }
+      if (!caps.includes(HOST_SPRINTS))
+        throw new Error("Reconnect or update the selected planning Host.");
+    }
     const epoch = generation.current;
     const signature = JSON.stringify(["create", fields]);
-    const operationId = requestId(signature);
+    const operationId = requestId(signature, targetEnv);
     try {
-      const saved = await remoteRequest<HostSprint>(id, "sprints.create", {
+      const saved = await remoteRequest<HostSprint>(targetMachine.id, "sprints.create", {
         input: { ...fields, id: operationId, requestId: operationId },
       });
-      if (epoch === generation.current) await read(false);
-      requests.current.delete(`${effectiveEnvironment}:${signature}`);
+      if (targetEnv !== effectiveEnvironment) setCoordinatorEnvironmentId(targetEnv);
+      else if (epoch === generation.current) await read(false);
+      requests.current.delete(`${targetEnv}:${signature}`);
       return saved;
     } catch (reason) {
-      if (epoch === generation.current) await read(false);
+      if (targetEnv === effectiveEnvironment && epoch === generation.current) await read(false);
       throw reason;
     }
   };
@@ -709,7 +735,10 @@ export function useSprintBoard(
         refs.current.allowedProjects?.map(sprintProjectKey) ??
           sprint.projects.map(sprintProjectKey),
       );
-      if (!sprint.projects.every((project) => allowed.has(sprintProjectKey(project))))
+      if (
+        sprint.partial ||
+        !sprint.projects.every((project) => allowed.has(sprintProjectKey(project)))
+      )
         throw new Error("Unlock all sprint projects before changing its lifecycle.");
       await read();
       if (epoch !== generation.current)

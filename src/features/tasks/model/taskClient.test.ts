@@ -291,7 +291,7 @@ describe("task board", () => {
     const now = 31 * minute;
     expect(taskTimeLabel({ ...base, status: "queued" }, now)).toBe("Waiting 30m");
     expect(taskTimeLabel({ ...base, status: "running", startedAt: 19 * minute }, now)).toBe(
-      "Running 12m",
+      "Running for 12m",
     );
     expect(taskTimeLabel({ ...base, status: "review", completedAt: 26 * minute }, now)).toBe(
       "Finished 5m ago",
@@ -322,7 +322,7 @@ describe("task board", () => {
         { createdAt: 0, updatedAt: now - 120_000, status: "running", startedAt: 0 },
         now,
       ),
-    ).toBe("Running 2m");
+    ).toBe("Running for 2m");
   });
 });
 

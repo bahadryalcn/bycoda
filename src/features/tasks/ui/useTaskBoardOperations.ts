@@ -41,14 +41,15 @@ export function useTaskBoardOperations(refreshQueries: () => Promise<unknown>) {
   const refresh = useCallback(() => refreshQueries(), [refreshQueries]);
 
   /** Runs one board action; the owner's other actions wait until it settles.
-   * `commit` receives the host's confirmed answer before the refresh starts. */
+   * `commit` receives the host's confirmed answer before the refresh starts.
+   * Returns true when the Host accepted the action, false when busy or refused. */
   const act = async <T>(
     task: Pick<BoardTask, "id"> & Partial<Pick<BoardTask, "machineId">>,
     action: () => Promise<T>,
     commit?: (saved: T) => void,
-  ) => {
+  ): Promise<boolean> => {
     // A ref, not `acting` state: two presses before the next render must not both pass.
-    if (running.current) return;
+    if (running.current) return false;
     running.current = true;
     setActing(task.machineId ? JSON.stringify([task.machineId, task.id]) : task.id);
     try {
@@ -56,10 +57,12 @@ export function useTaskBoardOperations(refreshQueries: () => Promise<unknown>) {
       commit?.(saved);
       setError(null);
       void refresh().catch((reason: unknown) => reportError(reason, task.machineId));
+      return true;
     } catch (reason: unknown) {
       reportError(reason, task.machineId);
       // A merge that failed is recorded on its task, which stays in review.
       void refresh().catch(() => {});
+      return false;
     } finally {
       running.current = false;
       setActing(null);
@@ -83,33 +86,71 @@ export function useTaskBoardOperations(refreshQueries: () => Promise<unknown>) {
 }
 
 /** The board's display error is already translated. Existing active reads still hold their causes. */
-export function taskBoardTechnicalDetails(client: QueryClient, machineId?: string) {
-  const details = new Set<string>();
+export function taskBoardTechnicalDetails(
+  client: QueryClient,
+  machineId?: string,
+  machineNames?: ReadonlyMap<string, string>,
+) {
+  const byMachine = new Map<string, Set<string>>();
+  const capabilityFailed = new Set<string>();
   const machineIds = new Set<string>();
-  for (const query of client
-    .getQueryCache()
-    .findAll({ queryKey: ["task-board"], type: "active" })) {
-    if (machineId && query.queryKey[1] !== machineId && query.queryKey[1] !== "inventory") continue;
+  const queries = client.getQueryCache().findAll({ queryKey: ["task-board"], type: "active" });
+
+  const append = (key: string, reason: unknown) => {
+    if (reason == null) return;
+    const text = describeRemoteError(reason).details;
+    if (!text) return;
+    let bucket = byMachine.get(key);
+    if (!bucket) {
+      bucket = new Set();
+      byMachine.set(key, bucket);
+    }
+    bucket.add(text);
+    if (key !== "inventory") machineIds.add(key);
+  };
+
+  // First pass: capture inventory and capability errors so synthetic "unreachable" sub-queries
+  // do not append redundant "The machine is not reachable." lines for the same machine.
+  for (const query of queries) {
+    const id = query.queryKey[1];
+    if (machineId && id !== machineId && id !== "inventory") continue;
+    const bucketKey = typeof id === "string" ? id : "inventory";
     const { error, data } = query.state;
-    const append = (reason: unknown) => {
-      if (reason == null) return;
-      details.add(describeRemoteError(reason).details);
-      const id = query.queryKey[1];
-      if (typeof id === "string" && id !== "inventory") machineIds.add(id);
-    };
-    append(error);
+    append(bucketKey, error);
     if (query.queryKey[5] === "capabilities") {
-      append((data as { error?: unknown } | undefined)?.error);
-    } else if (
-      ["tasks", "goals", "stewards"].some((kind) => kind === query.queryKey[5]) &&
-      Array.isArray(data)
-    ) {
-      for (const result of data as { status: string; failure?: unknown; error?: string }[]) {
-        if (result.status === "error") append(result.failure ?? result.error);
+      const capError = (data as { error?: unknown } | undefined)?.error;
+      if (capError != null) {
+        capabilityFailed.add(bucketKey);
+        append(bucketKey, capError);
       }
     }
   }
-  return { machineIds: [...machineIds], details: [...details].filter(Boolean).join("\n\n") };
+
+  for (const query of queries) {
+    const id = query.queryKey[1];
+    if (machineId && id !== machineId && id !== "inventory") continue;
+    const bucketKey = typeof id === "string" ? id : "inventory";
+    if (query.queryKey[6] === "unreachable" && capabilityFailed.has(bucketKey)) continue;
+    const { data } = query.state;
+    if (
+      ["tasks", "epics", "stewards"].some((kind) => kind === query.queryKey[5]) &&
+      Array.isArray(data)
+    ) {
+      for (const result of data as { status: string; failure?: unknown; error?: string }[]) {
+        if (result.status === "error") append(bucketKey, result.failure ?? result.error);
+      }
+    }
+  }
+
+  const lines: string[] = [];
+  const multipleMachines = machineIds.size > 1;
+  for (const [key, bucket] of byMachine) {
+    const prefix = multipleMachines && key !== "inventory" ? machineNames?.get(key) : undefined;
+    for (const detail of bucket) {
+      lines.push(prefix ? `${prefix}: ${detail}` : detail);
+    }
+  }
+  return { machineIds: [...machineIds], details: lines.join("\n\n") };
 }
 
 export type TaskBoardOperations = ReturnType<typeof useTaskBoardOperations>;
@@ -126,14 +167,18 @@ type TaskBoard = ReturnType<typeof useTaskBoardQueries>["board"];
  * clock stops with no tasks and while the document is hidden. */
 export function useBoardDataState(board: TaskBoard, scope = "all") {
   const [seen, setSeen] = useState<{ board: TaskBoard; scope: string } | null>(null);
-  const [state, setState] = useState<{ data: RemoteDataState; now: number }>(() => ({
+  const [state, setState] = useState<{
+    data: RemoteDataState;
+    verifiedAt?: number;
+    now: number;
+  }>(() => ({
     data: { phase: "loading" },
     now: Date.now(),
   }));
   if (seen?.board !== board || seen?.scope !== scope) {
     setSeen({ board, scope });
     const sameScope = seen?.scope === scope;
-    setState(({ data }) => {
+    setState(({ data, verifiedAt: previousVerified }) => {
       // Read when the update applies, not while rendering.
       const at = Date.now();
       const updatedAt =
@@ -145,8 +190,16 @@ export function useBoardDataState(board: TaskBoard, scope = "all") {
           : sameScope
             ? data.updatedAt
             : undefined;
+      const verifiedAt =
+        updatedAt ??
+        (board.answeredMachineIds && board.answeredMachineIds.length > 0 && !board.pending
+          ? at
+          : sameScope
+            ? previousVerified
+            : undefined);
       return {
         now: at,
+        verifiedAt,
         data: {
           updatedAt,
           error: board.error,
@@ -168,5 +221,9 @@ export function useBoardDataState(board: TaskBoard, scope = "all") {
   // The minute clock is floored, so the max keeps `now` from going backwards when a
   // board update stamped a later real time.
   const minute = useMinuteNow(board.tasks.length > 0);
-  return { boardDataState: state.data, now: Math.max(state.now, minute) };
+  return {
+    boardDataState: state.data,
+    verifiedAt: state.verifiedAt,
+    now: Math.max(state.now, minute),
+  };
 }

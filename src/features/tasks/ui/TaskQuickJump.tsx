@@ -78,11 +78,11 @@ export function TaskQuickJump({
 }: {
   tasks: readonly BoardTask[];
   epics: readonly BoardEpic[];
-  sprints: readonly { id: string; name: string }[];
+  sprints: readonly { id: string; name: string; environmentId?: string; meta?: string }[];
   stewards: readonly BoardSteward[];
   onTask: (key: string) => void;
   onEpic: (key: string) => void;
-  onSprint: (id: string) => void;
+  onSprint: (id: string, environmentId?: string) => void;
   onSteward: (row: BoardSteward) => void;
   onClose: () => void;
 }) {
@@ -109,7 +109,12 @@ export function TaskQuickJump({
     },
     {
       label: t("Sprints"),
-      items: sprints.map((row) => ({ key: row.id, label: row.name, pick: () => onSprint(row.id) })),
+      items: sprints.map((row) => ({
+        key: row.environmentId ? `${row.environmentId}:${row.id}` : row.id,
+        label: row.name,
+        meta: row.meta,
+        pick: () => onSprint(row.id, row.environmentId),
+      })),
     },
     {
       label: t("Stewards"),

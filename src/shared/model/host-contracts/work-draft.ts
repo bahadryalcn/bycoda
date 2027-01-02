@@ -99,8 +99,8 @@ const WorkDraftOriginSchema = TaskConfigurationSchema.shape.origin.unwrap();
 const draftObject = z.strictObject({
   /** The one idempotency key: the same id returns the first result, never a second record. */
   requestId: id,
-  /** The owner's text, unchanged. */
-  request: z.string().min(1).max(256_000),
+  /** The owner's text, unchanged. A To do task with a title may leave it empty. */
+  request: z.string().max(256_000),
   attachments: WorkAttachmentsSchema.optional(),
   /** Absent: the Host derives one from `request`, for tasks and plans alike (B15). */
   title: z.string().min(1).max(200).optional(),
@@ -143,7 +143,10 @@ export const WorkDraftSchema = draftObject.superRefine((draft, ctx) => {
     ctx.addIssue({ code: "custom", path, message });
   const projects = draft.projectIds.length;
   const repeat = draft.when.kind === "repeat" ? draft.when : undefined;
+  const laterTask = draft.shape === "task" && draft.when.kind === "later";
 
+  if (!draft.request.trim() && !(laterTask && Boolean(draft.title?.trim())))
+    issue(["request"], "Describe the work to continue.");
   if (new Set(draft.projectIds).size !== projects)
     issue(["projectIds"], "Each project can appear only once.");
   if (draft.shape === "task" && !repeat && projects !== 1)

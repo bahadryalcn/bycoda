@@ -1,11 +1,13 @@
 import { FailureState } from "../../../shared/ui/FailureState";
 import { useT } from "../../../shared/i18n";
 import { EmptyState } from "../../../shared/ui/EmptyState";
+import { WorkConnectionNotice, type WorkMachineIssueInput } from "../public/WorkConnectionNotice";
 import { TasksEmptyState } from "./TasksEmptyState";
 
-/** One answer for "no task is visible": unreadable board, filters hiding tasks, all planned, or none. */
+/** One answer for "no task is visible": unreadable scope, filters hiding tasks, or empty board. */
 export function TasksViewEmpty({
   unreadable,
+  unavailableMachines,
   retrying,
   hasVisibleTasks,
   narrowed,
@@ -19,9 +21,9 @@ export function TasksViewEmpty({
   onCreateRepeat,
   emptySprint = false,
   onBacklog,
-  onSprints,
 }: {
   unreadable: string | null;
+  unavailableMachines?: readonly WorkMachineIssueInput[];
   retrying: boolean;
   hasVisibleTasks: boolean;
   narrowed: boolean;
@@ -35,9 +37,20 @@ export function TasksViewEmpty({
   onCreateRepeat?: () => void;
   emptySprint?: boolean;
   onBacklog?: () => void;
-  onSprints: () => void;
+  onSprints?: () => void;
 }) {
   const t = useT();
+  if (unavailableMachines?.length) {
+    return (
+      <WorkConnectionNotice
+        variant="panel"
+        subject="tasks"
+        machines={unavailableMachines}
+        onRetry={onRetry}
+        retrying={retrying}
+      />
+    );
+  }
   if (unreadable)
     return (
       <FailureState
@@ -74,9 +87,8 @@ export function TasksViewEmpty({
       <EmptyState
         context="panel"
         kind="empty"
-        illustration="success"
-        description={t("Every task is planned in a sprint.")}
-        action={{ label: t("Sprints"), onClick: onSprints }}
+        illustration="no-tasks"
+        title={t("No tasks to show")}
       />
     );
   // The empty board owns the New work action.

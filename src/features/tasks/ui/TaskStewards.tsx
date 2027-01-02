@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { workflowDialogClass } from "../public/WorkflowPrompt";
@@ -7,8 +8,13 @@ import { Pencil, Trash2 } from "../../../shared/ui/icons";
 import type { TaskProjectScope } from "../model/taskBoardScope";
 import { HostModelSource } from "../../connections/public/HostModelSource";
 import { t, useLocale } from "../../../shared/i18n";
+import { projectKey } from "../../../shared/lib/paths";
 import { type FormEvent, useId, useState } from "react";
-import { backgroundMachineFor } from "../../automations/public/hostMachines";
+import {
+  backgroundMachineFor,
+  HOST_AUTOMATIONS_QUERY_KEY,
+  invalidateHostAutomationReads,
+} from "../../automations/public/hostMachines";
 import type { RemoteMachine } from "../../connections";
 import { isProjectLockedIn, type LockSnapshot } from "../../group-lock/public/lockState";
 import { looksLikeProject, type RecentProject } from "../../projects/public/recents";
@@ -43,6 +49,7 @@ import { presentRemoteError } from "../../connections/public/remoteFailure";
  * last run, and the form that adds or edits one. */
 function StewardsPanel({
   stewards,
+  existingProjectKeys,
   draft,
   recents,
   machine,
@@ -61,6 +68,7 @@ function StewardsPanel({
   onBrowseSuggestions,
 }: {
   stewards: readonly BoardSteward[];
+  existingProjectKeys: ReadonlySet<string>;
   draft: StewardDraft | null;
   recents: RecentProject[];
   /** The machine that would run the draft's steward, when it is connected. */
@@ -107,6 +115,7 @@ function StewardsPanel({
           <StewardForm
             draft={draft}
             recents={recents}
+            existingProjectKeys={existingProjectKeys}
             machine={machine}
             target={target}
             saving={saving}
@@ -232,15 +241,32 @@ export function useTaskStewards({
   putSteward: (saved: BoardSteward) => void;
   removeSteward: (removed: BoardSteward) => void;
 }) {
+  const queryClient = useQueryClient();
   const { saving, setSaving, setError, refresh, act, confirm } = ops;
   const { cwd, recents, lock, selectedProject } = scope;
   const [draft, setDraft] = useState<StewardDraft | null>(null);
+  const [dirty, setDirty] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const stewards = stored.filter((steward) => !isProjectLockedIn(lock, steward.cwd));
+  const existingProjectKeys = new Set(stored.map((steward) => projectKey(steward.cwd)));
+
+  const invalidateAutomations = (machineId?: string) => {
+    if (machineId) invalidateHostAutomationReads(machineId);
+    void queryClient.invalidateQueries({ queryKey: HOST_AUTOMATIONS_QUERY_KEY });
+  };
 
   const begin = () => {
+    const candidates = [
+      selectedProject?.cwd,
+      cwd && looksLikeProject(cwd) ? cwd : undefined,
+      ...recents
+        .filter((entry) => looksLikeProject(entry.path) && !isProjectLockedIn(lock, entry.path))
+        .map((entry) => entry.path),
+    ].filter((entry): entry is string => Boolean(entry));
     const project =
-      selectedProject?.cwd ?? (cwd && looksLikeProject(cwd) ? cwd : (recents[0]?.path ?? "~"));
+      candidates.find((entry) => !existingProjectKeys.has(projectKey(entry))) ??
+      candidates[0] ??
+      "~";
     const preferred = defaultSessionChoice(project);
     const harness = firstEnabledHarness(project, preferred.harness);
     const model =
@@ -249,6 +275,7 @@ export function useTaskStewards({
       preferredModelId(harness);
     setError(null);
     setSaveError(null);
+    setDirty(false);
     setDraft(newStewardDraft(project, harness, model));
   };
 
@@ -258,10 +285,13 @@ export function useTaskStewards({
     setSaving(true);
     setSaveError(null);
     try {
-      putSteward(await saveSteward(capable, resolvedDraft));
+      const saved = await saveSteward(capable, resolvedDraft);
+      putSteward(saved);
       setDraft(null);
+      setDirty(false);
       setError(null);
       void refresh();
+      invalidateAutomations(saved.machineId);
     } catch (reason: unknown) {
       const message = presentRemoteError(reason, { explicit: true });
       setSaveError(message);
@@ -273,7 +303,10 @@ export function useTaskStewards({
   };
 
   const actOn = (steward: BoardSteward, action: () => Promise<BoardSteward>) =>
-    act({ id: `steward:${steward.machineId}:${steward.id}` }, action, putSteward);
+    act({ id: `steward:${steward.machineId}:${steward.id}` }, action, (saved) => {
+      putSteward(saved);
+      invalidateAutomations(saved.machineId);
+    });
 
   const remove = async (steward: BoardSteward) => {
     if (
@@ -289,12 +322,16 @@ export function useTaskStewards({
     void act(
       { id: `steward:${steward.machineId}:${steward.id}` },
       () => deleteSteward(steward),
-      () => removeSteward(steward),
+      () => {
+        removeSteward(steward);
+        invalidateAutomations(steward.machineId);
+      },
     );
   };
 
   return {
     stewards,
+    existingProjectKeys,
     draft,
     saveError,
     begin,
@@ -305,15 +342,35 @@ export function useTaskStewards({
       if (saving) return;
       setError(null);
       setSaveError(null);
+      setDirty(false);
       setDraft(draftFromSteward(steward));
     },
     change: (next: StewardDraft) => {
-      if (!saving) setDraft(next);
+      if (!saving) {
+        setDirty(true);
+        setDraft(next);
+      }
     },
     cancel: () => {
       if (saving) return;
-      if (saveError) setError(saveError);
+      if (dirty) {
+        void confirm({
+          title: t("Discard changes"),
+          message: t("Discard your unsaved changes to this steward?"),
+          confirmLabel: t("Discard"),
+        }).then(
+          (discard) => {
+            if (!discard) return;
+            setSaveError(null);
+            setDirty(false);
+            setDraft(null);
+          },
+          () => undefined,
+        );
+        return;
+      }
       setSaveError(null);
+      setDirty(false);
       setDraft(null);
     },
   };
@@ -350,6 +407,7 @@ export function StewardsSection({
     >
       <StewardsPanel
         stewards={stewards.stewards}
+        existingProjectKeys={stewards.existingProjectKeys}
         draft={draft}
         target={draft ? backgroundMachineFor(capable, draft.cwd) : undefined}
         recents={recents}

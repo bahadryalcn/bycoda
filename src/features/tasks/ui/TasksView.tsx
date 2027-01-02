@@ -2,7 +2,7 @@ import { TaskQuickJump, useBoardJump } from "./TaskQuickJump";
 import { errorText } from "../../../shared/lib/errors";
 import { findRevealedTask } from "../model/taskReveal";
 import { useQueryClient } from "@tanstack/react-query";
-import { SPRINT_CATALOG_QUERY_KEY } from "../model/useSprintCatalog";
+import { SPRINT_CATALOG_QUERY_KEY, type SprintCatalogSource } from "../model/useSprintCatalog";
 import { openModelsSettings } from "../../settings/public/modelsSettingsLink";
 import { Text } from "../../../shared/ui/Text";
 import "./tasks.css";
@@ -27,10 +27,24 @@ import { TaskBulkToolbar } from "./TaskBulkToolbar";
 import { TaskList } from "./TaskList";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
 import { useSprintBoard } from "../model/sprintClient";
-import { sprintProjectKey, sprintTaskKey } from "../model/hostSprints";
+import {
+  canAssignEpicToSprint,
+  hasEligibleOpenSprint,
+  sprintProjectKey,
+  sprintTaskKey,
+  type HostSprint,
+} from "../model/hostSprints";
 import { initialTaskProjectScope, taskProjectIdentity } from "../model/taskBoardScope";
+import { SprintEpicControl } from "./SprintEpicControl";
 import { SprintManagement } from "./SprintManagement";
 import { SprintPlanningControls } from "./SprintPlanningControls";
+import {
+  WorkflowsConnectionProvider,
+  describeWorkMachineIssue,
+  type WorkConnectionSubject,
+  type WorkMachineIssueInput,
+} from "../public/WorkConnectionNotice";
+import type { WorkComposerDraft } from "../model/workComposerDraft";
 import { bulkTaskKey } from "../model/taskBulkActions";
 import {
   type BoardTask,
@@ -113,6 +127,7 @@ import {
 } from "../model/taskLinks";
 import { openCrewsPageAt } from "../../crews/public/crewsPage";
 import { RepeatRecipeDialog } from "../../automations/public/RepeatRecipeDialog";
+import { WorkflowsStewardsProvider } from "../../automations/public/automations";
 import { EpicEditDialog, TasksViewDraftDialog } from "./TasksViewDraftDialog";
 import { resolveTaskMachineId } from "./useTaskTargetMachine";
 import { TasksViewEmpty } from "./TasksViewEmpty";
@@ -139,6 +154,8 @@ import { TasksViewRecovery } from "./TasksViewRecovery";
 import { ALL_EPICS, EpicItem, EpicSessionsDialog, useTaskEpics } from "./TaskEpics";
 import { StewardsSection, useTaskStewards } from "./TaskStewards";
 import { TaskStatusFilter, taskFilterCounts, useTaskCountsRequest } from "./TaskSummaryPanel";
+
+const EMPTY_EPIC_KEYS: ReadonlySet<string> = new Set();
 
 type Props = {
   /** Reveals the automation that started a task on the Automations tab. */
@@ -325,18 +342,31 @@ function TasksContent({
   // Background polls refresh silently; the spinner belongs to the first read and
   // to a refresh the user asked for.
   const [manualRefresh, setManualRefresh] = useState(false);
+  const [awaitingRetryResult, setAwaitingRetryResult] = useState(false);
+  const [retryFeedback, setRetryFeedback] = useState<string>();
   const refreshInFlight = useRef(false);
   const queryClient = useQueryClient();
   const retryBoard = () => {
-    if (board.pending || refreshInFlight.current) return;
+    if (refreshInFlight.current) return;
     refreshInFlight.current = true;
     setManualRefresh(true);
+    setRetryFeedback(undefined);
+    setAwaitingRetryResult(true);
     void Promise.all([
       refreshQueries(true),
       ...(section === "sprints"
         ? [
             sprintBoard.refresh(),
             queryClient.invalidateQueries({ queryKey: SPRINT_CATALOG_QUERY_KEY }),
+          ]
+        : []),
+      ...(section === "repeats"
+        ? [queryClient.invalidateQueries({ queryKey: ["automations", "hosts"] })]
+        : []),
+      ...(section === "crews"
+        ? [
+            queryClient.invalidateQueries({ queryKey: ["host-crews"] }),
+            queryClient.invalidateQueries({ queryKey: ["host-crew-active"] }),
           ]
         : []),
     ])
@@ -346,7 +376,20 @@ function TasksContent({
         setManualRefresh(false);
       });
   };
-  const { boardDataState, now } = useBoardDataState(board, projectFilter);
+  const { boardDataState, verifiedAt, now } = useBoardDataState(board, projectFilter);
+  if (awaitingRetryResult && !manualRefresh && !board.pending) {
+    setAwaitingRetryResult(false);
+    if (board.machineIssues.length > 0) {
+      const names = board.machineIssues.map((entry) => entry.machineName).join(", ");
+      setRetryFeedback(t("Still couldn’t connect to {p0}.", { p0: names }));
+    } else if (board.error) {
+      setRetryFeedback(t("Refresh finished, but the issue remains."));
+    } else {
+      setRetryFeedback(undefined);
+    }
+  } else if (retryFeedback && board.machineIssues.length === 0 && !board.error) {
+    setRetryFeedback(undefined);
+  }
   // Machines whose host keeps a task board, this computer's included.
   const machines = board.machines;
   const inventory = queryClient.getQueryData<typeof machines>(["task-board", "inventory"]);
@@ -362,7 +405,6 @@ function TasksContent({
   const storedTasks = board.tasks;
   const limits = board.limits;
   const loading = board.pending && !board.hasTaskAnswer && !board.taskError;
-  const refreshing = manualRefresh || loading;
   const [sessionPreview, setSessionPreview] = useState<BackgroundSessionTarget | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [selectMode, setSelectMode] = useState(false);
@@ -416,12 +458,41 @@ function TasksContent({
     consumeWorkBoardRequest(boardRequest);
   }, [boardRequest, onOpenAutomation, resetBoardFilters]);
   const discoveredProjects = board.projects;
-  const [draft, setDraft] = useState<TaskDraft | null>(null);
+  // Unsaved create drafts (and their creation receipts) survive dismissal (Escape/backdrop/X);
+  // explicit Cancel or a confirmed save clears them.
+  const [retainedCreateDraft, setRetainedCreateDraft] = useRetainedState<WorkComposerDraft | null>(
+    `${viewStateKey}:create-draft`,
+    null,
+  );
+  const [draft, setDraftState] = useState<TaskDraft | WorkComposerDraft | null>(null);
+  // Typing writes here, not to the retained state, so a keystroke never re-renders the board.
+  const openCreateDraft = useRef<WorkComposerDraft | null>(null);
+  const keepCreateDraft = useStableCallback(() => {
+    if (openCreateDraft.current) setRetainedCreateDraft(openCreateDraft.current);
+    openCreateDraft.current = null;
+  });
+  const dropCreateDraft = () => {
+    openCreateDraft.current = null;
+    setRetainedCreateDraft(null);
+  };
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- hands the open form's draft to the retained store when the view unmounts
+  useEffect(() => keepCreateDraft, [keepCreateDraft]);
+  const setDraft = useStableCallback((next: TaskDraft | WorkComposerDraft | null) => {
+    if (next === null) {
+      dropCreateDraft();
+      setDraftState(null);
+      return;
+    }
+    setDraftState(next);
+  });
   // New epic and "Plan this" open the composer on Plan first; a task edit ignores it.
   const [creationChoice, setCreationChoice] = useState<"task" | "plan" | "repeat">("task");
   const [deliveryTask, setDeliveryTask] = useState<BoardTask | null>(null);
   const [repeatTask, setRepeatTask] = useState<BoardTask | null>(null);
   const [sprintTask, setSprintTask] = useState<BoardTask | null>(null);
+  const [sprintEpic, setSprintEpic] = useState<{ epic: BoardEpic; environmentId: string } | null>(
+    null,
+  );
   const [workspaceReview, setWorkspaceReview] = useState<{
     workspace: ManagedWorkspace;
     cwd: string;
@@ -513,13 +584,23 @@ function TasksContent({
   const accessibleSprints = useMemo(
     () =>
       sprintBoard.sprints.filter((sprint) =>
-        sprint.projects.every((project) =>
+        sprint.projects.some((project) =>
           sprintProjects.some((allowed) => sprintProjectKey(allowed) === sprintProjectKey(project)),
         ),
       ),
     [sprintBoard.sprints, sprintProjects],
   );
   const accessibleSprintBoard = { ...sprintBoard, sprints: accessibleSprints };
+  const thisComputerFirstForSprints = useStableCallback(() => {
+    const local = board.planningMachines.find(isLocalSyncMachine);
+    if (local && sprintBoard.coordinatorEnvironmentId !== local.environmentId)
+      sprintBoard.setCoordinatorEnvironmentId(local.environmentId);
+  });
+  const sprintListOpen = section === "sprints" && !sprintFilter;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Returning to the sprint list goes back to this computer's planning board; a server picked there afterwards stays.
+  useEffect(() => {
+    if (sprintListOpen) thisComputerFirstForSprints();
+  }, [sprintListOpen, thisComputerFirstForSprints]);
   const selectedSprint = accessibleSprints.find((sprint) => sprint.id === sprintFilter);
   const currentSprint = section === "sprints" ? selectedSprint : undefined;
   const selectedProject = projectScopes.find(
@@ -639,8 +720,8 @@ function TasksContent({
       selectMode,
     ],
   );
-  const selectSprint = (id: string) => {
-    const sprint = accessibleSprints.find((entry) => entry.id === id);
+  const selectSprint = (id: string, knownSprint?: HostSprint) => {
+    const sprint = knownSprint ?? accessibleSprints.find((entry) => entry.id === id);
     const environment = machineOptions.find(
       (machine) => machine.id === machineFilter,
     )?.environmentId;
@@ -688,7 +769,7 @@ function TasksContent({
   const listedKeys = JSON.stringify(scopedEpics.map((epic) => epicKey(epic.machineId, epic.id)));
   const rowEpics = useMemo(() => new Set(JSON.parse(listedKeys) as string[]), [listedKeys]);
   const { scoped, tasks } = useFilteredTasks({
-    epicKeys: rowEpics,
+    epicKeys: selectMode ? EMPTY_EPIC_KEYS : rowEpics,
     visibleTasks,
     epicFilter,
     statusFilter,
@@ -710,6 +791,24 @@ function TasksContent({
       selectMode ? [] : epicList.filter((epic) => rowEpics.has(epicKey(epic.machineId, epic.id))),
     [selectMode, epicList, rowEpics],
   );
+  const epicSprintProps = (epic: BoardEpic) => {
+    const envId = machines.find((machine) => machine.id === epic.machineId)?.environmentId;
+    if (!envId) return {};
+    const context = sprintBoard.contexts.find(
+      (entry) => entry.environmentId === envId && entry.epicId === epic.id,
+    );
+    const currentSprintId = context?.sprintId ?? null;
+    const sprintName = currentSprintId
+      ? accessibleSprints.find((sprint) => sprint.id === currentSprintId)?.name
+      : undefined;
+    const onSprint =
+      sprintBoard.supported &&
+      !epic.stale &&
+      canAssignEpicToSprint(accessibleSprints, envId, currentSprintId)
+        ? () => setSprintEpic({ epic, environmentId: envId })
+        : undefined;
+    return { sprintName, onSprint };
+  };
   // Stable, so a memoized board column re-renders for its own props only.
   const renderEpicCard = useStableCallback((epic: BoardEpic) => (
     <EpicItem
@@ -717,6 +816,7 @@ function TasksContent({
       epics={epics}
       tasks={storedTasks}
       acting={acting}
+      {...epicSprintProps(epic)}
       onOpenTask={(task) => openCard(`${task.machineId}:${task.id}`)}
     />
   ));
@@ -724,7 +824,10 @@ function TasksContent({
   const [retryingIntent, setRetryingIntent] = useState<string | null>(null);
   const intentFailure = (task: BoardTask) => {
     const ref = sprintBoard.taskRef(task);
-    return ref ? sprintBoard.intentFailures.get(sprintTaskKey(ref)) : undefined;
+    if (!ref) return undefined;
+    const key = sprintTaskKey(ref);
+    if (sprintPlanning.has(key)) return undefined;
+    return sprintBoard.intentFailures.get(key);
   };
   const sprintNotice = (task: BoardTask) => {
     const failure = intentFailure(task);
@@ -761,14 +864,24 @@ function TasksContent({
     id,
     name: crewNames?.find((crew) => crew.id === id)?.name ?? id,
   }));
+  const isSprintCatalog = section === "sprints" && !currentSprint;
   const activeFilterCount =
     Number(epicFilter !== ALL_EPICS) +
     Number(statusFilter !== "all" || countFilter !== null) +
-    Number(sprintFilter !== "") +
+    Number(section !== "sprints" && sprintFilter !== "") +
     Number(machineFilter !== "all") +
     Number(projectFilter !== "all") +
     Number(sourceFilter !== "all") +
     Number(crewFilter !== "all");
+  // Filter popover badge counts only controls that live inside the popover for the active tab.
+  const popoverFilterCount = isSprintCatalog
+    ? Number(machineFilter !== "all") + Number(projectFilter !== "all")
+    : Number(epicFilter !== ALL_EPICS) +
+      Number(section !== "sprints" && sprintFilter !== "") +
+      Number(machineFilter !== "all") +
+      Number(projectFilter !== "all") +
+      Number(sourceFilter !== "all") +
+      Number(crewFilter !== "all");
   // Changing scope drops hidden selections; select-all never means hidden tasks.
   // Adjusted during render when the visible set changes (the list itself is rebuilt often).
   // Rebuilt only when the filtered list itself changes, not on every render or poll tick.
@@ -791,6 +904,18 @@ function TasksContent({
     seed?: { title: string; prompt: string; cwd: string; machineId: string };
   }) => {
     const seed = intent?.seed;
+    if (
+      !seed &&
+      retainedCreateDraft &&
+      (retainedCreateDraft.title.trim() ||
+        retainedCreateDraft.prompt.trim() ||
+        Boolean(retainedCreateDraft.attachments?.length) ||
+        Boolean(retainedCreateDraft.creation?.attempted))
+    ) {
+      setError(null);
+      setDraftState(retainedCreateDraft);
+      return;
+    }
     if (!seed && projectFilter !== "all" && (!scopedCwd || isProjectLockedIn(lock, scopedCwd))) {
       setError(taskClientErrors.machine());
       return;
@@ -818,7 +943,7 @@ function TasksContent({
       preferredModelId(harness);
     setError(null);
     setCreationChoice(intent?.kind ?? "task");
-    setDraft({
+    setDraftState({
       ...newTaskDraft(project, harness, model),
       ...(seed ? { title: seed.title, prompt: seed.prompt } : {}),
       machineId:
@@ -912,29 +1037,38 @@ function TasksContent({
         if (!workspace) throw new Error(t("Workspace not found"));
         setWorkspaceReview({ workspace, cwd: task.cwd });
       },
-      onStart: () => void actOnTask(task, () => startTask(task)),
+      onStart: () => {
+        if (!task.stale) void actOnTask(task, () => startTask(task));
+      },
       onEarlier:
-        index > 0
+        !task.stale && index > 0
           ? () => void onTaskDrop(task, taskColumn(task.status), peers[index - 1])
           : undefined,
       onLater:
-        index >= 0 && index < peers.length - 1
+        !task.stale && index >= 0 && index < peers.length - 1
           ? () => void onTaskDrop(task, taskColumn(task.status), peers[index + 2])
           : undefined,
       onDelivery: () => {
+        if (task.stale) return;
         setDeliveryTask(task);
         setDeliveryWorkspace({ checkoutCwd: task.deliveryCwd, baseBranch: task.baseBranch });
       },
-      onPauseMerge: () => void actOnTask(task, () => retargetTask(task, undefined, false)),
-      onEdit: () => onEdit(task),
+      onPauseMerge: () => {
+        if (!task.stale) void actOnTask(task, () => retargetTask(task, undefined, false));
+      },
+      onEdit: () => {
+        if (!task.stale) onEdit(task);
+      },
       onRepeat: task.status === "done" && !task.stale ? () => setRepeatTask(task) : undefined,
-      onAddToSprint:
-        !task.stale &&
-        sprintBoard.supported &&
-        sprintBoard.taskRef(task) &&
-        accessibleSprints.some((sprint) => sprint.state !== "completed")
+      onAddToSprint: (() => {
+        const ref = sprintBoard.taskRef(task);
+        return !task.stale &&
+          sprintBoard.supported &&
+          ref &&
+          hasEligibleOpenSprint(accessibleSprints, ref)
           ? () => setSprintTask(task)
-          : undefined,
+          : undefined;
+      })(),
       // An epic's task and a crew assignment already belong to a plan.
       onPlan:
         !task.epicId &&
@@ -995,16 +1129,41 @@ function TasksContent({
       ? `${isLocalSyncMachine(actionMachine) ? t("This computer") : actionMachine.name}, ${actionError}`
       : actionError;
   const boardIssue = missingNotice || boardDataState.error;
+  const machineNameMap = new Map(
+    machineOptions.map((machine) => [
+      machine.id,
+      isLocalSyncMachine(machine) ? t("This computer") : machine.name,
+    ]),
+  );
   const diagnostic = boardIssue
-    ? taskBoardTechnicalDetails(queryClient, selectedProject?.machineId)
+    ? taskBoardTechnicalDetails(queryClient, selectedProject?.machineId, machineNameMap)
     : null;
   const affectedMachines = diagnostic?.machineIds
-    .map((id) => {
-      const machine = machineOptions.find((entry) => entry.id === id);
-      return machine && isLocalSyncMachine(machine) ? t("This computer") : machine?.name;
-    })
+    .map((id) => machineNameMap.get(id))
     .filter(Boolean)
     .join(", ");
+  const sectionSubject: WorkConnectionSubject =
+    section === "sprints"
+      ? "sprints"
+      : section === "repeats"
+        ? "automations"
+        : section === "crews"
+          ? "crews"
+          : "tasks";
+  const problemMachines: WorkMachineIssueInput[] = [
+    ...board.machineIssues,
+    ...(hostStopped &&
+    !board.machineIssues.some(
+      (entry) =>
+        entry.localHostStopped ||
+        (entry.machineId &&
+          machineOptions.some(
+            (machine) => machine.id === entry.machineId && isLocalSyncMachine(machine),
+          )),
+    )
+      ? [{ machineName: t("This computer"), localHostStopped: true }]
+      : []),
+  ];
   const problemMessage =
     (boardIssue
       ? (missingNotice ??
@@ -1025,24 +1184,40 @@ function TasksContent({
         .filter(Boolean)
         .join("\n\n")
     : null;
+  // Filtering to an unreachable server whose tasks are unknown is an unavailable scope, not empty.
+  const filteredUnavailableMachines =
+    machineFilter !== "all" &&
+    !board.answeredMachineIds.includes(machineFilter) &&
+    tasks.length === 0 &&
+    listedEpics.length === 0
+      ? problemMachines.filter((entry) => entry.machineId === machineFilter)
+      : [];
   // Optional reads or another machine failing cannot erase a verified empty board.
-  const unreadable = !board.hasTaskAnswer
-    ? board.taskError
-      ? t("Tasks could not be read.")
-      : machines.length === 0
-        ? t("Connect a machine with a task board to see tasks here.")
-        : null
-    : null;
+  const unreadable = filteredUnavailableMachines.length
+    ? t("Tasks could not be read.")
+    : !board.hasTaskAnswer
+      ? board.taskError
+        ? t("Tasks could not be read.")
+        : machines.length === 0
+          ? t("Connect a machine with a task board to see tasks here.")
+          : null
+      : null;
+  const unavailableMachines = filteredUnavailableMachines.length
+    ? filteredUnavailableMachines
+    : unreadable && problemMachines.length
+      ? problemMachines
+      : undefined;
   const narrowed = Boolean(searchQuery.trim()) || activeFilterCount > 0;
   const resetPopoverFilters = () => {
+    setMachineFilter("all");
+    setProjectFilter("all");
+    if (isSprintCatalog) return;
     setCountFilter(null);
-    setSprintFilter("");
+    if (section !== "sprints") setSprintFilter("");
     setSourceFilter("all");
     setCrewFilter("all");
     setEpicFilter(ALL_EPICS);
     setStatusFilter("all");
-    setMachineFilter("all");
-    setProjectFilter("all");
   };
   const resetTaskFilters = () => {
     resetPopoverFilters();
@@ -1057,7 +1232,61 @@ function TasksContent({
     !narrowed &&
     !unreadable;
   const showTaskArea = section === "backlog" || Boolean(currentSprint);
+  const scopeLabel = selectedProject
+    ? selectedProject.name
+    : machineFilter !== "all"
+      ? machineNameMap.get(machineFilter)
+      : undefined;
   const jump = useBoardJump((section === "backlog" || section === "sprints") && !bulkBusy);
+  const visibleEpics = useMemo(
+    () =>
+      board.epics.filter(
+        (epic) => !epic.projects.some((project) => isProjectLockedIn(lock, project.cwd)),
+      ),
+    [board.epics, lock],
+  );
+  const jumpSprints = (() => {
+    const entries = new Map<
+      string,
+      { id: string; name: string; environmentId?: string; meta?: string }
+    >();
+    const multiServer = machineOptions.length > 1;
+    const serverNameFor = (environmentId?: string) => {
+      if (!multiServer || !environmentId) return undefined;
+      const match = machineOptions.find((machine) => machine.environmentId === environmentId);
+      return match ? (isLocalSyncMachine(match) ? t("This computer") : match.name) : undefined;
+    };
+    const addSprint = (sprint: HostSprint, environmentId?: string) => {
+      if (
+        !sprint.projects.some((project) =>
+          sprintProjects.some((allowed) => sprintProjectKey(allowed) === sprintProjectKey(project)),
+        )
+      )
+        return;
+      const key = `${environmentId ?? ""}:${sprint.id}`;
+      if (!entries.has(key)) {
+        entries.set(key, {
+          id: sprint.id,
+          name: sprint.name,
+          environmentId,
+          meta: serverNameFor(environmentId),
+        });
+      }
+    };
+    for (const sprint of accessibleSprints) {
+      addSprint(sprint, sprintBoard.coordinatorEnvironmentId);
+    }
+    for (const query of queryClient
+      .getQueryCache()
+      .findAll({ queryKey: SPRINT_CATALOG_QUERY_KEY })) {
+      const source = query.state.data as SprintCatalogSource | undefined;
+      if (!source?.sprints) continue;
+      for (const sprint of source.sprints) {
+        addSprint(sprint, source.machine.environmentId);
+      }
+    }
+    return [...entries.values()];
+  })();
   const browseSuggestions = (steward: (typeof stewards.stewards)[number]) => {
     resetTaskFilters();
     const machine = machineOptions.find((entry) => entry.id === steward.machineId);
@@ -1073,10 +1302,17 @@ function TasksContent({
   };
   const filterCounts =
     showTaskArea && !loading ? taskFilterCounts(scoped, matchingEpics, now) : undefined;
-  // The empty pane already offers retry. Keep the toolbar only for additional recovery options.
+  // A machine the owner switched off is not a problem while another one answers.
+  const onlySwitchedOff =
+    board.hasTaskAnswer &&
+    problemMachines.length > 0 &&
+    problemMachines.every((entry) => describeWorkMachineIssue(entry).reason === "turned-off") &&
+    !board.limitErrors.length &&
+    !actionMessage;
+  // An unreadable pane explains the outage itself; everywhere else the toolbar chip is the one place.
   const paneOwnsProblem =
-    unreadable &&
-    filterCounts &&
+    Boolean(unreadable) &&
+    Boolean(filterCounts) &&
     !tasks.length &&
     !listedEpics.length &&
     !hostStopped &&
@@ -1087,19 +1323,29 @@ function TasksContent({
   const usageMachines = (projectFilter === "all" ? (inventory ?? machines) : machines).filter(
     (machine) => inUsageScope(machine.id),
   );
+  // Independent limit read errors on reachable machines always surface; unreachable machines only
+  // mark nonzero measured time as incomplete (never "0m (incomplete)").
   const missingUsage = [
-    ...new Set([
-      ...usageMachines
-        .filter((machine) => !scopedLimits.some((entry) => entry.machineId === machine.id))
-        .map((machine) => (isLocalSyncMachine(machine) ? t("This computer") : machine.name)),
-      ...board.limitErrors
+    ...new Set(
+      board.limitErrors
         .filter(
           (entry) =>
             inUsageScope(entry.machineId) &&
-            !scopedLimits.some((limit) => limit.machineId === entry.machineId),
+            !scopedLimits.some((limit) => limit.machineId === entry.machineId && !limit.stale),
         )
         .map((entry) => entry.machineName),
-    ]),
+    ),
+  ];
+  const unreachableUsage = [
+    ...new Set(
+      usageMachines
+        .filter(
+          (machine) =>
+            !scopedLimits.some((entry) => entry.machineId === machine.id && !entry.stale) &&
+            !board.limitErrors.some((entry) => entry.machineId === machine.id),
+        )
+        .map((machine) => (isLocalSyncMachine(machine) ? t("This computer") : machine.name)),
+    ),
   ];
   const retryPlanning = async (item: PlanningRecovery) => {
     if (retryingPlanning) return;
@@ -1128,7 +1374,8 @@ function TasksContent({
   const creationBusy = saving || draft != null;
   const unavailableScope = projectFilter !== "all" && !scopedCwd;
   const createDisabled = creationBusy || unavailableScope;
-  const epicDisabled = createDisabled || !epicCapable.some((machine) => inUsageScope(machine.id));
+  const epicDisabled =
+    createDisabled || !board.composeCapable.some((machine) => inUsageScope(machine.id));
   const newEpic = () => beginCreate({ kind: "plan" });
   const newRepeat =
     !currentSprint && board.composeCapable.some((machine) => inUsageScope(machine.id))
@@ -1143,7 +1390,8 @@ function TasksContent({
   const emptyTasks = (
     <TasksViewEmpty
       unreadable={unreadable}
-      retrying={board.pending || manualRefresh}
+      unavailableMachines={unavailableMachines}
+      retrying={manualRefresh}
       hasVisibleTasks={visibleTasks.length > 0}
       narrowed={narrowed}
       onboarding={showOnboarding}
@@ -1169,432 +1417,434 @@ function TasksContent({
   );
 
   return (
-    <Text
-      as="div"
-      tone="neutral"
-      size="inherit"
-      className="bycoda-tasks flex min-h-0 min-w-0 flex-1 flex-col"
-    >
-      {taskReveal && handledTaskReveal !== taskReveal.token ? (
-        <Alert tone={board.pending ? "info" : "warning"}>
-          {board.pending
-            ? t("Loading task…")
-            : t("This task is unavailable on its original machine and project.")}
-        </Alert>
-      ) : null}
-      {jump.open && (section === "backlog" || section === "sprints") ? (
-        <TaskQuickJump
-          tasks={visibleTasks}
-          epics={scopedEpics}
-          sprints={accessibleSprints}
-          stewards={stewards.stewards}
-          onClose={() => jump.setOpen(false)}
-          onTask={(key) => {
-            resetTaskFilters();
-            setSection("backlog");
-            openCard(key);
-          }}
-          onEpic={(key) => {
-            resetTaskFilters();
-            setSelectedKey(null);
-            setSelectMode(false);
-            setBulkSelection(new Set());
-            setSection("backlog");
-            setEpicFilter(key);
-          }}
-          onSprint={(id) => {
-            resetTaskFilters();
-            setSelectedKey(null);
-            setSprintFilter(id);
-            setSection("sprints");
-          }}
-          onSteward={browseSuggestions}
-        />
-      ) : null}
-      <TaskToolbar
-        statusControl={
-          filterCounts ? (
-            <TaskStatusFilter
-              counts={filterCounts}
-              selected={
-                countFilter ??
-                (statusFilter === "todo" || statusFilter === "running"
-                  ? `column:${statusFilter}`
-                  : statusFilter)
-              }
-              onSelect={(status, filter) => {
-                setStatusFilter(status);
-                setCompactColumn("all");
-                setCountFilter(filter);
-              }}
-              incomplete={!boardIssue && scoped.some((task) => task.stale)}
-              limits={scopedLimits}
-              missingUsage={missingUsage}
-              focusRef={countsRef}
-            />
-          ) : null
-        }
-        jumpRef={jump.trigger}
-        onJump={() => {
-          if (!bulkBusy) jump.setOpen(true);
-        }}
-        section={section}
-        addSteward={
-          stewardCapable.length
-            ? { disabled: stewards.draft !== null, onCreate: stewards.begin }
-            : undefined
-        }
-        onSection={selectSection}
-        search={{
-          visible: showTaskArea && (hasTasks || Boolean(searchQuery)),
-          value: searchQuery,
-          onChange: setSearchQuery,
-        }}
-        view={{
-          visible: !showOnboarding && showTaskArea && (loading || !unreadable),
-          list: listView,
-          onList: setListView,
-        }}
-        newReviewNotes={newReviewNotes}
-        filters={{
-          visible:
-            section !== "repeats" &&
-            section !== "crews" &&
-            (activeFilterCount > 0 ||
-              epicList.length > 0 ||
-              hasTasks ||
-              projectScopes.length > 1 ||
-              machineOptions.length > 1 ||
-              accessibleSprints.length > 0),
-          values: {
-            project: projectFilter,
-            status: showTaskArea ? undefined : statusFilter,
-            machine: machineFilter,
-            epic: epicFilter,
-            sprint: sprintFilter,
-            source: sourceFilter,
-            crew: crewFilter,
-          },
-          crews: crewOptions,
-          onSource: setSourceFilter,
-          onCrew: setCrewFilter,
-          activeCount: activeFilterCount,
-          machines: machineOptions,
-          projects: projectScopeOptions({
-            t,
-            projectLabels: groupLabels,
-            projectFilter,
-            selectedProject,
-            projectScopes,
-            currentSprint,
-            cwd,
-          }),
-          epics: epicList,
-          sprints: accessibleSprints,
-          onProject: (value) => {
-            const project = projectScopes.find((entry) => entry.key === value);
-            if (project && machineFilter !== "all" && project.machineId !== machineFilter)
-              setMachineFilter("all");
-            setProjectFilter(value);
-          },
-          onStatus: (value) => {
-            setCountFilter(null);
-            setStatusFilter(value);
-          },
-          onMachine: (value) => {
-            setMachineFilter(value);
-            if (value !== "all" && projectFilter !== "all" && selectedProject?.machineId !== value)
-              setProjectFilter("all");
-            const environment = machineOptions.find(
-              (machine) => machine.id === value,
-            )?.environmentId;
-            if (
-              selectedSprint &&
-              environment &&
-              !selectedSprint.projects.some((project) => project.environmentId === environment)
-            )
-              setSprintFilter("");
-          },
-          onEpic: setEpicFilter,
-          onSprint: selectSprint,
-          onReset: resetPopoverFilters,
-        }}
-        select={{
-          visible: showTaskArea && visibleTasks.length > 0 && !selectMode,
-          active: selectMode,
-          disabled: bulkBusy,
-          onToggle: toggleSelectMode,
-        }}
-        menu={{
-          onPick: (id) => {
-            if (id === "metrics") setMetricsOpen(true);
-          },
-        }}
-        phase={boardDataState.phase}
-        problem={
-          problemMessage && !paneOwnsProblem
-            ? {
-                label:
-                  boardIssue || hostStopped || !actionError
-                    ? t("Connection issue")
-                    : t("Task action failed"),
-                message: problemMessage,
-                details: technicalDetails,
-                updatedAt: boardDataState.updatedAt,
-                hostStopped,
-                retrying: refreshing || board.pending,
-                onRetry: retryBoard,
-              }
-            : null
-        }
-        create={{
-          visible: !showOnboarding && showTaskArea && (!unreadable || loading),
-          disabled: createDisabled,
-          onCreate: () => beginCreate(),
-        }}
-        epic={{ disabled: epicDisabled, onCreate: newEpic }}
-        onCreateRepeat={newRepeat}
-      />
-      <TasksViewRecovery
-        items={planningRecovery}
-        retrying={retryingPlanning}
-        onRetry={(item) => void retryPlanning(item)}
-      />
-      {selectMode && showTaskArea ? (
-        <>
-          <TaskBulkToolbar
-            tasks={tasks}
-            selected={bulkSelection}
-            onSelect={setBulkSelection}
-            disabled={acting !== null}
-            onBusy={setBulkBusy}
-            onUpdated={putTask}
-            onDeleted={removeTask}
-            onFinish={toggleSelectMode}
-            onError={setError}
-          />
-          <SprintPlanningControls
-            layout="bar"
-            board={accessibleSprintBoard}
-            tasks={tasks.filter((task) => bulkSelection.has(bulkTaskKey(task)))}
-            disabled={bulkBusy || acting !== null}
-          />
-        </>
-      ) : null}
-      {confirmDialog}
-      {metricsOpen ? (
-        <TaskMetricsDialog tasks={tasks} onClose={() => setMetricsOpen(false)} />
-      ) : null}
-      {sessionPreview ? (
-        <TaskSessionSheet
-          key={`${sessionPreview.machineId}:${sessionPreview.sessionId}`}
-          target={sessionPreview}
-          onClose={() => setSessionPreview(null)}
-          onOpen={onOpenBackgroundSession}
-        />
-      ) : null}
-      {dailyNotice ? (
-        <Alert
-          tone="warning"
-          className="mx-3 mt-3 shrink-0"
-          action={{ label: t("Manage models"), onClick: () => openModelsSettings("order") }}
-        >
-          {dailyNotice}
-        </Alert>
-      ) : null}
-      {draft ? (
-        <TasksViewDraftDialog
-          draft={draft}
-          // Work made while a sprint is shown goes into it, so only its projects are offered.
-          recents={draft.id ? recents : sprintProjectRecents(recents, currentSprint)}
-          machines={machines}
-          todoCapable={todoCapable}
-          saving={saving}
-          notice={error}
-          sprintName={currentSprint?.name}
-          sprintIntent={sprintIntent}
-          choice={
-            draft.id || creationChoice === "task"
-              ? undefined
-              : creationChoice === "repeat"
-                ? { when: "repeat" }
-                : { shape: "plan" }
-          }
-          onClose={() => setDraft(null)}
-          onSave={(mode, saved) => void onSave(mode, saved)}
-          onComposed={(result, composed) => {
-            setDraft(null);
-            setError(null);
-            refresh().catch(reportError);
-            if (result.kind === "automation") {
-              if (result.automationTarget && onOpenAutomation)
-                onOpenAutomation({ ...result.automationTarget, resetFilters: true });
-              else showRepeats(true);
-              return;
-            }
-            const machineId = resolveTaskMachineId(machines, composed.cwd, composed.machineId);
-            if (result.kind === "goal" && machineId) {
+    <WorkflowsConnectionProvider headerNoticeOwned onRetry={retryBoard}>
+      <Text
+        as="div"
+        tone="neutral"
+        size="inherit"
+        className="bycoda-tasks flex min-h-0 min-w-0 flex-1 flex-col"
+      >
+        {taskReveal && handledTaskReveal !== taskReveal.token ? (
+          <Alert tone={board.pending ? "info" : "warning"}>
+            {board.pending
+              ? t("Loading task…")
+              : t("This task is unavailable on its original machine and project.")}
+          </Alert>
+        ) : null}
+        {jump.open && (section === "backlog" || section === "sprints") ? (
+          <TaskQuickJump
+            tasks={visibleTasks}
+            epics={visibleEpics}
+            sprints={jumpSprints}
+            stewards={stewards.stewards}
+            onClose={() => jump.setOpen(false)}
+            onTask={(key) => {
+              resetTaskFilters();
               setSection("backlog");
-              setEpicFilter(epicKey(machineId, result.id));
-            }
-          }}
-        />
-      ) : null}
-      {epics.editing ? (
-        <EpicEditDialog
-          key={epicKey(epics.editing.machineId, epics.editing.id)}
-          epics={epics}
-          recents={recents}
-          machines={machines}
-          saving={saving}
-        />
-      ) : null}
-      {workspaceReview ? (
-        <WorkspaceReview
-          workspace={workspaceReview.workspace}
-          context={{ cwd: workspaceReview.cwd }}
-          onClose={() => setWorkspaceReview(null)}
-          onWorkspaceChange={(workspace) => {
-            setWorkspaceReview((current) => (current ? { ...current, workspace } : null));
-            void refresh().catch((reason) => reportError(reason));
-          }}
-        />
-      ) : null}
-      {repeatTask ? (
-        <RepeatRecipeDialog task={repeatTask} onClose={() => setRepeatTask(null)} />
-      ) : null}
-      {sprintTask ? (
-        <Modal title={t("Add to sprint")} size="sm" onClose={() => setSprintTask(null)}>
-          <SprintPlanningControls board={accessibleSprintBoard} tasks={[sprintTask]} />
-        </Modal>
-      ) : null}
-      {deliveryTask ? (
-        <TaskDeliveryDialog
-          task={deliveryTask}
-          machine={machines.find((machine) => machine.id === deliveryTask.machineId)}
-          workspace={deliveryWorkspace}
-          acting={Boolean(acting)}
-          busy={deliveryBusy}
-          valid={deliveryValid}
-          notice={error}
-          onChange={setDeliveryWorkspace}
-          onBusyChange={setDeliveryBusy}
-          onChecksChange={patchDeliveryChecks}
-          onClose={() => setDeliveryTask(null)}
-          onSave={() =>
-            void act(
-              deliveryTask,
-              () => retargetTask(deliveryTask, deliveryWorkspace),
-              (saved) => {
-                putTask(saved);
-                setDeliveryTask(null);
-              },
-            )
+              openCard(key);
+            }}
+            onEpic={(key) => {
+              resetTaskFilters();
+              setSelectedKey(null);
+              setSelectMode(false);
+              setBulkSelection(new Set());
+              setSection("backlog");
+              setEpicFilter(key);
+            }}
+            onSprint={(id, envId) => {
+              resetTaskFilters();
+              setSelectedKey(null);
+              if (envId && envId !== sprintBoard.coordinatorEnvironmentId)
+                sprintBoard.setCoordinatorEnvironmentId(envId);
+              setSprintFilter(id);
+              setSection("sprints");
+            }}
+            onSteward={browseSuggestions}
+          />
+        ) : null}
+        <TaskToolbar
+          statusControl={
+            filterCounts ? (
+              <TaskStatusFilter
+                counts={filterCounts}
+                selected={
+                  countFilter ??
+                  (statusFilter === "todo" || statusFilter === "running"
+                    ? `column:${statusFilter}`
+                    : statusFilter)
+                }
+                onSelect={(status, filter) => {
+                  setStatusFilter(status);
+                  setCompactColumn("all");
+                  setCountFilter(filter);
+                }}
+                incomplete={!boardIssue && scoped.some((task) => task.stale)}
+                limits={scopedLimits}
+                missingUsage={missingUsage}
+                unreachableUsage={unreachableUsage}
+                focusRef={countsRef}
+              />
+            ) : null
           }
-        />
-      ) : null}
-      {/* Retained while hidden, so an open automation draft survives a tab switch. */}
-      <ToolPanel active={section === "repeats"}>
-        <StewardsSection
-          stewards={stewards}
-          capable={stewardCapable}
-          recents={recents}
-          saving={saving}
-          acting={acting}
-          now={now}
-          onBrowseSuggestions={browseSuggestions}
-        />
-        {repeats}
-      </ToolPanel>
-      <ToolPanel active={section === "crews"}>{crews}</ToolPanel>
-      {currentSprint && outsideSprint > 0 ? (
-        <InlineMessage tone="warning">
-          {t("Epic tasks outside this sprint's projects stay in the backlog: {p0}", {
-            p0: formatNumber(outsideSprint),
-          })}
-        </InlineMessage>
-      ) : null}
-      {section === "sprints" ? (
-        <SprintManagement
-          board={accessibleSprintBoard}
-          projects={sprintProjects}
-          selectedId={sprintFilter}
-          onSelect={(id) => {
-            selectSprint(id);
-            setSection("sprints");
+          jumpRef={jump.trigger}
+          onJump={() => {
+            if (!bulkBusy) jump.setOpen(true);
           }}
-          projectKey={selectedProject?.key}
-          environmentId={
-            machineOptions.find((machine) => machine.id === machineFilter)?.environmentId
+          section={section}
+          addSteward={
+            stewardCapable.length
+              ? { disabled: stewards.draft !== null, onCreate: stewards.begin }
+              : undefined
           }
-        />
-      ) : null}
-      {showTaskArea ? (
-        <div className="@container/task-area task-board-area flex min-w-0 flex-1">
-          <EpicSessionsDialog epics={epics} tasks={visibleTasks} onOpenSession={onOpenSession} />
-          <ScrollArea
-            ref={boardRef}
-            axis="both"
-            scrollbar="always"
-            gutter="stable"
-            className={`min-h-0 min-w-0 flex-1 overscroll-none p-4${selected ? " @max-[640px]/task-area:hidden" : ""}${
-              loading || (tasks.length === 0 && listedEpics.length === 0) ? " flex flex-col" : ""
-            }`}
-          >
-            {loading ? (
-              listView || selectMode ? (
-                <SkeletonList
-                  rows={6}
-                  groups={2}
-                  heading
-                  leading="icon"
-                  trailing="text"
-                  label={t("Loading tasks")}
-                />
-              ) : (
-                <Skeleton
-                  label={t("Loading tasks")}
-                  className="h-full"
-                  placeholder={
-                    <div className="task-board-columns">
-                      {[2, 3, 2, 1].map((cardCount, laneIndex) => (
-                        <section
-                          key={laneIndex}
-                          data-compact-selected={laneIndex === 0 ? "" : undefined}
-                          {...surfaceAttributes(
-                            { radius: "card" },
-                            "bycoda-task-column flex min-h-0 min-w-0 flex-col",
-                          )}
-                        >
-                          <div
-                            {...surfaceAttributes(
-                              { frame: "pane", edge: "block-end" },
-                              "task-lane-heading flex shrink-0 items-center gap-2 px-3 py-2.5",
-                            )}
-                          >
-                            <SkeletonBar shape="pill" width="0.5rem" height="0.5rem" />
-                            <SkeletonBar width="5rem" height="0.75rem" />
-                          </div>
-                          <ul>
-                            {Array.from({ length: cardCount }, (_, cardIndex) => (
-                              <li key={cardIndex}>
-                                <Surface variant="canvas" frame="card" radius="card" padding="sm">
-                                  <div className="grid gap-2">
-                                    <SkeletonBar width="78%" height="0.75rem" />
-                                    <SkeletonBar width="54%" height="0.625rem" />
-                                  </div>
-                                </Surface>
-                              </li>
-                            ))}
-                          </ul>
-                        </section>
-                      ))}
-                    </div>
-                  }
-                />
+          onSection={selectSection}
+          search={{
+            visible: showTaskArea && (hasTasks || Boolean(searchQuery)),
+            value: searchQuery,
+            onChange: setSearchQuery,
+          }}
+          view={{
+            visible: !showOnboarding && showTaskArea && !selectMode && (loading || !unreadable),
+            list: listView,
+            onList: setListView,
+          }}
+          newReviewNotes={newReviewNotes}
+          scopeLabel={section !== "repeats" && section !== "crews" ? scopeLabel : undefined}
+          filters={{
+            visible:
+              section !== "repeats" &&
+              section !== "crews" &&
+              (popoverFilterCount > 0 ||
+                (!isSprintCatalog &&
+                  (epicList.length > 0 || hasTasks || accessibleSprints.length > 0)) ||
+                projectScopes.length > 1 ||
+                machineOptions.length > 1),
+            values: {
+              project: projectFilter,
+              status: showTaskArea ? undefined : statusFilter,
+              machine: machineFilter,
+              epic: epicFilter,
+              sprint: sprintFilter,
+              source: sourceFilter,
+              crew: crewFilter,
+            },
+            showTaskFilters: !isSprintCatalog,
+            showSprintFilter: section !== "sprints",
+            crews: crewOptions,
+            onSource: setSourceFilter,
+            onCrew: setCrewFilter,
+            activeCount: popoverFilterCount,
+            machines: machineOptions,
+            projects: projectScopeOptions({
+              t,
+              projectLabels: groupLabels,
+              projectFilter,
+              selectedProject,
+              projectScopes,
+              currentSprint,
+              cwd,
+            }),
+            epics: epicList,
+            sprints: accessibleSprints,
+            onProject: (value) => {
+              const project = projectScopes.find((entry) => entry.key === value);
+              if (project && machineFilter !== "all" && project.machineId !== machineFilter)
+                setMachineFilter("all");
+              setProjectFilter(value);
+            },
+            onStatus: (value) => {
+              setCountFilter(null);
+              setStatusFilter(value);
+            },
+            onMachine: (value) => {
+              setMachineFilter(value);
+              if (
+                value !== "all" &&
+                projectFilter !== "all" &&
+                selectedProject?.machineId !== value
               )
-            ) : listView || selectMode ? (
-              tasks.length || listedEpics.length ? (
+                setProjectFilter("all");
+              const environment = machineOptions.find(
+                (machine) => machine.id === value,
+              )?.environmentId;
+              if (
+                selectedSprint &&
+                environment &&
+                !selectedSprint.projects.some((project) => project.environmentId === environment)
+              )
+                setSprintFilter("");
+            },
+            onEpic: setEpicFilter,
+            onSprint: selectSprint,
+            onReset: resetPopoverFilters,
+          }}
+          select={{
+            visible: showTaskArea && visibleTasks.length > 0 && !selectMode,
+            active: selectMode,
+            disabled: bulkBusy,
+            onToggle: toggleSelectMode,
+          }}
+          menu={{
+            onPick: (id) => {
+              if (id === "metrics") setMetricsOpen(true);
+            },
+          }}
+          phase={boardDataState.phase}
+          problem={
+            problemMessage && !paneOwnsProblem && !onlySwitchedOff
+              ? {
+                  label:
+                    boardIssue || hostStopped || !actionError
+                      ? t("Connection issue")
+                      : section === "repeats"
+                        ? t("Steward action failed")
+                        : t("Task action failed"),
+                  message: problemMessage,
+                  actionMessage: boardIssue ? actionMessage : null,
+                  machines: problemMachines,
+                  subject: sectionSubject,
+                  details: technicalDetails,
+                  updatedAt: boardDataState.updatedAt,
+                  verifiedAt,
+                  hostStopped,
+                  retrying: manualRefresh,
+                  retryFeedback,
+                  onRetry: retryBoard,
+                }
+              : null
+          }
+          create={{
+            visible: !showOnboarding && showTaskArea && (!unreadable || loading),
+            disabled: createDisabled,
+            onCreate: () => beginCreate(),
+          }}
+          epic={{ disabled: epicDisabled, onCreate: newEpic }}
+          onCreateRepeat={newRepeat}
+        />
+        <TasksViewRecovery
+          items={planningRecovery}
+          retrying={retryingPlanning}
+          onRetry={(item) => void retryPlanning(item)}
+        />
+        {selectMode && showTaskArea ? (
+          <>
+            <TaskBulkToolbar
+              tasks={tasks}
+              selected={bulkSelection}
+              onSelect={setBulkSelection}
+              disabled={acting !== null}
+              onBusy={setBulkBusy}
+              onUpdated={putTask}
+              onDeleted={removeTask}
+              onFinish={toggleSelectMode}
+              onError={setError}
+            />
+            <SprintPlanningControls
+              layout="bar"
+              board={accessibleSprintBoard}
+              tasks={tasks.filter((task) => bulkSelection.has(bulkTaskKey(task)))}
+              disabled={bulkBusy || acting !== null}
+            />
+          </>
+        ) : null}
+        {confirmDialog}
+        {metricsOpen ? (
+          <TaskMetricsDialog tasks={tasks} onClose={() => setMetricsOpen(false)} />
+        ) : null}
+        {sessionPreview ? (
+          <TaskSessionSheet
+            key={`${sessionPreview.machineId}:${sessionPreview.sessionId}`}
+            target={sessionPreview}
+            onClose={() => setSessionPreview(null)}
+            onOpen={onOpenBackgroundSession}
+          />
+        ) : null}
+        {dailyNotice ? (
+          <Alert
+            tone="warning"
+            className="mx-3 mt-3 shrink-0"
+            action={{ label: t("Manage models"), onClick: () => openModelsSettings("order") }}
+          >
+            {dailyNotice}
+          </Alert>
+        ) : null}
+        {draft ? (
+          <TasksViewDraftDialog
+            draft={draft}
+            // Work made while a sprint is shown goes into it, so only its projects are offered.
+            recents={draft.id ? recents : sprintProjectRecents(recents, currentSprint)}
+            machines={machines}
+            unavailableMachines={problemMachines}
+            todoCapable={todoCapable}
+            saving={saving}
+            notice={error}
+            sprintName={currentSprint?.name}
+            sprintIntent={sprintIntent}
+            choice={
+              draft.id || creationChoice === "task"
+                ? undefined
+                : creationChoice === "repeat"
+                  ? { when: "repeat" }
+                  : { shape: "plan" }
+            }
+            onClose={() => {
+              keepCreateDraft();
+              setDraftState(null);
+            }}
+            onCancel={() => {
+              if (!draft.id) dropCreateDraft();
+              setDraftState(null);
+            }}
+            onDraftChange={(next) => {
+              if (!next.id) openCreateDraft.current = next;
+            }}
+            onSave={(mode, saved) => onSave(mode, saved)}
+            onComposed={(result, composed) => {
+              dropCreateDraft();
+              setDraftState(null);
+              setError(null);
+              refresh().catch(reportError);
+              if (result.kind === "automation") {
+                if (result.automationTarget && onOpenAutomation)
+                  onOpenAutomation({ ...result.automationTarget, resetFilters: true });
+                else showRepeats(true);
+                return;
+              }
+              const machineId = resolveTaskMachineId(machines, composed.cwd, composed.machineId);
+              if (result.kind === "goal" && machineId) {
+                const targetMachine = machines.find((entry) => entry.id === machineId);
+                if (currentSprint && sprintBoard.supported && targetMachine?.environmentId) {
+                  void sprintBoard
+                    .setEpicContext(targetMachine.environmentId, result.id, currentSprint.id)
+                    .catch((reason: unknown) =>
+                      addPlanningRecovery({
+                        id: `epic:${machineId}:${result.id}`,
+                        title: composed.title || composed.prompt.slice(0, 60),
+                        sprintId: currentSprint.id,
+                        reason: presentRemoteError(reason, { explicit: true }),
+                        epic: { environmentId: targetMachine.environmentId, epicId: result.id },
+                      }),
+                    );
+                }
+                setSection("backlog");
+                setEpicFilter(epicKey(machineId, result.id));
+              }
+            }}
+          />
+        ) : null}
+        {epics.editing ? (
+          <EpicEditDialog
+            key={epicKey(epics.editing.machineId, epics.editing.id)}
+            epics={epics}
+            recents={recents}
+            machines={machines}
+            saving={saving}
+          />
+        ) : null}
+        {workspaceReview ? (
+          <WorkspaceReview
+            workspace={workspaceReview.workspace}
+            context={{ cwd: workspaceReview.cwd }}
+            onClose={() => setWorkspaceReview(null)}
+            onWorkspaceChange={(workspace) => {
+              setWorkspaceReview((current) => (current ? { ...current, workspace } : null));
+              void refresh().catch((reason) => reportError(reason));
+            }}
+          />
+        ) : null}
+        {repeatTask ? (
+          <RepeatRecipeDialog task={repeatTask} onClose={() => setRepeatTask(null)} />
+        ) : null}
+        {sprintTask ? (
+          <Modal title={t("Add to sprint")} size="sm" onClose={() => setSprintTask(null)}>
+            <SprintPlanningControls board={accessibleSprintBoard} tasks={[sprintTask]} />
+          </Modal>
+        ) : null}
+        {sprintEpic ? (
+          <Modal title={t("Add to sprint")} size="sm" onClose={() => setSprintEpic(null)}>
+            <SprintEpicControl
+              board={accessibleSprintBoard}
+              environmentId={sprintEpic.environmentId}
+              epicId={sprintEpic.epic.id}
+              onSaved={() => setSprintEpic(null)}
+            />
+          </Modal>
+        ) : null}
+        {deliveryTask ? (
+          <TaskDeliveryDialog
+            task={deliveryTask}
+            machine={machines.find((machine) => machine.id === deliveryTask.machineId)}
+            workspace={deliveryWorkspace}
+            acting={Boolean(acting)}
+            busy={deliveryBusy}
+            valid={deliveryValid}
+            notice={error}
+            onChange={setDeliveryWorkspace}
+            onBusyChange={setDeliveryBusy}
+            onChecksChange={patchDeliveryChecks}
+            onClose={() => setDeliveryTask(null)}
+            onSave={() =>
+              void act(
+                deliveryTask,
+                () => retargetTask(deliveryTask, deliveryWorkspace),
+                (saved) => {
+                  putTask(saved);
+                  setDeliveryTask(null);
+                },
+              )
+            }
+          />
+        ) : null}
+        {/* Retained while hidden, so an open automation draft survives a tab switch. */}
+        <ToolPanel active={section === "repeats"}>
+          <StewardsSection
+            stewards={stewards}
+            capable={stewardCapable}
+            recents={recents}
+            saving={saving}
+            acting={acting}
+            now={now}
+            onBrowseSuggestions={browseSuggestions}
+          />
+          <WorkflowsStewardsProvider
+            shownStewardIds={
+              new Set(stewards.stewards.map((steward) => `${steward.machineId}:${steward.id}`))
+            }
+          >
+            {repeats}
+          </WorkflowsStewardsProvider>
+        </ToolPanel>
+        <ToolPanel active={section === "crews"}>{crews}</ToolPanel>
+        {currentSprint && outsideSprint > 0 ? (
+          <InlineMessage tone="warning">
+            {t("Epic tasks outside this sprint's projects stay in the backlog: {p0}", {
+              p0: formatNumber(outsideSprint),
+            })}
+          </InlineMessage>
+        ) : null}
+        {section === "sprints" ? (
+          <SprintManagement
+            board={accessibleSprintBoard}
+            projects={sprintProjects}
+            selectedId={sprintFilter}
+            onSelect={(id, sprint) => {
+              selectSprint(id, sprint);
+              setSection("sprints");
+            }}
+            projectKey={selectedProject?.key}
+            environmentId={
+              machineOptions.find((machine) => machine.id === machineFilter)?.environmentId
+            }
+            unavailableMachines={problemMachines}
+          />
+        ) : null}
+        {showTaskArea ? (
+          <div className="@container/task-area task-board-area flex min-h-0 min-w-0 flex-1 overflow-hidden">
+            <EpicSessionsDialog epics={epics} tasks={visibleTasks} onOpenSession={onOpenSession} />
+            {!loading && (listView || selectMode) && (tasks.length || listedEpics.length) ? (
+              <div
+                ref={boardRef}
+                className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-4${selected ? " @max-[640px]/task-area:hidden" : ""}`}
+              >
                 <TaskList
                   selectedFilter={countFilter}
                   stateKey={`${viewStateKey}:list:${projectFilter}:${sprintFilter}:${section}:${statusFilter}:${countFilter ?? ""}`}
@@ -1609,6 +1859,7 @@ function TasksContent({
                       epics={epics}
                       tasks={storedTasks}
                       acting={acting}
+                      {...epicSprintProps(epic)}
                       onOpenTask={(task) => openCard(`${task.machineId}:${task.id}`)}
                     />
                   )}
@@ -1631,70 +1882,141 @@ function TasksContent({
                   onOpen={(task) => openCard(`${task.machineId}:${task.id}`)}
                   onRetry={(task) => onMove(task, "queued")}
                 />
-              ) : (
-                emptyTasks
-              )
+              </div>
             ) : (
-              <TaskBoardColumns
-                tasks={tasks}
-                visibleTasks={tasks}
-                columns={boardIndexes.columns}
-                orders={boardIndexes.orders}
-                compactColumn={compactColumn}
-                onCompactColumnChange={setCompactColumn}
-                now={now}
-                acting={acting}
-                bulkBusy={bulkBusy}
-                selectedKey={selectedKey}
-                openingSessions={openingSessions}
-                taskContext={taskContext}
-                planningLabel={planningLabel}
-                actionsFor={cardActions}
-                onOpen={openCard}
-                onTaskDrop={onTaskDrop}
-                empty={emptyTasks}
-                epics={listedEpics}
-                renderEpic={renderEpicCard}
-              />
+              <ScrollArea
+                ref={boardRef}
+                axis="both"
+                scrollbar="always"
+                gutter="stable"
+                className={`min-h-0 min-w-0 flex-1 overscroll-none p-4${selected ? " @max-[640px]/task-area:hidden" : ""}${
+                  loading || (tasks.length === 0 && listedEpics.length === 0)
+                    ? " flex flex-col"
+                    : ""
+                }`}
+              >
+                {loading ? (
+                  listView || selectMode ? (
+                    <SkeletonList
+                      rows={6}
+                      groups={2}
+                      heading
+                      leading="icon"
+                      trailing="text"
+                      label={t("Loading tasks")}
+                    />
+                  ) : (
+                    <Skeleton
+                      label={t("Loading tasks")}
+                      className="h-full"
+                      placeholder={
+                        <div className="task-board-columns">
+                          {[2, 3, 2, 1].map((cardCount, laneIndex) => (
+                            <section
+                              key={laneIndex}
+                              data-compact-selected={laneIndex === 0 ? "" : undefined}
+                              {...surfaceAttributes(
+                                { radius: "card" },
+                                "bycoda-task-column flex min-h-0 min-w-0 flex-col",
+                              )}
+                            >
+                              <div
+                                {...surfaceAttributes(
+                                  { frame: "pane", edge: "block-end" },
+                                  "task-lane-heading flex shrink-0 items-center gap-2 px-3 py-2.5",
+                                )}
+                              >
+                                <SkeletonBar shape="pill" width="0.5rem" height="0.5rem" />
+                                <SkeletonBar width="5rem" height="0.75rem" />
+                              </div>
+                              <ul>
+                                {Array.from({ length: cardCount }, (_, cardIndex) => (
+                                  <li key={cardIndex}>
+                                    <Surface
+                                      variant="canvas"
+                                      frame="card"
+                                      radius="card"
+                                      padding="sm"
+                                    >
+                                      <div className="grid gap-2">
+                                        <SkeletonBar width="78%" height="0.75rem" />
+                                        <SkeletonBar width="54%" height="0.625rem" />
+                                      </div>
+                                    </Surface>
+                                  </li>
+                                ))}
+                              </ul>
+                            </section>
+                          ))}
+                        </div>
+                      }
+                    />
+                  )
+                ) : listView || selectMode ? (
+                  emptyTasks
+                ) : (
+                  <TaskBoardColumns
+                    tasks={tasks}
+                    visibleTasks={tasks}
+                    columns={boardIndexes.columns}
+                    orders={boardIndexes.orders}
+                    compactColumn={compactColumn}
+                    onCompactColumnChange={setCompactColumn}
+                    now={now}
+                    acting={acting}
+                    bulkBusy={bulkBusy}
+                    selectedKey={selectedKey}
+                    openingSessions={openingSessions}
+                    taskContext={taskContext}
+                    planningLabel={planningLabel}
+                    actionsFor={cardActions}
+                    onOpen={openCard}
+                    onTaskDrop={onTaskDrop}
+                    empty={emptyTasks}
+                    epics={listedEpics}
+                    renderEpic={renderEpicCard}
+                  />
+                )}
+              </ScrollArea>
             )}
-          </ScrollArea>
-          {selected ? (
-            <TaskDetail
-              key={`${selected.machineId}:${selected.id}`}
-              task={selected}
-              now={now}
-              {...detailContext(selected)}
-              onOpenAutomation={
-                onOpenAutomation && taskAutomationTarget(selected, machines)
-                  ? () => onOpenAutomation(taskAutomationTarget(selected, machines)!)
-                  : undefined
-              }
-              onOpenCrewRun={
-                taskCrewRunTarget(selected, machines)
-                  ? () => openCrewsPageAt(taskCrewRunTarget(selected, machines)!)
-                  : undefined
-              }
-              {...actionsFor(selected)}
-              onClose={() => setSelectedKey(null)}
-              onSaveDetails={(title, prompt) => onSaveDetails(selected, title, prompt)}
-              planning={
-                <SprintPlanningControls
-                  board={accessibleSprintBoard}
-                  tasks={[selected]}
-                  onOpenSprint={(id) => {
-                    resetTaskFilters();
-                    setSprintFilter(id);
-                    setSelectedKey(null);
-                    setSection("sprints");
-                  }}
-                />
-              }
-              assignments={crewAssignments(selected, storedTasks)}
-              onOpenTask={(task) => openCard(`${task.machineId}:${task.id}`)}
-            />
-          ) : null}
-        </div>
-      ) : null}
-    </Text>
+            {selected ? (
+              <TaskDetail
+                key={`${selected.machineId}:${selected.id}`}
+                task={selected}
+                now={now}
+                {...detailContext(selected)}
+                onOpenAutomation={
+                  onOpenAutomation && taskAutomationTarget(selected, machines)
+                    ? () => onOpenAutomation(taskAutomationTarget(selected, machines)!)
+                    : undefined
+                }
+                onOpenCrewRun={
+                  taskCrewRunTarget(selected, machines)
+                    ? () => openCrewsPageAt(taskCrewRunTarget(selected, machines)!)
+                    : undefined
+                }
+                {...actionsFor(selected)}
+                onClose={() => setSelectedKey(null)}
+                onSaveDetails={(title, prompt) => onSaveDetails(selected, title, prompt)}
+                planning={
+                  <SprintPlanningControls
+                    board={accessibleSprintBoard}
+                    tasks={[selected]}
+                    onOpenSprint={(id) => {
+                      resetTaskFilters();
+                      setSprintFilter(id);
+                      setSelectedKey(null);
+                      setSection("sprints");
+                    }}
+                  />
+                }
+                assignments={crewAssignments(selected, storedTasks)}
+                onOpenTask={(task) => openCard(`${task.machineId}:${task.id}`)}
+              />
+            ) : null}
+          </div>
+        ) : null}
+      </Text>
+    </WorkflowsConnectionProvider>
   );
 }

@@ -41,7 +41,9 @@ const cases = ["minimal", "full", "child", "advisor"] as const;
 // once per session instead of a search reply of several thousand and an extra model round.
 // The page check names every input an own check needs: its 50 extra characters save a search round.
 // Naming the field and mouse inputs costs 40 more: without them agents wrote Playwright scripts.
-const hintCeilings = { minimal: 1550, full: 1930, child: 1200, advisor: 450 };
+// The order of the input, the request report and a shortcut cost 60 more: agents lost steps to a
+// wrong order and wrote own scripts to see the requests.
+const hintCeilings = { minimal: 1610, full: 1990, child: 1260, advisor: 450 };
 it("bounds direct plan discovery and retains the full JSON contract on describe", () => {
   const tools = createManagedToolCatalog("conversation", mcpCatalog("conversation")).filter(
     (t) => t.id === "conversation:mcp.execute",
@@ -141,7 +143,8 @@ it("tells every role how to search and only capable roles how to get credentials
   expect(serversOnly).not.toContain("conversation_tools_search");
 });
 
-const coreCeiling = 1_850;
+// Each tool carries the mark that keeps it loaded in Claude Code.
+const coreCeiling = 2_050;
 const capabilities = async () => ({
   desktop: true,
   browser: true,
@@ -210,6 +213,8 @@ it("measures the start payload by role and transport", async () => {
       expect(instructions).toBe("");
       expect(layers[2].length).toBeLessThanOrEqual(coreCeiling);
       expect(tools).toHaveLength(3);
+      // Claude Code hides an MCP tool without this behind a ToolSearch round.
+      for (const tool of tools) expect(tool._meta).toEqual({ "anthropic/alwaysLoad": true });
       expect(skills.length).toBeLessThanOrEqual(175);
       // The binary caps its own commands; the Host's one-sentence rule adds about 110 characters.
       expect(BYKIT_HINT.length).toBeLessThanOrEqual(340);

@@ -42,7 +42,8 @@ private headless browser with its own cookies and logins. With `screenshot: true
 same call also returns a picture of the page. With `steps` one call checks up to 12 states in
 order, such as light, dark, compact, an open dialog and mobile, or goes through a flow with
 the mouse, form fields, shortcuts and a reload. It returns a text section and
-an optional picture for each. An agent's own script that starts a browser is stopped and sent to
+an optional picture for each. With `network: true` it also lists the page's requests and counts
+those that leave your computer and the page's host. An agent's own script that starts a browser is stopped and sent to
 this tool, unless the command says why the tool does not work. The session closes
 after 15 idle minutes or when the Host stops. It needs bundled bykit 0.2.4 or newer.
 

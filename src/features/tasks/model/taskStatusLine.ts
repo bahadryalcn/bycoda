@@ -4,6 +4,7 @@ import { MAX_TASK_REPAIR_ATTEMPTS, taskRequiresInstructions } from "./taskRules"
 import {
   taskAwaitsRestart,
   taskNeedsInput,
+  waitFitsStatus,
   type TaskStop,
 } from "../../../shared/model/host-contracts/task-stop";
 import { firstSentence, taskStopSummary } from "../../../shared/model/taskStopSummary";
@@ -89,7 +90,7 @@ export function taskStatusLine(task: HostTask): TaskStatusLine {
 
   const summary = taskStopSummary(task);
   if (active && taskNeedsInput(task)) return line("needs_input", "warning", t("Needs input"));
-  if (task.status === "queued" && task.wait && summary)
+  if (!task.stop && task.wait && waitFitsStatus(task) && summary)
     return line("waiting", "neutral", summary.title, summary.reason);
   if (task.stop && taskAwaitsRestart(task) && summary)
     return line("awaiting_restart", "info", summary.title, summary.reason);

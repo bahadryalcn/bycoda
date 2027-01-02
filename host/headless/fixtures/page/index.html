@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 20px;
+      }
+      dialog {
+        width: 300px;
+        height: 200px;
+      }
+      dialog::backdrop {
+        background: rgb(0 0 0 / 50%);
+      }
+    </style>
+  </head>
+  <body>
+    <button id="open">Open</button>
+    <button id="next">Next</button>
+    <button id="outside">Outside</button>
+    <input id="search" aria-label="Search" />
+    <dialog id="palette"><input id="query" aria-label="Query" /></dialog>
+    <script>
+      const log = (window.log = []);
+      const byId = (id) => document.getElementById(id);
+      const palette = byId("palette");
+      byId("open").onclick = () => palette.showModal();
+      byId("next").onclick = () => log.push("next");
+      byId("next").onfocus = () => log.push("focus");
+      byId("outside").onclick = () => {
+        fetch("https://outside.invalid/track?user=1").catch(() => {});
+      };
+      palette.onclick = (event) => {
+        if (event.target === palette && event.offsetX < 0) palette.close();
+      };
+      document.addEventListener("keydown", (event) => {
+        log.push(`${event.ctrlKey ? "Control+" : ""}${event.key}`);
+        if (!event.ctrlKey || event.key !== "k") return;
+        event.preventDefault();
+        palette.showModal();
+      });
+    </script>
+  </body>
+</html>

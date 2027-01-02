@@ -21,6 +21,7 @@ import { TaskStatusText, taskDisplayStatus } from "./TaskStatusLine";
 import { unreadReviewNotes } from "../model/taskReviewNotes";
 import { resolveModel } from "../../sessions/public/models";
 import { TaskActions, type TaskActionHandlers } from "./TaskCardActions";
+import { AssistantTaskBadge } from "./AssistantTaskBadge";
 import { VerificationSummary } from "./TaskCardVerification";
 import { taskCardKeyIntent } from "./taskCardKeys";
 import "./task-board.css";
@@ -32,6 +33,7 @@ export const TaskCard = memo(function TaskCard({
   timeLabel,
   project,
   helperFailure,
+  planning,
   selected,
   onOpen,
   actionsFor,
@@ -64,6 +66,7 @@ export const TaskCard = memo(function TaskCard({
       timeLabel={timeLabel}
       project={project}
       helperFailure={helperFailure}
+      planning={planning}
       selected={selected}
       onOpen={() => onOpen(task.machineId + ":" + task.id)}
       {...actionsFor(task)}
@@ -76,6 +79,7 @@ function TaskCardBody({
   timeLabel,
   project,
   helperFailure,
+  planning,
   selected,
   onOpen,
   ...actions
@@ -84,6 +88,7 @@ function TaskCardBody({
   timeLabel: string;
   project: string;
   helperFailure?: string;
+  planning?: string;
   /** Its detail panel is open. */
   selected: boolean;
   onOpen: () => void;
@@ -177,7 +182,7 @@ function TaskCardBody({
         size="caption"
         tone="muted"
         leading="inherit"
-        className="task-card-footer flex min-w-0 items-center gap-1"
+        className="task-card-footer flex min-w-0 flex-wrap items-center gap-1"
       >
         <MetaLine
           items={[
@@ -185,9 +190,11 @@ function TaskCardBody({
             task.machineName !== t("this computer") && task.machineName,
             <HarnessIcon key="harness" harness={task.harness} />,
             model.name,
+            planning,
           ]}
         />
         {statusBadges}
+        <AssistantTaskBadge task={task} />
         {helperFailure !== undefined ? (
           <Tooltip label={helperFailure || t("A helper failed")} asChild>
             <span

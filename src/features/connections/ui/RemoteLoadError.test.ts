@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { RemoteConnectionStatus } from "../model/remoteConnection";
 import { SUPERSEDED_CONNECTION } from "../model/remoteLifecycle";
 import { RemoteLoadError } from "./RemoteLoadError";
+import { WS_TLS_REASON, WS_SCHEMA_REASON } from "../model/connectionReason";
 
 const state = vi.hoisted(() => ({
   status: "unreachable" as RemoteConnectionStatus,
@@ -62,6 +63,29 @@ it("suppresses duplicate status while the shared owner is mounted", async () => 
   state.auto = false;
   await render();
   expect(container.textContent).toBe("");
+});
+
+it.each([
+  ["host-key", "SSH host key", "Review SSH host key", "Review SSH host key"],
+  ["needs-auth", "Permission denied", "Sign in to Server", "Sign in and reconnect"],
+  ["connection-blocked", "Access refused", "Connection to Server blocked", "Connection settings"],
+  ["connected", "RPC_WS_BLOCKED: refused", "Connection to Server blocked", "Connection settings"],
+  ["connection-blocked", WS_TLS_REASON, "TLS connection to Server refused", "Connection settings"],
+  [
+    "connection-blocked",
+    WS_SCHEMA_REASON,
+    "Host protocol mismatch on Server",
+    "Connection settings",
+  ],
+] as const)("names %s (%s) and offers its recovery", async (status, detail, title, action) => {
+  state.shared = false;
+  state.status = status;
+  await render(detail);
+  expect(container.textContent).toContain(title);
+  expect(container.textContent).not.toContain("Can’t reach");
+  expect(
+    [...container.querySelectorAll("button")].some((button) => button.textContent === action),
+  ).toBe(true);
 });
 it("retains loaded content without adding a duplicate status row", async () => {
   await render("Machine is unreachable", true);

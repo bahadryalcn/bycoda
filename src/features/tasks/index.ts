@@ -15,4 +15,5 @@ export type * as workFilesApi from "./public/workFiles";
 export type * as workFilterApi from "./public/WorkFilter";
 export type * as workPromptFilesApi from "./public/WorkPromptFiles";
 export type * as workStartApi from "./public/WorkStart";
+export type * as workConnectionNoticeApi from "./public/WorkConnectionNotice";
 export type * as workflowPromptApi from "./public/WorkflowPrompt";

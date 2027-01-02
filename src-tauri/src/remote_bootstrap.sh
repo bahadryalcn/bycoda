@@ -26,6 +26,7 @@ SAME_RUNTIME_REGISTERED=0
 UNINSTALL_FAILED=0
 # Set while a previously registered service may need recovery on failure.
 ROLLBACK=0
+SSH_LOCK=
 
 run_bounded() {
   LIMIT=$1
@@ -154,9 +155,57 @@ on_exit() {
     fi
   fi
   [ -z "$TMP" ] || rm -rf "$TMP"
+  if [ -n "$SSH_LOCK" ] && [ "$(cat "$SSH_LOCK" 2>/dev/null || true)" = "$$" ]; then
+    rm -f "$SSH_LOCK"
+  fi
   return "$STATUS"
 }
 trap on_exit EXIT
+
+# The local installer already owns app-install.lock. An SSH upgrade may have
+# been approved before the local installer won. Recheck the serving runtime
+# under that same lock, before unpacking or removing anything.
+if [ "${BYCODA_HOST_SSH_UPGRADE:-0}" = 1 ]; then
+  mkdir -p "$BASE"
+  take_install_lock() { (set -C; printf '%s\n' "$$" > "$BASE/app-install.lock") 2>/dev/null; }
+  if ! take_install_lock; then
+    # A killed installer or a reboot leaves its lock behind. Reclaim it once.
+    OWNER=$(cat "$BASE/app-install.lock" 2>/dev/null || true)
+    case "$OWNER" in
+      '' | *[!0-9]*) ;;
+      *) kill -0 "$OWNER" 2>/dev/null || rm -f "$BASE/app-install.lock" ;;
+    esac
+    take_install_lock || {
+      echo 'Another host installation is running. Try again shortly.' >&2
+      exit 1
+    }
+  fi
+  SSH_LOCK="$BASE/app-install.lock"
+  trap 'exit 130' HUP INT TERM
+  OLD_RUNTIME=$(cat "$BASE/runtime-path" 2>/dev/null || true)
+  if [ -x "$ENTRY" ]; then
+    EXISTED=1
+    if [ "${BYCODA_HOST_REPAIR:-0}" != 1 ] && [ -n "$OLD_RUNTIME" ] && [ -x "$OLD_RUNTIME/bycoda-host" ]; then
+      LIVE="$OLD_RUNTIME/bycoda-host"
+      INSTALLED_VERSION=$(run_bounded 5 "$LIVE" --version 2>/dev/null || true)
+      if awk -v have="$INSTALLED_VERSION" -v want="$VERSION" 'BEGIN {
+        if (have !~ /^[0-9]+[.][0-9]+[.][0-9]+$/ || want !~ /^[0-9]+[.][0-9]+[.][0-9]+$/) exit 1
+        split(have,a,"[.]"); split(want,b,"[.]")
+        for (i=1;i<=3;i++) if (a[i]+0 != b[i]+0) exit (a[i]+0 < b[i]+0)
+        exit 0
+      }'; then
+        if INFO=$(run_bounded 5 "$LIVE" connection-info 2>/dev/null); then
+          printf '%s\n' "$INFO"
+          exit 0
+        fi
+        if [ "$INSTALLED_VERSION" != "$VERSION" ]; then
+          echo 'A newer Host is installed but did not answer.' >&2
+          exit 1
+        fi
+      fi
+    fi
+  fi
+fi
 
 if [ ! -x "$ENTRY" ] || [ "$FORCE_UPGRADE" = 1 ] || [ "$STAGE_ONLY" = 1 ]; then
   [ -n "$ARCHIVE" ] || [ -n "$RELEASE" ] || { echo 'bycoda host distribution is not configured. Set BYCODA_HOST_RELEASE_URL when building the desktop, or install an bycoda host package manually.' >&2; exit 1; }
