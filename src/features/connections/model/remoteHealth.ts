@@ -9,6 +9,7 @@ import {
   classifyRemoteError,
   isConnectionFailure,
   isLocalRefusal,
+  isHostRestartFailure,
   isNoActiveSshTunnelError,
   isTimeoutFailure,
   NO_ACTIVE_TUNNEL,
@@ -19,9 +20,11 @@ import { localHostIdentity } from "./localHostState";
 import { isRecoveryRunning } from "./reconnectAttempts";
 import {
   blocksSending,
+  connectionOutcome,
   INITIAL_CONNECTION,
   isPairingRefused,
   reduceConnection,
+  RECONNECT_GRACE_MS,
   shouldAutoRetry,
   type RemoteConnectionEvent,
   type RemoteConnectionState,
@@ -50,8 +53,66 @@ const failures = new Map<string, RemoteFailure>();
 const unreachable = new Map<string, { count: number; at: number }>();
 /** One connection state per machine, fed by the outcome of every load. */
 const connections = new Map<string, RemoteConnectionState>();
+export type DirectProbe = {
+  ready: boolean;
+  tailscaleHere?: boolean;
+  attempts: {
+    route: "lan" | "tailscale";
+    outcome: "foreign" | "identity" | "timeout" | "unavailable" | "verified";
+    elapsedMs: number;
+  }[];
+};
+const probes = new Map<string, DirectProbe>();
+export const readDirectProbe = (environmentId: string) => probes.get(environmentId);
+export function recordDirectProbe(environmentId: string, probe: DirectProbe) {
+  probes.set(environmentId, probe);
+  emit();
+}
+// Only compare request starts from the same saved route. Views may repeat a rejected
+// request with no timing information after the transport has already handled it.
+type RequestStart = { startedAt: number; sequence?: number };
+let requestSequence = 0;
+/** The browser may round several starts to the same monotonic tick. */
+export const startHealthRequest = () => ({
+  startedAt: monotonicNow(),
+  sequence: ++requestSequence,
+});
+const lastAnswer = new Map<string, RequestStart & { generation: number }>();
+// Suppress only the immediate echo from a pane, not independent later outages.
+const staleReports = new Map<string, Map<string, { at: number; generation: number }>>();
+
+function earlier(a: RequestStart, b: RequestStart) {
+  return a.sequence !== undefined && b.sequence !== undefined
+    ? a.sequence < b.sequence
+    : a.startedAt < b.startedAt;
+}
+
+export function obsoleteTransportFailure(
+  environmentId: string,
+  error: unknown,
+  start: RequestStart,
+): boolean {
+  const answer = lastAnswer.get(environmentId);
+  if (
+    !answer ||
+    answer.generation !== readRemoteLifecycle(environmentId).generation ||
+    !earlier(start, answer) ||
+    isNoActiveSshTunnelError(error)
+  )
+    return false;
+  const status = connectionOutcome(error).status;
+  return status === "unreachable" || status === "host-not-running" || isTimeoutFailure(error);
+}
 /** When each machine's status first left `connected`; cleared once it connects again. */
 const downSince = new Map<string, number>();
+// Native maps an authenticated WS 1001 "Host is stopping." close to
+// RPC_WS_INTERRUPTED. An ordinary EOF carries no such evidence.
+const restarting = new Map<string, ReturnType<typeof setTimeout>>();
+export const expectedHostRestart = (environmentId: string) => restarting.has(environmentId);
+function clearRestart(environmentId: string) {
+  clearTimeout(restarting.get(environmentId));
+  restarting.delete(environmentId);
+}
 /** Environments where native transport already confirmed there is no live SSH tunnel
  * (`tunnel-exit` or `AUTO_RECONNECT_OFF`), so `allowConnect: false` requests cannot succeed
  * until an explicit/fresh dial or recovery restores the link. */
@@ -115,12 +176,30 @@ export function applyRemoteConnection(
     tunnelChanged = tunnelDown.delete(environmentId);
   }
   const previous = connections.get(environmentId) ?? INITIAL_CONNECTION;
+  if (
+    event.type === "failure" &&
+    isHostRestartFailure(event.error) &&
+    !restarting.has(environmentId)
+  ) {
+    restarting.set(
+      environmentId,
+      setTimeout(() => {
+        restarting.delete(environmentId);
+        emit();
+      }, RECONNECT_GRACE_MS),
+    );
+    emit();
+  }
+  if (event.type === "ok" || event.type === "reset" || event.type === "recovered")
+    clearRestart(environmentId);
   const next = nextConnection(previous, event, fresh);
   if (next === previous) {
     if (tunnelChanged) emit();
     return;
   }
   connections.set(environmentId, next);
+  if (next.status !== "unreachable" && next.status !== "host-not-running")
+    probes.delete(environmentId);
   if (next.status === "connected") {
     if (tunnelDown.delete(environmentId)) tunnelChanged = true;
     downSince.delete(environmentId);
@@ -139,9 +218,32 @@ export function applyRemoteConnection(
 export function recordRemoteConnection(
   environmentId: string,
   error?: unknown,
-  options?: { startedAt?: number; fresh?: boolean },
+  options?: Partial<RequestStart> & { fresh?: boolean },
 ): void {
   if (error !== undefined && remoteErrorText(error) === SUPERSEDED_CONNECTION) return;
+  const startedAt = options?.startedAt;
+  if (startedAt !== undefined && error === undefined) {
+    const generation = readRemoteLifecycle(environmentId).generation;
+    const last = lastAnswer.get(environmentId);
+    const answer = { generation, startedAt, sequence: options?.sequence };
+    if (!last || last.generation !== generation || earlier(last, answer))
+      lastAnswer.set(environmentId, answer);
+  } else if (startedAt !== undefined && error !== undefined) {
+    const text = remoteErrorText(error);
+    if (
+      obsoleteTransportFailure(environmentId, error, { startedAt, sequence: options?.sequence })
+    ) {
+      const stale = staleReports.get(environmentId) ?? new Map();
+      if (stale.size >= 16) stale.clear();
+      stale.set(text, {
+        at: monotonicNow(),
+        generation: readRemoteLifecycle(environmentId).generation,
+      });
+      staleReports.set(environmentId, stale);
+      return;
+    }
+    staleReports.get(environmentId)?.delete(text);
+  }
   if (error !== undefined && isTimeoutFailure(error)) {
     // One timeout proves nothing, and neither do several that stalled together: one busy
     // moment fails every request in flight at once. A run of timeouts, each from a request
@@ -216,6 +318,15 @@ export function reportRemoteLoad(cwd: string, source: string, error?: unknown): 
   if (error !== undefined && remoteErrorText(error) === SUPERSEDED_CONNECTION) return;
   const environmentId = environmentOf(cwd);
   if (!environmentId) return;
+  if (error !== undefined) {
+    const stale = staleReports.get(environmentId)?.get(remoteErrorText(error));
+    if (
+      stale &&
+      stale.generation === readRemoteLifecycle(environmentId).generation &&
+      elapsedSince(stale.at) < 5000
+    )
+      return;
+  }
   const feature = /git|graph|changes|status/.test(source)
     ? "git"
     : /file|tree|search/.test(source)
@@ -294,6 +405,8 @@ export function announceRemoteRecovery(environmentId?: string): void {
 /** A machine's address was edited: forget that it was unreachable and let the
  * next attempt, to the new address, speak for itself. */
 export function resetRemoteConnection(environmentId: string): void {
+  lastAnswer.delete(environmentId);
+  staleReports.delete(environmentId);
   invalidateConnection(environmentId);
   unreachable.delete(environmentId);
   downSince.delete(environmentId);
@@ -474,6 +587,10 @@ export function useRemoteLoadFailure(cwd: string, source: string): RemoteFailure
 /** A machine was disconnected or removed: cancel its attempts and forget what was
  * learned about it, so no retry keeps asking for it and no view keeps its failure. */
 export function forgetRemoteConnection(environmentId: string): void {
+  clearRestart(environmentId);
+  probes.delete(environmentId);
+  lastAnswer.delete(environmentId);
+  staleReports.delete(environmentId);
   invalidateConnection(environmentId);
   connections.delete(environmentId);
   downSince.delete(environmentId);
@@ -492,6 +609,11 @@ export function resetRemoteHealth(): void {
   failures.clear();
   unreachable.clear();
   connections.clear();
+  probes.clear();
+  restarting.forEach((timer) => clearTimeout(timer));
+  restarting.clear();
+  lastAnswer.clear();
+  staleReports.clear();
   downSince.clear();
   tunnelDown.clear();
   offlineFailures.clear();

@@ -469,6 +469,41 @@ pub(crate) fn direct_endpoints(environment_id: &str) -> Vec<String> {
         .collect()
 }
 
+fn route_settings(target: &SshTarget) -> (Vec<String>, Prefer) {
+    with_store(|store| {
+        store
+            .machines
+            .get(&key(target))
+            .map(|entry| (entry.disabled.clone(), entry.prefer))
+            .unwrap_or_default()
+    })
+}
+
+/// Recheck switches just before dispatch without enumerating interfaces again.
+pub(crate) fn direct_enabled(target: &SshTarget, origin: &str) -> bool {
+    let (disabled, _) = route_settings(target);
+    !origin_ip(origin).is_some_and(|ip| disabled.contains(&ip.to_string()))
+}
+
+/// Direct listeners share the SSH machine's address switches. Only reported
+/// addresses can be disabled. Never dial a home address on another network.
+pub(crate) fn allowed_direct(mut endpoints: Vec<String>, target: &SshTarget) -> Vec<String> {
+    let (disabled, prefer) = route_settings(target);
+    let own = OwnNetworks::current();
+    endpoints.retain(|origin| {
+        !origin_ip(origin).is_some_and(|ip| {
+            disabled.contains(&ip.to_string())
+                || own
+                    .as_ref()
+                    .is_some_and(|networks| networks.is_foreign_lan(ip))
+        })
+    });
+    if prefer == Prefer::Tailscale {
+        endpoints.sort_by_key(|origin| route_rank(origin) != 1);
+    }
+    endpoints
+}
+
 fn unproven_endpoints(environment_id: &str) -> Vec<String> {
     with_store(|store| {
         store
@@ -965,13 +1000,7 @@ fn is_foreign_host(own: Option<&OwnNetworks>, host: &str) -> bool {
 /// a network this computer is not on now come last, whatever the owner prefers.
 pub fn arrange(target: &SshTarget, candidates: Vec<SshTarget>) -> Vec<SshTarget> {
     let other = target.alternate.as_deref().map(host_of);
-    let (disabled, prefer) = with_store(|store| {
-        store
-            .machines
-            .get(&key(target))
-            .map(|entry| (entry.disabled.clone(), entry.prefer))
-            .unwrap_or_default()
-    });
+    let (disabled, prefer) = route_settings(target);
     let mut kept: Vec<SshTarget> = candidates
         .into_iter()
         .enumerate()
@@ -1668,13 +1697,7 @@ fn machine_routes(
     let own = OwnNetworks::current();
     let (mut routes, prefer, mut active) = match target {
         Some(target) => {
-            let (disabled, prefer) = with_store(|store| {
-                store
-                    .machines
-                    .get(&key(target))
-                    .map(|entry| (entry.disabled.clone(), entry.prefer))
-                    .unwrap_or_default()
-            });
+            let (disabled, prefer) = route_settings(target);
             let reported: Vec<String> = learned(target)
                 .iter()
                 .map(|route| host_of(&route.target))
@@ -1713,7 +1736,16 @@ fn machine_routes(
         None => (Vec::new(), Prefer::default(), None),
     };
     if let Some(environment_id) = environment_id {
-        let (tunnels, in_use) = tunnel_views(environment_id, target.is_some(), own.as_ref());
+        let (mut tunnels, in_use) = tunnel_views(environment_id, target.is_some(), own.as_ref());
+        if let Some(target) = target {
+            let (disabled, _) = route_settings(target);
+            tunnels.retain(|route| {
+                route.source != "direct"
+                    || !disabled
+                        .iter()
+                        .any(|host| route.address.split(':').next() == Some(host.as_str()))
+            });
+        }
         routes.extend(tunnels);
         if in_use.is_some() {
             active = in_use;
@@ -1837,8 +1869,20 @@ pub async fn remote_machine_route_settings(
         entry.prefer = prefer;
         persist(store);
     });
-    let environment_id = crate::remote::saved_environment(&app, &machine_id);
-    remote_machine_routes(app, machine_id, Some(target), environment_id).await
+    tauri::async_runtime::spawn_blocking(move || {
+        let environment_id = crate::remote::saved_environment(&app, &machine_id);
+        if let Some(id) = &environment_id {
+            crate::remote::direct_routes::refresh_settings(&app, &machine_id, id);
+        }
+        machine_routes(
+            &machine_id,
+            Some(&target),
+            environment_id.as_deref(),
+            &app.state::<RemoteConnections>(),
+        )
+    })
+    .await
+    .map_err(|error| error.to_string())
 }
 
 /// The port a `connection-info` result reports (the script's last line).
@@ -1854,6 +1898,15 @@ pub(crate) fn reported_port(output: &str) -> Option<u16> {
 pub(crate) fn port_may_have_moved(error: &str) -> bool {
     error.starts_with("Machine is unreachable")
         || error.starts_with("The host request did not complete")
+}
+
+#[cfg(test)]
+pub(crate) fn test_direct_settings(target: &SshTarget, disabled: &[&str], prefer: Prefer) {
+    with_store(|store| {
+        let entry = store.machines.entry(key(target)).or_default();
+        entry.disabled = disabled.iter().map(|host| host.to_string()).collect();
+        entry.prefer = prefer;
+    });
 }
 
 #[cfg(test)]

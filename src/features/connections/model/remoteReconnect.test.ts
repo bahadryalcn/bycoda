@@ -35,6 +35,7 @@ vi.mock("../../../platform/tauri/listenWindow", () => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => undefined) }));
 
 import { saveRemoteAutoReconnect } from "../../settings/model/settings";
+import { invoke } from "@tauri-apps/api/core";
 import {
   reconnectRemoteMachine,
   startRemoteAutoRecovery,
@@ -92,6 +93,70 @@ const focusWindow = async () => {
 };
 
 describe("automatic recovery", () => {
+  it("uses a verified returning listener within seconds even during an old SSH timeout", async () => {
+    const probe = vi.mocked(invoke);
+    probe.mockImplementation(async (command) =>
+      command === "remote_probe_direct" ? { ready: true, attempts: [] } : undefined,
+    );
+    request.mockImplementation(
+      () => new Promise((_, reject) => setTimeout(() => reject(down), 24_000)),
+    );
+    recordRemoteConnection("env", down);
+    try {
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(readRemoteConnection("env").status).toBe("connected");
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(readRemoteConnection("env").status).toBe("connected");
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      probe.mockReset();
+    }
+  });
+  it("counts a slow failed dial toward the minute between starts", async () => {
+    const starts: number[] = [];
+    request.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          starts.push(Date.now());
+          setTimeout(() => reject(down), 24_000);
+        }),
+    );
+    recordRemoteConnection("env", down);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(starts.length).toBeGreaterThanOrEqual(6);
+    for (const [i, start] of starts.slice(1).entries()) {
+      expect(start - starts[i]).toBeLessThanOrEqual(60_000);
+      expect(start - starts[i]).toBeGreaterThan(24_000);
+    }
+  });
+
+  it.each(["failed", "answered", "off"])(
+    "coalesces network changes during a dial that %s",
+    async (result) => {
+      request
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve, reject) => {
+              setTimeout(() => (result === "answered" ? resolve({}) : reject(down)), 24_000);
+            }),
+        )
+        .mockResolvedValue({});
+      recordRemoteConnection("env", down);
+      await vi.advanceTimersByTimeAsync(3_000);
+      networkChanged({ payload: { reason: "address" } });
+      networkChanged({ payload: { reason: "wake" } });
+      if (result === "off") setMachineEnabled("env", false);
+      try {
+        await vi.advanceTimersByTimeAsync(22_999);
+        expect(request).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(request).toHaveBeenCalledTimes(result === "failed" ? 2 : 1);
+        if (result !== "off") expect(readRemoteConnection("env").status).toBe("connected");
+      } finally {
+        setMachineEnabled("env", true);
+      }
+    },
+  );
   it("does not retry a refused host identity on timers, focus or network recovery", async () => {
     recordRemoteConnection(
       "env",

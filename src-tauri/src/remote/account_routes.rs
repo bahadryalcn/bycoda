@@ -119,15 +119,16 @@ pub(super) fn with_routes(
             .into_iter()
             .filter(|endpoint| endpoint != &machine.endpoint)
             .partition(|endpoint| is_direct(endpoint));
+    let enabled = |endpoint: &str| {
+        machine.ssh.as_ref().is_none_or(|target| {
+            !is_direct(endpoint) || crate::remote_routes::direct_enabled(target, endpoint)
+        })
+    };
     let mut routes: Vec<Option<String>> = Vec::new();
-    if direct_in_use.is_some() {
+    if let Some(target) = machine.ssh.as_ref().filter(|_| direct_in_use.is_some()) {
         routes.extend(
-            direct
+            crate::remote_routes::allowed_direct(direct, target)
                 .into_iter()
-                .filter(|endpoint| {
-                    direct_in_use.as_ref() == Some(endpoint)
-                        || !crate::remote_routes::is_foreign_lan(endpoint)
-                })
                 .map(Some),
         );
     }
@@ -159,6 +160,9 @@ pub(super) fn with_routes(
     let count = routes.len();
     let mut saved_refused = false;
     for (index, endpoint) in routes.into_iter().enumerate() {
+        if endpoint.as_ref().is_some_and(|route| !enabled(route)) {
+            continue;
+        }
         let response = send(endpoint.as_deref());
         let over_direct = endpoint.as_deref().filter(|endpoint| is_direct(endpoint));
         let failed = response.as_ref().err().is_some_and(|error| {
@@ -205,7 +209,11 @@ pub(super) fn with_routes(
                 return Err(IDENTITY_FAILED.into());
             }
         }
-        if response.is_ok() && (describing || index > 0) {
+        if response.is_ok()
+            && (describing || index > 0)
+            && (endpoint.is_some() || direct_routes::in_use(machine).is_none())
+            && over_direct.is_none_or(enabled)
+        {
             crate::remote_routes::note_account_route(&machine.environment_id, endpoint.as_deref());
         }
         return response;

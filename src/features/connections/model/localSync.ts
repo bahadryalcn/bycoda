@@ -17,6 +17,13 @@ export function isLocalSyncMachine(machine: RemoteMachine): boolean {
   }
 }
 
+/** This computer first, then the other machines in their saved order. */
+export function thisComputerFirst(machines: readonly RemoteMachine[]): RemoteMachine[] {
+  return [...machines].sort(
+    (a, b) => Number(isLocalSyncMachine(b)) - Number(isLocalSyncMachine(a)),
+  );
+}
+
 /** Machines that can host a remote project; the local sync link cannot. */
 export function remoteProjectMachines(machines: RemoteMachine[]): RemoteMachine[] {
   return machines.filter((machine) => !isLocalSyncMachine(machine));

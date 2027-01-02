@@ -21,7 +21,7 @@ pub(crate) mod device_media;
 // Only the Windows page offers a Host connection.
 mod credential_store;
 pub(crate) mod device_proof;
-mod direct_routes;
+pub(crate) mod direct_routes;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) mod embedded_browser;
 pub(crate) mod nearby;
@@ -1437,7 +1437,12 @@ fn machine_rpc_for_consumer(
     if machine.token.is_empty() {
         return Err(authorization_failure(method, 401, None));
     }
-    direct_routes::select(state, machine, allow_connect);
+    let mut pending_order = direct_routes::select_for_request(
+        state,
+        machine,
+        allow_connect,
+        method == "environment.describe",
+    );
     let direct = direct_routes::in_use(machine);
     // Sockets of a direct route that failed would otherwise wait for their own timeout. They end
     // before the next route is asked, so the answer that one gives keeps its own.
@@ -1458,11 +1463,12 @@ fn machine_rpc_for_consumer(
                     .as_ref()
                     .filter(|_| account_endpoint.is_none())
                     .map(|target| {
-                        state.tunnels.endpoint(
+                        state.tunnels.endpoint_prepared(
                             &machine.id,
                             &machine.environment_id,
                             target,
                             allow_connect,
+                            pending_order.take(),
                         )
                     })
                     .transpose()?;

@@ -29,6 +29,7 @@ export const colocatedFiles = [
   [
     "host/conversation/conversation-visual-tools.test.ts",
     "host/conversation/inline-visual-preview.test.ts",
+    "host/headless/headless-real-bykit.test.ts",
   ],
 ];
 

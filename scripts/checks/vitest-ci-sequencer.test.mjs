@@ -73,6 +73,7 @@ test("pins the Host browser tests to one group", () => {
     [
       "host/conversation/conversation-visual-tools.test.ts",
       "host/conversation/inline-visual-preview.test.ts",
+      "host/headless/headless-real-bykit.test.ts",
     ],
   ]);
 });

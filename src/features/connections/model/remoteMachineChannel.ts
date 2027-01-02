@@ -12,6 +12,8 @@ import { cachedRemoteCapabilities, mayStartTunnel, remoteRequest } from "./conne
 import { startPerformanceSpan } from "../../../shared/lib/performanceTrace";
 import {
   isBackgroundPollingSuspended,
+  obsoleteTransportFailure,
+  startHealthRequest,
   readRemoteConnection,
   subscribeBackgroundPollingState,
   subscribeRemoteRecovered,
@@ -1191,6 +1193,7 @@ async function poll(machineId: string, channel: Channel) {
   const refreshing = channel.refreshPending;
   const done = startPerformanceSpan("remote-control");
   const startedAt = Date.now();
+  const pollStarted = startHealthRequest();
   let delay = 0;
   try {
     const sequence = ++channel.requestSequence;
@@ -1231,6 +1234,8 @@ async function poll(machineId: string, channel: Channel) {
     deliver(channel, changes, reset, sequence);
   } catch (error) {
     if (channel.stopped || epoch !== channel.epoch) return;
+    const environmentId = environmentForMachine(machineId);
+    if (environmentId && obsoleteTransportFailure(environmentId, error, pollStarted)) return;
     const subscribers = [...channel.subscribers];
     for (const subscriber of subscribers) {
       try {
@@ -1246,7 +1251,6 @@ async function poll(machineId: string, channel: Channel) {
       clearWsRetry(channel);
       return;
     }
-    const environmentId = environmentForMachine(machineId);
     // A machine nobody works in is not asked every 30 s while it stays down. One that is only
     // busy still answers, and no recovery would wake this channel for it.
     delay =

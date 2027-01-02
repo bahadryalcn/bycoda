@@ -160,6 +160,18 @@ try {
   if ($null -eq $lock) { throw 'Another host installation is running. Try again shortly.' }
   $existed = Test-Path -LiteralPath $pointer
   $previousRuntime = if ($existed) { [IO.File]::ReadAllText($pointer).Trim() } else { $null }
+  if ($env:BYCODA_HOST_SSH_UPGRADE -eq '1' -and -not $repair -and $previousRuntime) {
+    $liveNode = Join-Path $previousRuntime 'node.exe'
+    $liveEntry = Join-Path $previousRuntime 'host.mjs'
+    if ((Test-Path -LiteralPath $liveNode) -and (Test-Path -LiteralPath $liveEntry)) {
+      $liveVersion = & $liveNode $liveEntry --version
+      if ($LASTEXITCODE -eq 0 -and $liveVersion -match '^\d+\.\d+\.\d+$' -and $version -match '^\d+\.\d+\.\d+$' -and [version]$liveVersion -ge [version]$version) {
+        $info = & $liveNode $liveEntry connection-info 2>$null
+        if ($LASTEXITCODE -eq 0) { Write-Output $info; return }
+        if ([version]$liveVersion -gt [version]$version) { throw 'A newer Host is installed but did not answer.' }
+      }
+    }
+  }
   # The installer this one waited for just installed this very version. Installing it again
   # would only stop the Host a second time.
   if ($forceUpgrade -and -not $repair -and $previousRuntime -and $previousRuntime -ne $runtimeBeforeWait -and (Split-Path -Leaf $previousRuntime).StartsWith("$version-", [StringComparison]::OrdinalIgnoreCase)) {

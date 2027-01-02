@@ -940,10 +940,10 @@ pub fn upgrade_script(platform: HostPlatform, port: u16) -> String {
     let script = bootstrap_script(platform);
     match platform {
         HostPlatform::Unix => {
-            format!("BYCODA_HOST_FORCE_UPGRADE=1\nBYCODA_HOST_PORT={port}\n{script}")
+            format!("BYCODA_HOST_FORCE_UPGRADE=1\nBYCODA_HOST_SSH_UPGRADE=1\nBYCODA_HOST_PORT={port}\n{script}")
         }
         HostPlatform::Windows => format!(
-            "$env:BYCODA_HOST_FORCE_UPGRADE = '1'\n$env:BYCODA_HOST_PORT = '{port}'\n{script}"
+            "$env:BYCODA_HOST_FORCE_UPGRADE = '1'\n$env:BYCODA_HOST_SSH_UPGRADE = '1'\n$env:BYCODA_HOST_PORT = '{port}'\n{script}"
         ),
     }
 }
@@ -990,6 +990,30 @@ const TUNNEL_KEEPALIVE_SECS: u32 = 15;
 const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 const RECONNECT_BUDGET: Duration = Duration::from_secs(20);
 const RECONNECT_PROBE_BUDGET: Duration = Duration::from_secs(5);
+
+/// Only resolve addresses and check TCP while the direct proof runs. Login
+/// still belongs exclusively to the tunnel slot, after direct routes fail.
+pub(crate) struct PendingOrder {
+    deadline: Instant,
+    result: std::sync::mpsc::Receiver<Vec<(SshTarget, Option<bool>)>>,
+}
+
+pub(crate) fn prepare_order(target: &SshTarget, attempt: uuid::Uuid) -> PendingOrder {
+    let started = Instant::now();
+    let deadline = started + RECONNECT_PROBE_BUDGET;
+    let target = target.clone();
+    let (sender, result) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let dials = reconnect_order::order(&target, deadline);
+        let answered = dials.iter().any(|(_, result)| *result == Some(true));
+        log::debug!(
+            "remote probe {attempt} ssh address checks answered={answered} {}ms",
+            started.elapsed().as_millis()
+        );
+        let _ = sender.send(dials);
+    });
+    PendingOrder { deadline, result }
+}
 /// How long a machine's first failed dial is remembered. Each further failure
 /// of the same address doubles it, up to `FAILURE_COOLDOWN_MAX`.
 const FAILURE_COOLDOWN: Duration = Duration::from_secs(10);
@@ -1470,9 +1494,27 @@ impl Tunnel {
         })
     }
 
-    fn reconnect(target: &SshTarget, deadline: Instant) -> Result<Self, String> {
+    fn reconnect(
+        target: &SshTarget,
+        deadline: Instant,
+        pending: Option<PendingOrder>,
+    ) -> Result<Self, String> {
         let probe_deadline = deadline.min(Instant::now() + RECONNECT_PROBE_BUDGET);
-        let dials = reconnect_order::order(target, probe_deadline);
+        let dials = pending
+            .and_then(|pending| {
+                let wait = pending
+                    .deadline
+                    .min(probe_deadline)
+                    .checked_duration_since(Instant::now())?;
+                let dials = pending.result.recv_timeout(wait).ok()?;
+                // An address may have been disabled while direct proof was in progress.
+                let allowed = crate::remote_routes::arrange(target, raw_candidates(target));
+                dials
+                    .iter()
+                    .all(|(dial, _)| allowed.iter().any(|current| current.target == dial.target))
+                    .then_some(dials)
+            })
+            .unwrap_or_else(|| reconnect_order::order(target, probe_deadline));
         let answers: Vec<Option<bool>> = dials.iter().map(|(_, known)| *known).collect();
         let mut index = 0usize;
         Self::start_dials_with_reachability(target, None, dials, Some(deadline), |dial, known| {
@@ -1674,6 +1716,7 @@ impl Tunnel {
 
 #[derive(Default)]
 struct Slot {
+    network_epoch: u64,
     tunnel: Option<Tunnel>,
     connecting: bool,
     failure: Option<(Instant, String)>,
@@ -1860,6 +1903,7 @@ impl Tunnels {
         // A fresh slot never waits for a reconnect in progress; that attempt's
         // tunnel is dropped with the replaced slot.
         let slot = Slot {
+            network_epoch: 0,
             tunnel: Some(tunnel),
             connecting: false,
             failure: None,
@@ -1893,7 +1937,24 @@ impl Tunnels {
         target: &SshTarget,
         allow_connect: bool,
     ) -> Result<TunnelLease, String> {
-        self.endpoint_with(id, environment_id, target, allow_connect, Tunnel::reconnect)
+        self.endpoint_prepared(id, environment_id, target, allow_connect, None)
+    }
+
+    pub(crate) fn endpoint_prepared(
+        &self,
+        id: &str,
+        environment_id: &str,
+        target: &SshTarget,
+        allow_connect: bool,
+        pending: Option<PendingOrder>,
+    ) -> Result<TunnelLease, String> {
+        self.endpoint_with(
+            id,
+            environment_id,
+            target,
+            allow_connect,
+            |target, deadline| Tunnel::reconnect(target, deadline, pending),
+        )
     }
 
     fn endpoint_with(
@@ -1962,6 +2023,7 @@ impl Tunnels {
         }
         current.environment_id = environment_id.into();
         current.connecting = true;
+        let network_epoch = current.network_epoch;
         let deadline = Instant::now() + RECONNECT_BUDGET;
         drop(current);
         drop(stale);
@@ -1992,6 +2054,7 @@ impl Tunnels {
                     generation: current.generation,
                 })
             }
+            Err(error) if current.network_epoch != network_epoch => Err(error),
             Err(error) => {
                 current.failures = current.failures.saturating_add(1);
                 current.cooldown = failure_cooldown(current.failures, jitter());
@@ -2038,10 +2101,11 @@ impl Tunnels {
     pub(crate) fn forget_failures(&self) {
         let slots: Vec<_> = self.slots().values().cloned().collect();
         for slot in slots {
-            // A busy slot is dialing right now, on the new network.
-            if let Ok(mut current) = slot.try_lock() {
-                current.clear_failure();
-            }
+            // A login releases its slot while it runs. Its old-network error
+            // must not repopulate the memo after this reset.
+            let mut current = slot.lock().unwrap_or_else(PoisonError::into_inner);
+            current.network_epoch = current.network_epoch.wrapping_add(1);
+            current.clear_failure();
         }
     }
     /// Whether the machine has a running tunnel or one being started.

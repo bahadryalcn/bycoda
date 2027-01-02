@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { adoptRemoteMachineInventory } from "./connections";
 import { setMachineEnabled } from "./machineEnabled";
+import { readMachineIssue, subscribeMachineSwitch } from "../public/machineAvailability";
+import { setMachineUpdates } from "./machineUpdates";
 import {
   machineHidesView,
   readMachineAvailability,
@@ -12,6 +14,7 @@ import {
   forgetRemoteConnection,
   notifyRemoteRecovered,
   recordRemoteConnection,
+  recordDirectProbe,
   reportRemoteLoad,
   resetRemoteHealth,
   subscribeRemoteRecovered,
@@ -22,6 +25,31 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => []) }));
 
 const project = remotePath("env", "G:/Projects/repo");
 const machine = { id: "m1", name: "Desk", endpoint: "http://desk", environmentId: "env" };
+
+it("expires an authenticated stop signal without claiming an update for an ordinary EOF", () => {
+  vi.useFakeTimers();
+  try {
+    recordRemoteConnection("env", "RPC_WS_INTERRUPTED: Host is stopping.");
+    expect(readMachineIssue("env")?.reason).toBe("updating");
+    recordRemoteConnection("env", "[RPC_HOST_UNAVAILABLE] Machine is unreachable.");
+    expect(readMachineIssue("env")?.reason).toBe("updating");
+    vi.advanceTimersByTime(45_001);
+    expect(readMachineIssue("env")?.reason).toBe("offline");
+    recordDirectProbe("env", {
+      ready: false,
+      attempts: [
+        { route: "lan", outcome: "foreign", elapsedMs: 0 },
+        { route: "tailscale", outcome: "timeout", elapsedMs: 3000 },
+      ],
+    });
+    expect(readMachineIssue("env")?.details).toContain("Tailscale");
+    expect(readMachineIssue("env")?.details).toContain("another network");
+    notifyRemoteRecovered("env");
+    expect(readMachineIssue("env")).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 beforeEach(() => {
   resetRemoteHealth();
@@ -64,6 +92,33 @@ it("names why a machine cannot be asked", () => {
 
   adoptRemoteMachineInventory([]);
   expect(readMachineAvailability(project)).toMatchObject({ reason: "not-added" });
+});
+
+it("gives workflow notices the actual refusal, switch, and planned restart without changing read gates", () => {
+  const changed = vi.fn();
+  const stop = subscribeMachineSwitch(changed);
+  expect(readMachineIssue("env", "file not found")).toBeUndefined();
+  expect(readMachineIssue("env", { code: "HOST_STOPPING" })?.reason).toBe("updating");
+  expect(
+    readMachineIssue("env", "SSH connection failed: Host key verification failed.")?.reason,
+  ).toBe("host-key");
+  expect(readMachineIssue("env", { code: "RPC_WS_DISABLED" })?.reason).toBe("turned-off");
+  recordRemoteConnection("env", "Machine is unreachable.");
+  setMachineUpdates([{ environmentId: "env", name: "Desk", state: "updating" }]);
+  try {
+    expect(readMachineIssue("env")?.reason).toBe("updating");
+    recordRemoteConnection("env", "RPC_WS_TLS: refused");
+    expect(readMachineIssue("env")).toMatchObject({
+      reason: "connection-blocked",
+      retrying: false,
+    });
+    setMachineEnabled("env", false);
+    expect(readMachineIssue("env")?.reason).toBe("turned-off");
+    expect(changed).toHaveBeenCalled();
+  } finally {
+    stop();
+    setMachineUpdates([]);
+  }
 });
 
 // The endless "Loading changes…": a reconnect that finds no saved machine forgets every

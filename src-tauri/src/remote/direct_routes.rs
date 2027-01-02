@@ -26,6 +26,154 @@ const RECHECK_BUDGET: Duration = Duration::from_secs(5);
 /// fails at once, until the network is back.
 const RECHECK_PAUSE: Duration = Duration::from_millis(500);
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RouteAttempt {
+    route: &'static str,
+    outcome: &'static str,
+    elapsed_ms: u128,
+}
+
+fn proof_outcome(result: &Result<(), Unproven>, expired: bool) -> &'static str {
+    match result {
+        Ok(()) => "verified",
+        Err(Unproven::Identity(_)) => "identity",
+        Err(Unproven::Unavailable(_)) if expired => "timeout",
+        Err(Unproven::Unavailable(_)) => "unavailable",
+    }
+}
+
+/// A cheap recovery read while SSH is waiting or winding down. Never starts
+/// another login, dispatches a user operation, or accepts a descriptor alone.
+#[tauri::command]
+pub async fn remote_probe_direct(
+    app: AppHandle,
+    machine_id: String,
+    environment_id: String,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || probe_direct(&app, &machine_id, &environment_id))
+        .await
+        .map_err(|_| "Direct connection check stopped".to_string())?
+}
+
+fn probe_direct(app: &AppHandle, machine_id: &str, environment_id: &str) -> Result<Value, String> {
+    let state = app.state::<RemoteConnections>();
+    let machine = saved_ws_machine(app, &state, machine_id).map_err(native_ws_failure)?;
+    require_machine_environment(&machine, Some(environment_id))?;
+    if !eligible(&machine) || remote_routes::direct_endpoints(environment_id).is_empty() {
+        return Ok(Value::Null);
+    }
+    let started = Instant::now();
+    let deadline = started + SELECT_BUDGET;
+    let attempt = uuid::Uuid::new_v4();
+    let endpoints = candidates(&machine);
+    let skipped = remote_routes::direct_endpoints(environment_id)
+        .into_iter()
+        .filter(|origin| remote_routes::is_foreign_lan(origin) && !endpoints.contains(origin))
+        .map(|_| RouteAttempt {
+            route: "lan",
+            outcome: "foreign",
+            elapsed_ms: 0,
+        })
+        .collect::<Vec<_>>();
+    let results = Arc::new(Mutex::new(skipped));
+    let reports = results.clone();
+    let best = first_proven(
+        &machine,
+        &endpoints,
+        SELECT_BUDGET,
+        GRACE,
+        move |machine, endpoint, budget| {
+            let result = prove(machine, endpoint, budget);
+            let route = if remote_routes::route_rank(endpoint) == 1 {
+                "tailscale"
+            } else {
+                "lan"
+            };
+            let outcome = proof_outcome(&result, Instant::now() >= deadline);
+            let elapsed_ms = started.elapsed().as_millis();
+            log::debug!("remote probe {attempt} {route} proof {outcome} {elapsed_ms}ms");
+            reports
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(RouteAttempt {
+                    route,
+                    outcome,
+                    elapsed_ms,
+                });
+            result.is_ok()
+        },
+    );
+    let mut attempts = results
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if Instant::now() >= deadline {
+        for endpoint in &endpoints {
+            let route = if remote_routes::route_rank(endpoint) == 1 {
+                "tailscale"
+            } else {
+                "lan"
+            };
+            if !attempts.iter().any(|report| report.route == route) {
+                attempts.push(RouteAttempt {
+                    route,
+                    outcome: "timeout",
+                    elapsed_ms: started.elapsed().as_millis(),
+                });
+            }
+        }
+    }
+    let report = |ready: bool| {
+        let tailscale_here = own_networks::OwnNetworks::current().map(|own| own.has_tailscale());
+        json!({"ready":ready,"attempts":attempts,"tailscaleHere":tailscale_here})
+    };
+    let mut ready = false;
+    if let Some(endpoint) = best.filter(|origin| candidates(&machine).contains(origin)) {
+        account_routes::require_machine_enabled(&machine)?;
+        let descriptor = match rpc_until(
+            &endpoint,
+            machine.route_pin(&endpoint),
+            &machine.token,
+            Some(environment_id),
+            "environment.describe",
+            json!({}),
+            deadline,
+        ) {
+            Ok(descriptor) => descriptor,
+            Err(error)
+                if tunnel_may_be_silent(&error)
+                    || error.starts_with("Host operation deadline elapsed") =>
+            {
+                log::debug!(
+                    "remote probe {attempt} describe unavailable {}ms",
+                    started.elapsed().as_millis()
+                );
+                return Ok(report(false));
+            }
+            Err(error) => return Err(error),
+        };
+        if descriptor["environmentId"] != environment_id {
+            return Err("Host identity changed. Add this machine again before continuing.".into());
+        }
+        with_current_ws_machine(app, &state, &machine, || {
+            if account_routes::require_machine_enabled(&machine).is_ok()
+                && candidates(&machine).contains(&endpoint)
+                && remote_routes::account_in_use(environment_id)
+                    .is_none_or(|route| route == endpoint)
+            {
+                remote_routes::mark_endpoint_proven(environment_id, &endpoint);
+                remote_routes::note_account_route(environment_id, Some(&endpoint));
+                state.observe_ws_capability(&machine, &descriptor);
+                ready = true;
+            }
+            Ok(())
+        })
+        .map_err(native_ws_failure)?;
+    }
+    Ok(report(ready))
+}
+
 /// Whether this machine may be reached directly: the listener accepts only a
 /// credential bound to our key, and only the pinned certificate is accepted here.
 fn eligible(machine: &StoredMachine) -> bool {
@@ -40,6 +188,65 @@ fn eligible(machine: &StoredMachine) -> bool {
 pub(super) fn in_use(machine: &StoredMachine) -> Option<String> {
     remote_routes::account_in_use(&machine.environment_id)
         .filter(|endpoint| eligible(machine) && remote_routes::route_uses_pin(endpoint))
+}
+
+pub(super) fn candidates(machine: &StoredMachine) -> Vec<String> {
+    machine
+        .ssh
+        .as_ref()
+        .map(|ssh| {
+            remote_routes::allowed_direct(
+                remote_routes::direct_endpoints(&machine.environment_id),
+                ssh,
+            )
+        })
+        .unwrap_or_default()
+}
+
+pub(super) fn retire_disabled(state: &RemoteConnections, machine: &StoredMachine) {
+    if let Some(active) = in_use(machine) {
+        if !candidates(machine).contains(&active) {
+            remote_routes::retire_account_endpoint(&machine.environment_id, &active);
+            state.retire_sockets(&machine.id);
+        }
+    }
+}
+
+/// An explicit preference change can move a healthy connection, but only to
+/// a route which proved itself. Never tear down a working fallback on silence.
+pub(crate) fn refresh_settings(app: &AppHandle, machine_id: &str, environment_id: &str) {
+    let state = app.state::<RemoteConnections>();
+    let Ok(machine) = saved_ws_machine(app, &state, machine_id) else {
+        return;
+    };
+    if machine.environment_id != environment_id {
+        return;
+    }
+    forget_failures(|id| id == environment_id);
+    retire_disabled(&state, &machine);
+    let Some(current) = in_use(&machine) else {
+        return;
+    };
+    if account_routes::require_machine_enabled(&machine).is_err() {
+        return;
+    }
+    let Some(first) = candidates(&machine).into_iter().next() else {
+        return;
+    };
+    if first == current || prove(&machine, &first, SELECT_BUDGET).is_err() {
+        return;
+    }
+    let _ = with_current_ws_machine(app, &state, &machine, || {
+        if account_routes::require_machine_enabled(&machine).is_ok()
+            && in_use(&machine).as_ref() == Some(&current)
+            && candidates(&machine).first() == Some(&first)
+        {
+            remote_routes::mark_endpoint_proven(environment_id, &first);
+            remote_routes::note_account_route(environment_id, Some(&first));
+            state.retire_sockets(machine_id);
+        }
+        Ok(())
+    });
 }
 
 /// Per environment: when no direct route answered last. The inner lock is held
@@ -63,12 +270,59 @@ pub(super) fn forget_failures(known: impl Fn(&str) -> bool) {
 /// Before an ssh is started for `machine`: adopts the best direct route that
 /// proves itself now. Does nothing while the machine already has a way in.
 pub(super) fn select(state: &RemoteConnections, machine: &StoredMachine, allow_connect: bool) {
+    select_for_request(state, machine, allow_connect, false);
+}
+
+pub(super) fn select_for_request(
+    state: &RemoteConnections,
+    machine: &StoredMachine,
+    allow_connect: bool,
+    describe: bool,
+) -> Option<remote_ssh::PendingOrder> {
+    if !eligible(machine) {
+        return None;
+    }
+    if !allow_connect || remote_routes::account_in_use(&machine.environment_id).is_some() {
+        retire_disabled(state, machine);
+        if !allow_connect || remote_routes::account_in_use(&machine.environment_id).is_some() {
+            return None;
+        }
+    }
+    let attempt = uuid::Uuid::new_v4();
+    let pending = if describe
+        && account_routes::require_machine_enabled(machine).is_ok()
+        && remote_routes::account_in_use(&machine.environment_id).is_none()
+        && !state.tunnels.is_up(&machine.id)
+        && !candidates(machine).is_empty()
+    {
+        machine
+            .ssh
+            .as_ref()
+            .map(|target| remote_ssh::prepare_order(target, attempt))
+    } else {
+        None
+    };
     select_with(
         state,
         machine,
         allow_connect,
-        |machine, endpoint, budget| prove(machine, endpoint, budget).is_ok(),
+        move |machine, endpoint, budget| {
+            let started = Instant::now();
+            let result = prove(machine, endpoint, budget);
+            let route = if remote_routes::route_rank(endpoint) == 1 {
+                "tailscale"
+            } else {
+                "lan"
+            };
+            let outcome = proof_outcome(&result, started.elapsed() >= budget);
+            log::debug!(
+                "remote probe {attempt} {route} proof {outcome} {}ms",
+                started.elapsed().as_millis()
+            );
+            result.is_ok()
+        },
     );
+    pending
 }
 
 fn select_with(
@@ -78,6 +332,7 @@ fn select_with(
     prover: impl Fn(&StoredMachine, &str, Duration) -> bool + Clone + Send + 'static,
 ) {
     let environment_id = &machine.environment_id;
+    retire_disabled(state, machine);
     let has_way_in = || {
         remote_routes::account_in_use(environment_id).is_some() || state.tunnels.is_up(&machine.id)
     };
@@ -90,10 +345,7 @@ fn select_with(
     }
     // SSH still tries a home address of another network, last. Here it would only
     // hold back the connection.
-    let endpoints: Vec<String> = remote_routes::direct_endpoints(environment_id)
-        .into_iter()
-        .filter(|endpoint| !remote_routes::is_foreign_lan(endpoint))
-        .collect();
+    let endpoints = candidates(machine);
     if endpoints.is_empty() {
         return;
     }
@@ -107,6 +359,11 @@ fn select_with(
     }
     match first_proven(machine, &endpoints, SELECT_BUDGET, GRACE, prover) {
         Some(endpoint) => {
+            if !candidates(machine).contains(&endpoint)
+                || account_routes::require_machine_enabled(machine).is_err()
+            {
+                return;
+            }
             *failed = None;
             remote_routes::mark_endpoint_proven(environment_id, &endpoint);
             remote_routes::note_account_route(environment_id, Some(&endpoint));
@@ -280,10 +537,7 @@ fn recheck_machine(
     prover: impl Fn(&StoredMachine, &str, Duration) -> Result<(), Unproven> + Clone + Send + 'static,
 ) -> bool {
     let environment_id = &machine.environment_id;
-    let endpoints: Vec<String> = remote_routes::direct_endpoints(environment_id)
-        .into_iter()
-        .filter(|endpoint| !remote_routes::is_foreign_lan(endpoint))
-        .collect();
+    let endpoints = candidates(machine);
     let best = first_proven(
         machine,
         &endpoints,
@@ -295,7 +549,7 @@ fn recheck_machine(
     if in_use(machine).as_deref() != Some(current) || best.as_deref() == Some(current) {
         return false;
     }
-    if let Some(best) = best {
+    if let Some(best) = best.filter(|endpoint| candidates(machine).contains(endpoint)) {
         remote_routes::mark_endpoint_proven(environment_id, &best);
         remote_routes::note_account_route(environment_id, Some(&best));
         state.retire_sockets(&machine.id);
@@ -505,6 +759,60 @@ pub(super) mod tests {
             false,
         );
         machine
+    }
+
+    #[test]
+    fn probe_outcomes_do_not_disclose_private_route_errors() {
+        let unavailable = Err(Unproven::Unavailable("token=private".into()));
+        assert_eq!(proof_outcome(&unavailable, false), "unavailable");
+        assert_eq!(proof_outcome(&unavailable, true), "timeout");
+        assert_eq!(
+            proof_outcome(&Err(Unproven::Identity("private".into())), false),
+            "identity"
+        );
+        assert_eq!(proof_outcome(&Ok(()), false), "verified");
+    }
+
+    #[test]
+    fn direct_controls_apply_before_proof_and_on_active_fallback() {
+        use remote_routes::{test_direct_settings, Prefer};
+        let state = RemoteConnections::default();
+        let mut machine = direct_machine("direct-controls");
+        machine.ssh.as_mut().unwrap().target = "me@controls.invalid".into();
+        let ssh = machine.ssh.as_ref().unwrap();
+        test_direct_settings(ssh, &[], Prefer::Tailscale);
+        select_with(&state, &machine, true, |_, _, _| true);
+        assert_eq!(in_use(&machine).as_deref(), Some(TAILNET));
+        test_direct_settings(ssh, &[], Prefer::Lan);
+        assert!(!recheck_machine(
+            &state,
+            &machine,
+            TAILNET,
+            SELECT_BUDGET,
+            |_, _, _| Ok(())
+        ));
+        assert_eq!(in_use(&machine).as_deref(), Some(HOME));
+        test_direct_settings(ssh, &[], Prefer::Tailscale);
+        assert!(!recheck_machine(
+            &state,
+            &machine,
+            HOME,
+            SELECT_BUDGET,
+            |_, _, _| Ok(())
+        ));
+        assert_eq!(in_use(&machine).as_deref(), Some(TAILNET));
+        test_direct_settings(ssh, &["100.70.0.10"], Prefer::Lan);
+        select_with(&state, &machine, true, |_, endpoint, _| {
+            assert_eq!(endpoint, HOME);
+            true
+        });
+        assert_eq!(in_use(&machine).as_deref(), Some(HOME));
+        let mut tried = Vec::new();
+        let _ = account_routes::with_routes(&machine, "environment.describe", |route| {
+            tried.push(route.map(str::to_owned));
+            Err("Machine is unreachable".into())
+        });
+        assert_eq!(tried, [Some(HOME.to_owned()), None]);
     }
 
     #[test]

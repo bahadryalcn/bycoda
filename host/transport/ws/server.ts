@@ -13,6 +13,7 @@ import {
   AUTOMATION_NO_ELIGIBLE_MODEL_REASON,
   POST_AUTOMATION_EVENTS,
 } from "../../../src/shared/model/host-contracts/automations";
+import { WORKFLOW_DETAIL_KEYS } from "../../../src/shared/model/host-contracts/epics";
 import { legacyWorkResult } from "../../attachments/work-attachments";
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
@@ -153,6 +154,8 @@ type Peer = {
   withoutCrewMessageTruncation?: boolean;
   /** A phone whose strict `AutomationRunReason` parser rejects `no_eligible_model`. */
   withoutNoEligibleModelReason?: boolean;
+  /** A phone whose strict epic and sprint parsers reject `WORKFLOW_DETAIL_KEYS`. */
+  withoutWorkflowDetails?: boolean;
   socket: WebSocket;
   principal: HostWsPrincipal;
   id: string;
@@ -346,6 +349,15 @@ function withoutNoEligibleModelReason(wire: unknown): unknown {
     return copy ?? wire;
   }
   return legacyAutomationRun(wire);
+}
+
+/** Older mobile builds strictly parse epics and sprints without `WORKFLOW_DETAIL_KEYS`. */
+function withoutWorkflowDetails(wire: unknown): unknown {
+  return JSON.parse(
+    JSON.stringify(wire, (key, value: unknown) =>
+      (WORKFLOW_DETAIL_KEYS as readonly string[]).includes(key) ? undefined : value,
+    ),
+  );
 }
 
 function requestOutcome(error: unknown, signal: AbortSignal, closed: boolean): RequestOutcome {
@@ -590,6 +602,7 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
       peer.withoutCrewMessageTruncation = peer.mobileClient && !hello.crewMessageTruncation;
       peer.withoutNoEligibleModelReason =
         peer.mobileClient && !hello.automationNoEligibleModelReason;
+      peer.withoutWorkflowDetails = peer.mobileClient && !hello.workflowDetails;
       if (hello.environmentId !== options.environmentId) {
         failure(
           peer,
@@ -851,6 +864,10 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
             const wire = readNormalizedJsonWire(capture).wire;
             const readable = withoutNoEligibleModelReason(wire);
             if (readable !== wire) capture = normalizeJsonField(readable, "result");
+          }
+          if (peer.withoutWorkflowDetails && /^(epics|sprints)\./.test(request.method)) {
+            const wire = readNormalizedJsonWire(capture).wire;
+            capture = normalizeJsonField(withoutWorkflowDetails(wire), "result");
           }
           // Installed mobile builds parse terminal state strictly as `running | exited`.
           if (peer.mobileClient && request.method === "terminals.list") {

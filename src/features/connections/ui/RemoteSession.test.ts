@@ -5441,6 +5441,12 @@ it("uses one connection recovery for blocked conversation and queue reads withou
       (button) => button.textContent === "Reload queue",
     ),
   ).toHaveLength(0);
+  // A refused connection leads with its settings; the retry sits with the technical details.
+  await act(async () =>
+    [...document.body.querySelectorAll("button")]
+      .find((button) => button.textContent === "Details")!
+      .click(),
+  );
   const reconnect = [...document.body.querySelectorAll("button")].filter(
     (button) => button.textContent === "Reconnect",
   );
