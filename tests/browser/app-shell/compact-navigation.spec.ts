@@ -279,14 +279,25 @@ test("compact rail rotates one quota at a time and pauses during interaction", a
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/tests/browser/app-shell/compact-navigation.html?statusBand=limit&titleBar");
   const chip = page.locator('[data-sidebar-usage="rail"] button');
+  // The rotation timer starts or stops in an effect after the pointer event. Let it run before the
+  // clock jumps, or the jump still fires the old timer.
+  const settled = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
   await expect(chip).toHaveAccessibleName("Codex usage details");
   const icon = await chip.locator("svg, img").first().boundingBox();
   const percent = await chip.locator("[data-compact]").boundingBox();
   expect(percent!.y).toBeGreaterThanOrEqual(icon!.y + icon!.height - 1);
   await chip.hover();
+  await settled();
   await page.clock.fastForward(12_000);
   await expect(chip).toHaveAccessibleName("Codex usage details");
   await page.mouse.move(400, 400);
+  await settled();
   await page.clock.fastForward(12_000);
   await expect(chip).toHaveAccessibleName("Claude Code usage details");
   await expect(chip.locator('[data-compact][data-tone="warning"]')).toBeVisible();

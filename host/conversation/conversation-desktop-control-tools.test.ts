@@ -499,7 +499,7 @@ describe("desktop conversation tool authority", () => {
     await f.call("desktop.clipboard", {
       requestId: "files",
       action: "set-files",
-      paths: [process.platform === "win32" ? "C:\\Work\\a.pdf" : "/Work/a.pdf"],
+      paths: ["C:\\Work\\a.pdf"],
     });
     expect(f.approved.mock.calls[0][0].operation).toMatchObject({
       action: "set-files",
