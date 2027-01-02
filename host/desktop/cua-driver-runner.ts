@@ -736,6 +736,11 @@ export function createCuaDriverRunner(
           );
         }
         case "clipboard-set":
+          if (rest.some((part) => /^--(?:file-url|image)=/.test(part)))
+            throw new CommandError(
+              "unsupported_command",
+              "Cua Driver copies only text. Choose agent-desktop in Computer use to copy files.",
+            );
           return cuaActionEnvelope(
             command,
             await call("clipboard_write", { text: positional(rest)[0] }),

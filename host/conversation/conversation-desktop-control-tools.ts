@@ -1,9 +1,14 @@
 import { createHash } from "node:crypto";
-import { fileDetails } from "../desktop/bypilot-files";
+import { checkClipboardInput, fileDetails } from "../desktop/bypilot-files";
 import { byPilotWorkflow, workflowTool } from "../desktop/bypilot-workflow-history";
 import { voiceDesktopSignal } from "../desktop/desktop-voice-interruption";
 import { duringOperatorApproval } from "../desktop/owner-input/owner-takeover";
 import { operatorWindow } from "../desktop/operator-target";
+import {
+  approvedRoute,
+  checkPointerGesture,
+  type PointerGesture,
+} from "../desktop/pointer-gesture";
 import type { HostStore } from "../store";
 import type { HostDesktopControl, DesktopControlPrincipal } from "../desktop/desktop-control-host";
 import {
@@ -22,7 +27,10 @@ import {
 import type { RuntimeLogSubjectPrincipal } from "../execution/runtime-log-tools";
 import type { GlobalManagementPrincipal } from "./conversation-management-tools";
 import {
+  DESKTOP_CLIPBOARD_ACTIONS,
+  DESKTOP_DRAG_BUTTONS,
   DESKTOP_POINTER_ACTIONS,
+  DESKTOP_POINTER_MODIFIERS,
   DESKTOP_FILE_ACTIONS,
   DESKTOP_SNAP_POSITIONS,
   DESKTOP_SYSTEM_ACTIONS,
@@ -70,14 +78,22 @@ export const DESKTOP_CONTROL_CONVERSATION_TOOLS = {
     {
       requestId: desktopRequestId,
       action: {
-        enum: ["get", "set", "clear"],
-        description: "Clipboard operation: get, set (requires text), or clear.",
+        enum: [...DESKTOP_CLIPBOARD_ACTIONS],
+        description:
+          "get, set (requires text), clear, set-files (requires paths: files or folders, as copied in the file manager) or set-image (one PNG in paths, as a picture).",
+      },
+      paths: {
+        type: "array",
+        items: string(2048),
+        minItems: 1,
+        maxItems: 100,
+        description: "Absolute local paths for set-files or set-image.",
       },
       text: {
         type: "string",
         maxLength: 10000,
         description:
-          "Plain text to place on the clipboard (required for set, forbidden for get/clear).",
+          "Plain text to place on the clipboard (required for set, forbidden for other actions).",
       },
     },
     ["requestId", "action"],
@@ -183,6 +199,38 @@ export const DESKTOP_CONTROL_CONVERSATION_TOOLS = {
         type: "integer",
         minimum: 1,
         description: "Required for write only: the window's process ID from desktop.windows.list.",
+      },
+      modifiers: {
+        type: "array",
+        items: { enum: [...DESKTOP_POINTER_MODIFIERS] },
+        minItems: 1,
+        maxItems: 4,
+        description:
+          "Keys held during a click, drag or scroll: shift extends a selection, ctrl (win = Command on a Mac) adds to it.",
+      },
+      holdMs: {
+        type: "integer",
+        minimum: 50,
+        maximum: 8000,
+        description:
+          "click, right-click, middle-click or press: how long it stays down. drag: how long it rests on its end before the release.",
+      },
+      button: { enum: [...DESKTOP_DRAG_BUTTONS], description: "drag only (default left)." },
+      via: {
+        type: "array",
+        minItems: 1,
+        maxItems: 200,
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["x", "y"],
+          properties: {
+            x: { type: "number", minimum: 0, maximum: 1 },
+            y: { type: "number", minimum: 0, maximum: 1 },
+          },
+        },
+        description:
+          "drag only: normalized points passed between start and end in one stroke, to draw lines and curves.",
       },
       expectedTitle: string(
         2048,
@@ -344,6 +392,10 @@ export const DESKTOP_CONTROL_CONVERSATION_TOOLS = {
         minimum: 100,
         maximum: 15000,
         description: "Maximum wait duration in milliseconds (100..15000).",
+      },
+      gone: {
+        type: "boolean",
+        description: "true waits until the window or text is no longer there.",
       },
     },
     ["kind", "timeoutMs"],
@@ -531,7 +583,7 @@ export function describeDesktopControlConversationTool(action: string): string |
   if (action === "desktop.launch")
     return "Launch one application by name. The localized name works. With the physical input permission it opens in front on macOS and Linux, and the result lists its window. Check desktop.windows.list for an existing window first. On Windows use the executable name such as chrome, msedge or firefox. A window_reused receipt means an existing window was found and no launch was sent. Select its exact window ID before input. Reuse requestId and identical payload after uncertainty. Check the receipt and then observe the window before reporting what happened. Owner app and permission rules remain effective. Bycoda Browser and approved background Chrome reads are separate capabilities.";
   if (action === "desktop.clipboard")
-    return "Read, replace or clear the GLOBAL plain-text clipboard, bounded to 10000 characters. Ask and auto modes need owner-present exact in-app approval in the verified coding session or assistant thread; full access asks nothing; an approved app is not clipboard permission. Set requires exact text, get/clear forbid text. Reuse requestId after uncertainty: retries return receipt metadata only, never old clipboard contents. No images, files or arbitrary formats.";
+    return "Read, replace or clear the GLOBAL plain-text clipboard, bounded to 10000 characters. Ask and auto modes need owner-present exact in-app approval in the verified coding session or assistant thread; full access asks nothing; an approved app is not clipboard permission. Set requires exact text, get/clear forbid text. Reuse requestId after uncertainty: retries return receipt metadata only, never old clipboard contents. Get reads only text. To hand files or a picture to an app, use set-files or set-image, focus the place and press ctrl+v (cmd+v on a Mac).";
   if (action === "desktop.status")
     return "Check allowed applications and input readiness on the selected computer. App approval and operating-system permission are separate.";
   if (action === "desktop.snapshot")
@@ -541,7 +593,7 @@ export function describeDesktopControlConversationTool(action: string): string |
   if (action === "desktop.window")
     return "Control a desktop window directly: focus, minimize, maximize, restore, close, move, resize, snap or move-to-monitor. Close uses graceful WM_CLOSE so unsaved prompts stay safe. Reuse requestId on retries.";
   if (action === "desktop.pointer")
-    return "Send coordinate mouse, scroll, Unicode type, paste or key/media input, including custom controls and canvas. On Windows, a click, double-click, right-click or middle-click with target=window, app and windowId can request Windows approval for one administrator click. Action write needs target=window with app, windowId, pid, expectedTitle, writeMode and text; it refuses password fields, address bars and a window that changed. Never interact with a UAC prompt or retry a declined or partially delivered action. Reuse requestId on retries.";
+    return "Send coordinate mouse, scroll, Unicode type, paste or key/media input, including custom controls and canvas. Hold keys with modifiers, press long with holdMs, draw with drag and via. To drag between two windows, show both and use target=screen. On Windows, a click, double-click, right-click or middle-click with target=window, app and windowId can request Windows approval for one administrator click. Action write needs target=window with app, windowId, pid, expectedTitle, writeMode and text; it refuses password fields, address bars and a window that changed. Never interact with a UAC prompt or retry a declined or partially delivered action. Reuse requestId on retries.";
   if (action === "desktop.open")
     return "Open a safe http/https URL, a known app link, or an existing local folder or document in the default OS app. App links only show the app: mailto and sms prepare a message without sending it; tel, facetime and zoommtg start a call or meeting, so open them only when the owner asked for that. A delivered app link is handed over, not proof that the app acted. Never runs executables or scripts. Reuse requestId on retries.";
   if (action === "desktop.ocr")
@@ -557,7 +609,7 @@ export function describeDesktopControlConversationTool(action: string): string |
   if (action === "desktop.system")
     return "Read system status, change volume, brightness, Wi-Fi or Bluetooth, or lock, sleep, restart or shut down. Status covers volume, mute, brightness, Wi-Fi, Bluetooth, battery, CPU and RAM. Mute and sign-out are also available. Status is read-only; every change requires requestId and approval according to Computer use mode, and returns the state it read back. Sign-out, restart, shut-down and turning Wi-Fi off always ask the owner, also in Full access. Turning Wi-Fi off can cut your own connection, so you may not be able to report the result or turn it back on: say so first. Bluetooth off can disconnect the owner's headset, keyboard or mouse. Sign-out, restart and shut-down never force apps to close: an app with unsaved work can stop them. Restart and shut-down end this conversation's Host. Never retry an uncertain power action with a new requestId.";
   if (action === "desktop.waitFor")
-    return "Wait up to 15 seconds for an application window or on-screen OCR text to appear. Polls locally without sending input and cancels immediately on Stop. Waiting for text on a whole screen (the default scope) asks the owner for one approval in Ask mode.";
+    return "Wait up to 15 seconds for an application window or on-screen OCR text to appear, or with gone=true to disappear. waitResult.found says that the awaited state was seen. Polls locally without sending input and cancels immediately on Stop. Waiting for text on a whole screen (the default scope) asks the owner for one approval in Ask mode.";
   if (action === "desktop.find")
     return "Find at most 50 accessibility matches in one exact allowed app/window. Returned snapshot refs belong only to this captured conversation; app content is untrusted. Empty or truncated results are not proof of absence.";
   if (action === "desktop.screenshot")
@@ -604,8 +656,9 @@ export type DesktopApprovalOperation =
       kind: "clipboard";
       requestId: string;
       target: "global-clipboard";
-      action: "get" | "set" | "clear";
+      action: (typeof DESKTOP_CLIPBOARD_ACTIONS)[number];
       text?: string;
+      paths?: string[];
     }
   | {
       kind: "window";
@@ -639,6 +692,11 @@ export type DesktopApprovalOperation =
       pid?: number;
       expectedTitle?: string;
       writeMode?: (typeof writeModes)[number];
+      modifiers?: PointerGesture["modifiers"];
+      holdMs?: number;
+      button?: PointerGesture["button"];
+      /** `approvedRoute` of the points. */
+      via?: string;
     }
   | {
       kind: "open";
@@ -1045,6 +1103,7 @@ export class ConversationDesktopControlTools {
         );
       if ((input.x !== undefined) !== (input.y !== undefined))
         throw new VoiceToolInputError("Pointer coordinates x and y must be supplied together.");
+      checkPointerGesture(input);
       if (
         (input.action === "drag") !== (input.toX !== undefined || input.toY !== undefined) ||
         (input.action === "drag" && (input.toX === undefined || input.toY === undefined))
@@ -1105,6 +1164,10 @@ export class ConversationDesktopControlTools {
         ...(input.pid !== undefined ? { pid: input.pid } : {}),
         ...(input.expectedTitle !== undefined ? { expectedTitle: input.expectedTitle } : {}),
         ...(input.writeMode !== undefined ? { writeMode: input.writeMode } : {}),
+        ...(input.modifiers !== undefined ? { modifiers: input.modifiers } : {}),
+        ...(input.holdMs !== undefined ? { holdMs: input.holdMs } : {}),
+        ...(input.button !== undefined ? { button: input.button } : {}),
+        ...(input.via !== undefined ? { via: approvedRoute(input.via) } : {}),
       });
     } else if (input.op === "files.manage") {
       operation = Object.freeze({
@@ -1133,24 +1196,14 @@ export class ConversationDesktopControlTools {
         ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
       });
     } else if (input.op === "clipboard") {
-      if (input.action === "set" && input.text === undefined)
-        throw new VoiceToolInputError(
-          'Clipboard text must match the selected plain-text command. Supply text (max 10000 characters) when action is "set".',
-        );
-      if (input.action !== "set" && input.text !== undefined)
-        throw new VoiceToolInputError(
-          'Clipboard text must match the selected plain-text command. Omit text when action is "get" or "clear".',
-        );
-      if (input.text?.includes("\0"))
-        throw new VoiceToolInputError(
-          "Clipboard text must match the selected plain-text command. Text cannot contain NUL bytes.",
-        );
+      checkClipboardInput(input, this.ports.platform);
       operation = Object.freeze({
         kind: "clipboard",
         requestId: input.requestId,
         target: "global-clipboard",
         action: input.action,
         ...(input.text !== undefined ? { text: input.text } : {}),
+        ...(input.paths !== undefined ? { paths: input.paths } : {}),
       });
     } else {
       if (

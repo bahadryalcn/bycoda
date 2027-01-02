@@ -831,6 +831,57 @@ it.each(["set", "clear"])(
     expect(f.calls).toHaveLength(1);
   },
 );
+it("rejects clipboard files that do not fit the command", async () => {
+  const f = await setup();
+  await f.configure();
+  for (const input of [
+    { action: "set-files" },
+    { action: "set-files", paths: ["relative.pdf"] },
+    { action: "get", paths: [f.binary] },
+    { action: "set-image", paths: [f.binary] },
+  ])
+    await expect(
+      f.control.request(
+        { op: "clipboard", requestId: "invalid", ...input },
+        agent,
+        undefined,
+        undefined,
+        async () => true,
+      ),
+    ).rejects.toThrow();
+  expect(f.calls).toHaveLength(0);
+});
+it("copies existing files as files and sends nothing for a missing one", async () => {
+  const f = await setup({ platform: process.platform });
+  await f.configure();
+  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "clipboard-")));
+  try {
+    const file = join(folder, "Rapor ğ.pdf");
+    writeFileSync(file, "x");
+    const copy = (requestId: string, paths: string[]) =>
+      f.control.request(
+        { op: "clipboard", requestId, action: "set-files", paths },
+        agent,
+        async () => true,
+        undefined,
+        async () => true,
+      );
+    await copy("files", [file, folder]);
+    expect(f.calls[0].slice(2)).toEqual([
+      "clipboard-set",
+      `--file-url=${file}`,
+      `--file-url=${folder}`,
+    ]);
+    expect((await copy("missing", [join(folder, "none.pdf")])).operation).toMatchObject({
+      ok: false,
+      delivery: "not_delivered",
+      errorCode: "file_unavailable",
+    });
+    expect(f.calls).toHaveLength(1);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
 it("rejects clipboard channels and command/text mismatches before journal or native dispatch", async () => {
   const f = await setup();
   await f.configure();
@@ -3006,6 +3057,33 @@ it("routes ByPilot power pack ops (ocr, apps, files, monitors, system, waitFor, 
   );
   expect(waitText.waitResult?.found).toBe(true);
   expect(waitText.waitResult?.match?.text).toBe("Save");
+
+  // The same text never counts as gone while it is there, and a window that is not open is gone.
+  for (const [input, found] of [
+    [{ op: "waitFor", kind: "text", query: "Save", gone: true, timeoutMs: 300 }, false],
+    [
+      {
+        op: "waitFor",
+        kind: "window",
+        app: "chrome",
+        title: "Nowhere",
+        gone: true,
+        timeoutMs: 2000,
+      },
+      true,
+    ],
+  ] as const)
+    expect(
+      (
+        await f.control.request(
+          input,
+          agent,
+          () => true,
+          () => true,
+          () => true,
+        )
+      ).waitResult,
+    ).toMatchObject({ found });
 });
 it.each(["error-without-delivery", "revoked", "sensitive-revoked"])(
   "settles a system change from what is known about its effect (%s)",

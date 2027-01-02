@@ -245,6 +245,31 @@ it("answers the owner while every work slot is taken, and takes none itself", as
   expect(await result).toMatchObject({ text: "Here it is" });
 });
 
+it("answers when another wake-up of the queue found the saved record first", async () => {
+  const { store, engine } = await setup();
+  const { work } = bindSessionWork(store, engine);
+  const submit = work.submit.bind(work);
+  vi.spyOn(work, "submit").mockImplementationOnce(async (request) => {
+    const record = await submit(request);
+    // The other wake-up is refused, and the answer's own start joins that launch.
+    const refused = await work.start(record.id);
+    expect(refused.wait?.code).toBe("dependency");
+    vi.spyOn(work, "start").mockResolvedValueOnce(refused);
+    return record;
+  });
+  const run = vi.fn(async (_signal?: AbortSignal, retirement?: ProviderRetirementObserver) => {
+    await retirement?.onRetired?.({
+      original: retirement.retirementIdentity!,
+      cleanupSuccess: true,
+    });
+    return { text: "Two projects" };
+  });
+  expect(await runAssistantHelper(store, { ...input, role: "reply:room" }, run)).toMatchObject({
+    text: "Two projects",
+  });
+  expect(run).toHaveBeenCalledOnce();
+});
+
 it("tells the owner at once why an answer may not start, and never starts it later", async () => {
   const { store, engine } = await setup();
   const limits = new HostLimits(store);

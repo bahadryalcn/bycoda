@@ -20,6 +20,12 @@ import { beforeDispatch, confirmAuthority, type DesktopAuthority } from "./deskt
 import { validateOpenTarget } from "./bypilot-open-target";
 import { WINDOWS_DOCUMENT_WRITE } from "./rich-text/windows";
 import { assertWriteInput, type writeModes } from "./rich-text/write";
+import {
+  checkPointerGesture,
+  dragRoute,
+  hasPointerGesture,
+  type PointerGesture,
+} from "./pointer-gesture";
 import { searchByPilotFiles, type ByPilotSearchResult } from "./bypilot-file-search";
 import {
   systemFailure,
@@ -118,7 +124,7 @@ export type ByPilotPointerInput = {
   expectedTitle?: string;
   focusedOnly?: boolean;
   writeMode?: (typeof writeModes)[number];
-};
+} & PointerGesture;
 
 export type ByPilotOpenInput = {
   target: string;
@@ -697,7 +703,7 @@ function validateCaptureInput(
 
 function validatePointerInput(
   input: ByPilotPointerInput,
-): ByPilotPointerInput & { parsedKeys?: string[] } {
+): ByPilotPointerInput & { parsedKeys?: string[]; route?: { x: number; y: number }[] } {
   if (input.target !== "window" && input.target !== "screen") {
     throw new Error("target must be 'window' or 'screen'.");
   }
@@ -714,6 +720,7 @@ function validatePointerInput(
   if (!POINTER_ACTION_SET.has(input.action)) {
     throw new Error(`Unsupported pointer action: ${String(input.action)}`);
   }
+  checkPointerGesture(input);
 
   switch (input.action) {
     case "click":
@@ -724,12 +731,17 @@ function validatePointerInput(
       assertNormalizedCoord(input.x, "x");
       assertNormalizedCoord(input.y, "y");
       return input;
-    case "drag":
-      assertNormalizedCoord(input.x, "x");
-      assertNormalizedCoord(input.y, "y");
-      assertNormalizedCoord(input.toX, "toX");
-      assertNormalizedCoord(input.toY, "toY");
-      return input;
+    case "drag": {
+      const from = {
+        x: assertNormalizedCoord(input.x, "x"),
+        y: assertNormalizedCoord(input.y, "y"),
+      };
+      const to = {
+        x: assertNormalizedCoord(input.toX, "toX"),
+        y: assertNormalizedCoord(input.toY, "toY"),
+      };
+      return { ...input, route: dragRoute(from, input.via, to) };
+    }
     case "scroll": {
       if (input.x !== undefined || input.y !== undefined) {
         assertNormalizedCoord(input.x, "x");
@@ -1730,6 +1742,10 @@ public static class BycodaByPilot {
   }
 
   private static uint SendClick(int px, int py, string action, out uint count) {
+    return SendClick(px, py, action, 0, null, out count);
+  }
+
+  private static uint SendClick(int px, int py, string action, int holdMs, string inputPermit, out uint count) {
     int ax, ay;
     PhysicalToAbsolute(px, py, out ax, out ay);
     count = action == "double-click" ? 5u : 3u;
@@ -1737,9 +1753,47 @@ public static class BycodaByPilot {
     var inputs = new INPUT[count];
     inputs[0].u.mi = new MOUSEINPUT { dx = ax, dy = ay, dwFlags = 0x0001 | 0x8000 | 0x4000 };
     for (int i = 1; i < inputs.Length; i++) inputs[i].u.mi.dwFlags = (i % 2 == 1) ? down : down * 2;
+    if (holdMs > 0) {
+      uint pressed = SendInput(2, inputs, Marshal.SizeOf(typeof(INPUT)));
+      if (pressed < 2) return pressed;
+      try { HoldInput(holdMs, inputPermit, null); }
+      finally { if (SendMouse(down * 2, 0, 0, 0)) pressed++; }
+      return pressed;
+    }
     uint sent = SendInput(count, inputs, Marshal.SizeOf(typeof(INPUT)));
     if (sent == 2 || sent == 4) SendMouse(down * 2, 0, 0, 0);
     return sent;
+  }
+
+  // Waits while an input is down and ends early when the owner stops. A held key repeats as it
+  // does on a keyboard, because Windows does not repeat injected keys.
+  private static bool HoldInput(int holdMs, string inputPermit, INPUT[] repeat) {
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    while (clock.ElapsedMilliseconds < holdMs) {
+      Thread.Sleep((int)Math.Max(1, Math.Min(33, holdMs - clock.ElapsedMilliseconds)));
+      if (InputStopped(inputPermit)) return false;
+      if (repeat != null && clock.ElapsedMilliseconds >= 400)
+        SendInput((uint)repeat.Length, repeat, Marshal.SizeOf(typeof(INPUT)));
+    }
+    return true;
+  }
+
+  // Holds modifier keys around one mouse action and always releases those Windows accepted.
+  private static object WithModifiers(string[] modifiers, Func<object> act) {
+    var held = new List<INPUT>();
+    try {
+      foreach (string key in modifiers ?? new string[0]) {
+        ushort vk; bool extended;
+        if (!ResolveKey(key, out vk, out extended) ||
+            SendInput(1, new INPUT[] { MakeKeyVk(vk, extended, false) }, Marshal.SizeOf(typeof(INPUT))) != 1)
+          return new { ok = false, verified = false, delivery = "not_delivered", code = "input_blocked", message = "A held key was blocked by Windows." };
+        held.Add(MakeKeyVk(vk, extended, true));
+      }
+      return act();
+    } finally {
+      for (int i = held.Count - 1; i >= 0; i--)
+        SendInput(1, new INPUT[] { held[i] }, Marshal.SizeOf(typeof(INPUT)));
+    }
   }
 
   private static bool SendMouse(uint flags, int absX, int absY, uint mouseData) {
@@ -1872,9 +1926,23 @@ public static class BycodaByPilot {
   }
 
   private static uint SendChord(INPUT[] chord) {
+    return SendChord(chord, 0, null);
+  }
+
+  private static uint SendChord(INPUT[] chord, int holdMs, string inputPermit) {
     int size = Marshal.SizeOf(typeof(INPUT));
     uint sent = 0;
     try {
+      if (holdMs > 0) {
+        int downs = chord.Length / 2;
+        sent = SendInput((uint)downs, chord, size);
+        if (sent < downs) return sent;
+        HoldInput(holdMs, inputPermit, new INPUT[] { chord[downs - 1] });
+        var ups = new INPUT[downs];
+        Array.Copy(chord, downs, ups, 0, downs);
+        sent += SendInput((uint)downs, ups, size);
+        return sent;
+      }
       sent = SendInput((uint)chord.Length, chord, size);
       return sent;
     } finally {
@@ -1888,7 +1956,8 @@ public static class BycodaByPilot {
   public static object PointerAction(
     string target, string windowId, long pid, string app, int monitorIndex,
     string action, bool hasCoords, double nx, double ny, bool hasTo, double toX, double toY,
-    string direction, int amount, string text, string[] keys, string inputPermit, bool pinned, string expectedTitle
+    string direction, int amount, string text, string[] keys, string inputPermit, bool pinned, string expectedTitle,
+    string[] modifiers, int holdMs, string button, double[] routeX, double[] routeY
   ) {
     if (IsSessionLocked()) {
       return new { ok = false, verified = false, delivery = "not_delivered", code = "session_locked", message = "Desktop session is locked." };
@@ -1971,14 +2040,15 @@ public static class BycodaByPilot {
       bool ok = MoveMouseTo(px, py);
       return new { ok = ok, verified = ok, delivery = ok ? "delivered_verified" : "not_delivered", code = ok ? null : "input_blocked", message = ok ? null : "Mouse move was blocked." };
     }
-    if (click) {
+    if (click) return WithModifiers(modifiers, () => {
       uint count;
-      uint sent = SendClick(px, py, action, out count);
+      uint sent = SendClick(px, py, action, holdMs, inputPermit, out count);
       return new { ok = sent == count, verified = false, delivery = sent > 0 ? "delivered_unverified" : "not_delivered",
         code = sent == count ? null : sent == 0 ? "input_blocked" : "partial_input",
         message = sent == count ? null : sent == 0 ? "Mouse input was blocked by Windows." : "Only part of the click was sent. Inspect the window before continuing." };
-    }
-    if (action == "drag") {
+    });
+    if (action == "drag") return WithModifiers(modifiers, () => {
+      uint down = button == "right" ? 8u : button == "middle" ? 32u : 2u;
       int ex = rect.Left + (int)Math.Round(toX * Math.Max(1, rw - 1));
       int ey = rect.Top + (int)Math.Round(toY * Math.Max(1, rh - 1));
       int startAx, startAy;
@@ -1986,39 +2056,40 @@ public static class BycodaByPilot {
       if (!MoveMouseTo(px, py)) {
         return new { ok = false, verified = false, delivery = "not_delivered", code = "input_blocked", message = "Drag start move was blocked." };
       }
-      if (!SendMouse(0x0002u | 0x8000u | 0x4000u, startAx, startAy, 0)) {
+      if (!SendMouse(down | 0x8000u | 0x4000u, startAx, startAy, 0)) {
         return new { ok = false, verified = false, delivery = "not_delivered", code = "input_blocked", message = "Mouse button down was blocked." };
       }
       bool released = false;
       try {
         POINT lastPos;
         if (!GetCursorPos(out lastPos)) { lastPos.X = px; lastPos.Y = py; }
-        const int steps = 12;
-        for (int step = 1; step <= steps; step++) {
-          Thread.Sleep(15);
+        for (int step = 0; step < routeX.Length; step++) {
+          Thread.Sleep(routeX.Length > 12 ? 10 : 15);
           POINT cur;
           if (InputStopped(inputPermit) || (GetCursorPos(out cur) && (Math.Abs(cur.X - lastPos.X) > 16 || Math.Abs(cur.Y - lastPos.Y) > 16))) {
-            released = SendMouse(0x0004u, 0, 0, 0);
+            released = SendMouse(down * 2, 0, 0, 0);
             return new { ok = false, verified = false, delivery = "delivered_unverified", code = "owner_takeover", message = "The drag was interrupted." };
           }
-          int sx = px + (int)Math.Round((ex - px) * (step / (double)steps));
-          int sy = py + (int)Math.Round((ey - py) * (step / (double)steps));
+          int sx = rect.Left + (int)Math.Round(routeX[step] * Math.Max(1, rw - 1));
+          int sy = rect.Top + (int)Math.Round(routeY[step] * Math.Max(1, rh - 1));
           if (!MoveMouseTo(sx, sy)) {
             return new { ok = false, verified = false, delivery = "delivered_unverified", code = "partial_input", message = "Drag was interrupted before the destination." };
           }
           if (!GetCursorPos(out lastPos)) { lastPos.X = sx; lastPos.Y = sy; }
         }
+        if (holdMs > 0 && !HoldInput(holdMs, inputPermit, null))
+          return new { ok = false, verified = false, delivery = "delivered_unverified", code = "owner_takeover", message = "The drag was interrupted." };
         int endAx, endAy;
         PhysicalToAbsolute(ex, ey, out endAx, out endAy);
-        released = SendMouse(0x0004u | 0x8000u | 0x4000u, endAx, endAy, 0);
+        released = SendMouse((down * 2) | 0x8000u | 0x4000u, endAx, endAy, 0);
         if (!released) return new { ok = false, verified = false, delivery = "delivered_unverified", code = "partial_input", message = "Drag release was blocked by Windows." };
         // Windows accepted the drag; nothing reads what it did.
         return new { ok = true, verified = false, delivery = "delivered_unverified", code = (string)null, message = (string)null };
       } finally {
-        if (!released) SendMouse(0x0004u, 0, 0, 0);
+        if (!released) SendMouse(down * 2, 0, 0, 0);
       }
-    }
-    if (action == "scroll") {
+    });
+    if (action == "scroll") return WithModifiers(modifiers, () => {
       if (hasCoords && !MoveMouseTo(px, py)) {
         return new { ok = false, verified = false, delivery = "not_delivered", code = "input_blocked", message = "Could not position the pointer for scrolling." };
       }
@@ -2027,7 +2098,7 @@ public static class BycodaByPilot {
       int signedDelta = (direction == "down" || direction == "left") ? -delta : delta;
       bool ok = SendMouse(flags, 0, 0, unchecked((uint)signedDelta));
       return new { ok = ok, verified = false, delivery = ok ? "delivered_unverified" : "not_delivered", code = ok ? null : "input_blocked", message = ok ? null : "Scroll input was blocked." };
-    }
+    });
     string prevText = null;
     uint originalSequence = 0;
     if (action == "paste") {
@@ -2140,7 +2211,7 @@ public static class BycodaByPilot {
         return new { ok = false, verified = false, delivery = "not_delivered", code = "invalid_keys", message = "Unsupported shortcut on the target keyboard layout." };
       if (InputStopped(inputPermit) || (targetWindow != GetForegroundWindow() && !ActiveMenu(targetWindow, GetForegroundWindow())))
         return new { ok = false, verified = false, delivery = "not_delivered", code = "owner_takeover", message = "Desktop input was interrupted." };
-      uint sent = SendChord(chord);
+      uint sent = SendChord(chord, holdMs, inputPermit);
       bool ok = sent == (uint)chord.Length;
       return new { ok = ok, verified = false, delivery = sent > 0 ? "delivered_unverified" : "not_delivered", code = ok ? null : sent > 0 ? "partial_input" : "input_blocked", message = ok ? null : "Key press was blocked by Windows." };
     }
@@ -2557,13 +2628,17 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       $amtVal = if ($null -ne $inp.amount) { [int]$inp.amount } else { 3 }
       $txtVal = if ($null -ne $inp.text) { [string]$inp.text } else { '' }
       $keysVal = if ($null -ne $inp.parsedKeys) { [string[]]@($inp.parsedKeys) } else { [string[]]@() }
+      $modVal = if ($null -ne $inp.modifiers) { [string[]]@($inp.modifiers) } else { [string[]]@() }
+      $holdVal = if ($null -ne $inp.holdMs) { [int]$inp.holdMs } else { 0 }
+      $routeX = [double[]]@(@($inp.route) | Where-Object { $null -ne $_ } | ForEach-Object { [double]$_.x })
+      $routeY = [double[]]@(@($inp.route) | Where-Object { $null -ne $_ } | ForEach-Object { [double]$_.y })
       if ($inp.action -eq 'write' -and -not $script:documentWrite) {
         $res = @{ ok = $false; verified = $false; delivery = 'not_delivered'; code = 'document_write_unavailable'; message = 'Windows UI Automation is unavailable, so the document could not be checked.' }
       } elseif ($inp.action -eq 'write') {
         $body = $inp.visualBody
         $res = [BycodaByPilot]::WriteDocument($widVal, $pidVal, $appVal, [string]$inp.expectedTitle, [string]$inp.writeMode, $txtVal, [string]$req.inputPermit, [double]$body.x, [double]$body.y, [bool]$inp.focusedOnly)
       } else {
-        $res = [BycodaByPilot]::PointerAction([string]$inp.target, $widVal, $pidVal, $appVal, $monVal, [string]$inp.action, $hasCoords, $nx, $ny, $hasTo, $tx, $ty, $dirVal, $amtVal, $txtVal, $keysVal, [string]$req.inputPermit, ($null -ne $inp.expectedTitle), [string]$inp.expectedTitle)
+        $res = [BycodaByPilot]::PointerAction([string]$inp.target, $widVal, $pidVal, $appVal, $monVal, [string]$inp.action, $hasCoords, $nx, $ny, $hasTo, $tx, $ty, $dirVal, $amtVal, $txtVal, $keysVal, [string]$req.inputPermit, ($null -ne $inp.expectedTitle), [string]$inp.expectedTitle, $modVal, $holdVal, [string]$inp.button, $routeX, $routeY)
       }
     } elseif ($op -eq 'openTarget') {
       # Without a handler Windows offers its store and still reports success.
@@ -3369,7 +3444,13 @@ export class ByPilotWindowsWorker {
     const validated = await beforeDispatch(() => validatePointerInput(input));
     const raw = await this.dispatch({ op: "pointerAction", input: validated }, authority);
     const result = normalizeActionResult(raw);
-    if (authority && this.platform === "win32" && result.code === "target-elevated") {
+    // The administrator helper sends one plain click, never another gesture in its place.
+    if (
+      authority &&
+      this.platform === "win32" &&
+      result.code === "target-elevated" &&
+      !hasPointerGesture(validated)
+    ) {
       return (await requestAdminClick(validated, raw, authority)) ?? result;
     }
     return result;

@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { VoiceToolInputError } from "../voice/voice-tool-error";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
-import { DESKTOP_SNAP_POSITIONS } from "../../src/shared/model/host-contracts/desktop-control";
+import {
+  DESKTOP_DRAG_BUTTONS,
+  DESKTOP_POINTER_MODIFIERS,
+  DESKTOP_SNAP_POSITIONS,
+} from "../../src/shared/model/host-contracts/desktop-control";
 import type { HostStore } from "../store";
 import { writeModes } from "./rich-text/write";
 import { operateInput, runOperator } from "./bypilot-operator";
@@ -67,6 +71,7 @@ export const workflowTool = {
               "click",
               "double-click",
               "right-click",
+              "middle-click",
               "move",
               "drag",
               "scroll",
@@ -84,6 +89,33 @@ export const workflowTool = {
           windowId: text,
           target,
           to: { ...target, description: "Drag destination in the same window." },
+          via: {
+            type: "array",
+            minItems: 1,
+            maxItems: 200,
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["x", "y"],
+              properties: { x: unit, y: unit },
+            },
+            description: "Drag only: window points passed in one stroke, to draw.",
+          },
+          button: { type: "string", enum: DESKTOP_DRAG_BUTTONS, description: "Drag only." },
+          modifiers: {
+            type: "array",
+            minItems: 1,
+            maxItems: 4,
+            items: { type: "string", enum: DESKTOP_POINTER_MODIFIERS },
+            description: "Keys held during a click, drag or scroll. win is Command on a Mac.",
+          },
+          holdMs: {
+            type: "integer",
+            minimum: 50,
+            maximum: 8000,
+            description:
+              "How long a click or press stays down, or a drag rests on its end before the release.",
+          },
           keys: {
             oneOf: [text, { type: "array", minItems: 1, maxItems: 32, items: text }],
             description: "One key combination or an ordered sequence.",
@@ -91,8 +123,9 @@ export const workflowTool = {
           expect: {
             type: "object",
             additionalProperties: false,
-            properties: { text, title: text, changed: { type: "boolean" } },
-            description: "Optional known state. Use read to learn a result.",
+            properties: { text, gone: text, title: text, changed: { type: "boolean" } },
+            description:
+              "Optional known state, one field. gone is text that is no longer there. Use read to learn a result.",
           },
           amount: { type: "integer", minimum: 1, maximum: 50 },
           text: {

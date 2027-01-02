@@ -170,6 +170,31 @@ it("observes the focused control again after an approval", async () => {
   expect(state.effects).toEqual([]);
 });
 
+it("carries a whole gesture to the driver and waits until a text is gone", async () => {
+  const { state, run } = await fixture();
+  const first = await run([read]);
+  const at = (x: number) => ({ frameId: first.report.observation.frameId, x, y: 0.5 });
+  const gesture = { via: [{ x: 0.3, y: 0.9 }], button: "right", modifiers: ["shift"], holdMs: 60 };
+  await run([{ kind: "drag", target: at(0.1), to: at(0.9), ...gesture }], "drag");
+  expect(state.effects.at(-1)).toMatchObject({ op: "pointer", action: "drag", ...gesture });
+  await run([{ kind: "click", target: at(0.1), modifiers: ["ctrl"], holdMs: 90 }], "click");
+  expect(state.effects.at(-1)).toMatchObject({ modifiers: ["ctrl"], holdMs: 90 });
+  await run([{ kind: "press", keys: "right", holdMs: 70 }], "press");
+  expect(state.effects.at(-1)).toMatchObject({ action: "press", keys: "right", holdMs: 70 });
+
+  state.text = "Uploading";
+  let lists = 0;
+  state.beforeList = () => {
+    if (++lists === 6) state.text = "Ready";
+  };
+  const wait = { kind: "wait", timeoutMs: 4000, expect: { gone: "Uploading" } };
+  expect((await run([wait], "gone")).report).toMatchObject({ state: "completed", verified: true });
+  state.text = "Uploading";
+  expect((await run([{ ...wait, timeoutMs: 50 }], "still")).report).toMatchObject({
+    reason: "expectation_mismatch",
+  });
+});
+
 it("checks focus between separately approved keys against current field contents", async () => {
   const { state, run } = await fixture();
   const tree = () =>

@@ -494,6 +494,45 @@ describe("desktop conversation tool authority", () => {
       f.call("desktop.clipboard", { requestId: "next", action: "get" }),
     ).rejects.toThrow();
   });
+  it("shows copied files and a whole pointer gesture in the approval", async () => {
+    const f = fixture();
+    await f.call("desktop.clipboard", {
+      requestId: "files",
+      action: "set-files",
+      paths: [process.platform === "win32" ? "C:\\Work\\a.pdf" : "/Work/a.pdf"],
+    });
+    expect(f.approved.mock.calls[0][0].operation).toMatchObject({
+      action: "set-files",
+      paths: [expect.stringContaining("a.pdf")],
+    });
+    // The approval names the whole gesture; the app hashes the same field order.
+    await f.call("desktop.pointer", {
+      requestId: "draw",
+      target: "screen",
+      action: "drag",
+      x: 0.1,
+      y: 0.2,
+      toX: 0.8,
+      toY: 0.9,
+      via: [{ x: 0.3, y: 0.4 }],
+      button: "middle",
+      holdMs: 600,
+      modifiers: ["shift", "win"],
+    });
+    expect(JSON.stringify(f.approved.mock.calls[1][0].operation)).toBe(
+      '{"kind":"pointer","requestId":"draw","target":"screen","action":"drag","x":"0.1000","y":"0.2000","toX":"0.8000","toY":"0.9000","modifiers":["shift","win"],"holdMs":600,"button":"middle","via":"0.3000,0.4000"}',
+    );
+    await expect(
+      f.call("desktop.pointer", {
+        requestId: "ignored",
+        target: "screen",
+        action: "type",
+        text: "x",
+        holdMs: 100,
+      }),
+    ).rejects.toThrow("holdMs");
+    expect(f.approved).toHaveBeenCalledTimes(2);
+  });
   it("never accepts model clipboard approval, alternate channels or a changed payload after real review", async () => {
     const f = fixture();
     for (const input of [

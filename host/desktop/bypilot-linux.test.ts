@@ -261,6 +261,29 @@ describe("ByPilot Linux input", () => {
     ]);
   });
 
+  it("passes held keys to the helper and sends nothing for a gesture it cannot make", async () => {
+    const { helper, effects } = desktop();
+    const linux = engine(helper);
+    const screen = { target: "screen", monitor: 0, x: 0, y: 0 } as const;
+    await linux.pointerAction({ ...screen, action: "click", modifiers: ["ctrl", "win"] });
+    expect(effects()[0]).toEqual(
+      expect.arrayContaining(["mouse-click", "--modifiers=ctrl", "--modifiers=meta"]),
+    );
+    const drag = { ...screen, action: "drag", toX: 1, toY: 1 } as const;
+    await linux.pointerAction({ ...drag, holdMs: 700 });
+    expect(effects()[1]).toContain("--drop-delay=700");
+    for (const input of [
+      { ...screen, action: "click", holdMs: 700 } as const,
+      { ...drag, button: "right" } as const,
+      { ...drag, via: [{ x: 0.5, y: 0 }] },
+    ])
+      await expect(linux.pointerAction(input)).resolves.toMatchObject({
+        delivery: "not_delivered",
+        code: "unsupported_gesture",
+      });
+    expect(effects()).toHaveLength(2);
+  });
+
   it("keeps the helper's delivery states and never calls an unclear failure undelivered", async () => {
     const attempt = (reply: LinuxHelperEnvelope) =>
       engine(

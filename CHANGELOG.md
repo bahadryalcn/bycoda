@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Computer use can hold keys during a click, drag or scroll, hold a key or the mouse button down, drag with the right or middle button, and draw along a path of points. In a routine it can also wait until a window or text is gone. On Linux only held keys for clicks and scrolling, and a hold before a drop, are available.
+- Computer use can copy files or an image, to paste them in another app.
+
+### Fixed
+
+- The assistant reads the folders and sessions of a project first. Before, a long list of icons came first and could use up the request.
+- The assistant no longer skips a part of a long result when it reads on.
+- A finished answer of the assistant is no longer lost when the Host checks its work queue at the same moment.
+
 ## [0.7.116]
 
 ### Added

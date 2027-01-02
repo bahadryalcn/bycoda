@@ -615,6 +615,9 @@ struct DesktopClipboardApprovalOperation {
     action: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     text: Option<String>,
+    /// set-files and set-image: the files that are copied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    paths: Option<Vec<String>>,
 }
 
 /// Remembered access to one application; the Host adds it to the owner's approved apps.
@@ -685,6 +688,15 @@ struct DesktopPointerApproval {
     expected_title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     write_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    modifiers: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hold_ms: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    button: Option<String>,
+    /// drag: points passed on the way, as "x,y x,y".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    via: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -1271,8 +1283,19 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
             if operation.kind != "clipboard"
                 || operation.target != "global-clipboard"
                 || !plain(&operation.request_id, 200)
-                || !matches!(operation.action.as_str(), "get" | "set" | "clear")
+                || !matches!(
+                    operation.action.as_str(),
+                    "get" | "set" | "clear" | "set-files" | "set-image"
+                )
                 || (operation.action == "set") != operation.text.is_some()
+                || matches!(operation.action.as_str(), "set-files" | "set-image")
+                    != operation.paths.is_some()
+                || operation.paths.as_ref().is_some_and(|paths| {
+                    paths.is_empty()
+                        || paths.len() > 100
+                        || (operation.action == "set-image" && paths.len() != 1)
+                        || paths.iter().any(|path| !plain(path, 2048))
+                })
                 || operation
                     .text
                     .as_ref()
@@ -1472,6 +1495,35 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
                 _ => return Err("Unsupported desktop pointer action approval".into()),
             };
             if !action_ok {
+                return Err("Desktop pointer settings do not match the reviewed action".into());
+            }
+            let action = operation.action.as_str();
+            let click = matches!(action, "click" | "right-click" | "middle-click");
+            let modifiers_ok = operation.modifiers.as_ref().is_none_or(|keys| {
+                (click || matches!(action, "double-click" | "drag" | "scroll"))
+                    && !keys.is_empty()
+                    && keys.iter().enumerate().all(|(index, key)| {
+                        matches!(key.as_str(), "ctrl" | "shift" | "alt" | "win")
+                            && !keys[..index].contains(key)
+                    })
+            });
+            let hold_ok = operation.hold_ms.is_none_or(|hold| {
+                (click || matches!(action, "press" | "drag")) && (50..=8000).contains(&hold)
+            });
+            let button_ok = operation.button.as_deref().is_none_or(|button| {
+                action == "drag" && matches!(button, "left" | "right" | "middle")
+            });
+            let via_ok = operation.via.as_deref().is_none_or(|via| {
+                let points: Vec<_> = via.split(' ').collect();
+                action == "drag"
+                    && points.len() <= 200
+                    && points.iter().all(|point| {
+                        point
+                            .split_once(',')
+                            .is_some_and(|(x, y)| valid_coord(x) && valid_coord(y))
+                    })
+            });
+            if !modifiers_ok || !hold_ok || !button_ok || !via_ok {
                 return Err("Desktop pointer settings do not match the reviewed action".into());
             }
         }
@@ -1713,8 +1765,13 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
       DesktopApprovalOperation::Clipboard(operation) => format!(
         "Review this exact GLOBAL clipboard operation. Approval applies once to this operation only.\n\nHost: {}\n{}\nProject: {}\nTarget: GLOBAL SYSTEM CLIPBOARD — shared by all applications\nAction: {}\nConsequence: {}\nRequest: {}\nText (JSON literal): {}\n\nOperation SHA-256: {}",
         literal(&environment_id), subject_context, project, literal(&operation.action),
-        match operation.action.as_str() { "get" => "Read up to 10000 plain-text characters and disclose them to this agent conversation. The clipboard may contain sensitive information.", "set" => "Replace the global clipboard with exactly the reviewed plain text.", _ => "Clear the global clipboard, removing its current contents." },
-        literal(&operation.request_id), operation.text.as_ref().map(|text| literal(text)).unwrap_or_else(|| "(none)".into()), input.operation_hash,
+        match operation.action.as_str() { "get" => "Read up to 10000 plain-text characters and disclose them to this agent conversation. The clipboard may contain sensitive information.", "set" => "Replace the global clipboard with exactly the reviewed plain text.", "set-files" => "Replace the global clipboard with the listed files and folders, ready to be pasted into any application.", "set-image" => "Replace the global clipboard with the picture in the listed file, ready to be pasted into any application.", _ => "Clear the global clipboard, removing its current contents." },
+        literal(&operation.request_id),
+        operation.paths.as_ref().map_or_else(
+            || operation.text.as_ref().map(|text| literal(text)).unwrap_or_else(|| "(none)".into()),
+            |paths| format!("(none)\nFiles: {}", paths.iter().map(|path| literal(path)).collect::<Vec<_>>().join(", ")),
+        ),
+        input.operation_hash,
       ),
       DesktopApprovalOperation::Window(operation) => {
         let mut details = String::new();
@@ -1786,6 +1843,18 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
         }
         if let Some(title) = operation.expected_title.as_deref() {
             details.push_str(&format!("\nDocument window: {}", literal(title)));
+        }
+        if let Some(keys) = &operation.modifiers {
+            details.push_str(&format!("\nHeld keys: {}", literal(&keys.join("+"))));
+        }
+        if let Some(button) = operation.button.as_deref() {
+            details.push_str(&format!("\nMouse button: {}", literal(button)));
+        }
+        if let Some(hold) = operation.hold_ms {
+            details.push_str(&format!("\nHeld for: {hold} ms"));
+        }
+        if let Some(via) = operation.via.as_deref() {
+            details.push_str(&format!("\nThrough points: {}", literal(via)));
         }
         if let Some(mode) = operation.write_mode.as_deref() {
             details.push_str(match mode {
@@ -2461,6 +2530,9 @@ mod tests {
             json!({"kind":"launch","requestId":"l","app":"Editor","activate":true}),
             json!({"kind":"clipboard","requestId":"s","target":"global-clipboard","action":"set"}),
             json!({"kind":"clipboard","requestId":"s","target":"global-clipboard","action":"set","text":"NUL\0value"}),
+            json!({"kind":"clipboard","requestId":"s","target":"global-clipboard","action":"set-files"}),
+            json!({"kind":"clipboard","requestId":"s","target":"global-clipboard","action":"get","paths":["/Users/a/b.pdf"]}),
+            json!({"kind":"clipboard","requestId":"s","target":"global-clipboard","action":"set-image","paths":["/a.png","/b.png"]}),
         ] {
             let mut invalid = request.clone();
             invalid["input"]["operation"] = operation;
@@ -2774,6 +2846,15 @@ mod tests {
                 r#"{"kind":"pointer","requestId":"p-9","target":"window","app":"Word","windowId":"42","action":"write","text":"Hi","pid":7,"expectedTitle":"Report","writeMode":"replace-all"}"#,
                 vec!["write", "Process: 7", "Document window: \"Report\"", "REPLACE ALL"],
             ),
+            (
+                r#"{"kind":"pointer","requestId":"p-10","target":"window","app":"Editor","windowId":"win-1","action":"drag","x":"0.1000","y":"0.2000","toX":"0.8000","toY":"0.9000","modifiers":["shift","win"],"holdMs":600,"button":"middle","via":"0.3000,0.4000 0.5000,0.6000"}"#,
+                vec![
+                    "Held keys: \"shift+win\"",
+                    "Held for: 600 ms",
+                    "Mouse button: \"middle\"",
+                    "Through points: \"0.3000,0.4000 0.5000,0.6000\"",
+                ],
+            ),
         ] {
             let operation: Value = serde_json::from_str(canonical).unwrap();
             let serialized_canonical = serde_json::to_string(
@@ -2835,6 +2916,13 @@ mod tests {
             json!({"kind":"pointer","requestId":"p","target":"screen","action":"press","keys":"Enter","text":"extra"}),
             json!({"kind":"pointer","requestId":"p","target":"screen","action":"click","x":"0.5000","y":"0.5000","keys":Value::Null}),
             json!({"kind":"pointer","requestId":"p","target":"screen","action":"click","x":"0.5000","y":"0.5000","approved":true}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"move","x":"0.5000","y":"0.5000","modifiers":["shift"]}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"click","x":"0.5000","y":"0.5000","modifiers":["shift","shift"]}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"click","x":"0.5000","y":"0.5000","modifiers":["fn"]}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"double-click","x":"0.5000","y":"0.5000","holdMs":500}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"press","keys":"a","holdMs":8001}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"click","x":"0.5000","y":"0.5000","button":"right"}),
+            json!({"kind":"pointer","requestId":"p","target":"screen","action":"drag","x":"0.1000","y":"0.2000","toX":"0.8000","toY":"0.9000","via":"0.3,0.4"}),
         ] {
             let mut request = desktop_approval_fixture();
             let hash = if let Ok(canonical) =

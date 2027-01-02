@@ -39413,9 +39413,17 @@
               },
               "amount": { "maximum": 50, "minimum": 1, "type": "integer" },
               "app": { "type": "string" },
+              "button": { "enum": ["left", "right", "middle"], "type": "string" },
               "direction": { "enum": ["up", "down", "left", "right"], "type": "string" },
               "expectedTitle": { "maxLength": 2048, "minLength": 1, "type": "string" },
+              "holdMs": { "maximum": 8000, "minimum": 50, "type": "integer" },
               "keys": { "type": "string" },
+              "modifiers": {
+                "items": { "enum": ["ctrl", "shift", "alt", "win"], "type": "string" },
+                "maxItems": 4,
+                "minItems": 1,
+                "type": "array"
+              },
               "monitor": { "maximum": 16, "minimum": 0, "type": "integer" },
               "op": { "const": "pointer", "type": "string" },
               "pid": { "exclusiveMinimum": 0, "maximum": 9007199254740991, "type": "integer" },
@@ -39424,6 +39432,20 @@
               "text": { "type": "string" },
               "toX": { "maximum": 1, "minimum": 0, "type": "number" },
               "toY": { "maximum": 1, "minimum": 0, "type": "number" },
+              "via": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "x": { "maximum": 1, "minimum": 0, "type": "number" },
+                    "y": { "maximum": 1, "minimum": 0, "type": "number" }
+                  },
+                  "required": ["x", "y"],
+                  "type": "object"
+                },
+                "maxItems": 200,
+                "minItems": 1,
+                "type": "array"
+              },
               "windowId": { "type": "string" },
               "writeMode": {
                 "enum": ["insert-at-caret", "append", "replace-all"],
@@ -39562,6 +39584,7 @@
             "additionalProperties": false,
             "properties": {
               "app": { "type": "string" },
+              "gone": { "type": "boolean" },
               "kind": { "enum": ["window", "text"], "type": "string" },
               "monitor": { "maximum": 16, "minimum": 0, "type": "integer" },
               "op": { "const": "waitFor", "type": "string" },
@@ -39577,8 +39600,17 @@
           {
             "additionalProperties": false,
             "properties": {
-              "action": { "enum": ["get", "set", "clear"], "type": "string" },
+              "action": {
+                "enum": ["get", "set", "clear", "set-files", "set-image"],
+                "type": "string"
+              },
               "op": { "const": "clipboard", "type": "string" },
+              "paths": {
+                "items": { "type": "string" },
+                "maxItems": 100,
+                "minItems": 1,
+                "type": "array"
+              },
               "requestId": { "type": "string" },
               "text": { "type": "string" }
             },
@@ -106740,9 +106772,17 @@
                     },
                     "amount": { "maximum": 50, "minimum": 1, "type": "integer" },
                     "app": { "type": "string" },
+                    "button": { "enum": ["left", "right", "middle"], "type": "string" },
                     "direction": { "enum": ["up", "down", "left", "right"], "type": "string" },
                     "expectedTitle": { "maxLength": 2048, "minLength": 1, "type": "string" },
+                    "holdMs": { "maximum": 8000, "minimum": 50, "type": "integer" },
                     "keys": { "type": "string" },
+                    "modifiers": {
+                      "items": { "enum": ["ctrl", "shift", "alt", "win"], "type": "string" },
+                      "maxItems": 4,
+                      "minItems": 1,
+                      "type": "array"
+                    },
                     "monitor": { "maximum": 16, "minimum": 0, "type": "integer" },
                     "op": { "const": "pointer", "type": "string" },
                     "pid": {
@@ -106755,6 +106795,20 @@
                     "text": { "type": "string" },
                     "toX": { "maximum": 1, "minimum": 0, "type": "number" },
                     "toY": { "maximum": 1, "minimum": 0, "type": "number" },
+                    "via": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "x": { "maximum": 1, "minimum": 0, "type": "number" },
+                          "y": { "maximum": 1, "minimum": 0, "type": "number" }
+                        },
+                        "required": ["x", "y"],
+                        "type": "object"
+                      },
+                      "maxItems": 200,
+                      "minItems": 1,
+                      "type": "array"
+                    },
                     "windowId": { "type": "string" },
                     "writeMode": {
                       "enum": ["insert-at-caret", "append", "replace-all"],
@@ -106893,6 +106947,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "app": { "type": "string" },
+                    "gone": { "type": "boolean" },
                     "kind": { "enum": ["window", "text"], "type": "string" },
                     "monitor": { "maximum": 16, "minimum": 0, "type": "integer" },
                     "op": { "const": "waitFor", "type": "string" },
@@ -106908,8 +106963,17 @@
                 {
                   "additionalProperties": false,
                   "properties": {
-                    "action": { "enum": ["get", "set", "clear"], "type": "string" },
+                    "action": {
+                      "enum": ["get", "set", "clear", "set-files", "set-image"],
+                      "type": "string"
+                    },
                     "op": { "const": "clipboard", "type": "string" },
+                    "paths": {
+                      "items": { "type": "string" },
+                      "maxItems": 100,
+                      "minItems": 1,
+                      "type": "array"
+                    },
                     "requestId": { "type": "string" },
                     "text": { "type": "string" }
                   },
@@ -137898,5 +137962,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "8c2ad732c099087d385c6f1e49dffa3c407570a8d12fba9b555a98a2d85aca3e"
+  "schemaHash": "3733dd2bd812d634e69320b765abfe83c69d8549b47f26f9e75c3fccd5e9842d"
 }

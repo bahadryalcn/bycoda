@@ -18,6 +18,25 @@ const status = z.strictObject({
   ...page,
 });
 
+/**
+ * The organization as the assistant reads it. The lists of icons and colors are longer than a small
+ * project, and a long result is read from its start: what the project holds comes first, and an
+ * icon needs only the ID that a change takes.
+ */
+export function organizationForAssistant(snapshot: unknown): unknown {
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return snapshot;
+  const { appearanceOptions, ...project } = snapshot as Record<string, unknown>;
+  if (!appearanceOptions || typeof appearanceOptions !== "object") return snapshot;
+  const { icons } = appearanceOptions as { icons?: unknown };
+  return {
+    ...project,
+    appearanceOptions: {
+      ...appearanceOptions,
+      ...(Array.isArray(icons) ? { icons: icons.map((icon) => icon?.id ?? icon) } : {}),
+    },
+  };
+}
+
 /** Parse before a target is captured; never let input choose a cwd or issuer. */
 export function validateRoomOrganization(
   action: string,

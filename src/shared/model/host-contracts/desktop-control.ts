@@ -74,6 +74,10 @@ export const DESKTOP_POINTER_ACTIONS = [
   "write",
 ] as const;
 export type DesktopPointerAction = (typeof DESKTOP_POINTER_ACTIONS)[number];
+/** Keys held during a pointer action. `win` is Command on a Mac. */
+export const DESKTOP_POINTER_MODIFIERS = ["ctrl", "shift", "alt", "win"] as const;
+export const DESKTOP_DRAG_BUTTONS = ["left", "right", "middle"] as const;
+export const DESKTOP_CLIPBOARD_ACTIONS = ["get", "set", "clear", "set-files", "set-image"] as const;
 export const DESKTOP_SYSTEM_ACTIONS = [
   "status",
   "set-volume",
@@ -202,6 +206,16 @@ function requestSchema(bounded: boolean) {
       amount: z.number().int().min(1).max(50).optional(),
       text: plain(10000).optional(),
       keys: text(100).optional(),
+      modifiers: z.array(z.enum(DESKTOP_POINTER_MODIFIERS)).min(1).max(4).optional(),
+      /** How long a click or key stays down, or a drag rests on its end before the release. */
+      holdMs: z.number().int().min(50).max(8000).optional(),
+      button: z.enum(DESKTOP_DRAG_BUTTONS).optional(),
+      /** drag: points the pointer passes on its way, such as a drawn line. */
+      via: z
+        .array(z.strictObject({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }))
+        .min(1)
+        .max(200)
+        .optional(),
       /** write only: the exact document window and how the text enters it. */
       pid: z.number().int().positive().optional(),
       expectedTitle: z.string().min(1).max(2048).optional(),
@@ -271,13 +285,16 @@ function requestSchema(bounded: boolean) {
       scope: z.enum(["window", "screen"]).optional(),
       windowId: text(200).optional(),
       monitor: z.number().int().min(0).max(16).optional(),
+      /** Wait until it is no longer there. */
+      gone: z.boolean().optional(),
       timeoutMs: z.number().int().min(100).max(15000),
     }),
     z.strictObject({
       op: z.literal("clipboard"),
       requestId: text(200),
-      action: z.enum(["get", "set", "clear"]),
+      action: z.enum(DESKTOP_CLIPBOARD_ACTIONS),
       text: plain(10000).optional(),
+      paths: z.array(text(2048)).min(1).max(100).optional(),
     }),
     z.strictObject({
       op: z.literal("find"),

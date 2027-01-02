@@ -46,7 +46,10 @@ import {
   callRoomSessionFollow,
   isRoomSessionFollowAction,
 } from "../assistant/room/assistant-room-follow";
-import { validateRoomOrganization } from "../assistant/room/assistant-room-organization";
+import {
+  organizationForAssistant,
+  validateRoomOrganization,
+} from "../assistant/room/assistant-room-organization";
 import {
   isRoomSessionAction,
   validateRoomSessionAction,
@@ -887,20 +890,22 @@ export function registerRoomManagement(
           const input = validateRoomOrganization(call.action, call.input, call.requestId);
           // The app answers with the whole project and knows no page fields.
           return dependencies.withRoomProjectScope(call, authorized, async (valid, source) =>
-            pageDesktopManagementSnapshot(
-              await dependencies.conversationDesktop.callAssistantThread(
-                "organization.read",
-                {},
-                {
-                  threadId: call.threadId,
-                  environmentId: dependencies.engine.store.environmentId,
-                  projectId: call.projectId,
-                  targetProjectCwd: source.projectCwd,
-                  targetDeviceHash: source.deviceHash,
-                },
-                async () => valid() && (await authorized()) && valid(),
+            organizationForAssistant(
+              pageDesktopManagementSnapshot(
+                await dependencies.conversationDesktop.callAssistantThread(
+                  "organization.read",
+                  {},
+                  {
+                    threadId: call.threadId,
+                    environmentId: dependencies.engine.store.environmentId,
+                    projectId: call.projectId,
+                    targetProjectCwd: source.projectCwd,
+                    targetDeviceHash: source.deviceHash,
+                  },
+                  async () => valid() && (await authorized()) && valid(),
+                ),
+                input,
               ),
-              input,
             ),
           );
         }

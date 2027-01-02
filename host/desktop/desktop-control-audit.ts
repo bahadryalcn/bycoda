@@ -68,6 +68,8 @@ export const DesktopOperationAuditSchema = z.strictObject({
     "clipboard-get",
     "clipboard-set",
     "clipboard-clear",
+    "clipboard-set-files",
+    "clipboard-set-image",
   ]),
   headed: z.boolean(),
   /**

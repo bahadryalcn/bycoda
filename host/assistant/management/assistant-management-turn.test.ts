@@ -157,6 +157,29 @@ it("reads a result that is too long for one step to its end", async () => {
   expect(JSON.stringify(f.saved)).not.toContain("row 1 ");
 });
 
+it("skips nothing when the model makes up where to read on", async () => {
+  const f = fixture();
+  const value = { text: "abcdefghij".repeat(8000) };
+  const original = f.tool.getMockImplementation()!;
+  f.tool.mockImplementation(async (call, admission) => ({
+    ...(await original(call, admission)),
+    value,
+  }));
+  const parts: string[] = [];
+  const model = vi.fn(async (...args: unknown[]) => {
+    const { continuation } = args.at(-1) as { continuation?: string };
+    if (!continuation) return decision("host.limits.status");
+    const { value: page } = JSON.parse(continuation.split("\n")[1]) as {
+      value: { preview: string; readOn?: object };
+    };
+    parts.push(page.preview);
+    const next = page.readOn ? { ...page.readOn, offset: 999_999 } : { type: "final", text: "Ok" };
+    return { text: JSON.stringify(next), tokens: 10 };
+  });
+  await runRoomManagementTurn(f.input, { ...f.ports, model });
+  expect(JSON.parse(parts.join(""))).toEqual(value);
+});
+
 it("discovers, describes and reads exact project data before a final readback", async () => {
   const f = fixture();
   f.model

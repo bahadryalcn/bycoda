@@ -11,6 +11,7 @@ import { pageText } from "../../src/shared/lib/text/page";
 import type { ByPilotActionResult } from "./bypilot-windows";
 
 type Command = Extract<DesktopControlRequest, { op: "files.manage" }>;
+type Clipboard = Extract<DesktopControlRequest, { op: "clipboard" }>;
 type Row = NonNullable<Command["rows"]>[number];
 type Check = () => Promise<void>;
 const textFormats = new Set([".txt", ".md", ".csv", ".tsv", ".json", ".log", ".srt"]);
@@ -140,6 +141,37 @@ async function plainParent(path: string) {
   const parent = normalizeParentForCompare(dirname(path));
   if (normalizeParentForCompare(await realpath(parent)) !== parent)
     throw new Error("Use the actual folder without redirected components.");
+}
+
+/** Checked before the approval is shown and again before dispatch. */
+export function checkClipboardInput(
+  input: Pick<Clipboard, "action" | "text" | "paths">,
+  platform: NodeJS.Platform = process.platform,
+) {
+  const files = input.action === "set-files" || input.action === "set-image";
+  if (
+    (input.action === "set") !== (input.text !== undefined) ||
+    files !== (input.paths !== undefined) ||
+    input.text?.includes("\0")
+  )
+    throw new VoiceToolInputError(
+      "Clipboard text must match the selected plain-text command: text (max 10000 characters, without NUL bytes) only for set, paths only for set-files and set-image.",
+    );
+  for (const path of input.paths ?? []) checkPath(path, platform);
+  if (
+    input.action === "set-image" &&
+    (input.paths!.length !== 1 || extension(input.paths![0]) !== ".png")
+  )
+    throw new VoiceToolInputError("set-image takes one PNG file. Use set-files for other files.");
+}
+/** The files that will be pasted are the ones that the owner sees at these paths. */
+export async function requireClipboardFiles(paths: string[]) {
+  for (const path of paths) {
+    await plainParent(path);
+    const info = await lstat(path);
+    if (!info.isFile() && !info.isDirectory())
+      throw new Error("Expected an existing local file or folder.");
+  }
 }
 
 async function document(path: string, budget = maxBytes) {

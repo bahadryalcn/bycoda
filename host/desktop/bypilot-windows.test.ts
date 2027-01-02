@@ -962,6 +962,7 @@ it.runIf(process.platform === "win32")(
           int sent = Math.Min(accepted, (int)count);
           accepted = int.MaxValue;
           for (int i = 0; i < sent; i++) {
+            if (inputs[i].type == 0) { events.Add("M" + (inputs[i].u.mi.dwFlags & 0x7E)); continue; }
             var k = inputs[i].u.ki;
             events.Add(((k.dwFlags & 2) == 0 ? "+" : "-") +
               (k.wVk != 0 ? k.wVk.ToString() : "U" + k.wScan));
@@ -974,6 +975,21 @@ it.runIf(process.platform === "win32")(
           var inputs = BuildChord(chord.Split(' '), new IntPtr(42));
           if (inputs == null) return "invalid";
           SendChord(inputs);
+          return String.Join(" ", events);
+        }
+        public static string SimulateHold(string chord, int holdMs, string stopped) {
+          accepted = int.MaxValue;
+          events.Clear();
+          SendChord(BuildChord(chord.Split(' '), new IntPtr(42)), holdMs, stopped);
+          return String.Join(" ", events);
+        }
+        public static string SimulateClick(string modifiers, string action, int holdMs) {
+          accepted = int.MaxValue;
+          events.Clear();
+          WithModifiers(modifiers.Split(' '), () => {
+            uint count;
+            return (int)SendClick(0, 0, action, holdMs, null, out count);
+          });
           return String.Join(" ", events);
         }`,
     ).replace(
@@ -995,7 +1011,12 @@ it.runIf(process.platform === "win32")(
       [BycodaByPilot]::Simulate('ctrl @', 4)
       [BycodaByPilot]::Simulate('shift =', 1)
       [BycodaByPilot]::Simulate('?', 10)
-      [BycodaByPilot]::Simulate('ctrl ?', 10)`;
+      [BycodaByPilot]::Simulate('ctrl ?', 10)
+      [BycodaByPilot]::SimulateHold('shift =', 60, '')
+      [BycodaByPilot]::SimulateHold('ctrl =', 8000, 'Z:/no-such-permit')
+      [BycodaByPilot]::SimulateHold('down', 600, '')
+      [BycodaByPilot]::SimulateClick('shift ctrl', 'click', 0)
+      [BycodaByPilot]::SimulateClick('win', 'right-click', 60)`;
     const output = await new Promise<string>((resolve, reject) => {
       const child = execFile(
         "powershell.exe",
@@ -1005,7 +1026,10 @@ it.runIf(process.platform === "win32")(
       );
       child.stdin?.end(Buffer.from(source).toString("base64") + "\n");
     });
-    expect(output.trim().split(/\r?\n/)).toEqual([
+    const lines = output.trim().split(/\r?\n/);
+    // A held key repeats, and its last event is the release.
+    expect(lines.splice(9, 1)[0]).toMatch(/^\+40( \+40)+ -40$/);
+    expect(lines).toEqual([
       "+107 -107",
       "+16 +48 -48 -16",
       "+17 +18 +81 -81 -18 -17",
@@ -1013,9 +1037,37 @@ it.runIf(process.platform === "win32")(
       "+16 -16",
       "+U63 -U63",
       "invalid",
+      "+16 +48 -48 -16",
+      // The owner's stop ends the hold at once and still releases both keys.
+      "+17 +16 +48 -48 -16 -17",
+      "+16 +17 M0 M2 M4 -17 -16",
+      "+91 M0 M8 M16 -91",
     ]);
   },
   30000,
+);
+
+it.runIf(process.platform === "win32")(
+  "hands every gesture field to the Windows worker, which sends nothing to a missing window",
+  async () => {
+    const worker = createByPilotWindows({ timeoutMs: 60_000 });
+    const target = { target: "window", windowId: "1", app: "none", x: 0.1, y: 0.1 } as const;
+    const gestures: Partial<Parameters<typeof worker.pointerAction>[0]>[] = [
+      { action: "click" },
+      { action: "click", modifiers: ["shift", "win"], holdMs: 100 },
+      { action: "drag", toX: 0.5, toY: 0.5 },
+      { action: "drag", toX: 0.5, toY: 0.5, via: [{ x: 0.2, y: 0.3 }], button: "middle" },
+    ];
+    try {
+      for (const gesture of gestures)
+        expect(
+          await worker.pointerAction({ action: "click", ...target, ...gesture }),
+        ).toMatchObject({ ok: false, delivery: "not_delivered", code: "window_not_found" });
+    } finally {
+      worker.close();
+    }
+  },
+  90_000,
 );
 
 it.runIf(process.platform === "win32")(

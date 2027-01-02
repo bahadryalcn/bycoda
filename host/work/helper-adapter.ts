@@ -262,7 +262,11 @@ export async function runAssistantHelper(
   try {
     if (signal.aborted) cancel();
     await runtime.work.reconcile();
-    const current = await runtime.work.start(record.id);
+    let current = await runtime.work.start(record.id);
+    // Another wake-up of the queue can find the saved record before this invocation is registered
+    // above, and `start` then returns that refusal. Nothing was sent, so ask again.
+    if (current.state === "waiting" && current.wait?.code === "dependency" && !signal.aborted)
+      current = await runtime.work.start(record.id);
     if (current.dispatchStarted && !invocation.started)
       throw new Error("Assistant helper outcome is unknown; it was not replayed.");
     if (current.state === "completed" && !invocation.started)

@@ -4,6 +4,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import type { DesktopControlResponse } from "../../src/shared/model/host-contracts/desktop-control";
+import {
+  DESKTOP_DRAG_BUTTONS,
+  DESKTOP_POINTER_MODIFIERS,
+} from "../../src/shared/model/host-contracts/desktop-control";
 import type { WorkflowCall } from "./bypilot-workflow";
 import { foldOcrText, parseByPilotKeys } from "./bypilot-windows";
 import { sameDesktopApp } from "./desktop-control-permission";
@@ -24,6 +28,7 @@ const focus = z.strictObject({ focus: z.literal(true) });
 const target = z.union([location, focus]);
 const expect = z.union([
   z.strictObject({ text: label }),
+  z.strictObject({ gone: label }),
   z.strictObject({ title: label }),
   z.strictObject({ changed: z.boolean() }),
 ]);
@@ -34,27 +39,48 @@ const selector = {
   expect: expect.optional(),
 };
 const key = z.string().trim().min(1).max(100);
+const modifiers = z.array(z.enum(DESKTOP_POINTER_MODIFIERS)).min(1).max(4).optional();
+const holdMs = z.number().int().min(50).max(8000).optional();
 const step = z.union([
   z.strictObject({ kind: z.literal("launch"), app: label, expect: expect.optional() }),
   z.strictObject({ ...selector, kind: z.literal("focus"), app: label }),
   z.strictObject({
     ...selector,
-    kind: z.enum(["click", "double-click", "right-click", "move"]),
+    kind: z.enum(["click", "right-click", "middle-click"]),
     target: location,
+    modifiers,
+    holdMs,
   }),
-  z.strictObject({ ...selector, kind: z.literal("drag"), target: location, to: location }),
+  z.strictObject({ ...selector, kind: z.literal("double-click"), target: location, modifiers }),
+  z.strictObject({ ...selector, kind: z.literal("move"), target: location }),
+  z.strictObject({
+    ...selector,
+    kind: z.literal("drag"),
+    target: location,
+    to: location,
+    via: z
+      .array(z.strictObject({ x: unit, y: unit }))
+      .min(1)
+      .max(200)
+      .optional(),
+    button: z.enum(DESKTOP_DRAG_BUTTONS).optional(),
+    modifiers,
+    holdMs,
+  }),
   z.strictObject({
     ...selector,
     kind: z.literal("scroll"),
     target: location.optional(),
     direction: z.enum(["up", "down", "left", "right"]),
     amount: z.number().int().min(1).max(50).optional(),
+    modifiers,
   }),
   z.strictObject({
     ...selector,
     kind: z.literal("press"),
     target: focus.optional(),
     keys: z.union([key, z.array(key).min(1).max(32)]),
+    holdMs,
   }),
   z.strictObject({
     ...selector,
@@ -376,6 +402,12 @@ function changes(before: View | undefined, after: View) {
 function satisfies(view: View, wanted: z.infer<typeof expect>, changed: string[]) {
   if ("changed" in wanted) return changed.length > 0 === wanted.changed;
   if ("title" in wanted) return view.win.title === wanted.title;
+  // Text is gone only from a window that could be read at all.
+  if ("gone" in wanted)
+    return (
+      !!(view.text || view.ocrText) &&
+      ![view.text, view.ocrText].some((text) => text.includes(wanted.gone))
+    );
   return [view.text, view.ocrText].some((text) => text.includes(wanted.text));
 }
 // A different tab can occupy the very same native window. A title alone cannot
@@ -660,8 +692,10 @@ export async function runOperator(
               : undefined;
           const click = async () => {
             if (!at) stop("target_unavailable");
-            if ("ref" in at) await dispatch("desktop.click", { ...at, headed: true });
-            else await pointer("click", at);
+            const gesture = s.kind === "click" ? { modifiers: s.modifiers, holdMs: s.holdMs } : {};
+            if (!("ref" in at)) await pointer("click", { ...at, ...gesture });
+            else if (gesture.modifiers || gesture.holdMs) stop("coordinates_unavailable");
+            else await dispatch("desktop.click", { ...at, headed: true });
           };
           switch (s.kind) {
             case "focus":
@@ -703,7 +737,7 @@ export async function runOperator(
             case "press": {
               const keys = typeof s.keys === "string" ? [s.keys] : s.keys;
               for (const combo of keys) parseByPilotKeys(combo, ctx.platform);
-              for (const combo of keys) await pointer("press", { keys: combo });
+              for (const combo of keys) await pointer("press", { keys: combo, holdMs: s.holdMs });
               break;
             }
             case "type":
@@ -731,7 +765,15 @@ export async function runOperator(
             case "drag": {
               const end = locate(before, s.to);
               if (!at || "ref" in at || "ref" in end) stop("coordinates_unavailable");
-              await pointer(s.kind, { ...at, toX: end.x, toY: end.y });
+              await pointer(s.kind, {
+                ...at,
+                toX: end.x,
+                toY: end.y,
+                via: s.via,
+                button: s.button,
+                modifiers: s.modifiers,
+                holdMs: s.holdMs,
+              });
               break;
             }
             default:
@@ -739,6 +781,8 @@ export async function runOperator(
               await pointer(s.kind, {
                 ...(at ?? { x: 0.5, y: 0.5 }),
                 ...(s.kind === "scroll" ? { direction: s.direction, amount: s.amount } : {}),
+                ...("modifiers" in s ? { modifiers: s.modifiers } : {}),
+                ...("holdMs" in s ? { holdMs: s.holdMs } : {}),
               });
           }
         }

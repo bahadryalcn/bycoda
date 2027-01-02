@@ -63,7 +63,7 @@ import {
 } from "./desktop-control-permission";
 import { resolveWindowsAppPath } from "./desktop-app-paths";
 import { desktopAppIdentity, foldAppName, learnDesktopApps } from "./desktop-app-names";
-import { manageByPilotFile } from "./bypilot-files";
+import { manageByPilotFile, checkClipboardInput, requireClipboardFiles } from "./bypilot-files";
 import { DesktopNotDelivered } from "./desktop-not-delivered";
 import { OwnerTakeover, type OwnerTakeoverOptions } from "./owner-input";
 import { APPEND_POSITION_UNCONFIRMED } from "./rich-text/write";
@@ -1230,17 +1230,13 @@ export class HostDesktopControl {
       )
         throw this.appNotApproved(configuration);
     } else {
-      if ((input.action === "set") !== (input.text !== undefined) || input.text?.includes("\0"))
-        throw new Error("Clipboard text must match the selected plain-text command.");
+      checkClipboardInput(input, this.platform);
       if (!(await this.sensitiveAuthorities.getStore()?.()))
         throw new Error("Clipboard access requires exact native owner approval.");
     }
     await this.available(configuration, principal);
     const app = input.op === "launch" ? input.app : "Global clipboard";
-    const action =
-      input.op === "launch"
-        ? "launch"
-        : (`clipboard-${input.action}` as "clipboard-get" | "clipboard-set" | "clipboard-clear");
+    const action = input.op === "launch" ? "launch" : (`clipboard-${input.action}` as const);
     let operation: DesktopControlOperation = {
       requestId: input.requestId,
       state: "unknown",
@@ -1287,7 +1283,11 @@ export class HostDesktopControl {
           ? ["clipboard-get", "--format", "text"]
           : input.action === "set"
             ? ["clipboard-set", "--", input.text!]
-            : ["clipboard-clear"];
+            : input.action === "set-files"
+              ? ["clipboard-set", ...input.paths!.map((path) => `--file-url=${path}`)]
+              : input.action === "set-image"
+                ? ["clipboard-set", `--image=${input.paths![0]}`]
+                : ["clipboard-clear"];
     this.currentAction = { app, action };
     this.statusChanged();
     try {
@@ -1295,6 +1295,20 @@ export class HostDesktopControl {
       if (input.op === "clipboard" && !(await this.sensitiveAuthorities.getStore()?.()))
         throw new Error("Clipboard approval expired before dispatch.");
       let envelope: Envelope | undefined;
+      if (input.op === "clipboard" && input.paths)
+        envelope = await requireClipboardFiles(input.paths).then(
+          () => undefined,
+          (error: Error) => ({
+            version: AGENT_DESKTOP_PROTOCOL,
+            ok: false,
+            command: "clipboard-set",
+            error: {
+              code: "file_unavailable",
+              message: error.message,
+              disposition: { delivery: "not_delivered" as const, retry: "safe" as const },
+            },
+          }),
+        );
       let windowReused = false;
       if (input.op === "launch" && this.platform === "win32") {
         const running = await this.runningWindowsApp(configuration, input.app, principal).catch(
@@ -1354,7 +1368,7 @@ export class HostDesktopControl {
         ...(envelope.error
           ? {
               errorCode: envelope.error.code,
-              ...(envelope.error.code === "target-elevated"
+              ...(["target-elevated", "file_unavailable"].includes(envelope.error.code)
                 ? { errorMessage: envelope.error.message }
                 : {}),
             }
@@ -1632,6 +1646,10 @@ export class HostDesktopControl {
                     expectedTitle: nativeTitle ?? input.expectedTitle,
                     focusedOnly: !!pin,
                     writeMode: input.writeMode,
+                    modifiers: input.modifiers,
+                    holdMs: input.holdMs,
+                    button: input.button,
+                    via: input.via,
                   },
                   authority,
                 )
@@ -2191,6 +2209,18 @@ export class HostDesktopControl {
         const startedAt = this.now();
         const deadline = startedAt + input.timeoutMs;
         const titleNeedle = input.title?.trim().toLowerCase();
+        // One missed reading is no proof that something left the screen: it takes two in a row.
+        let absent = 0;
+        const gone = (there: boolean) => {
+          absent = there ? 0 : absent + 1;
+          return input.gone === true && absent >= 2;
+        };
+        const leftScreen = () => ({
+          waitResult: {
+            found: true,
+            elapsedMs: Math.max(0, Math.round(this.now() - startedAt)),
+          },
+        });
         for (;;) {
           if (this.closing || this.halted || generation !== this.stopGeneration)
             throw stoppedBefore();
@@ -2208,7 +2238,8 @@ export class HostDesktopControl {
                   (!input.app || sameDesktopApp(window.app, input.app, this.platform)) &&
                   (!titleNeedle || window.title.toLowerCase().includes(titleNeedle)),
               );
-            if (found) {
+            if (gone(!!found)) return leftScreen();
+            if (found && !input.gone) {
               return {
                 waitResult: {
                   found: true,
@@ -2236,7 +2267,9 @@ export class HostDesktopControl {
               },
               generation,
             );
-            if (ocr.matches.length > 0) {
+            // Hidden private text may still be the awaited text.
+            if (gone(ocr.matches.length > 0 || isRedacted(ocr.fullText))) return leftScreen();
+            if (ocr.matches.length > 0 && !input.gone) {
               return {
                 waitResult: {
                   found: true,

@@ -544,7 +544,10 @@ export async function runRoomManagementTurn(
   let image: string | undefined;
   let undelivered: unknown[] = [];
   /** Results that did not fit one step, whole, so the model can read on. Never saved. */
-  const long = new Map<string, { call: RoomManagementCall; source: unknown; text: string }>();
+  const long = new Map<
+    string,
+    { call: RoomManagementCall; source: unknown; text: string; shownTo: number }
+  >();
   const contributors = new Set<string>();
   const evidence = new TurnEvidence();
   /** Accepted owner words that no step with tools has read yet. */
@@ -802,7 +805,9 @@ export async function runRoomManagementTurn(
           });
           continue;
         }
-        const page = pageText(rest.text, decision.offset, room(remaining));
+        // Smaller models make up the offset. One past the shown part would skip text unnoticed.
+        const page = pageText(rest.text, Math.min(decision.offset, rest.shownTo), room(remaining));
+        rest.shownTo = Math.max(rest.shownTo, page.nextOffset ?? page.totalChars);
         history.observe(
           { ...rest.call, input: { ...rest.call.input, offset: page.offset, page: "result" } },
           {
@@ -1077,8 +1082,10 @@ export async function runRoomManagementTurn(
             error: "Observation result exceeded the response budget; no cursor is disclosed.",
           };
         else {
-          long.set(requestId, { call, source: result.source, text: serialized });
-          part = partOf(requestId, pageText(serialized, 0, allowance));
+          const page = pageText(serialized, 0, allowance);
+          const shownTo = page.nextOffset ?? page.totalChars;
+          long.set(requestId, { call, source: result.source, text: serialized, shownTo });
+          part = partOf(requestId, page);
         }
       }
       describe(part, result.source, shown.value);

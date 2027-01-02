@@ -1486,7 +1486,11 @@ checks, Stop control and operation receipts:
   `drag`, `scroll`, Unicode `type`, clipboard-backed `paste` (optionally clicking a target
   point first), or `press` (key chords and volume/media keys) against a fresh verified
   window or full-screen frame when controls are outside the accessibility tree (custom
-  titlebars, canvases, games, icons). Each frame allows one action and expires after 20
+  titlebars, canvases, games, icons). A click, drag or scroll can hold Ctrl, Shift, Alt or
+  the Windows/Command key, for example to select several items. A click, drag or key press
+  can last up to 8 seconds, and a drag can use another mouse button or follow a path of
+  points to draw. On Linux only held keys for clicks and scrolling, and a hold before a
+  drop, work; the rest is refused with a reason. Each frame allows one action and expires after 20
   seconds; window actions re-verify the foreground window and process identity against the
   Host inventory before acting. On Windows, paste preserves non-text clipboard data by
   typing single-line text directly. If a paste needs line breaks or tabs and the clipboard
@@ -1497,7 +1501,8 @@ checks, Stop control and operation receipts:
   `desktop.monitors.list`, `desktop.system`, `desktop.waitFor`, `desktop.open`):** List
   installed apps, search local files, inspect connected monitors, check or adjust system
   volume, mute and display brightness (`status`, `set-volume`, `set-mute`, `set-brightness`),
-  wait for a window or on-screen text to appear (`desktop.waitFor`), and open `https://` /
+  wait for a window or on-screen text to appear or to be gone (`desktop.waitFor`), copy files
+  or an image to paste in another app (`desktop.clipboard`), and open `https://` /
   `http://` links, folders and files in the default OS application. Only documents,
   images, audio, video, archives, data and plain-text files open this way. Programs,
   scripts, shortcuts, installers, web pages and files without an extension (and on macOS

@@ -211,7 +211,7 @@ describe("macOS JXA delivery", () => {
     };
     expect(() =>
       context.handlePointerAction({
-        input: { ...clickInput, action: "drag", toX: 0.6, toY: 0.6 },
+        input: { ...clickInput, action: "drag", toX: 0.6, toY: 0.6, route: [{ x: 0.6, y: 0.6 }] },
       }),
     ).toThrow("cursor unavailable");
     expect(events.map(([type]) => type)).toEqual([5, 1, 2]);
@@ -226,12 +226,69 @@ describe("macOS JXA delivery", () => {
     expect(result).toMatchObject({ delivery: "not_delivered", code: "target_changed" });
     expect(events).toEqual([]);
   });
+  it("draws through every point with the chosen button and releases it where the owner stops", () => {
+    const { context, events } = jxa();
+    let cursor: unknown = { x: 400, y: 300 };
+    context.currentCursorLocation = () => cursor;
+    context.postMouseEvent = (...event: unknown[]) => {
+      cursor = event[1];
+      events.push(event);
+    };
+    const route = [
+      { x: 0.25, y: 0.5 },
+      { x: 0.75, y: 1 },
+    ];
+    const input = { ...clickInput, action: "drag", toX: 0.75, toY: 1, button: "middle", route };
+    expect(context.handlePointerAction({ input })).toMatchObject({ ok: true });
+    expect(events.map(([type, , button]) => [type, button])).toEqual([
+      [5, 0],
+      [25, 2],
+      [27, 2],
+      [27, 2],
+      [26, 2],
+    ]);
+    expect(events.at(-1)![1]).toEqual({ x: 600, y: 600 });
+    events.length = 0;
+    context.inputStopped = () => events.length > 2;
+    expect(context.handlePointerAction({ input })).toMatchObject({ code: "owner_takeover" });
+    expect(events.map(([type]) => type)).toEqual([5, 25, 27, 26]);
+  });
+  it("holds modifier keys only for their own action and always releases a held button", () => {
+    const { context, events } = jxa();
+    const flags: number[] = [];
+    context.postMouseEvent = (type: number) => {
+      flags.push(context.heldFlags);
+      events.push([type]);
+    };
+    context.handlePointerAction({
+      input: { ...clickInput, action: "click", modifiers: ["shift", "win"] },
+    });
+    expect(new Set(flags)).toEqual(new Set([0x00120000]));
+    flags.length = 0;
+    context.handlePointerAction({ input: { ...clickInput, action: "click" } });
+    expect(new Set(flags)).toEqual(new Set([0]));
+    events.length = 0;
+    let waited = 0;
+    context.delay = (seconds: number) => (waited += seconds);
+    context.inputStopped = () => waited > 0.5;
+    context.handlePointerAction({ input: { ...clickInput, action: "click", holdMs: 8000 } });
+    expect(events.map(([type]) => type)).toEqual([5, 1, 2]);
+    expect(waited).toBeLessThan(1);
+  });
   it.each(["click", "double-click", "drag", "type", "press", "paste"])(
     "posts nothing for a %s when the target never comes to the front",
     (action) => {
       const { context, events } = jxa({ frontPid: 999 });
       const result = context.handlePointerAction({
-        input: { ...clickInput, action, toX: 0.6, toY: 0.6, text: "x", pressSpec: {} },
+        input: {
+          ...clickInput,
+          action,
+          toX: 0.6,
+          toY: 0.6,
+          route: [{ x: 0.6, y: 0.6 }],
+          text: "x",
+          pressSpec: {},
+        },
       });
       expect(result).toMatchObject({ delivery: "not_delivered", code: "target_changed" });
       expect(events).toEqual([]);
@@ -263,7 +320,15 @@ describe("macOS JXA delivery", () => {
       let cursor: unknown = { x: 400, y: 300 };
       context.currentCursorLocation = () => cursor;
       context.postMouseEvent = (_type: number, point: unknown) => (cursor = point);
-      const input = { ...clickInput, action, toX: 0.6, toY: 0.6, direction: "down", amount: 3 };
+      const input = {
+        ...clickInput,
+        action,
+        toX: 0.6,
+        toY: 0.6,
+        route: [{ x: 0.6, y: 0.6 }],
+        direction: "down",
+        amount: 3,
+      };
       expect(context.handlePointerAction({ input })).toMatchObject({
         ok: true,
         verified: false,

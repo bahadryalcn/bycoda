@@ -36,6 +36,7 @@ import {
 } from "./bypilot-windows";
 import { beforeDispatch, confirmAuthority, DesktopNotDelivered } from "./desktop-not-delivered";
 import { sameDesktopApp } from "./desktop-control-permission";
+import { checkPointerGesture } from "./pointer-gesture";
 import { voiceDesktopSignal } from "./desktop-voice-interruption";
 import {
   filterLinuxApps,
@@ -279,6 +280,7 @@ function validatePointer(input: ByPilotPointerInput): PointerInput {
     throw new Error("window target requires a valid windowId.");
   if (!POINTER_ACTIONS.has(input.action))
     throw new Error(`Unsupported pointer action: ${String(input.action)}`);
+  checkPointerGesture(input);
   const point = () => {
     assertUnit(input.x, "x");
     assertUnit(input.y, "y");
@@ -705,6 +707,17 @@ export class ByPilotLinuxWorker {
       );
     const signal = this.signalFor(authority);
     const media = validated.parsedKeys?.find(isMediaKey);
+    // The Linux helper presses and releases at once and drags straight with the left button.
+    if (
+      (validated.holdMs && validated.action !== "drag") ||
+      validated.button ||
+      validated.via ||
+      (validated.action === "drag" && validated.modifiers)
+    )
+      return notDelivered(
+        "unsupported_gesture",
+        "On Linux a click or key cannot be held, and a drag is a straight left-button drag without held keys.",
+      );
     if (media) {
       if (validated.parsedKeys!.length > 1)
         return notDelivered("unsupported_key", "Media keys cannot be combined with modifiers.");
@@ -761,6 +774,9 @@ export class ByPilotLinuxWorker {
     authority?: ByPilotAuthority,
   ): Promise<ByPilotActionResult> {
     const at = (x = 0.5, y = 0.5) => pointIn(area!, x, y);
+    const held = (input.modifiers ?? []).map(
+      (key) => `--modifiers=${key === "win" ? "meta" : key}`,
+    );
     switch (input.action) {
       case "move":
         return this.effect(["mouse-move", `--xy=${at(input.x, input.y)}`, "--headed"], authority);
@@ -775,6 +791,7 @@ export class ByPilotLinuxWorker {
             `--xy=${at(input.x, input.y)}`,
             `--button=${button}`,
             `--count=${count}`,
+            ...held,
             "--headed",
           ],
           authority,
@@ -786,6 +803,7 @@ export class ByPilotLinuxWorker {
             "drag",
             `--from-xy=${at(input.x, input.y)}`,
             `--to-xy=${at(input.toX, input.toY)}`,
+            ...(input.holdMs ? [`--drop-delay=${input.holdMs}`] : []),
             "--headed",
           ],
           authority,
@@ -800,7 +818,7 @@ export class ByPilotLinuxWorker {
           right: [amount, 0],
         }[input.direction!];
         return this.effect(
-          ["mouse-wheel", `--x=${x}`, `--y=${y}`, `--dx=${dx}`, `--dy=${dy}`, "--headed"],
+          ["mouse-wheel", `--x=${x}`, `--y=${y}`, `--dx=${dx}`, `--dy=${dy}`, ...held, "--headed"],
           authority,
         );
       }

@@ -23,6 +23,7 @@ import {
 import { requireObservable } from "./privacy/text";
 import { MACOS_DOCUMENT_WRITE } from "./rich-text/macos";
 import { assertWriteInput } from "./rich-text/write";
+import { checkPointerGesture, dragRoute } from "./pointer-gesture";
 import {
   macosSystemControl,
   readMacosSystemExtras,
@@ -485,9 +486,11 @@ function validateCaptureInput(
   return { ...input, maxDimension };
 }
 
-function validatePointerInput(
-  input: ByPilotPointerInput,
-): ByPilotPointerInput & { parsedKeys?: string[]; pressSpec?: MacPressSpec } {
+function validatePointerInput(input: ByPilotPointerInput): ByPilotPointerInput & {
+  parsedKeys?: string[];
+  pressSpec?: MacPressSpec;
+  route?: { x: number; y: number }[];
+} {
   if (input.target !== "window" && input.target !== "screen") {
     throw new Error("target must be 'window' or 'screen'.");
   }
@@ -504,6 +507,7 @@ function validatePointerInput(
   if (!POINTER_ACTION_SET.has(input.action)) {
     throw new Error(`Unsupported pointer action: ${String(input.action)}`);
   }
+  checkPointerGesture(input);
 
   switch (input.action) {
     case "click":
@@ -514,12 +518,17 @@ function validatePointerInput(
       assertNormalizedCoord(input.x, "x");
       assertNormalizedCoord(input.y, "y");
       return input;
-    case "drag":
-      assertNormalizedCoord(input.x, "x");
-      assertNormalizedCoord(input.y, "y");
-      assertNormalizedCoord(input.toX, "toX");
-      assertNormalizedCoord(input.toY, "toY");
-      return input;
+    case "drag": {
+      const from = {
+        x: assertNormalizedCoord(input.x, "x"),
+        y: assertNormalizedCoord(input.y, "y"),
+      };
+      const to = {
+        x: assertNormalizedCoord(input.toX, "toX"),
+        y: assertNormalizedCoord(input.toY, "toY"),
+      };
+      return { ...input, route: dragRoute(from, input.via, to) };
+    }
     case "scroll": {
       if (input.x !== undefined || input.y !== undefined) {
         assertNormalizedCoord(input.x, "x");
@@ -564,8 +573,10 @@ function validatePointerInput(
       }
       const parsedKeys = parseByPilotKeys(input.keys, "darwin");
       const text = parsedKeys.length === 1 && byPilotPunctuation(parsedKeys[0]);
+      const pressSpec = text ? undefined : resolveMacPressSpec(parsedKeys);
+      if (input.holdMs && pressSpec?.kind !== "key")
+        throw new Error("Punctuation and media keys cannot be held on macOS.");
       if (text) return { ...input, action: "type", text };
-      const pressSpec = resolveMacPressSpec(parsedKeys);
       return { ...input, parsedKeys, pressSpec };
     }
     case "write":
@@ -1249,9 +1260,11 @@ function interruptedInput(partial) {
   };
 }
 
+var heldFlags = 0;
 function postMouseEvent(eventType, pt, button, clickState) {
   var ev = $.CGEventCreateMouseEvent(null, eventType, pt, button);
   if (!ev) return false;
+  if (heldFlags) $.CGEventSetFlags(ev, heldFlags);
   if (clickState && clickState > 0) {
     $.CGEventSetIntegerValueField(ev, 1, clickState);
   }
@@ -1265,7 +1278,17 @@ function mapNormalizedPoint(rect, nx, ny) {
   return $.CGPointMake(px, py);
 }
 
-function postKeyCode(keyCode, flags) {
+// Waits while an input is down and ends early when the owner stops.
+function holdInput(holdMs, repeat) {
+  for (var held = 0; held < holdMs; held += 40) {
+    delay(Math.min(40, holdMs - held) / 1000);
+    if (inputStopped()) return false;
+    if (repeat && held >= 400) $.CGEventPost(0, repeat);
+  }
+  return true;
+}
+
+function postKeyCode(keyCode, flags, holdMs) {
   var down = $.CGEventCreateKeyboardEvent(null, keyCode, true);
   var up = $.CGEventCreateKeyboardEvent(null, keyCode, false);
   if (!down || !up) return false;
@@ -1275,7 +1298,13 @@ function postKeyCode(keyCode, flags) {
   }
   try {
     $.CGEventPost(0, down);
-    delay(0.01);
+    if (holdMs) {
+      // A held key repeats as it does on a keyboard: macOS does not repeat posted keys.
+      var repeat = $.CGEventCreateKeyboardEvent(null, keyCode, true);
+      if (flags) $.CGEventSetFlags(repeat, flags);
+      $.CGEventSetIntegerValueField(repeat, 8, 1);
+      holdInput(holdMs, repeat);
+    } else delay(0.01);
   } finally {
     $.CGEventPost(0, up);
   }
@@ -1424,6 +1453,7 @@ function handlePointerAction(payload) {
 
   if (inputStopped()) return interruptedInput(false);
   var action = input.action;
+  heldFlags = modifierFlagsFromList(input.modifiers);
   if (targetPid && (action !== "move" || input.expectedTitle !== undefined)) {
     var pointed = clicks || action === "drag" ||
       (typeof input.x === "number" && (action === "paste" || action === "scroll"));
@@ -1446,8 +1476,7 @@ function handlePointerAction(payload) {
     var clickPt = mapNormalizedPoint(rect, input.x, input.y);
     postMouseEvent(5, clickPt, 0, 0);
     postMouseEvent(1, clickPt, 0, 1);
-    delay(0.015);
-    postMouseEvent(2, clickPt, 0, 1);
+    try { holdInput(input.holdMs || 15); } finally { postMouseEvent(2, clickPt, 0, 1); }
     return sentUnverified();
   }
   if (action === "double-click") {
@@ -1465,29 +1494,28 @@ function handlePointerAction(payload) {
     var rightPt = mapNormalizedPoint(rect, input.x, input.y);
     postMouseEvent(5, rightPt, 0, 0);
     postMouseEvent(3, rightPt, 1, 1);
-    delay(0.015);
-    postMouseEvent(4, rightPt, 1, 1);
+    try { holdInput(input.holdMs || 15); } finally { postMouseEvent(4, rightPt, 1, 1); }
     return sentUnverified();
   }
   if (action === "middle-click") {
     var midPt = mapNormalizedPoint(rect, input.x, input.y);
     postMouseEvent(5, midPt, 0, 0);
     postMouseEvent(25, midPt, 2, 1);
-    delay(0.015);
-    postMouseEvent(26, midPt, 2, 1);
+    try { holdInput(input.holdMs || 15); } finally { postMouseEvent(26, midPt, 2, 1); }
     return sentUnverified();
   }
   if (action === "drag") {
     var startPt = mapNormalizedPoint(rect, input.x, input.y);
-    var endPt = mapNormalizedPoint(rect, input.toX, input.toY);
+    // Button number, then its down, up and dragged event types.
+    var drag = { right: [1, 3, 4, 7], middle: [2, 25, 26, 27] }[input.button] || [0, 1, 2, 6];
+    var route = input.route;
     postMouseEvent(5, startPt, 0, 0);
     delay(0.015);
     var release = startPt;
     try {
-      postMouseEvent(1, startPt, 0, 1);
+      postMouseEvent(drag[1], startPt, drag[0], 1);
       delay(0.02);
-      var steps = 12;
-      for (var s = 1; s <= steps; s++) {
+      for (var s = 0; s < route.length; s++) {
         var cur = currentCursorLocation();
         var dx = cur.x - release.x;
         var dy = cur.y - release.y;
@@ -1495,14 +1523,13 @@ function handlePointerAction(payload) {
           release = cur;
           return interruptedInput(true);
         }
-        var nx = startPt.x + ((endPt.x - startPt.x) * s) / steps;
-        var ny = startPt.y + ((endPt.y - startPt.y) * s) / steps;
-        release = $.CGPointMake(Math.round(nx), Math.round(ny));
-        postMouseEvent(6, release, 0, 1);
-        delay(0.015);
+        release = mapNormalizedPoint(rect, route[s].x, route[s].y);
+        postMouseEvent(drag[3], release, drag[0], 1);
+        delay(route.length > 12 ? 0.01 : 0.015);
       }
+      if (input.holdMs && !holdInput(input.holdMs)) return interruptedInput(true);
     } finally {
-      postMouseEvent(2, release, 0, 1);
+      postMouseEvent(drag[2], release, drag[0], 1);
     }
     return sentUnverified();
   }
@@ -1523,6 +1550,7 @@ function handlePointerAction(payload) {
     if (!scrollEv) {
       return { ok: false, verified: false, delivery: "not_delivered", code: "scroll_failed", message: "Could not create scroll event." };
     }
+    if (heldFlags) $.CGEventSetFlags(scrollEv, heldFlags);
     $.CGEventPost(0, scrollEv);
     return sentUnverified();
   }
@@ -1585,7 +1613,7 @@ function handlePointerAction(payload) {
       return sentUnverified();
     }
     var flags = modifierFlagsFromList(spec.modifiers);
-    var sent = postKeyCode(spec.keyCode, flags);
+    var sent = postKeyCode(spec.keyCode, flags, input.holdMs);
     return {
       ok: sent,
       verified: false,
