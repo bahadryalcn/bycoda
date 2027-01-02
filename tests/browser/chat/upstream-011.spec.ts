@@ -72,7 +72,8 @@ test("a fence with two views keeps every header control apart and in place", asy
   const foldBox = (await fold.boundingBox())!;
   const rawBox = (await strip.boundingBox())!;
   const copyBox = (await panel.getByRole("button", { name: "Copy code" }).boundingBox())!;
-  expect(rawBox.x).toBeCloseTo(treeBox.x, 0);
+  // The strip is anchored at its end; its start follows the bold label's width, which depends on the font.
+  expect(rawBox.x + rawBox.width).toBeCloseTo(treeBox.x + treeBox.width, 0);
   expect(foldBox.x + foldBox.width).toBeLessThanOrEqual(rawBox.x);
   expect(rawBox.x + rawBox.width).toBeLessThanOrEqual(copyBox.x + 1);
   await panel.screenshot({ path: info.outputPath("json-raw.png") });

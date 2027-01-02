@@ -353,6 +353,11 @@ scrolling under reader control.
 - **What happened:** A narrow message used the available width after actions began wrapping below it, but the test still subtracted 70 pixels.
 - **Rule:** Assert both message insets and the chat reading width directly, alongside action alignment and horizontal overflow.
 
+### The start of an end-anchored tab strip follows the font
+
+- **What happened:** A test expected a code block's view switch to keep its start edge after changing tabs. The selected label is bold, so the strip's width changed by 0.86 px with the Linux runner font and passed on Windows.
+- **Rule:** Compare the edge a control is anchored to. Its other edge moves with the font.
+
 ### A narrow session still expects Stop to disappear
 
 - **What happened:** The integrated session test retained the earlier keyboard-only behavior after the compact composer made Stop visible.
