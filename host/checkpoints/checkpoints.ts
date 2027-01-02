@@ -110,6 +110,7 @@ const KNOWN_SESSIONS_LIMIT = 32_768;
 // do not stall unrelated filesystem calls behind dozens of queued stats.
 const INDEX_STAT_CONCURRENCY = 8;
 const SMALL_MANIFEST_LOAD_CONCURRENCY = 8;
+const VERIFY_WAIT_MS = 5_000;
 const MAX_DIRTY_WATCH_SESSIONS = 256;
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const RECORD_CACHE_LIMIT = 4;
@@ -1680,7 +1681,10 @@ export class HostCheckpoints {
       return this.discovery.then(() => this.refreshActiveIndex(true));
     }
     const refresh = async () => {
-      for (let pass = 0; pass < 3; pass++) {
+      const startedAt = monotonicNow();
+      // Other sessions may keep writing. A verification waits for a quiet moment before it refuses.
+      for (let pass = 0; pass < 3 || (verify && elapsedSince(startedAt) < VERIFY_WAIT_MS); pass++) {
+        if (pass >= 3) await delay(25);
         if (
           (!verify || pass > 0) &&
           this.watchReady &&

@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { FSWatcher } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -42,6 +42,43 @@ it("rebuilds a syntactically valid index that lost an active root and closes the
     await rm(root, { recursive: true, force: true, maxRetries: 5 });
   }
 });
+
+// A turn that starts while other sessions write lost its checkpoint after three quick looks.
+it.each([
+  { writes: 6, refused: false },
+  { writes: Infinity, refused: true },
+])(
+  "waits for a quiet moment to verify overlap ($writes writes)",
+  async ({ writes, refused }) => {
+    const root = await mkdtemp(join(tmpdir(), "bycoda-checkpoint-busy-"));
+    const target = new HostCheckpoints(root) as unknown as {
+      refreshActiveIndex(verify: boolean): Promise<void>;
+      runFullActiveIndexScan(): Promise<void>;
+      watchDirtySessions: Set<string>;
+      close(): void;
+    };
+    let passes = 0;
+    await mkdir(join(root, "peer"));
+    const scan = target.runFullActiveIndexScan.bind(target);
+    const pass = async () => {
+      passes++;
+      await scan();
+      if (passes <= writes) target.watchDirtySessions.add("peer");
+    };
+    vi.spyOn(target, "runFullActiveIndexScan").mockImplementation(pass);
+    vi.spyOn(target as never, "runIncrementalActiveIndexPass").mockResolvedValue(false as never);
+    try {
+      const verified = target.refreshActiveIndex(true);
+      if (refused) await expect(verified).rejects.toThrow("changed during overlap verification");
+      else await expect(verified).resolves.toBeUndefined();
+      expect(passes).toBeGreaterThan(Math.min(writes, 6));
+    } finally {
+      target.close();
+      await rm(root, { recursive: true, force: true, maxRetries: 5 });
+    }
+  },
+  30_000,
+);
 
 it("verifies overlap before a mutation even when a legacy writer's notification is lost", async () => {
   const root = await mkdtemp(join(tmpdir(), "bycoda-checkpoint-lost-event-"));

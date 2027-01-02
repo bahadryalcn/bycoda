@@ -192,7 +192,8 @@ it("shares one scope-checked renewal for concurrent expired requests", async () 
   });
   const calls = Array.from({ length: 8 }, () => request(cap.endpoint, cap.token));
   await vi.waitFor(() => expect(rejected).toBe(8));
-  expect(renew).toHaveBeenCalledOnce();
+  // The relay asks for the renewal only after the refusal has reached it.
+  await vi.waitFor(() => expect(renew).toHaveBeenCalledOnce());
   release();
   expect((await Promise.all(calls)).every((value) => value.status === 200)).toBe(true);
   expect(accepted).toBe(8);

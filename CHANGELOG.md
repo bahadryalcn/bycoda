@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On a Mac, a new volume level keeps the sound muted when it was muted.
 - On a Mac, windows without a title are listed under the name of their app.
 - The first text recognition after a macOS update says that it is being prepared, and prepares it in the background.
+- A turn that starts while many other sessions write keeps its restore point. Before, the check for shared folders could give up too early.
 
 ## [0.7.117]
 

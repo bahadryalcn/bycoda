@@ -208,6 +208,8 @@ it("stops a download that stops receiving bytes and names the stall, not a cance
   const run = vi.fn(
     (_python: string, _args: string[], signal: AbortSignal) =>
       new Promise<void>((_resolve, reject) => {
+        // Like a real process: a stall found before the start ends it too.
+        if (signal.aborted) reject(new Error("aborted"));
         signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
       }),
   );
