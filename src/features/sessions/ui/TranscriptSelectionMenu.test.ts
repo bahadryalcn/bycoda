@@ -90,6 +90,39 @@ describe("TranscriptSelectionMenu", () => {
       expect(document.querySelector('[role="toolbar"]')).not.toBeNull();
     });
 
+    it("follows the text when the transcript changes height without scrolling", async () => {
+      const callbacks: ResizeObserverCallback[] = [];
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(callback: ResizeObserverCallback) {
+            callbacks.push(callback);
+          }
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        },
+      );
+      const content = document.createElement("div");
+      content.setAttribute("data-transcript-content", "");
+      content.textContent = "Streamed words";
+      document.body.append(content);
+      window.getSelection()!.selectAllChildren(content);
+      const measure = vi.fn(() => ({ rect: new DOMRect(10, 40, 100, 20), visible: true }));
+      try {
+        renderMeasured(measure);
+        await act(async () => {
+          const entry = { target: content } as unknown as ResizeObserverEntry;
+          for (const callback of callbacks) callback([entry], {} as ResizeObserver);
+          await frame();
+        });
+        expect(measure).toHaveBeenCalled();
+      } finally {
+        window.getSelection()!.removeAllRanges();
+        content.remove();
+      }
+    });
+
     it("does not re-measure or dismiss when the action rail itself scrolls", async () => {
       const measure = vi.fn(() => ({ rect: new DOMRect(10, 40, 100, 20), visible: true }));
       const onDismiss = renderMeasured(measure);

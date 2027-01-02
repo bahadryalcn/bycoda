@@ -2297,8 +2297,6 @@
   "Send draft": "下書きを送信する",
   "Send": "送信",
   "Copy message": "メッセージをコピーする",
-  "Hide the work": "作品を隠す",
-  "Show the work": "作品を見せる",
   "Hide the steps for {p0}": "{p0} のステップを非表示にする",
   "Show the steps for {p0}": "{p0} の手順を表示します",
   "Subagent: {p0}": "サブエージェント: {p0}",

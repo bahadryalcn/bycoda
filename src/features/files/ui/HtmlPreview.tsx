@@ -177,14 +177,16 @@ export function HtmlPreview({
     setState({});
     setReload((value) => value + 1);
   };
+  // Over the page the toolbar floats; over source text or an error line it would cover them.
+  const floating = floatingToolbar && !sourceVisible && !state.error;
   const header = (
     <div
       {...(toolbarTarget
         ? { className: "flex items-center gap-1" }
-        : floatingToolbar
+        : floating
           ? surfaceAttributes(
               { variant: "floating", radius: "control", frame: "pane" },
-              "absolute end-1.5 top-1.5 z-1 flex items-center gap-0.5 px-1 py-0.5 opacity-0 transition-opacity group-hover/visual:opacity-100 group-focus-within/visual:opacity-100 focus-within:opacity-100",
+              "absolute end-1.5 top-1.5 z-1 flex items-center gap-0.5 px-1 py-0.5 transition-opacity [@media(hover:hover)]:opacity-0 group-hover/visual:opacity-100 group-focus-within/visual:opacity-100 focus-within:opacity-100",
             )
           : surfaceAttributes(
               { frame: "pane", edge: "bottom" },

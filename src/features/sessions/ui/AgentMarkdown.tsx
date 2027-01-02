@@ -48,7 +48,6 @@ import {
 } from "react";
 import { harden } from "rehype-harden";
 import {
-  Block,
   Streamdown,
   defaultRehypePlugins,
   defaultComponents,
@@ -140,6 +139,8 @@ import { JsonViewer } from "../../../shared/ui/JsonViewer";
 import { jsonOpenDepth, parseJsonTree } from "../../../shared/lib/jsonTree";
 import { CodeRunButton } from "./CodeExecutionContext";
 import { codeSourceFingerprint } from "./stableCodeDisclosureIdentity";
+import { ChunkedMarkdownBlock } from "./ChunkedMarkdownTable";
+import { useRetainedExpansion } from "./useRetainedDisclosure";
 import { useParsedMarkdown } from "./useParsedMarkdown";
 import { useMarkdownRenderBlocks } from "./useMarkdownRenderBlocks";
 import { parseLocalSessionLink } from "../model/localSessionReference";
@@ -885,17 +886,21 @@ function MarkdownCodeShell({
   code,
   language,
   compactable = false,
+  viewToggle,
   children,
 }: {
   code: string;
   language: string;
   /** A short block may drop its header row; one that names a file keeps it. */
   compactable?: boolean;
+  /** `FenceViewToggle` of a fence with a second view; it shares one row with the fold button. */
+  viewToggle?: ReactNode;
   children: ReactNode;
 }) {
   const t = useT();
   const [collapsed, setCollapsed] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const identity = codeSourceFingerprint(language, code);
+  const [expanded, setExpanded] = useRetainedExpansion(`code-full:${identity}`);
   const contentId = useId();
   const totalLines = countCodeLines(code);
   const isLong = totalLines > LONG_CODE_LINE_LIMIT;
@@ -912,6 +917,25 @@ function MarkdownCodeShell({
         lineCount: code ? codeLines.length : 0,
       }
     : { preview: "", lineCount: 0 };
+  const foldButton = (
+    <Button
+      motion="none"
+      iconOnly
+      label={label}
+      variant="ghost"
+      type="button"
+      className="markdown-code-copy markdown-code-toggle"
+      aria-expanded={!collapsed}
+      aria-controls={contentId}
+      onClick={() => setCollapsed((value) => !value)}
+    >
+      {collapsed ? (
+        <UnfoldVertical aria-hidden className="icon-sm" />
+      ) : (
+        <FoldVertical aria-hidden className="icon-sm" />
+      )}
+    </Button>
+  );
   return (
     <div
       className="markdown-code-shell markdown-code-resizable"
@@ -919,7 +943,7 @@ function MarkdownCodeShell({
       data-clamped={clamped ? "true" : undefined}
       data-compact={compact ? "" : undefined}
       data-resizable={resizable ? "true" : undefined}
-      data-code-identity={codeSourceFingerprint(language, code)}
+      data-code-identity={identity}
       dir="ltr"
       tabIndex={0}
       role="region"
@@ -954,23 +978,14 @@ function MarkdownCodeShell({
         });
       }}
     >
-      <Button
-        motion="none"
-        iconOnly
-        label={label}
-        variant="ghost"
-        type="button"
-        className="markdown-code-copy markdown-code-toggle"
-        aria-expanded={!collapsed}
-        aria-controls={contentId}
-        onClick={() => setCollapsed((value) => !value)}
-      >
-        {collapsed ? (
-          <UnfoldVertical aria-hidden className="icon-sm" />
-        ) : (
-          <FoldVertical aria-hidden className="icon-sm" />
-        )}
-      </Button>
+      {viewToggle ? (
+        <div className="markdown-code-view">
+          {foldButton}
+          {collapsed ? null : viewToggle}
+        </div>
+      ) : (
+        foldButton
+      )}
       {collapsed ? (
         <Button
           motion="none"
@@ -1002,7 +1017,7 @@ function MarkdownCodeShell({
             type="button"
             aria-expanded={expanded}
             aria-controls={contentId}
-            onClick={() => setExpanded((value) => !value)}
+            onClick={() => setExpanded(!expanded)}
           >
             {expanded ? t("Show less") : t("Show all {p0} lines", { p0: String(totalLines) })}
           </Button>
@@ -1442,19 +1457,26 @@ const DirectionalBlock = memo(function DirectionalBlock({ dir, ...props }: Block
   const base = props.rehypePlugins;
   // Read newlines after word fading and before handing prose to the token renderer.
   const fadePlugin = useMemo<Pluggable>(() => [rehypeWordFade, fadeOptions], [fadeOptions]);
-  const rehypePlugins = useMemo<PluggableList | undefined>(
-    () =>
-      fade || hardBreaks || hasProseRenderer
+  const [rehypePlugins, settledRehypePlugins] = useMemo(() => {
+    const withPlugins = (fading: boolean): PluggableList | undefined =>
+      fading || hardBreaks || hasProseRenderer
         ? [
             ...(base ?? []),
-            ...(fade ? [fadePlugin] : []),
+            ...(fading ? [fadePlugin] : []),
             ...(hardBreaks ? [rehypeHardBreaks] : []),
             ...(hasProseRenderer ? [rehypeMarkdownProse] : []),
           ]
-        : base,
-    [base, fade, fadePlugin, hardBreaks, hasProseRenderer],
+        : base;
+    const settled = withPlugins(false);
+    return [fade ? withPlugins(true) : settled, settled];
+  }, [base, fade, fadePlugin, hardBreaks, hasProseRenderer]);
+  const block = (
+    <ChunkedMarkdownBlock
+      {...props}
+      rehypePlugins={rehypePlugins}
+      settledRehypePlugins={settledRehypePlugins}
+    />
   );
-  const block = <Block {...props} rehypePlugins={rehypePlugins} />;
   return direction ? (
     <div dir={direction} className="agent-markdown-block">
       {block}
@@ -1939,13 +1961,12 @@ function JsonFence({
   );
   if (view === "raw") {
     return (
-      <MarkdownCodeShell code={code} language="json">
+      <MarkdownCodeShell code={code} language="json" viewToggle={toggle}>
         {icon ? (
           <span className="markdown-code-icon" aria-hidden="true">
             {icon}
           </span>
         ) : null}
-        {toggle}
         <CodeCopyButton code={code} />
         <HighlightedCodeBlock
           className={className}
@@ -2007,13 +2028,12 @@ function HtmlFence({
   );
   if (view === "code") {
     return (
-      <MarkdownCodeShell code={code} language="html">
+      <MarkdownCodeShell code={code} language="html" viewToggle={toggle}>
         {icon ? (
           <span className="markdown-code-icon" aria-hidden="true">
             {icon}
           </span>
         ) : null}
-        {toggle}
         <CodeCopyButton code={code} />
         <HighlightedCodeBlock
           className={className}
@@ -2094,11 +2114,14 @@ function MermaidBlock({ code, incomplete }: { code: string; incomplete: boolean 
   );
   if (showSource) {
     return (
-      <MarkdownCodeShell code={code} language="mermaid">
+      <MarkdownCodeShell
+        code={code}
+        language="mermaid"
+        viewToggle={svg && !incomplete && !failed ? toggle : undefined}
+      >
         <span className="markdown-code-icon" aria-hidden="true">
           {icon}
         </span>
-        {svg && !incomplete && !failed ? toggle : null}
         <CodeCopyButton code={code} />
         <HighlightedCodeBlock
           code={code}

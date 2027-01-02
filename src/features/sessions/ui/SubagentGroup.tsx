@@ -126,16 +126,18 @@ export function SubagentGroup({
           }}
           summary={
             <>
-              <span className="flex w-4 shrink-0 justify-center">
-                {summary.state === "needsInput" ? (
-                  <CircleHelp className="icon-xs" tone="feature" strokeWidth={2} />
-                ) : summary.state === "done" ? (
-                  <Check className="icon-xs" tone="muted" strokeWidth={2} />
-                ) : summary.state === "running" && open ? null : (
-                  // Open rows carry their own working mark; the line does not repeat it.
-                  <AgentStatusDot status={summary.state} />
-                )}
-              </span>
+              {/* Open rows carry their own working mark; the line does not repeat it. */}
+              {summary.state === "running" && open ? null : (
+                <span className="flex w-4 shrink-0 justify-center">
+                  {summary.state === "needsInput" ? (
+                    <CircleHelp className="icon-xs" tone="feature" strokeWidth={2} />
+                  ) : summary.state === "done" ? (
+                    <Check className="icon-xs" tone="muted" strokeWidth={2} />
+                  ) : (
+                    <AgentStatusDot status={summary.state} />
+                  )}
+                </span>
+              )}
               <SubagentAvatarStack agents={agents} />
               <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
                 <Text

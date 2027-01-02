@@ -107,7 +107,10 @@ export const TranscriptFind = memo(function TranscriptFind({
   );
   const [adoptedJump, setAdoptedJump] = useState(0);
 
+  const bar = useRef<HTMLDivElement>(null);
+  const opener = useRef<Element | null>(null);
   const openFind = useCallback(() => {
+    if (!bar.current) opener.current = document.activeElement;
     setOpen(true);
     requestAnimationFrame(() => {
       input.current?.focus();
@@ -135,6 +138,10 @@ export const TranscriptFind = memo(function TranscriptFind({
     return () => onTriggerChange(null);
   }, [onTriggerChange, visible, findLabel, findShortcut, open, openFind]);
   const closeFind = () => {
+    // Return the keyboard to where Find was opened, unless the reader already moved it elsewhere.
+    if (bar.current?.contains(document.activeElement) && opener.current instanceof HTMLElement)
+      opener.current.focus({ preventScroll: true });
+    opener.current = null;
     setOpen(false);
     onNavigate(null);
   };
@@ -276,6 +283,7 @@ export const TranscriptFind = memo(function TranscriptFind({
           className={`flex w-full max-w-3xl ${side === "left" ? "justify-start" : "justify-end pe-4"}`}
         >
           <div
+            ref={bar}
             role="search"
             aria-label={t("Find in conversation")}
             {...surfaceAttributes(

@@ -13,6 +13,16 @@ const code = Array.from(
   { length: 350 },
   (_, i) => `const value${i} = { text: "line ${i}", count: ${i} };`,
 ).join("\n");
+const untagged = [
+  "```",
+  "Prose prompt in a fence without a language, long enough to run under the block actions ".repeat(
+    3,
+  ),
+  ...Array.from({ length: 14 }, (_, i) => `line ${i + 2}`),
+  "```",
+].join("\n");
+const json = '```json\n{\n  "name": "fixture",\n  "values": [1, 2, 3, 4, 5, 6]\n}\n```';
+const formula = `$$\n${Array.from({ length: 40 }, (_, i) => `x_{${i}}`).join(" + ")} = 0\n$$`;
 const table =
   "| File | Result | Details |\n| --- | --- | --- |\n| src/features/long-file-name.tsx | passed | A longer explanation that wraps within a readable column. |\n| host/checkpoints/checkpoints.ts | passed | More details |";
 function Fixture() {
@@ -27,6 +37,15 @@ function Fixture() {
       </section>
       <section data-code-panel style={{ inlineSize: "min(600px, 100%)", minInlineSize: 0 }}>
         <AgentMarkdown text={text} streaming={!text.endsWith("```")} />
+      </section>
+      <section data-untagged-panel style={{ inlineSize: "min(600px, 100%)", minInlineSize: 0 }}>
+        <AgentMarkdown text={untagged} />
+      </section>
+      <section data-json-panel style={{ inlineSize: "min(600px, 100%)", minInlineSize: 0 }}>
+        <AgentMarkdown text={json} />
+      </section>
+      <section data-formula-panel style={{ inlineSize: "min(600px, 100%)", minInlineSize: 0 }}>
+        <AgentMarkdown text={formula} />
       </section>
       {lightbox && (
         <ImageLightbox src={image} alt="Zoom regression image" onClose={() => setLightbox(false)} />

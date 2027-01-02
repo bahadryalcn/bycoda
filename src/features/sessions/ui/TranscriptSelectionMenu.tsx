@@ -1,5 +1,6 @@
 /** Different job: Selection toolbar and comment editor act on transcript ranges; they are not a value picker. */
 import { errorText } from "../../../shared/lib/errors";
+import { observeResize } from "../../../shared/lib/observeResize";
 import { Text } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { InlineError } from "../../../shared/ui/InlineError";
@@ -213,6 +214,9 @@ export function TranscriptSelectionMenu({
           : { selection, ...next },
       );
     };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(refresh);
+    };
     const onMove = (event: Event) => {
       // Scrolling the action rail or comment editor must not move or discard its selection.
       if (
@@ -221,11 +225,18 @@ export function TranscriptSelectionMenu({
       )
         return;
       if (!selection.measure) return dismiss();
-      if (!frame) frame = requestAnimationFrame(refresh);
+      schedule();
     };
     window.addEventListener("scroll", onMove, true);
     window.addEventListener("resize", onMove);
+    // Folding work above the text moves it without a scroll event.
+    const anchor = window.getSelection()?.anchorNode;
+    const content = (anchor instanceof Element ? anchor : anchor?.parentElement)?.closest(
+      "[data-transcript-content]",
+    );
+    const unobserve = content && selection.measure ? observeResize(content, schedule) : undefined;
     return () => {
+      unobserve?.();
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", onMove, true);
       window.removeEventListener("resize", onMove);

@@ -117,7 +117,7 @@ import { sessionWriteCall } from "../model/sessionWriteCall";
 import { McpExecuteCallRow } from "./McpExecuteCallRow";
 import { SessionWriteCallRow } from "./SessionWriteCallRow";
 import { NEAR_BOTTOM_PX } from "./transcriptScroll";
-import { useRetainedDisclosure } from "./useRetainedDisclosure";
+import { useOpenForSearch, useRetainedDisclosure } from "./useRetainedDisclosure";
 /*
  * Tool calls often land in a burst. Each arrival waits for the one before it
  * to finish its whole entrance — rail, branch, row — before starting its own.
@@ -981,6 +981,8 @@ function ActivityNoteRow({
   const t = useT();
   const [open, setOpen] = useRetainedDisclosure<boolean>(`ActivityNoteRow:${block.id}`, false);
   const text = proseSummary(block.text);
+  // Closed, the note is cut to two lines: any match in it may be out of sight.
+  useOpenForSearch(block.id, () => setOpen(true), { shown: "", hidden: [block.text] });
   const icon = bare ? null : (
     <ChatNote className="icon-sm shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.5} />
   );
@@ -1113,6 +1115,7 @@ function ActivityToolRow({
       ? t("Subagent")
       : t("{p0} subagents", { p0: wait.runIds.length })
     : toolCallLabel(block, cwd);
+  useOpenForSearch(block.id, () => setErrorOpen(true), toolSearchText(block, label));
   const state = toolCallState(block);
   const pending = needsApproval(block);
   const errorDetail = !pending && state === "rejected" ? block.tool?.detail?.trim() : undefined;
@@ -1258,6 +1261,19 @@ function ActivityToolRow({
   );
 }
 
+/** What Find can match in a tool row: its one-line label, and the body it keeps closed. */
+function toolSearchText(block: Block, shown: string) {
+  return {
+    shown,
+    hidden: [
+      block.text,
+      block.tool?.detail,
+      block.tool?.preview?.title,
+      block.tool?.preview?.output,
+    ],
+  };
+}
+
 /** `+N −M` for an edit row: the preview's own counts, else counted from its changed lines. */
 function editLineCounts(
   preview?: ToolPreview,
@@ -1303,6 +1319,7 @@ function BycodaCallRow({
   const hasResult = !pendingApproval && hasToolInspection(block);
   const hasError = state === "rejected" && hasResult;
   const command = `${PRODUCT_IDENTITY.displayName} app ${call.action}`;
+  useOpenForSearch(block.id, () => setErrorOpen(true), toolSearchText(block, command));
   const verb = pendingApproval
     ? approvalTitle(block, t)
     : state === "pending"

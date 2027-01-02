@@ -301,6 +301,34 @@ it("mounts the distant search target promptly and leaves every later turn reacha
   expect(api.lastVisibleTurn).toBeGreaterThan(next);
 });
 
+it("keeps the turn being read in place when newer messages load after a distant search", () => {
+  render(history(110), undefined, false, false);
+  act(() => api.revealBlock("u-40", true));
+  scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight;
+  const last = api.visibleTurns.at(-1)![0].id;
+  const top = () =>
+    scroller.querySelector(`[data-transcript-turn="${last}"]`)!.getBoundingClientRect().top;
+  const before = top();
+  act(() => api.loadNewer());
+  expect(top()).toBe(before);
+  expect(api.visibleTurns.length).toBeGreaterThan(20);
+});
+
+it("keeps a selected turn mounted past the window cap until the selection is gone", async () => {
+  render(history(140), undefined, false, false);
+  const selected = () => scroller.querySelector('[data-transcript-turn="u-139"]');
+  document.getSelection()!.selectAllChildren(selected()!);
+  for (let page = 0; page < 4; page++) {
+    scroller.scrollTop = 0;
+    await act(() => api.loadEarlier());
+  }
+  expect(api.firstVisibleTurn).toBe(40);
+  expect(selected()).not.toBeNull();
+  document.getSelection()!.removeAllRanges();
+  await act(() => api.loadEarlier());
+  expect(api.visibleTurns.length).toBe(MAX_TRANSCRIPT_WINDOW_TURNS);
+});
+
 it("retains exact historical IDs when saved history prepends or live output appends", () => {
   render(history(100));
   act(() => api.revealBlock("u-20"));

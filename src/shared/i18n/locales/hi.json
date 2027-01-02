@@ -4600,8 +4600,6 @@
   "This conversation can no longer be rewound.": "यह बातचीत अब रिवाइंड नहीं की जा सकती।",
   "Attachments": "अटैचमेंट",
   "Steers when ready": "तैयार होने पर निर्देशित करेगा",
-  "Hide the work": "कार्य छिपाएं",
-  "Show the work": "कार्य दिखाएं",
   "Hide the steps for {p0}": "{p0} के चरण छिपाएं",
   "Show the steps for {p0}": "{p0} के चरण दिखाएं",
   "{p0} note": "{p0} नोट",

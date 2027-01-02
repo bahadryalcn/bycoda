@@ -39,6 +39,9 @@ it("reads rendered h2/h3 headings from the DOM (including quotes) and scrolls to
   ].join("\n");
 
   const container = document.createElement("div");
+  container.className = "agent-transcript";
+  const left = vi.fn();
+  container.addEventListener("wheel", left);
   document.body.append(container);
   const root = createRoot(container);
   try {
@@ -54,6 +57,8 @@ it("reads rendered h2/h3 headings from the DOM (including quotes) and scrolls to
     ]);
     await act(async () => buttons[2]!.click());
     expect(scrolled).toEqual(["Third Heading"]);
+    // Counts as the reader scrolling up, so the transcript does not pull back to its end.
+    expect(left).toHaveBeenCalledOnce();
   } finally {
     await act(async () => root.unmount());
     Element.prototype.scrollIntoView = originalScroll;

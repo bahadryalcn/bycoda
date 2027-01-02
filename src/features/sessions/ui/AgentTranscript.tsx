@@ -554,8 +554,9 @@ function AgentTranscriptComponent({
     );
     return () => virtualization.setAdjusted(undefined);
   }, [virtualization, anchorAdjusted, scroller, follow.stickToBottom]);
-  const prepareReveal = (blockId: string, forSearch = false) => {
-    if (!pagingRevealBlock(blockId, forSearch)) return false;
+  const prepareReveal = (blockId: string, query = "", occurrence = 0) => {
+    if (!pagingRevealBlock(blockId, !!query)) return false;
+    virtualization.setSearchTarget(query ? { blockId, query, occurrence } : null);
     virtualization.reveal(blockId);
     // Callers align the block now and once more on the next frame; after
     // that the reveal must not keep forcing its rows mounted or groups open.
@@ -572,7 +573,10 @@ function AgentTranscriptComponent({
       onNavigateReady?.(
         navigate
           ? (blockId, query, occurrence) => {
-              if (blockId === null) virtualization.reveal(null);
+              if (blockId === null) {
+                virtualization.reveal(null);
+                virtualization.setSearchTarget(null);
+              }
               return navigate(blockId, query, occurrence);
             }
           : null,
@@ -3247,7 +3251,6 @@ function WorkFoldLine({
             onOpenChange={(next) => {
               if (next !== open) onToggle();
             }}
-            summaryLabel={open ? t("Hide the work") : t("Show the work")}
             live={live}
             summary={label}
           />

@@ -456,3 +456,51 @@ test("moving a chat to another pane keeps following its end", async ({ page }) =
   await page.waitForTimeout(300);
   expect(await distanceFromBottom()).toBeLessThanOrEqual(1);
 });
+
+test("Find brings a match into view wherever it starts out of sight", async ({ page }) => {
+  await page.goto("/tests/browser/chat/transcript.html?find");
+  await expect(page.locator(".transcript-turn").last()).toBeVisible();
+  const find = (block: string, query: string) =>
+    page.evaluate(
+      ([id, text]) =>
+        (
+          window as unknown as { findInTranscript: (id: string, query: string) => boolean }
+        ).findInTranscript(id!, text!),
+      [block, query],
+    );
+  /** The text the reader sees at the current match's position. */
+  const shown = () =>
+    page.evaluate(() => {
+      const match = CSS.highlights.get("bycoda-transcript-search-current");
+      const range = match && ([...match][0] as Range | undefined);
+      if (!range) return null;
+      const box = range.getBoundingClientRect();
+      const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return at?.contains(range.startContainer) ? range.toString() : null;
+    });
+  // A hit in the prompt is already in view: the turn's work stays folded.
+  expect(await find("find-tools-prompt", "checks")).toBe(true);
+  await expect.poll(shown).toBe("checks");
+  await expect(page.locator(".transcript-fold-line details[open]")).toHaveCount(0);
+  for (const [block, query] of [
+    ["find-code", "variable290"],
+    ["find-table", "Row number 190"],
+    ["find-long", "Passage 241"],
+    ["find-tool-207", "check 207"],
+    ["find-tool-120", "result-120-ok"],
+  ] as const) {
+    expect(await find(block, query)).toBe(true);
+    await expect.poll(shown, { message: query }).toBe(query);
+    // It stays there once the jump has settled and its lists are bounded again.
+    await page.waitForTimeout(300);
+    // Late syntax highlighting replaces the text; its match is marked again on the next frame.
+    await expect.poll(shown, { message: query }).toBe(query);
+  }
+  const top = await page.evaluate(() => {
+    const [range] = CSS.highlights.get("bycoda-transcript-search-current")!;
+    const scroller = document.querySelector(".agent-transcript")!;
+    return (range as Range).getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  });
+  // The Find bar ends 46 px below the transcript's top edge.
+  expect(top).toBeGreaterThan(46);
+});

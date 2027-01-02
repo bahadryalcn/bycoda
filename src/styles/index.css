@@ -2238,7 +2238,7 @@ html.chat-background-layer-off .gradient-blur-background-strong {
 }
 
 ::highlight(bycoda-transcript-search-match) {
-  background-color: color-mix(in srgb, var(--color-search) 46%, transparent);
+  background-color: var(--ui-editor-search-match);
 }
 
 ::highlight(bycoda-chat-citation) {
@@ -2248,8 +2248,10 @@ html.chat-background-layer-off .gradient-blur-background-strong {
   text-decoration-color: var(--ui-focus-ring-color);
 }
 
+/* The match Find is on stands out from the others; its ink stays readable over syntax colours. */
 ::highlight(bycoda-transcript-search-current) {
-  background-color: color-mix(in srgb, var(--color-accent) 62%, transparent);
+  background-color: var(--ui-editor-search-match-current);
+  color: var(--color-content);
 }
 
 /* Added and removed lines in a tool's inline diff (ToolInspectionPanel). */
@@ -3934,6 +3936,21 @@ header[data-tauri-drag-region] [data-tab-draggable="true"] [data-no-drag] * {
   right: 64px;
 }
 
+/* A fence with a second view: the fold button sits before the view toggle, both left of Copy. */
+.agent-markdown .markdown-code-view {
+  position: absolute;
+  z-index: 2;
+  top: 5px;
+  right: 36px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.agent-markdown .markdown-code-view > * {
+  position: static;
+}
+
 .agent-markdown .markdown-code-summary {
   position: absolute;
   z-index: 1;
@@ -4006,7 +4023,6 @@ header[data-tauri-drag-region] [data-tab-draggable="true"] [data-no-drag] * {
   resize: vertical;
 }
 
-/* shortcut: TranscriptFind matches inside clamped blocks require clicking "Show all" to reveal. */
 .agent-markdown .markdown-code-resizable[data-clamped="true"] [data-streamdown="code-block-body"] {
   max-height: 20rem;
   overflow: hidden;
@@ -4102,12 +4118,15 @@ header[data-tauri-drag-region] [data-tab-draggable="true"] [data-no-drag] * {
   visibility: hidden;
 }
 
+/* An unlabeled block keeps its header row: the actions live there, clear of the first line.
+   Without a label or divider the row itself is the space above the text. */
 .agent-markdown
+  .markdown-code-shell:not([data-compact])
   .markdown-code-fallback-label:empty
   ~ [data-streamdown="code-block"]
-  [data-streamdown="code-block-header"]
-  + [data-streamdown="code-block-body"] {
+  [data-streamdown="code-block-body"] {
   border-top: 0;
+  padding-top: 0;
 }
 
 .agent-markdown
@@ -4231,27 +4250,6 @@ header[data-tauri-drag-region] [data-tab-draggable="true"] [data-no-drag] * {
   padding-left: 34px;
 }
 
-.agent-markdown
-  [data-streamdown="code-block-header"]:is(:not([data-language]), [data-language=""]) {
-  display: none;
-}
-
-/* An unlabeled fence has no header text: Streamdown's header would be an empty strip. */
-.agent-markdown
-  .markdown-code-resizable[data-collapsed="false"]
-  .markdown-code-fallback-label:empty
-  ~ [data-streamdown="code-block"]
-  [data-streamdown="code-block-header"] {
-  display: none;
-}
-
-/* The shell's toggle stays accessible even when there is no language label. */
-.agent-markdown
-  .markdown-code-resizable[data-collapsed="true"]
-  [data-streamdown="code-block-header"] {
-  display: flex;
-}
-
 .agent-markdown [data-streamdown="code-block-body"] {
   padding: 10px 8px 10px 0;
   border: 0;
@@ -4264,12 +4262,6 @@ header[data-tauri-drag-region] [data-tab-draggable="true"] [data-no-drag] * {
   max-width: 100%;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-}
-
-.agent-markdown
-  [data-streamdown="code-block-header"]:is(:not([data-language]), [data-language=""])
-  + [data-streamdown="code-block-body"] {
-  border-top: 0;
 }
 
 .agent-markdown [data-streamdown="code-block-body"] pre {
@@ -4407,6 +4399,13 @@ html:not(.theme-light) .markdown-code-token,
 .agent-markdown p,
 .agent-markdown li {
   color: var(--transcript-ink-body);
+}
+
+/* A formula wider than the reply scrolls in place; the turn would otherwise cut it off. */
+.agent-markdown .katex-display {
+  max-inline-size: 100%;
+  overflow: auto hidden;
+  padding-block: 2px;
 }
 
 /* AgentMarkdown passes dir="auto", so every block sits in its own

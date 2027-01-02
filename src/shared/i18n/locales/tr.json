@@ -2489,8 +2489,6 @@
   "Send draft": "Taslak gönder",
   "Send": "Gönder",
   "Copy message": "Mesajı kopyala",
-  "Hide the work": "Çalışmayı gizle",
-  "Show the work": "Çalışmayı göster",
   "Hide the steps for {p0}": "{p0} için adımları gizle",
   "Show the steps for {p0}": "{p0} için adımları göster",
   "Subagent: {p0}": "Alt ajan: {p0}",

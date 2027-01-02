@@ -69,6 +69,41 @@ it("reads missing history only for an active query and retries failures", async 
   }
 });
 
+it("returns the keyboard to where Find was opened", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => (run(0), 1));
+  const container = document.createElement("div");
+  const composer = document.createElement("textarea");
+  document.body.append(container, composer);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        createElement(TranscriptFind, {
+          blocks: [{ id: "a", role: "user", text: "needle" }] as Block[],
+          visible: true,
+          focused: true,
+          onNavigate: () => true,
+        }),
+      ),
+    );
+    composer.focus();
+    await act(async () => container.querySelector("button")!.click());
+    const field = container.querySelector("input")!;
+    field.focus();
+    await act(async () =>
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    );
+    expect(container.querySelector("input")).toBeNull();
+    expect(document.activeElement).toBe(composer);
+  } finally {
+    await act(async () => root.unmount());
+    composer.remove();
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("lets loaded occurrences be navigated and retains selection as older results arrive", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("requestAnimationFrame", () => 1);

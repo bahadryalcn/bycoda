@@ -39,6 +39,70 @@ test("large open fences finish without losing line numbers, collapse controls or
   await expect(page.locator("[data-code-panel] .markdown-code-toggle")).toBeVisible();
 });
 
+test("the actions of a code block without a language never cover its text", async ({
+  page,
+}, info) => {
+  await page.goto("/tests/browser/chat/upstream-011.html", { waitUntil: "domcontentloaded" });
+  const shell = page.locator("[data-untagged-panel] .markdown-code-shell");
+  await expect(shell.locator("code > span")).toHaveCount(15);
+  for (const wrap of [true, false]) {
+    await page.evaluate(
+      (on) => document.documentElement.classList.toggle("appearance-word-wrap", on),
+      wrap,
+    );
+    const gap = await shell.evaluate((node) => {
+      const text = node.querySelector("code > span")!.getBoundingClientRect();
+      const actions = [...node.querySelectorAll(".markdown-code-copy")];
+      return text.top - Math.max(...actions.map((action) => action.getBoundingClientRect().bottom));
+    });
+    expect(gap).toBeGreaterThanOrEqual(0);
+    await shell.screenshot({ path: info.outputPath(`untagged-wrap-${wrap}.png`) });
+  }
+});
+
+test("a fence with two views keeps every header control apart and in place", async ({
+  page,
+}, info) => {
+  await page.goto("/tests/browser/chat/upstream-011.html", { waitUntil: "domcontentloaded" });
+  const panel = page.locator("[data-json-panel]");
+  const strip = panel.getByRole("tablist", { name: "JSON view" });
+  const treeBox = (await strip.boundingBox())!;
+  await panel.getByRole("tab", { name: "Raw", exact: true }).click();
+  const fold = panel.getByRole("button", { name: "Collapse code block", exact: true });
+  const foldBox = (await fold.boundingBox())!;
+  const rawBox = (await strip.boundingBox())!;
+  const copyBox = (await panel.getByRole("button", { name: "Copy code" }).boundingBox())!;
+  expect(rawBox.x).toBeCloseTo(treeBox.x, 0);
+  expect(foldBox.x + foldBox.width).toBeLessThanOrEqual(rawBox.x);
+  expect(rawBox.x + rawBox.width).toBeLessThanOrEqual(copyBox.x + 1);
+  await panel.screenshot({ path: info.outputPath("json-raw.png") });
+  await fold.focus();
+  await page.keyboard.press("Enter");
+  const unfold = panel.locator(".markdown-code-toggle");
+  await expect(unfold).toHaveAttribute("aria-expanded", "false");
+  await expect(unfold).toBeFocused();
+  await expect(strip).toHaveCount(0);
+  await panel.screenshot({ path: info.outputPath("json-collapsed.png") });
+});
+
+test("a formula wider than the reply scrolls in place", async ({ page }, info) => {
+  await page.goto("/tests/browser/chat/upstream-011.html", { waitUntil: "domcontentloaded" });
+  const formula = page.locator("[data-formula-panel] .katex-display");
+  await expect(formula).toBeVisible();
+  const size = await formula.evaluate((node) => {
+    node.scrollLeft = 10_000;
+    return {
+      moved: node.scrollLeft,
+      width: node.clientWidth,
+      vertical: node.scrollHeight - node.clientHeight,
+    };
+  });
+  expect(size.moved).toBeGreaterThan(0);
+  expect(size.width).toBeLessThanOrEqual(600);
+  expect(size.vertical).toBeLessThanOrEqual(1);
+  await formula.screenshot({ path: info.outputPath("formula.png") });
+});
+
 test("image cursor zoom, pan, double-click reset and keys stay inside the image scope", async ({
   page,
 }) => {

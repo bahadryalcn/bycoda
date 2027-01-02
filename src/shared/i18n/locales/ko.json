@@ -4052,8 +4052,6 @@
   "CI context": "CI 컨텍스트",
   "Remove draft": "초안 삭제",
   "Send draft": "초안 보내기",
-  "Hide the work": "작업 내용 숨기기",
-  "Show the work": "작업 내용 보기",
   "Hide the steps for {p0}": "{p0} 단계 숨기기",
   "Show the steps for {p0}": "{p0} 단계 보기",
   "Subagent: {p0}": "서브에이전트: {p0}",

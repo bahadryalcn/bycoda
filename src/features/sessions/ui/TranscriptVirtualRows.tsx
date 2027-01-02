@@ -404,10 +404,12 @@ function pinnedRowIndexes(
   anchorId: string | undefined,
   _activeVersion: number,
 ): number[] {
+  const found = owner?.searchSnapshot()?.blockId;
   return rows.flatMap((row, index) =>
     row.pinned ||
     row.blockIds.some((id) => owner?.activeBlocks.has(id)) ||
     (target && row.blockIds.includes(target)) ||
+    (found && row.blockIds.includes(found)) ||
     (anchorId && row.blockIds.includes(anchorId))
       ? [index]
       : [],

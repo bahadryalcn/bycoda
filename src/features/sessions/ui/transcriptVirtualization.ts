@@ -8,6 +8,9 @@ export type RemoteBlockLoadEntry =
   | { status: "idle" | "pending"; reason?: undefined }
   | { status: "failed"; reason?: string };
 
+/** The match Find is on. Its row stays mounted until another match is chosen or Find closes. */
+export type TranscriptSearchTarget = { blockId: string; query: string; occurrence: number };
+
 /** Presentation only; no source bytes, provider effects or approval decisions. */
 export class TranscriptVirtualization {
   /** The one observer set every virtual list of this transcript watches its layout through. */
@@ -18,6 +21,14 @@ export class TranscriptVirtualization {
   readonly activeBlocks = new Map<string, number>();
   readonly remoteLoads = new Map<string, RemoteBlockLoadEntry>();
   workSnapshot = () => this.workVersion;
+  private found: TranscriptSearchTarget | null = null;
+  searchSnapshot = () => this.found;
+  setSearchTarget(found: TranscriptSearchTarget | null): void {
+    if (this.found === found) return;
+    this.found = found;
+    this.workVersion++;
+    for (const listener of this.listeners) listener();
+  }
   holdBlock(blockId: string): () => void {
     this.activeBlocks.set(blockId, (this.activeBlocks.get(blockId) ?? 0) + 1);
     this.workVersion++;
@@ -180,6 +191,14 @@ export function useTranscriptActiveBlocksVersion(): number {
   );
 }
 const emptyWorkSnapshot = () => 0;
+export function useTranscriptSearchTarget(): TranscriptSearchTarget | null {
+  const owner = useContext(TranscriptVirtualizationContext);
+  return useSyncExternalStore(
+    owner?.subscribe ?? emptySubscribe,
+    owner?.searchSnapshot ?? emptySnapshot,
+    emptySnapshot,
+  );
+}
 const emptySnapshot = () => null;
 const emptySubscribe = () => () => {};
 

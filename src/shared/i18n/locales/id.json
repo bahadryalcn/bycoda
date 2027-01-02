@@ -4680,8 +4680,6 @@
   "CI context": "Konteks CI",
   "Remove draft": "Hapus draf",
   "Send draft": "Kirim draf",
-  "Hide the work": "Sembunyikan proses kerja",
-  "Show the work": "Tampilkan proses kerja",
   "Hide the steps for {p0}": "Sembunyikan langkah untuk {p0}",
   "Show the steps for {p0}": "Tampilkan langkah untuk {p0}",
   "Subagent: {p0}": "Subagen: {p0}",

@@ -94,10 +94,12 @@ const open = async (page: Page, query: Record<string, string> = {}, expandWork =
   // A settled turn folds its work behind one line and flattens its steps directly inside;
   // open that fold so the row states under test are visible.
   if (expandWork && query.scene === "interleaved" && query.streaming !== "1") {
-    const fold = interleavedTurn(page).getByLabel("Show the work", { exact: true });
+    const fold = interleavedTurn(page).locator(".transcript-fold-line summary");
     await scrollToAsReader(page, fold);
     await fold.click();
-    await expect(interleavedTurn(page).getByLabel("Hide the work", { exact: true })).toBeVisible();
+    await expect(
+      interleavedTurn(page).locator(".transcript-fold-line details[open]"),
+    ).toBeVisible();
     await expect(
       interleavedTurn(page).getByText("bun run check", { exact: true }).first(),
     ).toBeVisible();
@@ -1227,7 +1229,7 @@ test.describe("user message spacing and hidden action hit targets", () => {
   test("scrolls a long list of steps only inside the expanded work fold", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await open(page, { scene: "prompt-layout", queue: "0", jump: "0" });
-    await page.getByLabel("Show the work", { exact: true }).click();
+    await page.locator(".transcript-fold-line details:not([open]) > summary").click();
     const fold = page.locator(".zen-fold-window");
     const phase = fold.locator(".zen-phase-live").first();
     await expect(phase).toHaveCSS("overflow-y", "visible");

@@ -212,6 +212,7 @@ it("keeps the live frame and preview token while compact source disclosure is to
           source,
           active: true,
           compact: true,
+          floatingToolbar: true,
           toolbar: createElement("span", {}, "Queue flow"),
           toolbarTarget: target,
           sourceVisible,
@@ -230,8 +231,13 @@ it("keeps the live frame and preview token while compact source disclosure is to
     expect(reload.querySelector("svg")).toBeTruthy();
     expect(container.textContent).toContain("Queue flow");
     expect(container.textContent).not.toContain("Reload preview");
+    expect(reload.closest(".absolute")).toBeTruthy();
     await render(true);
     expect(container.querySelector("pre")?.textContent).toBe(originalSource);
+    // Over source text the toolbar takes its own row instead of covering the first line.
+    expect(
+      container.querySelector('button[aria-label="Reload preview"]')!.closest(".absolute"),
+    ).toBeNull();
     expect(container.querySelector("iframe")).toBe(frame);
     expect(frame.hidden).toBe(true);
     expect(frame.src).toBe(frameUrl);

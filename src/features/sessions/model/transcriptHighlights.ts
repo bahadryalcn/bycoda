@@ -147,11 +147,18 @@ export function clearTranscriptHighlights(owner: symbol): void {
 
 type Segment = { node: Text; from: number; to: number };
 type TextRun = { text: string; segments: Segment[]; key: Element };
+const UNSEARCHED = "script, style, noscript, [hidden], [aria-hidden='true']";
 
 function textRuns(root: HTMLElement): TextRun[] {
+  if (root.closest(UNSEARCHED)) return [];
   const walker = root.ownerDocument.createTreeWalker(
     root,
     NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+    // Skip a hidden subtree once, instead of checking the ancestors of each of its text nodes.
+    (node) =>
+      node instanceof Element && node.matches(UNSEARCHED)
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT,
   );
   const runs: TextRun[] = [];
   let run: TextRun | undefined;
@@ -162,8 +169,7 @@ function textRuns(root: HTMLElement): TextRun[] {
     }
     if (!(node instanceof Text) || !node.data) continue;
     const parent = node.parentElement;
-    if (!parent || parent.closest("script, style, noscript, [hidden], [aria-hidden='true']"))
-      continue;
+    if (!parent) continue;
     const key = blockContainer(parent, root);
     if (!run || run.key !== key) {
       run = { text: "", segments: [], key };
@@ -183,10 +189,23 @@ function blockContainer(element: Element, root: HTMLElement): Element {
   return root;
 }
 
+/** The segment that holds `offset`. Segments are contiguous; highlighted code has thousands per run. */
+function segmentAt(segments: Segment[], offset: number): Segment | undefined {
+  let low = 0;
+  let high = segments.length - 1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    const segment = segments[middle];
+    if (offset < segment.from) high = middle - 1;
+    else if (offset >= segment.to) low = middle + 1;
+    else return segment;
+  }
+  return undefined;
+}
+
 function toRange(run: TextRun, from: number, to: number, document: Document): Range | null {
-  const start = run.segments.find((segment) => from >= segment.from && from < segment.to);
-  const endOffset = to - 1;
-  const end = run.segments.find((segment) => endOffset >= segment.from && endOffset < segment.to);
+  const start = segmentAt(run.segments, from);
+  const end = segmentAt(run.segments, to - 1);
   if (!start || !end) return null;
   const range = document.createRange();
   range.setStart(start.node, from - start.from);

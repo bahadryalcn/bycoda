@@ -67,6 +67,7 @@ if (
   new URLSearchParams(location.search).has("working-followup") ||
   new URLSearchParams(location.search).has("message-bubbles") ||
   new URLSearchParams(location.search).has("technical-errors") ||
+  new URLSearchParams(location.search).has("find") ||
   new URLSearchParams(location.search).has("code-terminal")
 ) {
   root.style.width = "100%";
@@ -802,6 +803,56 @@ function SkillGroupFixture() {
   );
 }
 
+/** Matches that start out of sight: in inner scrollers, folded or cut blocks and late-mounted text. */
+const findBlocks: Block[] = [
+  { id: "find-code-prompt", role: "user", text: "Show the code" },
+  {
+    id: "find-code",
+    role: "assistant",
+    text: `\`\`\`ts\n${Array.from({ length: 300 }, (_, i) => `const variable${i} = ${i};`).join("\n")}\n\`\`\``,
+  },
+  { id: "find-table-prompt", role: "user", text: "Show the table" },
+  {
+    id: "find-table",
+    role: "assistant",
+    text: `| Row | Title |\n| --- | --- |\n${Array.from({ length: 200 }, (_, i) => `| ${i} | Row number ${i} |`).join("\n")}`,
+  },
+  { id: "find-long-prompt", role: "user", text: "Explain at length" },
+  {
+    id: "find-long",
+    role: "assistant",
+    text: Array.from(
+      { length: 245 },
+      (_, i) => `Passage ${i}. ${"Enough words to fill a line. ".repeat(4)}`,
+    ).join("\n\n"),
+  },
+  { id: "find-tools-prompt", role: "user", text: "Run the checks" },
+  ...Array.from({ length: 300 }, (_, i): Block => ({
+    id: `find-tool-${i}`,
+    role: "tool",
+    text: `Run pnpm check ${i}`,
+    tool: {
+      kind: "shell",
+      status: "completed",
+      preview: { kind: "shell", title: `pnpm check ${i}`, output: `Compiled.\nresult-${i}-ok` },
+    },
+  })),
+  { id: "find-tools-done", role: "assistant", text: "Done" },
+  ...Array.from({ length: 30 }, (_, i): Block[] => [
+    { id: `find-later-prompt-${i}`, role: "user", text: `Later prompt ${i}` },
+    { id: `find-later-${i}`, role: "assistant", text: `Later answer ${i}` },
+  ]).flat(),
+];
+
+function FindFixture() {
+  return (
+    <AgentTranscript
+      blocks={findBlocks}
+      onNavigateReady={(navigate) => Object.assign(window, { findInTranscript: navigate })}
+    />
+  );
+}
+
 createRoot(host).render(
   new URLSearchParams(location.search).has("code-terminal") ? (
     <Suspense>
@@ -809,6 +860,8 @@ createRoot(host).render(
     </Suspense>
   ) : new URLSearchParams(location.search).has("technical-errors") ? (
     <TechnicalErrorsFixture />
+  ) : new URLSearchParams(location.search).has("find") ? (
+    <FindFixture />
   ) : new URLSearchParams(location.search).has("working-followup") ? (
     <WorkingFollowupFixture />
   ) : new URLSearchParams(location.search).has("message-bubbles") ? (

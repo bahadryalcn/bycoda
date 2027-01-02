@@ -610,7 +610,7 @@ describe("AgentTranscript collapsed work", () => {
     ];
     const markup = render(blocks);
     expect(markup).toContain("The project checks passed.");
-    expect(markup).toContain("Show the work");
+    expect(markup).toMatch(/transcript-fold-line[^>]*><div[^>]*><details/);
     expect(markup.includes("hidden-detail-")).toBe(false);
     const short = render([blocks[0], tool("one"), tool("two"), blocks.at(-1)!]);
     const tagCount = (html: string) => html.match(/<[a-z]/g)?.length ?? 0;
@@ -635,7 +635,7 @@ describe("AgentTranscript collapsed work", () => {
     );
     expect(markup).toContain("hidden-detail-approval");
     expect(markup).toContain("Please approve the command.");
-    expect(markup.includes('aria-label="Show the work"')).toBe(false);
+    expect(markup).not.toMatch(/transcript-fold-line[^>]*><div[^>]*><details/);
   });
 
   it("opens a failed subagent's own row on its provider reason", () => {
@@ -777,7 +777,7 @@ describe("AgentTranscript collapsed work", () => {
 
     // The line the work folds behind sits above everything it folds, and a
     // stack of delegated runs no longer pushes it down the turn.
-    const statusAt = markup.indexOf("Show the work");
+    const statusAt = markup.indexOf("transcript-fold-line");
     const stackAt = markup.indexOf("Independently review");
     expect(statusAt).toBeGreaterThan(-1);
     expect(stackAt).toBeGreaterThan(statusAt);

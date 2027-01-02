@@ -621,7 +621,7 @@ describe("bounded activity and work-fold scroll windows", () => {
     act(() => root.render(createElement(AgentTranscript, { blocks, busy: false })));
 
     // Open the settled turn's outer work fold: steps inside open directly without a second click.
-    const foldToggle = container.querySelector<HTMLElement>('summary[aria-label="Show the work"]');
+    const foldToggle = container.querySelector<HTMLElement>(".transcript-fold-line summary");
     expect(foldToggle).not.toBeNull();
     act(() => foldToggle!.click());
     expect(container.querySelector(".zen-fold-window")).not.toBeNull();

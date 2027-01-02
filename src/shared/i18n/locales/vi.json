@@ -3731,8 +3731,6 @@
   "Saved to Notes": "Đã lưu vào Ghi chú",
   "Could not save note. {p0}": "Không lưu được ghi chú. {p0}",
   "CI context": "Ngữ cảnh CI",
-  "Hide the work": "Ẩn phần làm việc",
-  "Show the work": "Hiện phần làm việc",
   "Hide the steps for {p0}": "Ẩn các bước của {p0}",
   "Show the steps for {p0}": "Hiện các bước của {p0}",
   "Subagent: {p0}": "Subagent: {p0}",

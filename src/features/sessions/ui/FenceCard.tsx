@@ -21,7 +21,7 @@ export function FenceCard({
 }: {
   language: string;
   icon: ReactNode;
-  /** `FenceViewToggle`, positioned by its own class. */
+  /** `FenceViewToggle`, placed where a code block puts it. */
   toggle: ReactNode;
   /** Copy button. */
   actions: ReactNode;
@@ -50,7 +50,7 @@ export function FenceCard({
       >
         {language}
       </Text>
-      {toggle}
+      {toggle ? <div className="markdown-code-view">{toggle}</div> : null}
       {actions}
       <div {...surfaceAttributes({ frame: "pane", edge: "top" }, styles.body)}>{children}</div>
     </div>

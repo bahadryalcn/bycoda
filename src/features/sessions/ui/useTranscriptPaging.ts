@@ -92,6 +92,21 @@ function afterPaint(run: () => void) {
 /** The part of an earlier page still to mount, and the navigation and session it belongs to. */
 type Remainder = { window: Window; navigation: number; sessionId?: string };
 
+/** Indexes of the first and last turn the reader's text selection touches inside the scroller. */
+function selectedTurns(el: HTMLElement | null, turns: Block[][]): [number, number] | null {
+  const selection = el?.ownerDocument.getSelection();
+  if (!el || !selection || selection.isCollapsed || !selection.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  const indexes = [range.startContainer, range.endContainer].flatMap((node) => {
+    const element = node instanceof Element ? node : node.parentElement;
+    const turn = element?.closest<HTMLElement>("[data-transcript-turn]");
+    if (!turn || !el.contains(turn)) return [];
+    const index = turns.findIndex((blocks) => blocks[0]?.id === turn.dataset.transcriptTurn);
+    return index < 0 ? [] : [index];
+  });
+  return indexes.length ? [Math.min(...indexes), Math.max(...indexes)] : null;
+}
+
 /** The window once the rest of a page is mounted; unchanged when the reader has moved on since. */
 export function pageRemainder(
   current: Window,
@@ -175,7 +190,8 @@ export function useTranscriptPaging({
     turns,
     previous,
   );
-  const count = Math.min(MAX_TRANSCRIPT_WINDOW_TURNS, selected.count);
+  // Every window is set within the cap; only turns that hold a text selection extend it.
+  const count = selected.count;
   const located = selected.firstId
     ? turns.findIndex((turn) => turn[0]?.id === selected.firstId)
     : 0;
@@ -354,20 +370,14 @@ export function useTranscriptPaging({
       );
     });
   }, [selected.firstId, selected.offset, selected.count, captureAnchor, startRemainder]);
-  const moveWindow = useCallback(
-    (first: number, nextCount: number, edge: Anchor["edge"]) => {
-      const all = turnsRef.current;
-      navigationRef.current++;
-      setFailure(null);
-      captureAnchor(edge);
-      setWindow({
-        firstId: all[first]?.[0]?.id,
-        offset: 0,
-        count: Math.min(MAX_TRANSCRIPT_WINDOW_TURNS, nextCount),
-        tail: false,
-      });
+  /** The window size after adding `added` earlier turns; selected turns stay mounted past the cap. */
+  const countWithEarlier = useCallback(
+    (range: { first: number; last: number; count: number }, added: number) => {
+      const held = selectedTurns(scrollerRef.current, turnsRef.current);
+      const needed = held ? Math.min(held[1] + 1, range.last) - range.first + added : 0;
+      return Math.max(Math.min(MAX_TRANSCRIPT_WINDOW_TURNS, range.count + added), needed);
     },
-    [captureAnchor],
+    [scrollerRef],
   );
   const loadEarlier = useCallback(async () => {
     if (loadingRef.current) return;
@@ -387,7 +397,7 @@ export function useTranscriptPaging({
         const page = (turns: number): Window => ({
           firstId: all[now.first - turns]?.[0]?.id,
           offset: 0,
-          count: Math.min(MAX_TRANSCRIPT_WINDOW_TURNS, now.count + turns),
+          count: countWithEarlier(now, turns),
           tail: false,
         });
         const turns = Math.min(TURN_PAGE_SIZE, now.first);
@@ -405,6 +415,9 @@ export function useTranscriptPaging({
     setPagingLoading(true);
     const firstId = turnsRef.current[0]?.[0]?.id;
     const requestedNavigation = navigationRef.current;
+    const remoteCounts = new Map(
+      [PAGE_FIRST_TURNS, TURN_PAGE_SIZE].map((turns) => [turns, countWithEarlier(range, turns)]),
+    );
     await runRemoteLoad({
       load: onLoadRemoteHistory,
       stale: () =>
@@ -413,7 +426,7 @@ export function useTranscriptPaging({
         const page = (turns: number): Window => ({
           firstId,
           offset: -turns,
-          count: Math.min(MAX_TRANSCRIPT_WINDOW_TURNS, range.count + turns),
+          count: remoteCounts.get(turns)!,
           tail: false,
         });
         showEarlierPage(page(PAGE_FIRST_TURNS), page(TURN_PAGE_SIZE));
@@ -422,7 +435,7 @@ export function useTranscriptPaging({
       setPagingLoading,
       setPagingFailure: (cause) => setFailure(cause === undefined ? null : { sessionId, cause }),
     });
-  }, [showEarlierPage, remoteHistoryHasMore, onLoadRemoteHistory, sessionId]);
+  }, [showEarlierPage, countWithEarlier, remoteHistoryHasMore, onLoadRemoteHistory, sessionId]);
   const { visibleError, pending } = useGracedFailure({
     error: remoteHistoryHasMore && failure?.sessionId === sessionId ? failure?.cause : undefined,
     retry: loadEarlier,
@@ -444,21 +457,39 @@ export function useTranscriptPaging({
   };
   const loadNewer = useCallback(() => {
     const range = rangeRef.current;
-    // A search jump mounts a smaller window. Keep its next page contiguous.
-    const count = Math.max(range.count, TURN_PAGE_SIZE);
-    const first = Math.min(
-      Math.max(0, turnsRef.current.length - count),
-      Math.min(range.last, range.first + TURN_PAGE_SIZE),
+    const all = turnsRef.current;
+    const held = selectedTurns(scrollerRef.current, all);
+    // Grow at the end and drop only what the cap requires: the turn being read stays mounted,
+    // so the anchor holds its place and the new turns follow it.
+    const last = Math.min(all.length, range.last + TURN_PAGE_SIZE);
+    const first = Math.max(
+      range.first,
+      Math.min(last - MAX_TRANSCRIPT_WINDOW_TURNS, held?.[0] ?? last),
     );
-    moveWindow(first, count, "end");
-  }, [moveWindow]);
+    navigationRef.current++;
+    setFailure(null);
+    captureAnchor("end");
+    setWindow({ firstId: all[first]?.[0]?.id, offset: 0, count: last - first, tail: false });
+  }, [captureAnchor, scrollerRef]);
   const jumpLatest = useCallback(() => {
+    // Nothing of the latest page is mounted yet: paint its end at once, as the first open does.
+    const distant = rangeRef.current.last <= turnsRef.current.length - INITIAL_TURNS;
     navigationRef.current++;
     setFailure(null);
     anchorRef.current = null;
     prependHeightRef.current = null;
     stickToBottomRef.current = true;
-    flushSync(() => setWindow({ offset: 0, count: INITIAL_TURNS, tail: true }));
+    flushSync(() =>
+      setWindow({ offset: 0, count: distant ? FIRST_PAINT_TURNS : INITIAL_TURNS, tail: true }),
+    );
+    if (distant)
+      startTransition(() =>
+        setWindow((current) =>
+          current.tail && current.count < INITIAL_TURNS
+            ? { ...current, count: INITIAL_TURNS }
+            : current,
+        ),
+      );
   }, [prependHeightRef, stickToBottomRef]);
   /**
    * Returns a window that paging or a released tail left on fixed turns to the tail, when the
@@ -473,7 +504,7 @@ export function useTranscriptPaging({
       offset: 0,
       count:
         needed <= MAX_TRANSCRIPT_WINDOW_TURNS
-          ? Math.max(rangeRef.current.count, needed)
+          ? Math.min(MAX_TRANSCRIPT_WINDOW_TURNS, Math.max(rangeRef.current.count, needed))
           : INITIAL_TURNS,
       tail: true,
     });

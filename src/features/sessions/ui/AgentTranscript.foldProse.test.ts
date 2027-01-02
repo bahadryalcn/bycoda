@@ -65,7 +65,7 @@ describe("assistant messages around folded work", () => {
       act(() => {
         toolVisibility.save("all");
       });
-      const toggle = container.querySelector<HTMLElement>('summary[aria-label="Show the work"]');
+      const toggle = container.querySelector<HTMLElement>(".transcript-fold-line summary");
       expect(toggle).not.toBeNull();
       act(() => toggle!.click());
       expect(container.textContent).toContain("Inspect command");
@@ -95,7 +95,7 @@ describe("assistant messages around folded work", () => {
     expect(container.textContent).not.toContain("Trying the other config.");
     expect(container.textContent).not.toContain("Inspect t1");
     expect(container.textContent).toContain("The investigation is complete.");
-    const toggle = container.querySelector<HTMLElement>('summary[aria-label="Show the work"]')!;
+    const toggle = container.querySelector<HTMLElement>(".transcript-fold-line summary")!;
     expect(toggle).not.toBeNull();
 
     act(() => toggle.click());
@@ -169,7 +169,7 @@ describe("assistant messages around folded work", () => {
       act(() => vi.advanceTimersByTime(REVEAL_MAX_LAG_MS + 32));
       if (!busy) {
         // Opening the settled trail must keep every earlier update, in order.
-        const toggle = container.querySelector<HTMLElement>('summary[aria-label="Show the work"]')!;
+        const toggle = container.querySelector<HTMLElement>(".transcript-fold-line summary")!;
         expect(toggle).not.toBeNull();
         act(() => toggle.click());
         act(() => vi.advanceTimersByTime(REVEAL_MAX_LAG_MS + 32));
@@ -217,6 +217,6 @@ describe("assistant messages around folded work", () => {
     act(() => root.render(createElement(AgentTranscript, { blocks: completed, busy: false })));
 
     expect(container.textContent).not.toContain("Ship demo images");
-    expect(container.querySelector('summary[aria-label="Show the work"]')).not.toBeNull();
+    expect(container.querySelector(".transcript-fold-line summary")).not.toBeNull();
   });
 });
